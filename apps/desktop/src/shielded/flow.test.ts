@@ -404,6 +404,15 @@ describe("shielded refusal copy", () => {
     for (const kind of ["send", "out"] as const) expect(shieldedErrorText(unknown, credits, duffs, kind)).toBe("It may have been sent. Check Activity before trying again.");
   });
 
+  it("says an add to Shielded waits for an earlier transfer still being sent, never the bare code", () => {
+    const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
+    const text = shieldedErrorText(pending, credits, duffs, "add");
+    expect(text).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, open Tools ▸ Repair.");
+    expect(text).toBe(SHIELDED_COPY.fundingWillBeSent);
+    expect(text).not.toContain("platform.will_be_sent");
+    expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(text);
+  });
+
   it("never invites a second move after an unshield to Platform that may be out", async () => {
     const { flow, api } = setup();
     api.unshieldToPlatform.mockRejectedValueOnce(appError("platform.broadcast_unknown", { kind: "artifact", artifact: "shielded unshield" }));
