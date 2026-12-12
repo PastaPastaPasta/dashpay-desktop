@@ -3690,6 +3690,15 @@ export function deviceLocate(): Promise<Located> {
 }
 
 /**
+ * The renderer drew the app's return from the background (the lock
+ * screen when Auto-Lock locked, else the app): a phone takes away the
+ * cover it laid over the app as it stopped. Nothing elsewhere.
+ */
+export function deviceUncover(): Promise<null> {
+  return invoke<null>("device_uncover");
+}
+
+/**
  * The renderer's words, in the user's language, for what the shell
  * shows outside the web view: the background notifications and the
  * launcher shortcuts. Sent at start and when the language changes.
@@ -5615,6 +5624,7 @@ export type CommandArgs = {
   device_open_app_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: {  };
+  device_uncover: {  };
   device_set_texts: { texts: ShellTexts };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
@@ -6211,6 +6221,7 @@ export type CommandResults = {
   device_open_app_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
+  device_uncover: null;
   device_set_texts: null;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
@@ -6809,6 +6820,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_open_app_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
+  device_uncover: "device",
   device_set_texts: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",

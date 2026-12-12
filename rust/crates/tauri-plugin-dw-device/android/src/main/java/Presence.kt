@@ -1,25 +1,42 @@
 package org.dash.wallet.device
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewTreeObserver
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 
 /**
  * Whether the user is in the app, for shell::mobile's Auto-Lock (the `presence` event, as on iOS).
- * - `front`: in the app. This includes the in-app browser while its Custom Tab says it shows, as
- *   SFSafariViewController keeps an iOS app active.
- * - `covered`: a surface of the app's own is over it. That is a system one while the window lacks
- *   focus (the fingerprint prompt, a permission dialog, the notification shade), a screen the app
- *   opened for a result (the share chooser, the photo picker), or an in-app browser that has not
- *   said it shows. Auto-Lock bounds it.
- * - `away`: the user left (home, another app, the lock screen, or the in-app browser hidden).
+ * The shell keeps every clock: nothing here reads the time.
+ * - `front`: in the app. Sent on every start after a stop, even when the last word was `front`, so
+ *   the shell decides every return.
+ * - `covered`: a surface of the app's own is over it: a system one while the window lacks focus
+ *   (the fingerprint prompt, a permission dialog, the notification shade), or a screen the app
+ *   opened for a result (the share chooser, the photo picker). The shell bounds it.
+ * - `browsing`: the in-app browser with a Custom Tabs session is over the app, the user in it
+ *   (a purchase). The shell bounds it with its own, longer allowance.
+ * - `away`: the user left: home, another app, the lock screen, a sessionless in-app browser.
+ *   Under a cover or the browser it is also sent as soon as there is a sign the user left it: the screen went
+ *   off, the tab hid with no return to the app, or the tab showed again after it hid (the user
+ *   left it and came back). A frozen process hears these only as it thaws, so after a cover the
+ *   `front` waits [SETTLE_MS] for them; the window stays covered meanwhile (Privacy).
  */
 class Presence(private val activity: Activity, private val send: (String) -> Unit) {
   private var state: String? = null
+
+  /** Stopped since the last start: the next start is a return the shell decides. */
+  private var stopped = false
+
+  /** Started again, with the return's `front` still waiting for [settled]. */
+  private var settling = false
 
   fun start() {
     val owner = activity as? LifecycleOwner ?: return
@@ -32,30 +49,70 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
 
       override fun onStop(owner: LifecycleOwner) {
         if (activity.isChangingConfigurations) return
-        when {
-          // A tab that said it shows reports leaving itself (TAB_HIDDEN); one that has not is a cover.
-          browser && browserShows -> Unit
-          browser || ownScreen -> change(COVERED)
-          else -> change(AWAY)
-        }
+        main.removeCallbacks(settled)
+        settling = false
+        stopped = true
+        change(
+          when {
+            browser && !browserAway -> BROWSING
+            ownScreen && !browser -> COVERED
+            else -> AWAY
+          },
+        )
+        Privacy.coverNow()
       }
     })
     activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(
       ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        // The in-app browser takes the focus as it opens: its own events tell where the user is.
-        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && state != AWAY && !browser) {
+        // The in-app browser takes the focus as it opens; once stopped, only the start says front.
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !stopped && state != AWAY && !browser) {
           change(if (focused) FRONT else COVERED)
         }
       },
     )
+    ContextCompat.registerReceiver(
+      activity,
+      object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = left()
+      },
+      IntentFilter(Intent.ACTION_SCREEN_OFF),
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
   }
 
   private fun back() {
+    Privacy.returned()
     main.removeCallbacks(leftBrowser)
+    if (!stopped) {
+      if (settling) return
+      reset()
+      change(FRONT)
+      return
+    }
+    stopped = false
+    settling = true
+    // After a cover, the browser's queued word on where the user went lands first.
+    main.postDelayed(settled, if (state == COVERED || state == BROWSING) SETTLE_MS else 0)
+  }
+
+  /** The return, decided: `front` always, then the browser and screen flags start over. */
+  private val settled = Runnable {
+    settling = false
+    reset()
+    state = FRONT
+    send(FRONT)
+  }
+
+  private fun reset() {
     ownScreen = false
     browser = false
-    browserShows = false
-    change(FRONT)
+    browserAway = false
+    browserHid = false
+  }
+
+  /** A sign the user left while the app was covered: `away` now, so the shell times it as one. */
+  private fun left() {
+    activity.runOnUiThread { if (stopped || settling) change(AWAY) }
   }
 
   private fun change(next: String) {
@@ -70,28 +127,36 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   companion object {
     private const val FRONT = "front"
     private const val COVERED = "covered"
+    private const val BROWSING = "browsing"
     private const val AWAY = "away"
 
     /** The tab's hidden event also comes as the tab closes, just before the app starts again. */
     private const val CLOSE_GRACE_MS = 700L
+
+    /** How long a return from a cover waits for what a frozen process heard while it was away. */
+    private const val SETTLE_MS = 300L
 
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile
     private var live: Presence? = null
 
-    /** A screen the app opened for a result is up: the stop that follows is not leaving. */
+    /** A screen the app opened for a result is up: the stop that follows is a cover. */
     @Volatile
     private var ownScreen = false
 
-    /** The in-app browser is up; [browserShows] once its tab said it shows. */
+    /** The in-app browser is up; [browserAway] when it has no session to say where the user is. */
     @Volatile
     private var browser = false
 
     @Volatile
-    private var browserShows = false
+    private var browserAway = false
 
-    private val leftBrowser = Runnable { if (browser) live?.change(AWAY) }
+    /** The tab hid since it opened: showing again means the user left it and came back. */
+    @Volatile
+    private var browserHid = false
+
+    private val leftBrowser = Runnable { if (browser) live?.left() }
 
     /** The app opened a screen of its own for a result (call once the launch went through). */
     @JvmStatic
@@ -99,26 +164,26 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
       ownScreen = true
     }
 
-    /** The app opened its in-app browser with a session (call once the launch went through). */
-    fun openedBrowser() {
+    /** The app opened its in-app browser (call once the launch went through); without a session it is leaving. */
+    fun openedBrowser(session: Boolean) {
       browser = true
-      browserShows = false
+      browserAway = !session
+      browserHid = false
     }
 
-    /** The in-app browser shows (Custom Tabs `TAB_SHOWN`). */
+    /** The in-app browser shows (Custom Tabs `TAB_SHOWN`): after it hid, the user had left it. */
     fun browserShown() {
       main.post {
         main.removeCallbacks(leftBrowser)
-        if (browser) {
-          browserShows = true
-          live?.change(FRONT)
-        }
+        if (browser && browserHid) live?.left()
       }
     }
 
-    /** The in-app browser no longer shows (Custom Tabs `TAB_HIDDEN`): left for home or another app, unless the app starts again just after (the tab closed). */
+    /** The in-app browser no longer shows (Custom Tabs `TAB_HIDDEN`): left, unless the app starts again just after (the tab closed). */
     fun browserHidden() {
       main.post {
+        if (!browser) return@post
+        browserHid = true
         main.removeCallbacks(leftBrowser)
         main.postDelayed(leftBrowser, CLOSE_GRACE_MS)
       }
