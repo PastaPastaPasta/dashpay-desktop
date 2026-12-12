@@ -350,6 +350,14 @@ pub fn for_generated(phrase: &str) -> Result<PhraseCheck, AppError> {
     issue(phrase, Origin::Generated { fingerprint: print })
 }
 
+/// The check `ticket` is no longer asked (its sheet closed): its key and word hashes go now,
+/// with every check past its life. Unknown tickets change nothing.
+pub fn drop_check(ticket: &str) {
+    let mut tickets = TICKETS.lock().unwrap_or_else(|p| p.into_inner());
+    let now = Instant::now();
+    tickets.retain(|t| t.expires > now && !bool::from(t.id.as_bytes().ct_eq(ticket.as_bytes())));
+}
+
 /// The words at the check's positions, in order. Used once, right or wrong: a wrong answer
 /// needs a new check. A right one records the wallet as verified, or marks the generated phrase
 /// as checked for [`imported`].
@@ -512,5 +520,16 @@ mod tests {
         forget(d.path(), "a").unwrap();
         assert_eq!(read(d.path()).unwrap().wallets.get("a"), None);
         assert!(read(d.path()).unwrap().migrated);
+    }
+
+    #[test]
+    fn a_dropped_check_can_no_longer_be_answered() {
+        let d = dir();
+        let check = for_reveal(d.path(), "w9", PHRASE).unwrap();
+        drop_check(&check.ticket);
+        drop_check("no-such-ticket");
+        let answers = words_at(PHRASE, &check.positions);
+        assert!(confirm(&check.ticket, &answers).is_err());
+        assert_eq!(read(d.path()).unwrap().wallets.get("w9"), None);
     }
 }

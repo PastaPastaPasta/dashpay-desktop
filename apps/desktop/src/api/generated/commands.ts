@@ -798,6 +798,14 @@ export function confirmPhraseBackup(ticket: string, words: Array<string>): Promi
 }
 
 /**
+ * The check `ticket` is no longer asked (its sheet closed): it goes
+ * from memory. Unknown tickets change nothing.
+ */
+export function dropPhraseCheck(ticket: string): Promise<null> {
+  return invoke<null>("drop_phrase_check", { ticket });
+}
+
+/**
  * The renderer's earlier "Later" list (`later`, wallet ids), taken once
  * for the vault's wallets made before dw-app kept the fact: pending when
  * named, backed up otherwise. Taken once only: afterwards it changes
@@ -5267,6 +5275,7 @@ export type CommandArgs = {
   phrase_backups: {  };
   check_new_phrase: { phrase: string };
   confirm_phrase_backup: { ticket: string; words: Array<string> };
+  drop_phrase_check: { ticket: string };
   adopt_phrase_backups: { later: Array<string> };
   quick_unlock_provider: {  };
   device_approval_eligible: { purposes: Array<GrantPurposeSpec> };
@@ -5864,6 +5873,7 @@ export type CommandResults = {
   phrase_backups: Array<PhraseBackupEntry>;
   check_new_phrase: PhraseCheck;
   confirm_phrase_backup: null;
+  drop_phrase_check: null;
   adopt_phrase_backups: Array<PhraseBackupEntry>;
   quick_unlock_provider: string | null;
   device_approval_eligible: boolean;
@@ -6463,6 +6473,7 @@ export const COMMANDS: Record<CommandName, string> = {
   phrase_backups: "vault",
   check_new_phrase: "vault",
   confirm_phrase_backup: "vault",
+  drop_phrase_check: "vault",
   adopt_phrase_backups: "vault",
   quick_unlock_provider: "vault",
   device_approval_eligible: "vault",
