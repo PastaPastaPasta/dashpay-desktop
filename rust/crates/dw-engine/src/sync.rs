@@ -81,6 +81,7 @@ struct PhaseReading {
     state: SyncState,
     current: u32,
     target: u32,
+    missing_below: u32,
 }
 
 impl PhaseReading {
@@ -89,7 +90,12 @@ impl PhaseReading {
             state,
             current: p.current_height(),
             target: p.target_height(),
+            missing_below: p.missing_below(),
         }
+    }
+
+    fn covered(self) -> u32 {
+        self.current.saturating_sub(self.missing_below)
     }
 
     /// A phase is done when dash-spv says `Synced`, or when it idles in
@@ -140,11 +146,13 @@ impl Readings {
                 state: f.state(),
                 current: f.committed_height(),
                 target: f.target_height(),
+                missing_below: 0,
             }),
             masternodes: p.masternodes().ok().map(|m| PhaseReading {
                 state: m.state(),
                 current: m.current_height(),
                 target: m.target_height(),
+                missing_below: 0,
             }),
             blocks_state: p.blocks().ok().map(|b| b.state()),
             overall: p.state(),
@@ -158,8 +166,8 @@ impl Readings {
 
     fn heights(&self) -> [u32; 4] {
         [
-            self.headers.map_or(0, |r| r.current),
-            self.filter_headers.map_or(0, |r| r.current),
+            self.headers.map_or(0, PhaseReading::covered),
+            self.filter_headers.map_or(0, PhaseReading::covered),
             self.filters.map_or(0, |r| r.current),
             self.masternodes.map_or(0, |r| r.current),
         ]
@@ -175,6 +183,11 @@ impl Readings {
 /// connections. Headers must have reported: an idle client that has not
 /// started is not caught up.
 fn caught_up(r: &Readings) -> bool {
+    if r.headers.is_some_and(|h| h.missing_below > 0)
+        || r.filter_headers.is_some_and(|h| h.missing_below > 0)
+    {
+        return false;
+    }
     if matches!(r.overall, SyncState::Synced) {
         return true;
     }
@@ -354,6 +367,7 @@ impl SyncTracker {
             state: SyncState::Synced,
             current: height,
             target: height,
+            missing_below: 0,
         });
         self.readings.overall = SyncState::Synced;
         self.running = true;
@@ -367,6 +381,7 @@ impl SyncTracker {
             state: SyncState::Syncing,
             current,
             target,
+            missing_below: 0,
         });
         self.readings.overall = SyncState::Syncing;
         self.running = true;
@@ -462,9 +477,9 @@ impl SyncTracker {
         let r = &self.readings;
         let row = |phase, reading: Option<PhaseReading>| SyncPhaseProgress {
             phase,
-            current_height: reading.map(|p| p.current),
+            current_height: reading.map(PhaseReading::covered),
             target_height: reading.map(|p| p.target).filter(|t| *t > 0),
-            done: reading.is_some_and(|p| p.done()),
+            done: reading.is_some_and(|p| p.missing_below == 0 && p.done()),
         };
         let phases = vec![
             row(SyncPhase::Headers, r.headers),
@@ -483,7 +498,9 @@ impl SyncTracker {
                 (SyncPhase::Masternodes, r.masternodes),
             ]
             .into_iter()
-            .find(|(_, p)| p.is_some_and(|p| matches!(p.state, SyncState::Syncing)))
+            .find(|(_, p)| {
+                p.is_some_and(|p| p.missing_below > 0 || matches!(p.state, SyncState::Syncing))
+            })
             .map(|(phase, _)| phase)
         };
         SyncSnapshot {
@@ -702,6 +719,39 @@ mod tests {
         t.on_progress(&p);
         assert!(t.masternodes_synced());
         assert!(!t.snapshot().caught_up, "filter headers are still syncing");
+    }
+
+    #[test]
+    fn backfill_advances_sync_without_moving_the_tip() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        let mut h = headers(SyncState::Synced, 1000, 1000);
+        h.update_missing_below(500);
+        p.update_headers(h);
+        t.on_progress(&p);
+        let s = t.snapshot();
+        assert!(!s.caught_up && !s.phases[0].done);
+        assert_eq!(s.active_phase, Some(SyncPhase::Headers));
+        assert_eq!(s.phases[0].current_height, Some(500));
+        assert_eq!(s.tip_height, Some(1000));
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.check_stall());
+        let mut h = headers(SyncState::Synced, 1000, 1000);
+        h.update_missing_below(400);
+        p.update_headers(h);
+        t.on_progress(&p);
+        assert_eq!(t.stalled_for(), None);
+        assert_eq!(t.snapshot().phases[0].current_height, Some(600));
+        p.update_headers(headers(SyncState::Synced, 1000, 1000));
+        let mut f = filter_headers(SyncState::Syncing, 1000, 1000);
+        f.update_missing_below(300);
+        p.update_filter_headers(f);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().active_phase, Some(SyncPhase::FilterHeaders));
+        assert_eq!(t.snapshot().phases[1].current_height, Some(700));
+        p.update_filter_headers(filter_headers(SyncState::Synced, 1000, 1000));
+        t.on_progress(&p);
+        assert!(t.caught_up());
     }
 
     #[test]

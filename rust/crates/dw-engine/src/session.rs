@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use dash_sdk::SdkBuilder;
 use dash_sdk::dapi_grpc::tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use dash_sdk::sdk::AddressList;
-use dash_spv::{ClientConfig, DevnetConfig};
+use dash_spv::chain::CheckpointManager;
+use dash_spv::{ClientConfig, DevnetConfig, EventHandler};
 use dashcore::Txid;
 use dpp::version::PlatformVersion;
 use dw_appdb::{APP_DB_FILE, APP_DB_LOCK_FILE, AppDb};
@@ -1563,9 +1564,27 @@ impl NetworkSession {
         // Owner-only before dash-spv creates it with the umask's mode.
         create_owned_dir(&self.data_dir, Path::new(SPV_DIR))?;
         let spv = manager.spv_arc();
-        spv.start(config).await?;
+        if let Some(checkpoint) = CheckpointManager::for_network(config.network)
+            .checkpoints()
+            .last()
+            && manager.list_wallet_ids_blocking().is_empty()
+            && self.live()?.store.unloaded().is_empty()
+        {
+            spv.start(config.clone().with_start_height(checkpoint.height()))
+                .await?;
+            // The run loop rebuilds the filter scanner. Restore its normal floor for older imports.
+            if let Err(error) = spv.update_config(config).await {
+                spv.stop().await?;
+                return Err(error.into());
+            }
+        } else {
+            spv.start(config).await?;
+        }
         self.hub.begin_rebroadcast_holds();
         self.hub.set_spv_running(true);
+        if let Some(progress) = spv.sync_progress().await {
+            self.hub.on_progress(&progress);
+        }
         spv.spawn_run_loop();
         // E0-04 H6 part 2: the catch-up's resume pass, spawned.
         self.leases.spv_started();
