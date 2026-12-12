@@ -221,6 +221,26 @@ impl LockGate {
     }
 }
 
+/// Runs `lock` to its end in the background and returns as soon as `locked()` holds, or `lock` ended
+/// without it (it failed): only the vault's own lock holds up a return. What the engine does after
+/// the vault reads locked (draining in-flight work and shielded passes, clearing WalletConnect)
+/// goes on after `front`.
+pub async fn until_locked<F>(lock: F, locked: impl Fn() -> bool)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let mut task = tokio::spawn(lock);
+    loop {
+        if locked() {
+            return;
+        }
+        tokio::select! {
+            _ = &mut task => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
+        }
+    }
+}
+
 impl Default for LockGate {
     fn default() -> Self {
         Self::new()
@@ -599,5 +619,42 @@ mod tests {
         gate.settle_return(async { again.store(true, Ordering::SeqCst) }, || {})
             .await;
         assert!(!again.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_return_waits_for_the_vault_to_read_locked_never_for_what_follows() {
+        // The engine's lock reads locked at once, then drains for seconds (shielded passes,
+        // in-flight signers, WalletConnect): the return goes on once the vault reads locked.
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let locked = Arc::new(AtomicBool::new(false));
+        let drained = Arc::new(AtomicBool::new(false));
+        let started = std::time::Instant::now();
+        until_locked(
+            {
+                let (locked, drained) = (Arc::clone(&locked), Arc::clone(&drained));
+                async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    locked.store(true, Ordering::SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    drained.store(true, Ordering::SeqCst);
+                }
+            },
+            {
+                let locked = Arc::clone(&locked);
+                move || locked.load(Ordering::SeqCst)
+            },
+        )
+        .await;
+        assert!(locked.load(Ordering::SeqCst));
+        assert!(!drained.load(Ordering::SeqCst));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn a_lock_that_fails_before_the_vault_locks_still_lets_the_return_go_on() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let never = AtomicBool::new(false);
+        until_locked(async {}, || never.load(Ordering::SeqCst)).await;
     }
 }
