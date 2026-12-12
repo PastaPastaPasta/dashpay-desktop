@@ -686,7 +686,7 @@ export function MyProfilePage({ walletId, network }: { walletId: string; network
   };
   return (
     <Page route="profile">
-      <div className="profile-body" data-testid="profile-body" data-state={page.kind === "ready" ? (page.contest ? "contest" : "ready") : page.kind === "card" ? (page.noProfile ? "noProfile" : "error") : "loading"}>
+      <div className="profile-body" data-testid="profile-body" data-state={page.kind === "ready" ? (page.contest ? "contest" : "ready") : page.kind === "card" ? (page.noProfile ? "noProfile" : page.card.state) : "loading"}>
         {page.kind === "loading" && (
           <p className="placeholder-note" role="status">
             {PROFILE_COPY.loading}

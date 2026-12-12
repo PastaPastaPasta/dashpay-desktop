@@ -1710,8 +1710,6 @@
     display: none;
   }
 
-
-
   [data-layout="compact"] .page-overview .shortcut-item {
     padding-block: var(--dw-space-xxs);
   }

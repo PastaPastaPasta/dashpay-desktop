@@ -13,7 +13,6 @@ import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { device } from "../app/device";
-import { askNotificationsOnce } from "../app/notifyPermission";
 import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
@@ -823,7 +822,6 @@ const RECEIVE_KINDS = ["dash", "shielded", "platform"] as const;
 
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
-  useEffect(() => void askNotificationsOnce(), []);
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<ReceivePool>("dash");
   const platform = usePlatformAddresses(walletId);

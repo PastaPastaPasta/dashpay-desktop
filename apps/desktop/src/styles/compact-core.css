@@ -617,6 +617,7 @@
 /* A grouped list: the sheet is the canvas, its cards stand on it, in dark as in light. */
 [data-layout="compact"] .sheet[data-testid="tx-detail"] {
   background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] .card-l1 {

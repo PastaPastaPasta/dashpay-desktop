@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
+import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
@@ -186,6 +187,10 @@ function WalletChrome({
   useEffect(() => {
     if (route === "walletConnect" && !walletConnect) navigate("home");
   }, [route, walletConnect]);
+  const hasWallet = wallet !== undefined;
+  useEffect(() => {
+    if (route === "receive" && hasWallet) void askNotificationsOnce();
+  }, [route, hasWallet]);
 
   const walletsBlocked =
     walletsLoading ??

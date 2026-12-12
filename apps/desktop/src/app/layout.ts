@@ -91,8 +91,13 @@ export function installKeyboardInset(win: Window = window) {
   };
   viewport.addEventListener("resize", update);
   viewport.addEventListener("scroll", update);
-  // Android's keyboard resizes the window instead: the focused field comes back into view.
-  win.addEventListener("resize", () => win.requestAnimationFrame(() => revealFocus(win.document)));
+  // Android's keyboard shrinks the window instead: the focused field comes back into view.
+  let height = win.innerHeight;
+  win.addEventListener("resize", () => {
+    const shrank = win.innerHeight < height;
+    height = win.innerHeight;
+    if (shrank) win.requestAnimationFrame(() => revealFocus(win.document));
+  });
   win.document.addEventListener("focusin", (event) => {
     plainSearch(event.target);
     if (inset) win.requestAnimationFrame(() => revealFocus(win.document));

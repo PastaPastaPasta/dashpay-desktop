@@ -135,8 +135,7 @@ export function pageModel(i: StatusInputs): PageModel {
     return { kind: "ready", main: i.main, contest: s.kind === "contestPending" ? { label: s.label, endsAt: s.endsAt } : null };
   }
   const c = s ? homeCard(i) : null;
-  // "No profile" is said only once the wallet is known to have none, never while DashPay starts.
-  return c ? { kind: "card", card: c, noProfile: s?.kind === "noIdentity" } : { kind: "loading" };
+  return c ? { kind: "card", card: c, noProfile: s?.kind !== "startupIncomplete" } : { kind: "loading" };
 }
 
 /** The header (D4): the display name, else the username; @name or what the names state says

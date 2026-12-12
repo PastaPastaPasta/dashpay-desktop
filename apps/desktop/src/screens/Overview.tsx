@@ -600,17 +600,11 @@ function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListAr
   const tr = useT();
   const compact = useCompact();
   const copy = historyEmptyCopy({ arrival, home: true });
-  // A phone says it in one quiet line: Receive is on the card just above.
-  if (compact)
+  if (compact && arrival === "settled")
     return (
-      <div className="history-empty-line" data-testid={arrival === "settled" ? "history-empty" : "history-syncing"}>
-        <p>{arrival === "settled" ? tr("home.history.none") : copy.title}</p>
+      <div className="history-empty-line" data-testid="history-empty">
+        <p>{tr("home.history.none")}</p>
         {bip39Hint && <p data-testid="history-empty-bip39">{tr("home.history.bip39Restored")}</p>}
-        {arrival === "unreadable" && copy.action && (
-          <DashButton variant="tintedBlue" size="small" data-testid={copy.action.testId} onClick={recheck}>
-            {copy.action.label}
-          </DashButton>
-        )}
       </div>
     );
   return (
