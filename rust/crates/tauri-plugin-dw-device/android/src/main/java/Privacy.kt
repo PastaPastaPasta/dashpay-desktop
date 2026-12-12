@@ -119,6 +119,7 @@ object Privacy {
       epoch++
       awayChecks = 0
       checks = 0
+      matchTaskColour(host)
       webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
       if (cover != null) return@post
       val view = View(host).apply {
@@ -172,6 +173,19 @@ object Privacy {
     (view.parent as? ViewGroup)?.removeView(view)
     webView?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     Log.i(TAG, "uncovered")
+  }
+
+  /**
+   * Android 13+: the task's colour, which the system draws in place of the app's screenshot as it
+   * comes back, follows the theme now; it was read when the activity started, so a dark mode
+   * turned on since would flash the light one.
+   */
+  private fun matchTaskColour(host: Activity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val colour = (windowBackground(host) as? android.graphics.drawable.ColorDrawable)?.color ?: return
+    runCatching {
+      host.setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(colour or 0xFF000000.toInt()).build())
+    }
   }
 
   private fun windowBackground(context: Context) = TypedValue().let { value ->
