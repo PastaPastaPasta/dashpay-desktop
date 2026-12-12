@@ -15,7 +15,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
-import { TxTitle, txTitle } from "../format/tx";
+import { shownAmount, TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -846,5 +846,13 @@ describe("a scan-rebuilt residual (a move's change, only a time range)", () => {
     expect(sourceRowTitle(shieldedRow(residual))).toBe(SourceRowText.shieldedChange);
     // Dated by this device's clock, it is the same change.
     expect(sourceRowTitle(shieldedRow({ ...residual, createdAt: 1_760_000_000, notBefore: undefined, notAfter: undefined }))).toBe(SourceRowText.shieldedChange);
+  });
+});
+
+describe("Shielded change in a list", () => {
+  it("shows no sign, as the other own moves", () => {
+    const residual = { id: "r2", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;
+    const row = shieldedRow(residual);
+    expect(shownAmount(row.amount, row.txType).signed).toBe(false);
   });
 });
