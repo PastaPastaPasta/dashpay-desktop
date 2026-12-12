@@ -43,6 +43,8 @@ interface Draft {
   fee: FeeMode;
   change: ChangePolicy;
   swapMemo?: string;
+  /** dw-engine `TxDraft::require_instant_send`: a BIP70 payment request's draft. */
+  instantSend?: boolean;
 }
 
 interface Prepared {
@@ -465,7 +467,8 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     if (d.source.kind !== "outpoints" && sum >= (subtract ? pay : pay + feeWith(inputs.length, true))) break;
   }
   // A swap deposit must arrive within the provider's window (dw-engine `resolve`).
-  if (d.swapMemo && inputs.some((u) => isReceivedUnconfirmed(wallet, u))) throw fail("invalid_argument", WAITS_FOR_INCOMING);
+  const waitsForIncoming = inputs.some((u) => isReceivedUnconfirmed(wallet, u));
+  if (waitsForIncoming && (d.swapMemo || d.instantSend)) throw fail("invalid_argument", WAITS_FOR_INCOMING);
   // `base`: the transaction's fee at the rate, which a subtract-fee recipient pays.
   let base = feeWith(inputs.length, true);
   let change: number | null = sum - pay - (subtract ? 0 : base);
@@ -496,7 +499,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const sizeBytes = sizeWith(inputs.length, change !== null);
   // The fee beyond the rate for the size: a dust rest, and a mixed spend's change (dw-engine `Plan::left_over`).
   const leftOver = Math.max(0, fee - feeFor(sizeBytes, rate));
-  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, inputs, amounts };
+  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, waitsForIncoming, inputs, amounts };
 }
 
 function maxSpendable(world: World, wallet: FixtureWallet, source: CoinSource, fee: FeeMode): number {
@@ -872,7 +875,6 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       if (w.summary.watchOnly) throw fail("send.watch_only", "the wallet has no keys");
       if (d.contact) checkContact(world, d.walletId, d.contact, "prepare");
       const built = build(world, w, d);
-      const waitsForIncoming = built.inputs.some((u) => isReceivedUnconfirmed(w, u));
       const h = world.send.handles + 1;
       const recipient = d.recipients[0];
       const changeAddress = d.change.kind === "address" ? d.change.address : receiveAddress(w, 1000 + h, null).address;
@@ -908,7 +910,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         totalSent: built.totalSent,
         totalDebit: debit,
         externalSent,
-        waitsForIncoming,
+        waitsForIncoming: built.waitsForIncoming,
       };
       const paid = { ...recipient, address: outputs[0].address };
       world.send.prepared[h] = { draft, walletId: d.walletId, summary, recipient: paid, contact: d.contact, handedOver: false };

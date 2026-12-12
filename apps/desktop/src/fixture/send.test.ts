@@ -155,15 +155,24 @@ describe("fixture spend of unconfirmed funds (QT-065, owner ruling 2026-12-12)",
     expect(listed).toMatchObject({ receivedUnconfirmed: true, spendable: true });
     const d = await picked(2_000_000, pending.outpoint);
     const est = await cmd.draftEstimate(d);
+    expect(est.waitsForIncoming).toBe(true);
     const grant = await cmd.authorize({ kind: "spend", maxDuffs: est.totalSent + est.fee }, W, PASS);
     expect((await cmd.draftPrepare(d, grant.id)).summary).toMatchObject({ waitsForIncoming: true });
   });
 
-  it("refuses a swap deposit from someone else's unconfirmed payment", async () => {
+  it("refuses a swap deposit or a payment request from someone else's unconfirmed payment", async () => {
     const { pending } = onlyPending(0, false);
     const d = await picked(2_000_000, pending.outpoint);
     fixture.world.send.drafts[d].swapMemo = "=:ETH.ETH:0x0";
     expect(await cmd.draftEstimate(d).catch((e: cmd.AppError) => e)).toMatchObject({ code: "invalid_argument" });
+    const request = await picked(2_000_000, pending.outpoint);
+    fixture.world.send.drafts[request].instantSend = true;
+    expect(await cmd.draftEstimate(request).catch((e: cmd.AppError) => e)).toMatchObject({ code: "invalid_argument" });
+  });
+
+  it("an estimate from the wallet's own coins does not wait", async () => {
+    const { pending } = onlyPending(0, true);
+    expect((await cmd.draftEstimate(await picked(2_000_000, pending.outpoint))).waitsForIncoming).toBe(false);
   });
 
   it("with the setting off spends confirmed coins only and coin control still picks the unconfirmed one", async () => {
@@ -191,7 +200,7 @@ describe("fixture send engine", () => {
   it("estimates with the largest coin first and a 1 000 duffs/kB fee", async () => {
     const est = await cmd.draftEstimate(await draftFor(pay(50_000_000)));
     // One input, the payment and change: 10 + 148 + 2 × 34 = 226 bytes.
-    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0 });
+    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0, waitsForIncoming: false });
     const sub = await cmd.draftEstimate(await draftFor(pay(50_000_000, { subtractFeeFromAmount: true })));
     expect(sub.totalSent).toBe(50_000_000 - 226);
   });
@@ -220,9 +229,9 @@ describe("fixture send engine", () => {
       return cmd.draftEstimate(d).catch((e: cmd.AppError) => e);
     };
     expect(await mixed(pay(10_000_000))).toMatchObject({ code: "send.absurd_fee", data: { kind: "fee", fee: 10_000_200 } });
-    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0 });
+    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0, waitsForIncoming: false });
     // A rest that covers the fee pays it: the payee is charged nothing and no change is priced (#464).
-    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908 });
+    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908, waitsForIncoming: false });
   });
 
   it("names a fully mixed spend's left-over, which its fee already holds (U-06b)", async () => {

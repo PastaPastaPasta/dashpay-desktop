@@ -660,6 +660,12 @@ export function ConfirmSheet({
             {feeWarningText(feeWarn)}
           </p>
         )}
+        {/* Known when the review opens: said before the user authorises it, as the result says after. */}
+        {estimate.waitsForIncoming && (
+          <p className="fee-warning" data-testid="pay-confirm-waits">
+            {t("pay.result.waits")}
+          </p>
+        )}
         {compact && (
           // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
           // coins pay open as their own sheet, Details, moving nothing on the confirm.

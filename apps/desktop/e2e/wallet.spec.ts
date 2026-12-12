@@ -244,6 +244,8 @@ test.describe("Pay", () => {
     await page.getByTestId("coins-done").click();
     await expect(page.getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
     await review(page);
+    // Said before the user authorises it, as the result says after.
+    await expect(page.getByTestId("pay-confirm-waits")).toHaveText("Waits for the incoming payment to confirm.");
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     await expect(page.getByTestId("pay-result-waits")).toHaveText("Waits for the incoming payment to confirm.");
@@ -273,6 +275,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
     expect(await world(page, (w) => Object.keys(w.send.prepared).length)).toBe(0);
 
+    await expect(page.getByTestId("pay-confirm-waits")).toHaveCount(0);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     const txid = await world(page, (w) => w.wallets[0].rows[0].txid);
