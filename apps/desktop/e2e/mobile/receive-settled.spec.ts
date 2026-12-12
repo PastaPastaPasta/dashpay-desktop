@@ -48,3 +48,36 @@ test("away from Receive, the Received toast waits for the lock", async ({ page }
   await page.evaluate((t) => window.__dwFixture!.lockPayment(t), txid);
   await expect(page.locator(".toast")).toContainText("Received 1.50");
 });
+
+test("a lock that comes after the hold: the code and its seen state stay until then; the bell says it is confirming", async ({ page }) => {
+  await openReceive(page);
+  const to = await address(page);
+  await page.evaluate((a) => window.__dwFixture!.receivePayment(150_000_000, undefined, a, "unlocked"), to);
+  const moment = page.getByTestId("receive-moment");
+  await expect(moment).toHaveAttribute("data-state", "seen");
+  // Longer than the 4 s a received payment holds its code: the payment, only seen, keeps it.
+  await page.waitForTimeout(5_000);
+  await expect(moment).toHaveAttribute("data-state", "seen");
+  expect(await address(page)).toBe(to);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.lockPayment(f.world.wallets[0].rows[0].txid);
+  });
+  await expect(moment).toHaveAttribute("data-state", "received");
+  // Then the next address, as for a payment that came locked.
+  await expect(moment).toHaveCount(0, { timeout: 15_000 });
+  expect(await address(page)).not.toBe(to);
+});
+
+test("the bell says an unlocked payment is confirming, then received", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dash-only", "light");
+  await page.evaluate(() => window.__dwFixture!.receivePayment(150_000_000, undefined, undefined, "unlocked"));
+  await page.getByTestId("compact-bell").tap();
+  const row = page.getByTestId("bell-payment").first().locator(".bell-row-title");
+  await expect(row).toHaveText(/^Confirming 1\.50/);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.lockPayment(f.world.wallets[0].rows[0].txid);
+  });
+  await expect(row).toHaveText(/^Received 1\.50/);
+});

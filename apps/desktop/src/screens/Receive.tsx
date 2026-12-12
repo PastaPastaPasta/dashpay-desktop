@@ -25,13 +25,13 @@ import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
-import { useDisplay, type Display } from "../format/display";
+import { useDisplay } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
-import { t, useT } from "../i18n";
+import { useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/received";
-import { receivedText } from "./notifications/Received";
+import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
 import { Page } from "./Routes";
@@ -103,7 +103,11 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const [fresh, setFresh] = useState<AddressInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // A payment to the address on show is said first; the engine's next address follows (DEC-1058 #6).
-  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, useReceived(walletId), useLookupPending(walletId));
+  // Received only once the payment can no longer be taken back (InstantSend-locked or confirmed); before, it is
+  // seen, and its code stays on show until then.
+  const received = useReceived(walletId);
+  const settledTxids = useSettled(walletId, received.map((p) => p.txid));
+  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, received, useLookupPending(walletId), (txid) => settledTxids.has(txid));
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   // The QR carries the wallet's DashPay username as `user=` (DP3-03). The engine reads none
@@ -145,9 +149,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
   const compact = useCompact();
   const paidDuffs = paid.reduce((n, p) => n + p.duffs, 0);
-  // Received only once the payment can no longer be taken back (InstantSend-locked or confirmed); before,
-  // it is seen.
-  const settledTxids = useSettled(walletId, paid.map((p) => p.txid));
   const settled = paid.length > 0 && paid.every((p) => settledTxids.has(p.txid));
   const qrBox = useRef<HTMLDivElement>(null);
   // A phone says the payment on the code itself, so the shell's toast does not say it again.
@@ -157,12 +158,15 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   }, [compact, walletId, shown]);
   // A payment that just came, not one seen before Receive opened again.
   const newest = paid.reduce((at, p) => Math.max(at, p.at), 0);
+  // The success tap comes with the check: at once for a payment that came locked, else when the lock lands.
+  const wasSeen = useRef(false);
   useEffect(() => {
-    if (compact && settled && Date.now() - newest < RECEIVED_HOLD_MS) device.haptic("success");
-  }, [compact, newest, settled]);
+    if (compact && settled && (wasSeen.current || Date.now() - newest < RECEIVED_HOLD_MS)) device.haptic("success");
+    wasSeen.current = paid.length > 0 && !settled;
+  }, [compact, newest, settled, paid.length]);
   // The engine still names the paid address once the payment has been said: a phone asks for the next
   // one, so the code on show is never one already used.
-  const stuck = compact && paid.length > 0 && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
+  const stuck = compact && settled && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
   const rotate = useRef(newAddress);
   rotate.current = newAddress;
   useEffect(() => {
@@ -257,11 +261,6 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       </button>
     ) : null,
   };
-}
-
-/** "Confirming 0.01 DASH": a payment seen, not yet locked or confirmed; discreet mode does not say how much. */
-function seenText(duffs: number, shown: Display, discreet: boolean): string {
-  return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: `${shown.compact(duffs)} ${shown.name}` });
 }
 
 /** A payment to the code on show, said on the code (a phone): the amount, its value, then the next address.

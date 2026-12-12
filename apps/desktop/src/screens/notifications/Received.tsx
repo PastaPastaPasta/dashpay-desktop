@@ -13,7 +13,12 @@ import { detailDate, rowWhen } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
-import { isSettled } from "../../payments/settled";
+import { isSettled, useSettled } from "../../payments/settled";
+
+/** "Confirming 0.01 DASH": a payment seen, not yet locked or confirmed; discreet mode does not say how much. */
+export function seenText(duffs: number, shown: Display, discreet: boolean): string {
+  return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: `${shown.compact(duffs)} ${shown.name}` });
+}
 
 /** "Received 0.01 DASH"; discreet mode does not say how much. */
 export function receivedText(duffs: number, shown: Display, discreet: boolean): string {
@@ -46,10 +51,19 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
     let live = true;
     // Batches not yet locked or confirmed, read again with each history or balance change.
     let waiting: readonly ReceivedPayment[][] = [];
+    const unread = new Map<readonly ReceivedPayment[], number>();
     const check = async () => {
       for (const batch of waiting) {
         const details = await Promise.all(batch.map((p) => b.txDetail(p.walletId, p.txid).catch(() => null)));
-        if (!live || !waiting.includes(batch) || !details.every((d) => d !== null && isSettled(d.status))) continue;
+        if (!live || !waiting.includes(batch)) continue;
+        // A payment that can no longer be read (dropped, conflicted) is given up after a few tries: Activity has it.
+        if (details.some((d) => d === null)) {
+          const tries = (unread.get(batch) ?? 0) + 1;
+          unread.set(batch, tries);
+          if (tries >= 3) waiting = waiting.filter((w) => w !== batch);
+          continue;
+        }
+        if (!details.every((d) => d !== null && isSettled(d.status))) continue;
         waiting = waiting.filter((w) => w !== batch);
         const toast = say.current(batch);
         if (!saidOnScreen(batch)) showToast(toast.text, undefined, toast.discreet);
@@ -62,8 +76,11 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
       // asks for that permission here, at the first payment seen in the app, not at launch.
       void device.notifications(true);
     });
+    // A lock comes as a history change; after dropped events or a new session everything is read again.
     const offEvents = b.onEvent((e) => {
-      if (waiting.length > 0 && (e.kind === "historyChanged" || e.kind === "balances")) void check();
+      if (waiting.length === 0) return;
+      if (e.kind === "eventsOverflowed" || e.kind === "sessionOpened") void check();
+      else if ((e.kind === "historyChanged" || e.kind === "balances") && waiting.some((w) => w[0].walletId === e.walletId)) void check();
     });
     return () => {
       live = false;
@@ -97,6 +114,8 @@ function useExposed(el: HTMLElement | null): boolean {
 export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId: string; network: NetworkInfo; limit?: number; onOpen: (txid: string) => void }) {
   const t = useT();
   const payments = useReceived(walletId);
+  // A payment not yet locked or confirmed is only seen: its row says so, not "Received".
+  const settled = useSettled(walletId, payments.map((p) => p.txid));
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const titleId = useId();
@@ -147,7 +166,7 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
               <button type="button" className="bell-row-open" onClick={() => onOpen(p.txid)}>
                 {fresh && <span className="bell-dot" aria-hidden="true" />}
                 <span className="bell-row-text">
-                  <span className="bell-row-title">{receivedText(p.duffs, shown, discreet)}</span>
+                  <span className="bell-row-title">{settled.has(p.txid) ? receivedText(p.duffs, shown, discreet) : seenText(p.duffs, shown, discreet)}</span>
                   <span className="bell-row-sub" title={detailDate(new Date(p.at), locale)}>{rowWhen(new Date(p.at), now, locale)}</span>
                 </span>
               </button>

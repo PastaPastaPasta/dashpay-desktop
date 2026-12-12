@@ -12,11 +12,12 @@ export const RECEIVED_HOLD_MS = 4000;
 export const ROTATION_GRACE_MS = 1500;
 
 /** How long the address on show stays once `target` is the engine's: not at all for an address the
- * user asked for, `RECEIVED_HOLD_MS` once a payment to the one shown is known, until the answer while a
- * notice lookup is outstanding (`null`), else the grace. */
-export function holdFor(asked: boolean, paid: boolean, lookingUp = false): number | null {
+ * user asked for, until it is locked or confirmed (`null`) while a payment to it is only seen,
+ * `RECEIVED_HOLD_MS` once it is, until the answer while a notice lookup is outstanding (`null`), else the
+ * grace. */
+export function holdFor(asked: boolean, paid: boolean, lookingUp = false, seen = false): number | null {
   if (asked) return 0;
-  if (paid) return RECEIVED_HOLD_MS;
+  if (paid) return seen ? null : RECEIVED_HOLD_MS;
   // A lookup of what the engine just reported is outstanding: the address stays until it answers (or
   // the lookup's own timeout), not for a fixed time that a slow answer outlasts.
   return lookingUp ? null : ROTATION_GRACE_MS;
@@ -31,13 +32,15 @@ export function useHeldAddress(
   asked: AddressInfo | null,
   payments: readonly ReceivedPayment[],
   lookingUp = false,
+  paymentSettled: (txid: string) => boolean = () => true,
 ): { shown: AddressInfo | undefined; paid: ReceivedPayment[] } {
   const keep = asked !== null && !payments.some((p) => p.address === asked.address) ? asked : null;
   const target = keep ?? (settled ? current : undefined);
   const [held, setHeld] = useState<AddressInfo | undefined>(undefined);
   const shown = held ?? target;
   const paid = shown ? payments.filter((p) => p.address === shown.address) : [];
-  const delay = holdFor(keep !== null, paid.length > 0, lookingUp);
+  // A payment only seen keeps its code on show until it is locked or confirmed: the payer can still take it back.
+  const delay = holdFor(keep !== null, paid.length > 0, lookingUp, paid.some((p) => !paymentSettled(p.txid)));
   useEffect(() => {
     // The first address read is the one on show; only later ones are held back.
     if (held === undefined && target) setHeld(target);
