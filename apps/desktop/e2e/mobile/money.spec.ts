@@ -389,8 +389,13 @@ test("Send's review says a payment from a coin someone sent waits for it, before
   await pending.locator("input[type=checkbox]").check();
   await page.getByTestId("coins-done").tap();
   await expect(page.getByTestId("coin-choose")).toContainText(/1 coin · /);
-  await page.goBack();
-  await expect(page.getByTestId("pay-options-fold-sheet")).toHaveCount(0);
+  // Back out of the sheets the choice stacked: Send with, then Options.
+  const options = page.getByTestId("pay-options-fold-sheet");
+  for (let i = 0; i < 3 && (await options.count()) > 0; i++) {
+    await page.goBack();
+    await page.waitForTimeout(300);
+  }
+  await expect(options).toHaveCount(0);
   await page.getByTestId("pay-continue").tap();
   await expect(page.getByTestId("pay-confirm-waits")).toHaveText("Waits for the incoming payment to confirm.");
   await confirmSend(page);

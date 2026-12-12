@@ -499,7 +499,8 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   const sizeBytes = sizeWith(inputs.length, change !== null);
   // The fee beyond the rate for the size: a dust rest, and a mixed spend's change (dw-engine `Plan::left_over`).
   const leftOver = Math.max(0, fee - feeFor(sizeBytes, rate));
-  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, waitsForIncoming, inputs, amounts };
+  const spendsFullyMixed = inputs.some(isFullyMixed);
+  return { fee, sizeBytes, inputCount: inputs.length, change, totalSent, leftOver, waitsForIncoming, spendsFullyMixed, inputs, amounts };
 }
 
 function maxSpendable(world: World, wallet: FixtureWallet, source: CoinSource, fee: FeeMode): number {
@@ -911,6 +912,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         totalDebit: debit,
         externalSent,
         waitsForIncoming: built.waitsForIncoming,
+        spendsFullyMixed: built.spendsFullyMixed,
       };
       const paid = { ...recipient, address: outputs[0].address };
       world.send.prepared[h] = { draft, walletId: d.walletId, summary, recipient: paid, contact: d.contact, handedOver: false };
