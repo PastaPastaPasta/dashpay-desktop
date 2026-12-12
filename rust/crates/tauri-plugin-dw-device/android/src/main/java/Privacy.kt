@@ -28,7 +28,8 @@ import androidx.lifecycle.LifecycleOwner
  *   before leaving never shows again. A live page that has heard the shell's `front`, is not
  *   deciding the return (its root's `data-dw-return`) and still has not said so after
  *   [REVEAL_WAIT_MS] is uncovered with a log line; one that has not heard `front` after
- *   [AWAY_WAIT_MS] too. A page that does not answer, or is still deciding, stays covered.
+ *   [AWAY_WAIT_MS] too. A page that does not answer, or is still deciding, stays covered, but
+ *   never past [STUCK_MS].
  */
 object Privacy {
   private const val TAG = "dw-privacy"
@@ -36,6 +37,9 @@ object Privacy {
 
   /** A page that never hears the shell's `front` is uncovered after this. */
   private const val AWAY_WAIT_MS = 32_000L
+
+  /** The longest a cover outlasts a return, whatever the page says. */
+  private const val STUCK_MS = 64_000L
 
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
@@ -45,8 +49,9 @@ object Privacy {
   /** Bumped by every stop: a frame callback for an earlier return does not uncover a later one. */
   private var epoch = 0L
 
-  /** Checks of a page that has not yet heard the shell's `front` since the cover went up. */
+  /** Checks of a page that has not yet heard the shell's `front` since the cover went up, and of any page. */
   private var awayChecks = 0
+  private var checks = 0
 
   /** A secret screen asked for FLAG_SECURE (the phrase, the keys). */
   @Volatile
@@ -59,6 +64,8 @@ object Privacy {
       view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
         if (cover == null) return@evaluateJavascript
         val waiting = when {
+          // Nothing decides a return for this long: a stuck page or session gives the app back.
+          ++checks * REVEAL_WAIT_MS >= STUCK_MS -> false
           // No answer: the page is not running. Pending: it is deciding the return.
           answer == null || answer == "null" || answer.contains("pending") -> true
           // It has not heard `front` yet: the shell may still be locking.
@@ -111,6 +118,7 @@ object Privacy {
       val host = activity ?: return@post
       epoch++
       awayChecks = 0
+      checks = 0
       webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
       if (cover != null) return@post
       val view = View(host).apply {

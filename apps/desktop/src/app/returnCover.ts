@@ -13,9 +13,11 @@ type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
 /** Where the shell can see a return still being decided: it never uncovers a page that says so. */
 type Mark = (pending: boolean) => void;
 
+// Clearing removes only this page's own mark: the shell's "away" (it covered the app) stays.
 const markRoot: Mark = (pending) => {
-  if (pending) document.documentElement.dataset.dwReturn = "pending";
-  else delete document.documentElement.dataset.dwReturn;
+  const root = document.documentElement.dataset;
+  if (pending) root.dwReturn = "pending";
+  else if (root.dwReturn === "pending") delete root.dwReturn;
 };
 
 /** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show;
@@ -44,9 +46,13 @@ export function watchReturnCover(
   const off = backend.onShellEvent((event) => {
     if (event.kind !== "presence") return;
     const mine = ++generation;
+    const was = waiting;
     waiting = event.state === "front";
     lockFirst = null;
-    if (!waiting) return;
+    if (!waiting) {
+      if (was) mark(false);
+      return;
+    }
     mark(true);
     void backend.lockStatus().then(
       (status) => {

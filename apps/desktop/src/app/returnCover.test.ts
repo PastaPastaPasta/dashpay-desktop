@@ -92,6 +92,20 @@ describe("watchReturnCover", () => {
     expect(t.uncover).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the pending mark when the return is left for a prompt or another app", async () => {
+    let listener: (event: ShellEvent) => void = () => {};
+    const marks: boolean[] = [];
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>(() => {}) },
+      { closed: () => false, subscribe: () => () => {} },
+      vi.fn(),
+      (p) => marks.push(p),
+    );
+    listener(front);
+    listener({ kind: "presence", state: "covered" } as ShellEvent);
+    expect(marks).toEqual([true, false]);
+  });
+
   it("answers only a return: away, covered and other events leave the cover alone", async () => {
     const t = setup("unlocked");
     t.send({ kind: "presence", state: "away" } as ShellEvent);
