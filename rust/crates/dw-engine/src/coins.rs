@@ -202,10 +202,6 @@ pub(crate) struct WalletCoin {
     /// The funding transaction spent none of the wallet's coins (or, when
     /// key-wallet no longer has the record, the coin is not change).
     pub foreign_incoming: bool,
-    /// An output of a transaction of the asset unlock type. A peer can relay
-    /// a forged one: dash-spv checks no quorum signature before the wallet
-    /// sees it. Only [`Self::own_unconfirmed`] says the wallet made it.
-    pub asset_unlock: bool,
     /// Unconfirmed, and the wallet's own by Dash Core's rule
     /// (`CachedTxIsTrusted`): its transaction spends only the wallet's
     /// coins, each from a confirmed or InstantSend-locked transaction or
@@ -923,9 +919,6 @@ fn collect(
                 r.direction == TransactionDirection::Incoming
             }),
             own_unconfirmed: false,
-            asset_unlock: record.is_some_and(|r| {
-                r.transaction.tx_type() == dashcore::blockdata::transaction::special_transaction::TransactionType::AssetUnlock
-            }),
             user_locked: false,
             dust_locked: false,
             reserved: false,
@@ -2442,7 +2435,6 @@ mod tests {
             block_time: None,
             chain_locked: false,
             foreign_incoming: false,
-            asset_unlock: false,
             own_unconfirmed: false,
             user_locked: false,
             dust_locked: false,
@@ -2604,13 +2596,9 @@ mod tests {
                 Origin::TaintedChange => c.is_change = true,
                 Origin::OwnUnlock => {
                     c.foreign_incoming = true;
-                    c.asset_unlock = true;
                     c.own_unconfirmed = true;
                 }
-                Origin::UnknownUnlock => {
-                    c.foreign_incoming = true;
-                    c.asset_unlock = true;
-                }
+                Origin::UnknownUnlock => c.foreign_incoming = true,
                 Origin::Received => c.foreign_incoming = true,
             }
             c
