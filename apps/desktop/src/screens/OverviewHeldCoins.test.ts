@@ -34,6 +34,7 @@ async function home(confirmed: number, mixed: number, spendable: number) {
   const platform = (await backend.platformAddresses(walletId))!;
   const coinjoin = (await backend.coinjoinStatus(walletId))!;
   client.setQueryData(keys.balance(walletId), { ...balances, confirmed, unconfirmed: 0, immature: 0, locked: 0, total: confirmed, coinjoin: mixed, withheld: 0 });
+  client.setQueryData([...keys.balance(walletId), "incoming"], []);
   client.setQueryData(keys.shieldedStatus(walletId), { ...shielded, balance: "0", pending: "0" });
   client.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "0", movableCredits: "0", duffs: 0, addresses: [] });
   client.setQueryData(keys.platformActivity(walletId), []);

@@ -191,7 +191,7 @@ describe("fixture send engine", () => {
   it("estimates with the largest coin first and a 1 000 duffs/kB fee", async () => {
     const est = await cmd.draftEstimate(await draftFor(pay(50_000_000)));
     // One input, the payment and change: 10 + 148 + 2 × 34 = 226 bytes.
-    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0 });
+    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0, spendsFullyMixed: false });
     const sub = await cmd.draftEstimate(await draftFor(pay(50_000_000, { subtractFeeFromAmount: true })));
     expect(sub.totalSent).toBe(50_000_000 - 226);
   });
@@ -220,9 +220,9 @@ describe("fixture send engine", () => {
       return cmd.draftEstimate(d).catch((e: cmd.AppError) => e);
     };
     expect(await mixed(pay(10_000_000))).toMatchObject({ code: "send.absurd_fee", data: { kind: "fee", fee: 10_000_200 } });
-    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0 });
+    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0, spendsFullyMixed: true });
     // A rest that covers the fee pays it: the payee is charged nothing and no change is priced (#464).
-    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908 });
+    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908, spendsFullyMixed: true });
   });
 
   it("names a fully mixed spend's left-over, which its fee already holds (U-06b)", async () => {
