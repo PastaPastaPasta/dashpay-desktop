@@ -446,12 +446,12 @@ test("lock screen: a wait and the count survive a restart, eight failures leave 
     "Too many incorrect attempts. Restore the wallet with your recovery phrase to set a new passphrase.",
   );
   await expect(page.getByTestId("lock-field")).toBeDisabled();
-  await expect(page.getByTestId("lock-forgot")).toBeVisible();
+  await expect(page.getByTestId("lock-forgot")).toBeFocused();
 });
 
 test("the lock screen explains how to unlock in plain words", async ({ page }) => {
   await open(page, "locked");
-  await expect(page.locator(".lock-prompt")).toHaveText("Enter your passphrase to unlock your wallet.");
+  await expect(page.getByTestId("lock-field")).toHaveAccessibleDescription("Enter your passphrase to unlock your wallet.");
 });
 
 test("For mixing only, then the unlock sheet unlocks fully (QT-112, D12)", async ({ page }) => {
