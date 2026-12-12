@@ -13,7 +13,7 @@ export const dashpay = {
     received: "Shielded tips", available: "{amount} available to move", collect: "Move tips", collectTitle: "Move tips to your Shielded balance?",
     move: "Your Shielded balance will receive {amount}. The network fee is {fee}.",
     collected: "Tips sent to your Shielded balance.", pending: "Transfer pending. Wait for confirmation before moving more tips.",
-    collectError: "Could not confirm this transfer. Check Shielded activity before trying again.",
+    collectError: "Could not confirm this transfer. It may still go through. Check Shielded activity before trying again.",
     wait: "Unlock your wallet and finish syncing Shielded to see or move tips.",
     conflict: "Your profile changed. Check the latest addresses and try again.",
     emptyProfile: "Add a name or message to your profile before removing its last address.",

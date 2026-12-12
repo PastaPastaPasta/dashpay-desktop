@@ -1219,6 +1219,29 @@ fn a_profile_platform_would_shape_otherwise_is_not_written() {
 }
 
 #[test]
+fn profile_edits_never_sign_unverified_tip_fields() {
+    let f = fixture();
+    let grant = f.grant(DOCUMENT_10K_CREDITS);
+    f.net.profile_unverified.store(true, Ordering::SeqCst);
+    for name in [
+        "corePaymentAddress",
+        "platformPaymentAddress",
+        "shieldedAddress",
+    ] {
+        f.publish(properties([(name, Value::Bytes(vec![1; 20]))]), 3);
+        assert!(matches!(
+            f.update(edit(Some("Alice"), None), &grant),
+            Err(PlatformError::ProofInvalid)
+        ));
+        assert!(f.unused(&grant));
+        assert_eq!(f.document().unwrap().revision, 3);
+    }
+    f.publish(properties([("displayName", text("Al"))]), 3);
+    f.update(edit(Some("Alice"), None), &grant).unwrap();
+    assert_eq!(f.document().unwrap().revision, 4);
+}
+
+#[test]
 fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
     use super::{TipChange, TipKind};
     let f = fixture();

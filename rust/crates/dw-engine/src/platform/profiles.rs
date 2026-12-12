@@ -342,12 +342,16 @@ pub(super) async fn update(
     })?;
     let (current, scope) = super::trust::scoped(net.profile_document(identity)).await;
     let current = current?;
-    if matches!(edit, Change::Tip(_)) && !scope.verified() {
-        return Err(PlatformError::ProofInvalid);
-    }
     let held = (current.as_ref())
         .map(|d| d.properties.clone())
         .unwrap_or_default();
+    let needs_proof = matches!(edit, Change::Tip(_))
+        || super::tips::PAYMENT_FIELDS
+            .iter()
+            .any(|field| held.contains_key(field.property_name()));
+    if needs_proof && !scope.verified() {
+        return Err(PlatformError::ProofInvalid);
+    }
     let (mut wanted, baseline) = match &edit {
         Change::Profile(edit) => (merged(Some(&held), edit), edit.baseline.as_ref()),
         Change::Tip(change) => (
@@ -427,10 +431,7 @@ pub(super) async fn update(
     tracing::info!(identity = %identity.to_string(Encoding::Base58), "profile write failed: {e}");
     let (read, scope) = super::trust::scoped(net.profile_document(identity)).await;
     match read {
-        Ok(Some(d))
-            if d.properties == wanted
-                && (matches!(edit, Change::Profile(_)) || scope.verified()) =>
-        {
+        Ok(Some(d)) if d.properties == wanted && (!needs_proof || scope.verified()) => {
             remember(wallet, identity, &wanted).await;
             Ok(())
         }

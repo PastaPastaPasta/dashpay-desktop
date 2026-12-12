@@ -168,6 +168,20 @@ for (const theme of THEMES) {
     await shot(page, theme, "unavailable");
   });
 
+  test(`a collection error warns the transfer may still go through · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    await page.getByRole("button", { name: "Move tips" }).click();
+    await page.getByTestId("tip-confirm").click();
+    await page.evaluate(id => {
+      window.__dwFixture!.world.dashpay.tipCredits![id] = "0";
+    }, IDENTITY.alice);
+    await authorize(page);
+    await expect(page.getByTestId("tip-sheet").getByRole("alert")).toContainText("It may still go through");
+    await expect(page.getByTestId("tip-balance").getByRole("button")).toHaveCount(0);
+    await shot(page, theme, "collect-error");
+  });
+
   test(`a pending collection stays visible · ${theme}`, async ({ page }) => {
     await open(page, "profile", theme);
     await page.evaluate(id => { window.__dwFixture!.world.dashpay.pendingTips = [id]; }, IDENTITY.alice);

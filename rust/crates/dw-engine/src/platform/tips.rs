@@ -88,10 +88,12 @@ pub(super) fn addresses(
     }
 }
 
+pub(super) const PAYMENT_FIELDS: [Kind; 3] = [Kind::Core, Kind::Platform, Kind::Shielded];
+
 pub(super) fn supported(schema: Option<&ProfileSchema>) -> Result<(), PlatformError> {
     profiles::check_contract(schema)?;
     if !schema.is_some_and(|s| {
-        [Kind::Core, Kind::Platform, Kind::Shielded]
+        PAYMENT_FIELDS
             .iter()
             .all(|k| s.contains_key(k.property_name()))
     }) {
