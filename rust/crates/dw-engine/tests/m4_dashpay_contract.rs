@@ -115,6 +115,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.profile",
     "DashPay.profile_limits",
     "DashPay.update_profile",
+    "DashPay.tip_addresses",
+    "DashPay.update_tip_address",
+    "DashPay.tip_balance",
+    "DashPay.collect_tips",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -236,6 +240,7 @@ const FACADE: &[&str] = &[
     "registration.rs",
     "shielded.rs",
     "startup.rs",
+    "tips.rs",
     "tokens.rs",
     "unfinished.rs",
 ];
