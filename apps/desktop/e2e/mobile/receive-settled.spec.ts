@@ -100,3 +100,64 @@ test("a seen payment that is double-spent leaves the code, and the bell says it 
   await page.getByTestId("compact-bell").tap();
   await expect(page.getByTestId("bell-payment").first().locator(".bell-row-title")).toHaveText(/^1\.50 tDASH not received$/);
 });
+
+test("a payment seen past the hold taps once when it locks, not before", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vibrated: unknown[] };
+    w.__vibrated = [];
+    Object.defineProperty(navigator, "vibrate", { configurable: true, value: (p: unknown) => (w.__vibrated.push(p), true) });
+  });
+  await openReceive(page);
+  const to = await address(page);
+  await page.evaluate((a) => window.__dwFixture!.receivePayment(150_000_000, undefined, a, "unlocked"), to);
+  const moment = page.getByTestId("receive-moment");
+  await expect(moment).toHaveAttribute("data-state", "seen");
+  await page.waitForTimeout(5_000);
+  // The success pattern; a tap on a button is a single short one.
+  const successes = () => page.evaluate(() => (window as unknown as { __vibrated: unknown[] }).__vibrated.filter((p) => JSON.stringify(p) === "[10,40,10]").length);
+  expect(await successes()).toBe(0);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.lockPayment(f.world.wallets[0].rows[0].txid);
+  });
+  await expect(moment).toHaveAttribute("data-state", "received");
+  await expect.poll(successes).toBe(1);
+});
+
+test("a batch with one payment double-spent: the toast says the other once it locks", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dash-only", "light");
+  const [dead, kept] = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const network = f.world.launch.network.dirName;
+    const walletId = w.summary.walletId;
+    const ids = ["feedbad1", "feedbad2"].map((s) => s.padStart(64, "0"));
+    const row = (txid: string, amount: number) => ({
+      ...w.rows[0],
+      txid,
+      amount,
+      category: "received" as const,
+      txType: "recvWithAddress" as const,
+      fee: null,
+      blockHeight: null,
+      status: { kind: "unconfirmed" as const, confirmations: 0, instantLocked: false, chainLocked: false, maturesIn: null },
+    });
+    w.rows = [row(ids[0], 100_000_000), row(ids[1], 50_000_000), ...w.rows];
+    f.emit({ kind: "historyChanged", network, walletId, txids: ids });
+    f.emit({ kind: "newTransactions", network, walletId, txids: ids, live: [true, true], count: 2, catchUp: false });
+    return ids;
+  });
+  await page.waitForTimeout(800);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.evaluate((txid) => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, status: { ...r.status, kind: "conflicted" } } : r));
+    f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [txid] });
+  }, dead);
+  await page.waitForTimeout(500);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await page.evaluate((txid) => window.__dwFixture!.lockPayment(txid), kept);
+  await expect(page.locator(".toast")).toHaveText(/Received 0\.50/);
+  await expect(page.locator(".toast")).toHaveCount(1);
+});

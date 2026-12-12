@@ -452,12 +452,18 @@ test.describe("Pay", () => {
     const rows = await world(page, (w) => w.wallets[0].rows.length);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed. Review it again.");
+    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
+    await expect(page.getByTestId("pay-result-back")).toHaveCount(0);
     expect(await world(page, (w) => [w.wallets[0].rows.length, Object.keys(w.send.prepared).length, w.wallets[0].coins.some((u) => u.reserved)])).toEqual([
       rows,
       0,
       false,
     ]);
+    // Review again opens the review once the new estimate is in, and that one sends.
+    await page.getByTestId("pay-result-review").click();
+    await expect(page.getByTestId("pay-confirm")).toBeVisible();
+    await sendWithPassphrase(page);
+    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   });
 
   test("a rejected broadcast releases the coins and keeps the form", async ({ page }) => {
