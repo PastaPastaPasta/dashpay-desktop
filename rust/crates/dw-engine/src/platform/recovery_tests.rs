@@ -2527,10 +2527,9 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
             startup: StartupStatus::Starting
         }
     );
-    // Every arm of its loop was pending, the look's too: only masternode
-    // sync starts another look.
-    wait_until("the supervisor idle", || {
-        s.platform.supervisor_idle.load(Ordering::SeqCst) > 0
+    // The look was polled and is waiting for masternode sync.
+    wait_until("the look waiting for sync", || {
+        s.platform.look_awaits_sync.load(Ordering::SeqCst) > 0
     });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),
@@ -2649,7 +2648,7 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
     stop(&engine, &s);
     assert!(s.trust.writes_wait(), "a stopped SPV verifies nothing");
     engine.block_on(s.reset_chain_data()).unwrap();
-    let idle = s.platform.supervisor_idle.load(Ordering::SeqCst);
+    let awaited = s.platform.look_awaits_sync.load(Ordering::SeqCst);
     start(&engine, &s);
     wait_until("the second run's bring-up", || {
         platform.bring_ups.load(Ordering::SeqCst) == 3
@@ -2657,8 +2656,8 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
                 == Some(StartupStatus::PartialNoIdentity)
     });
     assert_eq!(startup(&s, id), StartupStatus::Starting);
-    wait_until("the second supervisor idle", || {
-        s.platform.supervisor_idle.load(Ordering::SeqCst) > idle
+    wait_until("the second run's look waiting for sync", || {
+        s.platform.look_awaits_sync.load(Ordering::SeqCst) > awaited
     });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),

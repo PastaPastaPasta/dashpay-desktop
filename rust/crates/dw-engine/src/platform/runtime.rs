@@ -374,10 +374,10 @@ pub(crate) struct PlatformRuntime {
     /// running (`runtime_tests.rs`).
     #[cfg(test)]
     pub(super) pause_before_running: Mutex<Option<Arc<TestPause>>>,
-    /// Tests: times the supervisor found every arm of its loop pending, and
-    /// post-sync looks it has ended (`supervise`).
+    /// Tests: polls at which the supervisor's post-sync look still waited
+    /// for masternode sync, and post-sync looks it has ended (`supervise`).
     #[cfg(test)]
-    pub(super) supervisor_idle: Arc<std::sync::atomic::AtomicU64>,
+    pub(super) look_awaits_sync: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(test)]
     pub(super) looks_ended: Arc<std::sync::atomic::AtomicU64>,
     /// Tests: [`Self::await_bring_up`]'s queued and running waits in place
@@ -730,7 +730,7 @@ impl PlatformRuntime {
             #[cfg(test)]
             pause_before_running: Mutex::new(None),
             #[cfg(test)]
-            supervisor_idle: Arc::default(),
+            look_awaits_sync: Arc::default(),
             #[cfg(test)]
             looks_ended: Arc::default(),
             #[cfg(test)]

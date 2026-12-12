@@ -45,21 +45,30 @@ use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 
-/// Tests: never ready; counts each poll, which the supervisor's biased
-/// `select!` reaches only when every arm before it is pending.
+/// Tests: `fut`, counting each poll at which it is still pending.
 #[cfg(test)]
-fn idle_probe(
-    polls: &Arc<std::sync::atomic::AtomicU64>,
-) -> impl std::future::Future<Output = ()> + '_ {
-    std::future::poll_fn(move |_| {
-        polls.fetch_add(1, Ordering::SeqCst);
-        std::task::Poll::Pending
+async fn counting_pending<F: std::future::Future>(
+    fut: F,
+    pending: &std::sync::atomic::AtomicU64,
+) -> F::Output {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(|cx| {
+        let polled = std::future::Future::poll(fut.as_mut(), cx);
+        if polled.is_pending() {
+            pending.fetch_add(1, Ordering::SeqCst);
+        }
+        polled
     })
+    .await
 }
 
+/// Outside tests nothing is counted.
 #[cfg(not(test))]
-fn idle_probe(_: &()) -> std::future::Pending<()> {
-    std::future::pending()
+struct Uncounted;
+
+#[cfg(not(test))]
+async fn counting_pending<F: std::future::Future>(fut: F, _: &Uncounted) -> F::Output {
+    fut.await
 }
 
 /// Our budget for a wallet created here and never restored (DASHPAY §3.2):
@@ -351,12 +360,12 @@ impl NetworkSession {
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         #[cfg(test)]
-        let (idle, looks_ended) = (
-            Arc::clone(&self.platform.supervisor_idle),
+        let (awaits_sync, looks_ended) = (
+            Arc::clone(&self.platform.look_awaits_sync),
             Arc::clone(&self.platform.looks_ended),
         );
         #[cfg(not(test))]
-        let idle = ();
+        let awaits_sync = Uncounted;
         drop(self);
         let mut balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
         loop {
@@ -396,7 +405,7 @@ impl NetworkSession {
                     continue;
                 }
                 () = async {
-                    until(&mut synced, |s| *s).await;
+                    counting_pending(until(&mut synced, |s| *s), &awaits_sync).await;
                     tokio::time::sleep_until(look_at).await;
                 }, if look_again => {
                     let Some(this) = session.upgrade() else { return };
@@ -480,7 +489,6 @@ impl NetworkSession {
                     contests_at = next.map(|at| at.max(contests_floor));
                     continue;
                 }
-                () = idle_probe(&idle), if cfg!(test) => continue,
             };
             let (at, signal) = signal;
             let Some(this) = session.upgrade() else {

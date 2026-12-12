@@ -580,8 +580,9 @@ impl TrustProvider {
     /// back. While SPV runs, waits for SPV to verify it, then fails closed.
     /// With SPV not running (the bring-up runs before SPV starts) it fails at
     /// once: nothing would verify it meanwhile. Each refusal is
-    /// `QuorumSourceUnavailable`: our side has no answer, so the SDK neither
-    /// retries nor bans the node, and the read is `context_unavailable`.
+    /// `QuorumSourceUnavailable`: our side has no answer, so the SDK bans no
+    /// node for it and only steps over the one that answered (2 s) to ask
+    /// another, and the read is `context_unavailable`.
     fn wait_for_verified(
         &self,
         attached: &Attached,
