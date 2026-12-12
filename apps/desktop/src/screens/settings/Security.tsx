@@ -14,7 +14,7 @@ import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
-import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -116,24 +116,22 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   if (!available || !encrypted) return null;
   return (
     <>
-      <label className="checkbox-row" data-testid="settings-biometric-row">
-        <input
-          type="checkbox"
-          role="switch"
-          data-testid="settings-biometric-unlock"
-          checked={on === true}
-          disabled={busy || on === null}
-          onChange={(e) => {
-            if (!e.target.checked && !pin) return void turnOff();
-            setProblem(null);
-            setTarget(e.target.checked);
-            setAsking(true);
-            void lock.load();
-          }}
-        />
-        <PhoneRowIcon name={device.info.os === "android" || device.info.biometricKind === "fingerprint" ? "fingerprint" : "faceId"} />
+      <SwitchRow
+        icon={device.info.os === "android" || device.info.biometricKind === "fingerprint" ? "fingerprint" : "faceId"}
+        rowTestId="settings-biometric-row"
+        data-testid="settings-biometric-unlock"
+        checked={on === true}
+        disabled={busy || on === null}
+        onChange={(e) => {
+          if (!e.target.checked && !pin) return void turnOff();
+          setProblem(null);
+          setTarget(e.target.checked);
+          setAsking(true);
+          void lock.load();
+        }}
+      >
         {title}
-      </label>
+      </SwitchRow>
       <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
       {asking && (
         <Sheet title={title} width="small" testId="settings-biometric-sheet" closable={!busy && !lock.working} onClose={() => setAsking(false)}>
@@ -317,16 +315,15 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
       </SettingsCard>
       <PaymentAuthCard encrypted={encrypted} known={!!status} deviceLock={deviceLock} pinWallet={pinWallet} />
       <SettingsCard title={t("settings.security.privacy")} testId="settings-privacy">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-autohide"
-            checked={prefs.autohideBalance}
-            onChange={(e) => void save({ autohideBalance: e.target.checked })}
-          />
-          <PhoneRowIcon name="eyeOff" tone="gray" />
+        <SwitchRow
+          icon="eyeOff"
+          tone="gray"
+          data-testid="settings-autohide"
+          checked={prefs.autohideBalance}
+          onChange={(e) => void save({ autohideBalance: e.target.checked })}
+        >
           {SecurityText.autohideBalance}
-        </label>
+        </SwitchRow>
       </SettingsCard>
       <SettingsCard title={t("settings.security.wipeCard")} testId="settings-wipe-card">
         <ActionOnPhone variant="plainRed" data-testid="settings-wipe" onClick={() => setSheet("wipe")}>
@@ -422,17 +419,19 @@ function DeviceUnlock({ status }: { status?: LockStatus }) {
   return (
     <div data-testid="settings-quick-unlock">
       {name || enrolled ? (
-        <label className="checkbox-row">
-          <input type="checkbox" data-testid="settings-device-toggle" checked={enrolled}
-            disabled={busy || (!enrolled && (!status?.encrypted || status.state !== "unlocked"))}
-            onChange={() => {
-              if (enrolled) return void change();
-              setError(null);
-              setOpen(true);
-              void lock.load();
-            }} />
+        <SwitchRow
+          data-testid="settings-device-toggle"
+          checked={enrolled}
+          disabled={busy || (!enrolled && (!status?.encrypted || status.state !== "unlocked"))}
+          onChange={() => {
+            if (enrolled) return void change();
+            setError(null);
+            setOpen(true);
+            void lock.load();
+          }}
+        >
           {name ? t("settings.security.deviceUse", { provider: name }) : t("settings.security.quickUnlock")}
-        </label>
+        </SwitchRow>
       ) : <span className="settings-row-title">{t("settings.security.quickUnlock")}</span>}
       <Hint>{status?.legacyQuickUnlock ? t("settings.security.legacyDevice") : provider.isPending ? "…" : !name ? SecurityText.quickUnlockUnavailable : !status?.encrypted ? SecurityText.encryptFirst : t("settings.security.deviceHint")}</Hint>
       {!open && <Problem text={error} testId="settings-device-error" />}
@@ -474,17 +473,15 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
   const askEveryTime = encrypted && model.on === true;
   return (
     <SettingsCard title={t("settings.security.payments")} testId="settings-payments">
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-payment-auth"
-          checked={askEveryTime}
-          disabled={!known || !encrypted || model.on === null}
-          onChange={(e) => model.ask(e.target.checked)}
-        />
-        <PhoneRowIcon name="send" />
+      <SwitchRow
+        icon="send"
+        data-testid="settings-payment-auth"
+        checked={askEveryTime}
+        disabled={!known || !encrypted || model.on === null}
+        onChange={(e) => model.ask(e.target.checked)}
+      >
         {requireLabel}
-      </label>
+      </SwitchRow>
       {!encrypted && <Hint>{SecurityText.encryptFirst}</Hint>}
       {/* The limit applies only while payments do not all ask: a phone shows it only then (screen-level phone branch). */}
       {!(device.info.mobile && askEveryTime) && (

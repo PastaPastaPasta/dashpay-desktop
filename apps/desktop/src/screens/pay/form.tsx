@@ -14,6 +14,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { AmountText, DashButton, Glyph } from "../../components/basics";
 import { InfoTip } from "../../components/InfoTip";
+import { SwitchInput } from "../../components/adaptive";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
 import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
@@ -555,7 +556,7 @@ export function AmountFields({
       }
       aside={
         <label className="checkbox-row pay-subtract-fee">
-          <input type="checkbox" data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
+          <SwitchInput data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
           {t("pay.form.subtractFee")}
         </label>
       }

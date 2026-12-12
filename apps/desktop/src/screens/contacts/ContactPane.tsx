@@ -10,7 +10,7 @@ import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext, type RowContext } from "../../components/history";
-import { CompactOnly, FoldOnPhone } from "../../components/adaptive";
+import { CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
@@ -291,8 +291,7 @@ function PrivateDetails({ walletId, contact: c, detail, actions }: { walletId: s
           <textarea className="contact-note" data-testid="contact-note" rows={3} value={form.note} disabled={busy} onChange={(e) => setText({ ...text, note: e.target.value })} />
         </label>
         <label className="check-row contact-hide">
-          <input
-            type="checkbox"
+          <SwitchInput
             data-testid="contact-hide"
             checked={form.hidden}
             disabled={busy}

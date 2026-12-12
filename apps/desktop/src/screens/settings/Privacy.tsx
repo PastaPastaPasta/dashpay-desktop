@@ -9,7 +9,7 @@ import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/q
 import { changingUsernameInRequests } from "../../api/username";
 import { useUi } from "../../app/ui";
 import { useContactPictures, useSetContactPictures } from "../../dashpay/profileQueries";
-import { PhoneRowIcon } from "../../components/adaptive";
+import { SwitchRow } from "../../components/adaptive";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Problem, SettingsCard } from "./parts";
@@ -50,17 +50,16 @@ function ContactPictures() {
   return (
     <>
       {setting.isError && <Problem text={failureText(setting.error)} testId="settings-pictures-error" />}
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-contact-pictures"
-          checked={turning ?? setting.data === true}
-          disabled={turning !== null}
-          onChange={(e) => void turn(e.target.checked)}
-        />
-        <PhoneRowIcon name="person" tone="blue" />
+      <SwitchRow
+        icon="person"
+        tone="blue"
+        data-testid="settings-contact-pictures"
+        checked={turning ?? setting.data === true}
+        disabled={turning !== null}
+        onChange={(e) => void turn(e.target.checked)}
+      >
         {t("settings.privacy.contactPictures")}
-      </label>
+      </SwitchRow>
       <Problem text={problem} testId="settings-pictures-problem" />
     </>
   );
@@ -103,18 +102,17 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
       {/* Unreadable, the requests carry no name (D6), so the box shows off; a click writes a
           value the engine reads again. */}
       {setting.isError && <Problem text={failureText(setting.error)} testId="settings-username-error" />}
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-username-in-requests"
-          checked={turning ?? (!setting.isError && setting.data === true)}
-          // One save at a time: a second click's answer could arrive first (U-04 D36).
-          disabled={turning !== null}
-          onChange={(e) => void turn(e.target.checked)}
-        />
-        <PhoneRowIcon name="receive" tone="green" />
+      <SwitchRow
+        icon="receive"
+        tone="green"
+        data-testid="settings-username-in-requests"
+        checked={turning ?? (!setting.isError && setting.data === true)}
+        // One save at a time: a second click's answer could arrive first (U-04 D36).
+        disabled={turning !== null}
+        onChange={(e) => void turn(e.target.checked)}
+      >
         {t("settings.privacy.usernameInRequests")}
-      </label>
+      </SwitchRow>
       <Problem text={problem} testId="settings-username-problem" />
     </>
   );

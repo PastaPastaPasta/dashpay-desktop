@@ -34,6 +34,7 @@ import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
+import { SwitchInput } from "../components/adaptive";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "hardware",
@@ -473,8 +474,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         <AdvancedDisclosure testId="onboarding-advanced" summary={t("onboarding.advanced")}>
           {compact && picked}
           <label className="check-row">
-            <input
-              type="checkbox"
+            <SwitchInput
               data-testid="onboarding-24-words"
               checked={model.wordCount === 24}
               onChange={(e) => model.setWordCount(e.target.checked ? 24 : 12)}
@@ -1063,8 +1063,7 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
         onChange={(text) => model.setBip39Passphrase(text)}
       />
       <label className="check-row">
-        <input
-          type="checkbox"
+        <SwitchInput
           data-testid="restore-core-compat"
           checked={coreCompat}
           disabled={model.entry.coreOnly}
