@@ -130,7 +130,7 @@ export interface DeviceBridge {
    * command (spec: SPEND, fix wave 1); the native lane wires it in `nativeBridge`. */
   screenBright?(on: boolean): Promise<void>;
   /** The renderer drew the app's return: the shell takes away the cover it laid over the app as
-   * it stopped (Android, app/returnCover.ts). */
+   * it stopped (a phone, app/returnCover.ts). */
   uncover?(): Promise<void>;
 }
 
@@ -229,7 +229,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
           pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
         }
       : {}),
-    ...(info.os === "android" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
+    ...(info.os === "android" || info.os === "ios" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
   };
 }
 
