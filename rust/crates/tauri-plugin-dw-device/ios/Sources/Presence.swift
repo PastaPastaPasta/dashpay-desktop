@@ -37,6 +37,8 @@ struct PasteButtonArgs: Decodable {
   var mode: String?
   /// Clear the pasteboard after a paste, unless something else was copied since (a recovery phrase).
   var clear: Bool?
+  /// The renderer button's corner radius in points; a capsule from half the height.
+  var radius: Double?
 }
 
 extension DevicePlugin {
@@ -212,18 +214,32 @@ extension DevicePlugin {
       self.pasteTarget = target
       // One control, moved as the renderer's button moves: the system draws a new control a frame
       // or more after it appears, and one replaced before that is never drawn and never pastes.
+      var mode = args.mode
+      #if DEBUG
+        // Experiment switch: the same place in another display mode.
+        if let forced = ProcessInfo.processInfo.environment["DW_DEBUG_PASTE_MODE"] { mode = forced }
+      #endif
       let look = [
-        args.mode ?? "", args.background ?? "", args.foreground ?? "",
+        mode ?? "", args.background ?? "", args.foreground ?? "", String(args.radius ?? -1),
         String(host.traitCollection.userInterfaceStyle.rawValue),
       ].joined(separator: "|")
+      #if DEBUG
+        NSLog("dw-device: paste look %@", look)
+      #endif
       let control: UIView
       if let kept = self.pasteControl, kept.superview === host, self.pasteLook == look {
         control = kept
       } else {
         self.pasteControl?.removeFromSuperview()
         var conf = UIPasteControl.Configuration()
-        conf.cornerStyle = .capsule
-        switch args.mode {
+        // The renderer button's shape: its radius, or a capsule from half the height.
+        if let radius = args.radius, radius < height / 2 {
+          conf.cornerStyle = .fixed
+          conf.cornerRadius = radius
+        } else {
+          conf.cornerStyle = .capsule
+        }
+        switch mode {
         case "label": conf.displayMode = .labelOnly
         case "icon": conf.displayMode = .iconOnly
         default: conf.displayMode = .iconAndLabel

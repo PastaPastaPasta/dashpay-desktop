@@ -19,14 +19,51 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste"
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
 let owner: symbol | null = null;
 
+type Rgba = [r: number, g: number, b: number, a: number];
+
+const alphaOf = (part: string | undefined) => (part === undefined ? 1 : part.endsWith("%") ? Number(part.slice(0, -1)) / 100 : Number(part));
+
+/** A computed CSS colour as 0–255 channels and an alpha: `rgb()`/`rgba()`, and WebKit's `color(srgb …)` for a
+ * `color-mix()`; `null` for anything else. */
+function rgba(color: string): Rgba | null {
+  const c = color.trim();
+  const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(c);
+  if (rgb) return [+rgb[1], +rgb[2], +rgb[3], alphaOf(rgb[4])];
+  const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/.exec(c);
+  if (srgb) return [+srgb[1] * 255, +srgb[2] * 255, +srgb[3] * 255, alphaOf(srgb[4])];
+  return null;
+}
+
+const hex = ([r, g, b, a]: Rgba) => {
+  const byte = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+  return `#${byte(r)}${byte(g)}${byte(b)}${a < 1 ? byte(a * 255) : ""}`;
+};
+
 /** A computed CSS colour as eight hex digits with alpha (six when opaque); `undefined` for a transparent one (the system's own then). */
 export function cssHex(color: string): string | undefined {
-  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(color.trim());
-  if (!m) return undefined;
-  const alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-  if (alpha === 0) return undefined;
-  const byte = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
-  return `#${byte(+m[1])}${byte(+m[2])}${byte(+m[3])}${alpha < 1 ? byte(alpha * 255) : ""}`;
+  const c = rgba(color);
+  return c && c[3] > 0 ? hex(c) : undefined;
+}
+
+type Painted = { parentElement: Painted | null };
+
+/** What is painted where a button stands: its own fill laid over each ancestor's down to the first opaque one,
+ * as one opaque colour. The system Paste button has no "see-through": left without a colour it fills itself
+ * with the system's blue. `undefined` when nothing on the way paints. */
+export function paintedUnder<E extends Painted>(el: E | null, read: (el: E) => string): string | undefined {
+  const layers: Rgba[] = [];
+  for (let at: E | null = el; at; at = at.parentElement as E | null) {
+    const c = rgba(read(at));
+    if (!c || c[3] === 0) continue;
+    layers.push(c);
+    if (c[3] >= 1) break;
+  }
+  if (layers.length === 0 || layers[layers.length - 1][3] < 1) return layers.length ? hex(layers[0]) : undefined;
+  const [r, g, b] = layers.reduceRight<[number, number, number]>(
+    (under, [lr, lg, lb, la]) => [lr * la + under[0] * (1 - la), lg * la + under[1] * (1 - la), lb * la + under[2] * (1 - la)],
+    [0, 0, 0],
+  );
+  return hex([r, g, b, 1]);
 }
 
 /** The button's box in the web view's own coordinates (the visual viewport's: the page scrolled for the
@@ -115,7 +152,7 @@ export function PasteButton({ onText, mode = "label", clearAfter, disabled, chil
         return;
       }
       const style = getComputedStyle(el!);
-      const at: PastePlace = { ...box, background: cssHex(style.backgroundColor), foreground: cssHex(style.color), mode, ...(clearAfter ? { clear: true } : {}) };
+      const at: PastePlace = { ...box, background: paintedUnder<Element>(el, (e) => getComputedStyle(e).backgroundColor), foreground: cssHex(style.color), radius: parseFloat(style.borderTopLeftRadius) || 0, mode, ...(clearAfter ? { clear: true } : {}) };
       const key = JSON.stringify(at);
       if (owner === me && key === placed) return;
       owner = me;
