@@ -214,7 +214,8 @@ const BASE58_RE = new RegExp(`^[${BASE58}]+$`);
  * `k` and a P2SH's 0x80 `s`. Another network's HRP is not an address here. */
 export function classifyAddress(network: string, text: string): AddressClass {
   const t = text.trim();
-  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t);
+  // bech32m is all lower or all upper case (BIP-173), never mixed.
+  const bech = /^(t?dash)1([02-9ac-hj-np-z]+)$/.exec(t === t.toUpperCase() ? t.toLowerCase() : t);
   if (bech) {
     if (bech[1] !== (network === "mainnet" ? "dash" : "tdash")) return { kind: "invalid", problem: { kind: "notBech32mOrBase58" } };
     return bech[2].startsWith("z") ? { kind: "shielded" } : { kind: "platform" };
@@ -362,9 +363,9 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
   const reach = (u: Utxo) =>
     isFreeUnconfirmed(u) && (source.kind === "outpoints" || (source.kind === "any" && world.settings.spendUnconfirmedChange && isOwnUnconfirmed(wallet, u)));
   const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || reach(u));
-  const picked = pickCoins(world, coins, source);
+  const picked = pickCoins(world, wallet, coins, source);
   return source.kind === "any"
-    ? picked.toSorted((a, b) => Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
+    ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
     : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
@@ -375,17 +376,29 @@ export function isAssetLockSpendable(coin: Utxo): boolean {
   return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
 }
 
+/** The engine's `mixing_idle`: no session mixing, and none still winding down. */
+const mixerIdle = (world: World, wallet: FixtureWallet) => {
+  const m = world.coinjoin.mixers[wallet.summary.walletId];
+  return !m || (m.state === "idle" && m.sessions.length === 0);
+};
+
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
 
-function pickCoins(world: World, coins: Utxo[], source: CoinSource): Utxo[] {
+/** A normal payment's rounds: the ordinary coins, then (no mixing session running) the CoinJoin
+ * denominations not fully mixed, then the fully mixed (dw-engine send/mod.rs, coins.rs). */
+const denomRound = (u: Utxo) => (isSendAccount(u) ? 0 : isFullyMixed(u) ? 2 : 1);
+
+function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: CoinSource): Utxo[] {
   switch (source.kind) {
-    // A normal payment leaves the CoinJoin account's coins, mixed or still mixing, alone.
+    // A normal payment leaves the CoinJoin account's coins alone while a session mixes them; idle, it may
+    // spend them after the ordinary coins.
     case "any":
-      return coins.filter(isSendAccount);
+      // A restored BIP44 denomination is the send account's own coin (coins.rs `denomination_round`).
+      return mixerIdle(world, wallet) ? coins : coins.filter((u) => isSendAccount(u) || isRestoredDenom(world, u));
     case "fullyMixedOnly":
       return coins.filter(isFullyMixed);
     case "outpoints":
@@ -633,6 +646,15 @@ function changed({ world, emit }: Ctx, wallet: FixtureWallet, txids: string[]) {
   const network = world.launch.network.dirName;
   emit({ kind: "balances", network, walletId: wallet.summary.walletId, balances: wallet.summary.balances });
   emit({ kind: "historyChanged", network, walletId: wallet.summary.walletId, txids });
+}
+
+/** Moves the Dash wallet's balance by `delta` duffs, as a lock's coins leave it or a move back to it
+ * arrives, and says so as the engine's balances event does. */
+export function moveCoreBalance(ctx: Ctx, walletId: string, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId);
+  if (!w) return;
+  moveBalance(w, delta, bucket);
+  ctx.emit({ kind: "balances", network: ctx.world.launch.network.dirName, walletId, balances: w.summary.balances });
 }
 
 function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" | "unconfirmed" = "confirmed") {
@@ -1064,11 +1086,18 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return receiveAddress(w, w.receive.firstUnused, null);
     },
     next_receive_address: ({ walletId, label }, { world }) => issueAddress(wallet(world, walletId), label),
-    create_receive_request: ({ walletId, amount, label, message, includeUsername }, { world }) => {
+    create_receive_request: ({ walletId, amount, label, message, includeUsername, pool }, { world }) => {
       const w = wallet(world, walletId);
-      const { address } = issueAddress(w, label);
+      const { platform, shielded } = world.pending;
+      const available = {
+        platform: !(world.launch.network.kind === "mainnet" && world.addressSendsOff) && platform?.receive.address,
+        shielded: shielded?.active && shielded.spendsAvailable !== false && (shielded.account ?? "bound") === "bound" && shielded.address,
+      };
+      const address = pool === "dash" ? issueAddress(w, label).address : available[pool];
+      if (!address) throw fail("platform.unavailable", "Receive address unavailable");
       const request: ReceiveRequest = {
-        includeUsername: includeUsername ?? null,
+        pool,
+        includeUsername: pool === "shielded" ? false : includeUsername,
         id: w.receive.nextRequest++,
         createdAt: secs(FIXTURE_NOW),
         address,
@@ -1079,7 +1108,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         uri: "",
       };
       // Before it is stored: an amount out of range stores nothing, as the engine.
-      const shown = withUsername(request, requestUsername(world, w, includeUsername));
+      const shown = withUsername(request, requestUsername(world, w, request.includeUsername));
       w.receive.requests = [request, ...w.receive.requests];
       return shown;
     },

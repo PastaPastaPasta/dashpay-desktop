@@ -32,7 +32,6 @@ export const receive = {
   },
   platform: {
     title: "Your Platform address",
-    about: "Anyone with a Platform address can pay this one.",
     warning: "Most Dash wallets and exchanges cannot pay this address.",
     loading: "Loading Platform address",
     loadFailed: "Could not load the Platform address: {error}",
@@ -46,13 +45,11 @@ export const receive = {
   moment: {
     title: "Payment received",
   },
-  about: {
-    title: "About this address",
-    dashOnly: "Payment requests are for Dash addresses only.",
-  },
   request: {
     title: "Request payment",
     intro: "All fields are optional.",
+    private: "Shielded requests omit your username.",
+    unavailable: "A receiving address is not available yet.",
     label: "Label",
     amount: "Amount ({unit})",
     amountPlaceholder: "Any amount",
@@ -62,7 +59,11 @@ export const receive = {
     clear: "Clear",
     loadingUsername: "Loading…",
     enterAmount: "Enter an amount first.",
-    create: "Create request",
+    create: "Create",
+    /** A phone's one optional row for what the request is for (its message), and its sheet. */
+    note: "Note",
+    /** Under the phone's Note: the note travels in the request's link and code. */
+    noteHint: "The payer sees this.",
     /** The phone's row that opens this form in a sheet. */
     phoneTitle: "Request an amount",
   },
@@ -76,7 +77,11 @@ export const receive = {
     qrLabel: "QR code of the payment request to {address}",
     link: "Link",
     copyLink: "Copy payment link",
-    address: "Address",
+    address: {
+      dash: "Dash address",
+      platform: "Platform address",
+      shielded: "Shielded address",
+    },
     amount: "Amount",
     label: "Label",
     message: "Message",

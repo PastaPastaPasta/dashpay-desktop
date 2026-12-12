@@ -8,17 +8,18 @@ import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
-import { classifyAddress, isAssetLockSpendable } from "./send";
+import { classifyAddress, isAssetLockSpendable, moveCoreBalance } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
-import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, type ShieldedWorld } from "./shielded";
+import { coreMaxPlan, lockInputs, newShieldedWorld, SHIELDED_HANDLERS, shieldedPayout, shieldedPayoutQuote, type ShieldedWorld } from "./shielded";
 import { SEND_ROUTE_HANDLERS } from "./sendRoute";
 import { restarted } from "./registration";
 import { buildWorld, startOverInNewFolder, type World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 import { restoreFailure, STORE_SCREENS, storeRefusedError, storeRestoreError } from "./errors";
 import { FIXTURE_DATA_DIR } from "./settings";
+import { arriveLater, incomingOf } from "./incoming";
 
 /** What a move costs the fixture's wallet, in credits. */
 const MOVE_FEE_CREDITS = 2_000_000n;
@@ -525,7 +526,7 @@ function platformShield(ctx: Ctx, walletId: string, amount: WithdrawAmount, gran
     // Each input gives its claim: its share, and on input 0 the fee Platform meters (here the pool fee).
     const shares = new Map(q.inputs.map((x) => [x.address, BigInt(x.credits)]));
     p.addresses = p.addresses.map((a) => (shares.has(a.address) ? { ...a, credits: String(BigInt(a.credits) - shares.get(a.address)!) } : a)).filter((a) => BigInt(a.credits) > 0n);
-    if (s) s.balance = String(BigInt(s.balance) + credits);
+    if (s && !arriveLater(world, walletId, id, "platform", "shielded", credits)) s.balance = String(BigInt(s.balance) + credits);
   }
   p.activity = [
     { id, kind: "toShielded", state, credits: String(state === "done" ? credits + fee : credits), address: null, to: s?.address ?? null, expectedDuffs: null, feeCredits: state === "done" ? String(fee) : null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
@@ -558,7 +559,9 @@ function cancelQuote(ctx: Ctx, walletId: string, of: string): PlatformCancelQuot
  * the wallet's own. */
 function recipient(world: Ctx["world"], p: PlatformWorld, to: string): string {
   const network = world.launch.network.dirName;
-  const t = to.trim();
+  const typed = to.trim();
+  // As the engine: a bech32m address is held and answered in its canonical lower case.
+  const t = /^t?dash1/i.test(typed) ? typed.toLowerCase() : typed;
   const refuse = (reason: string) => fail("credits.recipient_invalid", `recipient invalid: ${reason}`, { kind: "reason", reason });
   const c = classifyAddress(network, t);
   if (c.kind === "core" || c.kind === "shielded") throw refuse(c.kind);
@@ -722,9 +725,10 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
   return { duffs: plan.duffs, feeDuffs: plan.feeDuffs, totalDuffs: plan.totalDuffs, feeCredits: String(FUND_FEE_CREDITS), credits: String(fundCredits(plan.duffs)), to: p.receive.address, grant: { maxDuffs: plan.totalDuffs, maxCredits: "0" }, max: plan.max };
 }
 
-/** As the engine's `refuse_on_mainnet`: a payment from a balance is off on mainnet, before anything else. */
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source === "platform" && world.launch.network.kind === "mainnet") throw fail("platform.feature_off", "platform_contact_payment", { kind: "feature", feature: "platform_contact_payment" });
+  if (source !== "platform" || world.launch.network.kind !== "mainnet") return;
+  const feature = "platform_contact_payment";
+  throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 
 export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
@@ -833,11 +837,11 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     return openedNetwork(world, restoredNetwork(world));
   },
   // DashPay::contact_pay_quote and contact_pay (C-funding D-C5): the payee as a draft checks it,
-  // then the source: Shielded is off until its slice; Platform pays one address withdrawal.
-  contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], { world }: Ctx) => {
-    refusePayoutOnMainnet(world, source);
-    payeeOfPayout(world, walletId, { identity, contact }, credits, source, "draft");
-    return contactPayoutQuote(world, walletId, credits);
+  // then the source: Shielded pays one unshield, Platform one address withdrawal.
+  contact_pay_quote: ({ walletId, identity, contact, credits, source }: CommandArgs["contact_pay_quote"], ctx: Ctx) => {
+    refusePayoutOnMainnet(ctx.world, source);
+    payeeOfPayout(ctx.world, walletId, { identity, contact }, credits, source, "draft");
+    return source === "shielded" ? shieldedPayoutQuote(ctx, walletId, credits) : contactPayoutQuote(ctx.world, walletId, credits);
   },
   contact_pay: ({ walletId, identity, contact, payment, grant }: CommandArgs["contact_pay"], ctx: Ctx) => {
     const pair = { identity, contact };
@@ -845,8 +849,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (grant === "") throw fail("invalid_argument", "empty grant");
     const c = payeeOfPayout(ctx.world, walletId, pair, payment.credits, payment.source);
     const counterparty = { identity: contact, username: c.summary.username, displayName: c.summary.displayName, avatarUrl: c.profile?.avatarUrl ?? null };
-    const out = contactPayout(ctx.world, walletId, payment.credits, grant, counterparty);
-    payoutOnContact(ctx, walletId, pair, c, out, payment.credits);
+    const out = payment.source === "shielded"
+      ? shieldedPayout(ctx, walletId, payment.credits, grant, counterparty, payment.confirmUnrecorded)
+      : contactPayout(ctx.world, walletId, payment.credits, grant, counterparty);
+    payoutOnContact(ctx, walletId, pair, c, out, payment.credits, payment.source);
     const p = ctx.world.pending.platform;
     if (p?.loseReply) {
       p.loseReply = false;
@@ -915,11 +921,11 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     wallet(world, walletId);
     return platformOf(world, "platform_activity").activity;
   },
-  // The fixture models no money between two balances: nothing is on its way.
+  // What a test held back of a move between two balances (fixture/incoming.ts); else nothing is on its way.
   incoming_transfers: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
     platformOf(world, "incoming_transfers");
-    return [];
+    return incomingOf(world, walletId);
   },
   platform_addresses_sync: ({ walletId }: { walletId: string }, { world }: Ctx) => {
     wallet(world, walletId);
@@ -1034,6 +1040,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     const credits = BigInt(q.credits);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: pending ? "pending" : "done", credits: q.credits, address: q.to, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
     if (p.nextFund !== "proofWaiting") ctx.moveStage?.("platformSubmission");
+    // A broadcast lock has spent its Dash coins, proved or not, as the engine debits them.
+    moveCoreBalance(ctx, walletId, -q.totalDuffs);
     switch (p.nextFund) {
       case "done":
         ctx.moveStage?.("creditPlatform");
@@ -1172,6 +1180,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (state === "done") {
       p.addresses = exit ? p.addresses.filter((a) => !exit.includes(a.address)) : [];
       if (feeSource) p.addresses.push({ ...feeSource, credits: String(unspent) });
+      // It arrives in the Dash wallet, pending until it confirms.
+      if (expectedDuffs !== null && !arriveLater(ctx.world, walletId, id, "platform", "core", BigInt(expectedDuffs) * CREDITS_PER_DUFF)) moveCoreBalance(ctx, walletId, expectedDuffs, "unconfirmed");
     }
     if (lost) landHeldTopUp(ctx, lost);
     // A lost exit of a send: the send went through, its recipient paid. Of a cancel: the cancel went

@@ -71,6 +71,9 @@ export const shell = {
         advancedGroup: "Masternodes, tools and WalletConnect",
         contact: "Send us a report with app details",
         issues: "Public: never share your recovery phrase",
+        /** Words search finds Import keys by. */
+        importKeys: "Private key, extended private key, seed",
+        xpub: "xpub",
       },
     },
   },
@@ -79,6 +82,8 @@ export const shell = {
     /** The sidebar's toggle; `shortcut` is Ctrl+B or ⌘B. */
     collapse: "Collapse sidebar ({shortcut})",
     expand: "Expand sidebar ({shortcut})",
+    updateAvailable: "Update available",
+    restartToUpdate: "Restart to update",
     waiting: { one: "{count} waiting", other: "{count} waiting" },
   },
   toolbar: {

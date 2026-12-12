@@ -25,15 +25,28 @@ export interface PendingTransfer {
   proved: boolean;
   /** A `failed` transfer's refusal: an app error, or the engine's code of a `notApplied`. */
   error: unknown;
+  /** A Shielded payment's recipient and the plan its finish is bound to (only the user's Finish, under
+   * a grant for that plan, pays it); `recipientUnavailable`: the wallet can't verify it yet. */
+  recipient?: string | null;
+  paymentPlan?: string | null;
+  recipientUnavailable?: boolean;
+}
+
+/** A Shielded payment to someone else: its amount is on its way to them, not to a balance of this wallet. */
+export function paysOther(p: Pick<PendingTransfer, "recipient" | "recipientUnavailable">): boolean {
+  return !!p.recipient || !!p.recipientUnavailable;
 }
 
 /** What Home's total keeps of the transfers to Shielded and Platform: out of the Dash wallet and in no
  * balance yet. This device's locks once proved on the chain (before that the Dash wallet still holds their
  * coins), in any state but `checking` (a balance may hold them already); a restore's locks the chain shows
- * `ready` or `confirming`. */
-export function inFlightDuffs(transfers: readonly Pick<PendingTransfer, "duffs" | "proved" | "state">[], restored: readonly { duffs: number; state: string }[]): number {
+ * `ready` or `confirming`. A payment to someone else is never this wallet's. */
+export function inFlightDuffs(
+  transfers: readonly Pick<PendingTransfer, "duffs" | "proved" | "state" | "recipient" | "recipientUnavailable">[],
+  restored: readonly { duffs: number; state: string }[],
+): number {
   let sum = 0;
-  for (const p of transfers) if (p.proved && p.state !== "checking") sum += p.duffs;
+  for (const p of transfers) if (p.proved && p.state !== "checking" && !paysOther(p)) sum += p.duffs;
   for (const l of restored) if (l.state === "ready" || l.state === "confirming") sum += l.duffs;
   return sum;
 }
@@ -137,7 +150,8 @@ export class PendingFinisher extends Model {
   get transfers(): PendingTransfer[] {
     const now = this.now();
     const out: PendingTransfer[] = [];
-    for (const s of this.#inputs.shields ?? []) out.push(this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now));
+    for (const s of this.#inputs.shields ?? [])
+      out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true });
     for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, f.proved, now));
     return out;
   }
@@ -201,7 +215,9 @@ export class PendingFinisher extends Model {
   /** The locks whose automatic finish may run, in the lists' order. */
   #candidates(): { kind: PendingKind; txid: string; e: Entry }[] {
     const out: { kind: PendingKind; txid: string }[] = [];
-    if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown) out.push({ kind: "shielded", txid: s.txid });
+    // A Shielded payment to someone else is never finished quietly: its finish is bound to its plan's
+    // grant, which only the user's Finish asks for.
+    if (this.#inputs.shieldReady) for (const s of this.#inputs.shields ?? []) if (s.proved && !s.consumptionUnknown && !s.recipient && !s.recipientUnavailable) out.push({ kind: "shielded", txid: s.txid });
     for (const f of this.#inputs.funds ?? []) if (f.state === "ready" && f.proved && !f.consumptionUnknown) out.push({ kind: "platform", txid: f.txid });
     return out.map((c) => ({ ...c, e: this.#entries.get(key(c.kind, c.txid))! }));
   }

@@ -18,6 +18,7 @@ import { finishableFunds } from "../transfer/pendingFinish";
 
 export type RowSource = "platform" | "shielded";
 export type ActivityRow = TxRow & {
+  platformFund?: PlatformActivity;
   pendingDispatch?: PendingDispatch;
   /** Earliest possible time (UNIX seconds) for an undated Shielded row. */
   notBefore?: number;
@@ -55,6 +56,8 @@ export const SourceRowText = {
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
+  /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
+  shieldedChange: "Shielded change",
   /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
   unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
@@ -146,6 +149,7 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
     ...base(`platform:${rowKind(a, all)}:${a.id}${unknown ? SETTLED_UNKNOWN : replaced ? REPLACED : mayLand ? MAY_LAND : ""}`, statusOf(kind), a.at, paid && amount !== 0 ? -amount : amount),
     txType: internal ? "platformTransfer" : received ? "recvWithAddress" : "sendToAddress",
     category: internal ? "platform" : received ? "received" : "sent",
+    ...(isPlatformFund(a) ? { platformFund: a } : {}),
     address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
@@ -237,8 +241,15 @@ export function sourceRowTitle(row: TxRow): string {
       return SourceRowText.shieldedReceived;
     case "sent":
       return row.txType === "sendToSelf" ? TxTitle.sentToYourself : SourceRowText.shieldedSent;
+    case "identityTopUp":
+      return SourceRowText.toIdentity;
+    case "spend":
+      // A spend to the wallet's own Shielded balance comes only from a scan's rebuilt residual: a move's change.
+      if (row.category === "platform") return SourceRowText.shieldedChange;
+      return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
     default:
-      return SourceRowText.shieldedPaid;
+      // A spend a scan found reads by its direction: what came in is received, never "paid".
+      return row.amount > 0 ? SourceRowText.shieldedReceived : SourceRowText.shieldedPaid;
   }
 }
 
@@ -290,12 +301,28 @@ const newestFirst = (a: ActivityRow, b: ActivityRow) => (at(a) === at(b) ? 0 : a
 const isSyntheticWithdrawal = (r: TxRow): boolean =>
   r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
 
-/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
- * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
- * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
- * whose Core asset lock is there (`dedupeCoreShields`). */
-export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
+export function platformFundId(row: TxRow): string | null {
+  return row.txType === "assetLock" && !row.purpose && row.amount < 0 ? `fund-${row.txid}` : null;
+}
+
+export function isPlatformFund(record: PlatformActivity): boolean {
+  return record.kind === "fromCore" && (record.state === "done" || record.state === "pending");
+}
+
+function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
+  const funds = new Map<string, PlatformActivity>();
+  for (const row of extra) {
+    if (row.platformFund) funds.set(row.platformFund.id, row.platformFund);
+  }
+  if (!funds.size) return { core: rows, extra };
+  const core = rows.map((row) => {
+    const id = platformFundId(row);
+    const fund = id && funds.get(id);
+    if (!fund) return row;
+    funds.delete(fund.id);
+    return { ...row, platformFund: fund };
+  });
+  return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
 /** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
@@ -325,6 +352,11 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
  * closest in time first (issue 1718). */
 function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
   if (extra.length === 0) return extra;
+  const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
+  if (payments.size) extra = extra.filter((row) => {
+    const [source, kind, id] = row.txid.split(":");
+    return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
+  });
   const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
   if (locks.length === 0) return extra;
   const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
@@ -371,24 +403,19 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
   return dropPaired(extra, pairs);
 }
 
-/** `extra` paired with `coreRows`' payouts and locks, then filtered: a move outside the filter still
- * claims its own payout, so no other move takes it. */
-export function pairedExtra(coreRows: readonly TxRow[], extra: ActivityRow[], filter: Parameters<typeof filterExtra>[1]): ActivityRow[] {
-  return filterExtra(dedupeCoreWithdrawals(coreRows, extra), filter);
+export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
+  const paired = pairPlatformFunds(rows, extra);
+  const remaining = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+  const extraShown = filter ? filterExtra(remaining, filter) : remaining;
+  const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
+  const shown = oldest === null ? extraShown : extraShown.filter((row) => at(row) >= oldest);
+  // Stable: on a tie the Core row stays first.
+  const merged = shown.length === 0 ? paired.core : [...paired.core, ...shown].sort(newestFirst);
+  return { rows: merged, extraShown };
 }
 
-/** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
- * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
- * older than the oldest loaded Core row wait for them, so a row never appears above where a later
- * page puts the Core rows. Pass `dedupeWithdrawals = false` when `extra` has already passed through
- * `dedupeCoreWithdrawals` for the same `rows`. */
-export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[], dedupeWithdrawals = true): ActivityRow[] {
-  const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  // Paired before the page cut: a move past it still claims its own payout.
-  const paired = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, extra) : extra;
-  const shown = oldest === null ? paired : paired.filter((r) => at(r) >= oldest);
-  // Stable: on a tie the Core row stays first.
-  return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
+export function mergeActivity(rows: ActivityRow[], more: boolean, extra: ActivityRow[]): ActivityRow[] {
+  return activityList(rows, more, extra).rows;
 }
 
 const decorateSource = (row: ActivityRow): RowDecor => {
@@ -409,9 +436,11 @@ const decorateSource = (row: ActivityRow): RowDecor => {
 
 /** Core `rows` with what a rescanned Shielded history says of them (issue 283): the asset lock
  * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
- * device that made them, whose records a restore or a restart does not carry. */
-export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined): TxRow[] {
-  const shields = new Set<string>();
+ * device that made them, whose records a restore or a restart does not carry. `pendingShields`:
+ * the locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read
+ * as the shield from the moment they exist, before the engine marks them settled. */
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string }[] = []): TxRow[] {
+  const shields = new Set<string>(pendingShields.map((p) => p.txid));
   const unlocks = new Set<string>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;
@@ -449,6 +478,14 @@ export function decorateActivityRow(
   }
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
     return { tag: SOURCE_TAG.shielded };
+  }
+  if (row.txType === "assetLock" && row.platformFund) {
+    const transfer = { internalTransfer: true, tag: SOURCE_TAG.platform };
+    if (isProblem(row.status) || row.status.dropped) return transfer;
+    if (row.platformFund.state === "pending") {
+      return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
+    }
+    return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
   if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
     return { tag: SOURCE_TAG.shielded };

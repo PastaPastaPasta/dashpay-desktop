@@ -3,7 +3,8 @@
 //! signing and verification.
 
 use dw_engine::{
-    AddressChain, BookEntryInfo, BookPurpose, NoteImport, TaxCategory, TxNoteRow, WalletLoadState,
+    AddressChain, BookEntryInfo, BookPurpose, NoteImport, ReceivePool as EnginePool, TaxCategory,
+    TxNoteRow, WalletLoadState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -183,10 +184,22 @@ impl From<AddressFilter> for dw_engine::AddressFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceivePool {
+    Dash,
+    Platform,
+    Shielded,
+}
+
+mirror_enum!(EnginePool => ReceivePool { Dash, Platform, Shielded });
+mirror_enum!(ReceivePool => EnginePool { Dash, Platform, Shielded });
+
 /// A stored payment request (QT-081/083, IOS-055).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiveRequest {
+    pub pool: ReceivePool,
     pub include_username: Option<bool>,
     pub id: u64,
     /// UNIX seconds.
@@ -205,6 +218,7 @@ pub struct ReceiveRequest {
 impl From<dw_engine::ReceiveRequest> for ReceiveRequest {
     fn from(r: dw_engine::ReceiveRequest) -> Self {
         let dw_engine::ReceiveRequest {
+            pool,
             include_username,
             id,
             created_at,
@@ -216,6 +230,7 @@ impl From<dw_engine::ReceiveRequest> for ReceiveRequest {
             uri,
         } = r;
         ReceiveRequest {
+            pool: pool.into(),
             include_username,
             id,
             created_at,
@@ -378,6 +393,13 @@ impl From<WalletLoadState> for WalletLoadStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TrezorAccount {
+    pub xpub: String,
+    pub first_address: String,
+}
+
 /// An account-level extended public key (IOS-111).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -512,14 +534,48 @@ commands! {
         bip39_passphrase: Option<String>,
         options: ImportOptions
     ) -> String {
-        let mnemonic = Zeroizing::new(mnemonic.into_bytes());
+        let phrase = Zeroizing::new(mnemonic);
+        let mnemonic = Zeroizing::new(phrase.as_bytes().to_vec());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.unwrap_or_default().into_bytes());
-        let id = state
-            .session()
-            .await?
+        let session = state.session().await?;
+        let id = session
             .import_wallet(mnemonic, bip39_passphrase, options.into())
             .await?;
+        // Checked when generated here, "Later" when generated and not checked, a restore otherwise
+        // (src/phrase_backup.rs).
+        if let Err(e) = crate::phrase_backup::imported(session.data_dir(), &id.to_string(), &phrase) {
+            tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded");
+        }
         Ok(id.to_string())
+    }
+
+    #[facade("NetworkSession::trezor_account")]
+    fn trezor_account(state) -> TrezorAccount {
+        let (xpub, first_address) = state.session().await?.trezor_account().await?;
+        Ok(TrezorAccount { xpub, first_address })
+    }
+
+    #[facade("NetworkSession::import_trezor_account")]
+    fn import_trezor_account(state, xpub: String) -> String {
+        Ok(state.session().await?.import_trezor_account(xpub).await?.to_string())
+    }
+
+    #[facade("NetworkSession::trezor_verify_address")]
+    fn trezor_verify_address(state, wallet_id: String, address: String) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.trezor_verify_address(id, address).await?)
+    }
+
+    #[facade()]
+    fn trezor_message_supported(state, message: String) -> bool {
+        let _ = state;
+        Ok(dw_engine::validate_trezor_message(message.as_bytes()).is_ok())
+    }
+
+    #[facade("NetworkSession::trezor_sign_message")]
+    fn trezor_sign_message(state, wallet_id: String, address: String, message: String, grant_id: String) -> String {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.trezor_sign_message(id, address, message.into_bytes(), grant_id).await?)
     }
 
     /// Registers a watch-only wallet from a BIP44 account xpub (QT-114).
@@ -546,6 +602,9 @@ commands! {
         let result = session.remove_wallet(id, grant_id).await;
         if result.is_ok() {
             state.walletconnect.wallet_removed(&session, id).await;
+            if let Err(e) = crate::phrase_backup::forget(session.data_dir(), &id.to_string()) {
+                tracing::warn!(error = %e, "the removed wallet's phrase backup record stays");
+            }
         }
         state.gift_cards.forget_wallet(session.network(), id).await;
         result?;
@@ -663,22 +722,22 @@ commands! {
         Ok(addresses.into_iter().map(AddressInfo::from).collect())
     }
 
-    /// Stores a payment request on a freshly issued address. An amount of 0
-    /// means any amount.
-    #[facade("NetworkSession::create_receive_request", "NetworkSession::create_receive_request_with_username")]
+    /// Stores a payment request in the selected pool. An amount of 0 means any amount.
+    #[facade("NetworkSession::create_receive_request", "NetworkSession::create_receive_request_with_username", "NetworkSession::create_receive_request_in_pool")]
     fn create_receive_request(
         state,
         wallet_id: String,
         amount: Option<u64>,
         label: Option<String>,
         message: Option<String>,
-        include_username: Option<bool>
+        include_username: Option<bool>,
+        pool: ReceivePool
     ) -> ReceiveRequest {
         let id = parse_wallet_id(&wallet_id)?;
         Ok(state
             .session()
             .await?
-            .create_receive_request_with_username(id, amount, label, message, include_username)
+            .create_receive_request_in_pool(id, pool.into(), amount, label, message, include_username)
             .await?
             .into())
     }

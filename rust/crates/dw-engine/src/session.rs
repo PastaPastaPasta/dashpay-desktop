@@ -183,6 +183,13 @@ pub struct SessionOptions {
     /// toggle ignored).
     #[cfg(test)]
     pub as_release_build: bool,
+    /// Tests: the session opens before masternode sync, as every session
+    /// does. Unit tests otherwise open it past masternode sync: they drive
+    /// Platform over fakes, with no SPV to sync, and model a session whose
+    /// reads verify (strict trust holds writes and the bring-up's answer
+    /// until masternode sync).
+    #[cfg(test)]
+    pub before_masternode_sync: bool,
     /// Tests: the SDK the session uses in place of one built from
     /// `dapi_addresses`, a mock whose answers the test set. It is used as
     /// given: no context provider, CA, initial version or protocol version
@@ -489,6 +496,8 @@ pub struct NetworkSession {
     >,
     /// Wallet registrations and removals, one at a time (DEC-210 (3b)).
     pub(crate) wallet_lifecycle: WalletLifecycle,
+    pub(crate) pending_trezor:
+        Mutex<Option<(key_wallet::bip32::ExtendedPubKey, std::time::Instant)>>,
     live: RwLock<Option<Live>>,
     pump: Mutex<Option<PumpTask>>,
     /// Inputs of prepared, not yet settled transactions (E2 send).
@@ -655,9 +664,14 @@ impl NetworkSession {
 
         let (dir, core_network, tag) =
             (data_dir.clone(), network.core_network(), network.dir_name());
+        let has_device_provider = vault_config.device_auth.is_some();
         let vault =
             tokio::task::spawn_blocking(move || open_vault(&dir, core_network, &tag, vault_config))
                 .await??;
+        if has_device_provider {
+            let vault = vault.clone();
+            tokio::task::spawn_blocking(move || vault.retry_device_removals());
+        }
 
         let dir = data_dir.clone();
         let (appdb, names) = tokio::task::spawn_blocking(move || open_app_db(&dir)).await??;
@@ -714,12 +728,14 @@ impl NetworkSession {
             tokio::task::spawn_blocking(move || crate::governance::sync::load_enabled(&db)).await?
         };
 
+        // Its HTTP provider is built only for the trusted-only toggle (and the
+        // degraded mode, tests only): a strict session never resolves or
+        // contacts the trusted service.
         let context = Arc::new(LazyTrustedContext::new(
             network.core_network(),
             network.devnet_name().map(str::to_string),
             opts.quorum_url.clone(),
         ));
-        init_quorum_context(&context, &network, sink.as_ref()).await?;
 
         let trust = TrustProvider::new(
             trust::DEFAULT_MODE,
@@ -733,19 +749,27 @@ impl NetworkSession {
         } else {
             trust
         };
+        #[cfg(test)]
+        if !opts.before_masternode_sync {
+            trust.sync_every_run();
+        }
         let trust = Arc::new(trust);
         let allowed = trust.trusted_only_allowed();
         trust.set_trusted_only({
             let appdb = Arc::clone(&appdb);
             tokio::task::spawn_blocking(move || read_trusted_only(&appdb, allowed)).await?
         });
+        if !trust.requires_spv() {
+            init_quorum_context(&context, &network, sink.as_ref()).await?;
+        }
         let protocol = Arc::new(crate::platform::protocol::ProtocolRuntime::default());
         let sdk = build_sdk(
             &network,
             &opts,
             sdk_options,
             SharedContext {
-                trusted: Arc::clone(&context),
+                local: Arc::default(),
+                network: network.core_network(),
                 trust: Arc::clone(&trust),
             },
             (!opts.no_platform).then(|| protocol.observer()),
@@ -1076,6 +1100,7 @@ impl NetworkSession {
             #[cfg(all(debug_assertions, feature = "test-support"))]
             hold_platform_send: Default::default(),
             wallet_lifecycle: WalletLifecycle::default(),
+            pending_trezor: Mutex::default(),
             live: RwLock::new(Some(Live {
                 manager: Arc::clone(&manager),
                 persister,
@@ -1402,9 +1427,24 @@ impl NetworkSession {
                 .is_some()
     }
 
-    /// Whether the trusted quorum provider has been constructed.
+    /// Whether proofs have their quorum context: always in a strict session,
+    /// which takes no key from the trusted service; otherwise once the
+    /// trusted quorum provider has been constructed.
     pub fn platform_context_ready(&self) -> bool {
-        self.context.is_ready()
+        self.trust.requires_spv() || self.context.is_ready()
+    }
+
+    /// Builds the trusted quorum provider and fetches its quorum lists, in
+    /// the background: the developer toggle was turned on.
+    pub(crate) fn warm_trusted_context(&self) {
+        let (context, network, sink) = (
+            Arc::clone(&self.context),
+            self.network.clone(),
+            Arc::clone(&self.sink),
+        );
+        self.rt.spawn(async move {
+            let _ = init_quorum_context(&context, &network, sink.as_ref()).await;
+        });
     }
 
     pub(crate) fn not_open(&self) -> EngineError {
@@ -1669,7 +1709,9 @@ impl NetworkSession {
         // operation guard, so it is cancelled before waiting for the guards,
         // and again after, for a start admitted meanwhile; then its blocking
         // key work is waited for (bounded). The loops drain once, sealed, in
-        // the manager's shutdown below (m1-engine §3.2 interpretations).
+        // the manager's shutdown below (m1-engine §3.2 interpretations). A
+        // quorum lookup waiting for SPV ends first.
+        self.trust.note_spv_running(false);
         self.platform.deactivate(true).await;
         // E0-04 §8.5: revoke, drain and abort the flows before the gate,
         // which waits for the flows' operation guards.
@@ -2155,7 +2197,11 @@ mod tests {
             Arc::new(NoEvents),
             DashNetwork::Regtest,
         ));
-        let context = SharedContext { trusted, trust };
+        let context = SharedContext {
+            local: Arc::default(),
+            network: dashcore::Network::Regtest,
+            trust,
+        };
         let opts = SessionOptions {
             dapi_addresses: vec!["http://127.0.0.1:1".into()],
             ..opts

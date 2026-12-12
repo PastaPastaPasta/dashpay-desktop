@@ -10,7 +10,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("hero").waitFor();
     await expect(page.getByTestId("platform-card-transfer")).toHaveCount(0);
     await openTransfer(page, "platformToCore");
-    await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
+    await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("platform-move-quote-total")).toContainText("0.40000000");
     await expect(page.getByTestId("platform-move-quote-duffs")).toContainText("0.39998");
@@ -152,7 +152,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("request-label").fill("Draft rent");
     await page.getByTestId("platform-receive-toggle").filter({ visible: true }).click();
     await expect(page.getByTestId("platform-receive-qr")).toBeVisible();
-    await expect(page.getByTestId("request-form")).toBeHidden();
+    await expect(page.getByTestId("request-form")).toBeVisible();
     await expect(page.locator("svg.qr:visible")).toHaveCount(1);
     await page.getByTestId("shielded-receive-open").filter({ visible: true }).click();
     await expect(page.getByTestId("shielded-receive-qr")).toBeVisible();

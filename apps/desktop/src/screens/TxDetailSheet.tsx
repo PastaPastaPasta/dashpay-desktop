@@ -8,7 +8,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
-import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, usePlatformActivity, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
 import { device } from "../app/device";
@@ -23,6 +24,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
+import { isPlatformFund, platformFundId } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -35,6 +37,7 @@ import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
 import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
 
@@ -164,12 +167,15 @@ function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duf
 
 /** The transaction's label (QT-093): saved on Save, cleared when empty. */
 function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string; label: string | null }) {
+  const t = useT();
   const b = useBackend();
   // A phone edits in place: the field saves when it loses focus or on Done, with no Save button.
   const inPlace = useCompact();
   const client = useQueryClient();
   const id = useId();
-  const [text, setText] = useState(label ?? "");
+  // What is typed, over the stored label: a label saved as the sheet closed reads back when it reopens.
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? label ?? "";
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const changed = text.trim() !== (label ?? "");
@@ -201,19 +207,20 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
         if (changed && !busy) void save();
       }}
     >
-      <label htmlFor={id}>Label</label>
+      {/* A phone has one note on a transaction: this label (Activity's title, search, exports). */}
+      <label htmlFor={id}>{inPlace ? t("activity.label.note") : t("activity.label.title")}</label>
       <input
         id={id}
         data-testid="tx-label-input"
         value={text}
         autoComplete="off"
         enterKeyHint="done"
-        placeholder="Add a label"
+        placeholder={inPlace ? t("activity.label.notePlaceholder") : t("activity.label.placeholder")}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => inPlace && changed && !busy && void save()}
       />
       <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
-        Save
+        {t("activity.label.save")}
       </DashButton>
       {problem && (
         <span className="field-error" role="alert">
@@ -268,6 +275,18 @@ function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
   const pending = useRef<(() => void) | null>(null);
   pending.current = inPlace && canSave ? () => void persist(text).catch(() => undefined) : null;
   useEffect(() => () => pending.current?.(), []);
+  // A phone edits one note, the label; a private note already written shows here as it is.
+  if (inPlace) {
+    if (!text.trim()) return null;
+    return (
+      <div className="tx-notes-field" data-testid="tx-detail-note">
+        <span className="tx-notes-head">{t("activity.note.title")}</span>
+        <p className="tx-note-readonly" data-testid="tx-note-text">
+          {text}
+        </p>
+      </div>
+    );
+  }
   return (
     <form
       className="tx-notes-field"
@@ -605,7 +624,7 @@ function useListed(walletId: string, contact: string): boolean {
 /** Where focus goes once View contact closed the sheet, whose opener left with its page (D4): the
  * contact's row, else the Contacts heading. */
 function contactsFocus(): HTMLElement | null {
-  const page = document.querySelector<HTMLElement>(".app-body > main");
+  const page = currentPage();
   const row = page?.querySelector<HTMLElement>('[aria-current="true"]');
   if (row) return row;
   const heading = page?.querySelector<HTMLElement>("h1") ?? null;
@@ -667,24 +686,30 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const t = useT();
   const backend = useBackend();
   const row = d.rows[0];
+  const fundId = row && platformFundId(row);
+  const platform = usePlatformActivity(walletId, !!fundId);
+  const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
+  const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   const icon = row ? txIcon(row.txType, d.status, amount) : "received";
-  const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : amount < 0 ? "txDetailSent" : "txDetailReceived";
+  const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : fund ? "txInternalTransfer" : amount < 0 ? "txDetailSent" : "txDetailReceived";
   const date = rowDate(d);
   // The row's address; else, received: our own output, sent: the first output that is not ours.
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
-  const shown = shownAmount(amount, row?.txType ?? "other");
+  const shown = shownAmount(amount, fund ? "platformTransfer" : row?.txType ?? "other");
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
-  const what = dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
+  const what = fund && !isProblem(d.status) && !d.status.dropped
+    ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
+    : dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -726,7 +751,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
             </span>
           )}
           <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-state={d.status.dropped ? "dropped" : d.status.kind} data-testid="tx-detail-status">
-            {statusText(d.status)}
+            {pendingFund ? t("activity.sourceDetail.status.pending") : statusText(d.status)}
           </span>
         </div>
         {d.status.dropped && (
@@ -740,6 +765,17 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <ExplorerButton txid={d.txid} kind={network.kind} />
       </div>
       <dl className="detail-list card-l1" data-testid="tx-detail-facts">
+        {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
+        {fund?.state === "done" && (
+          <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+          </DetailRow>
+        )}
+        {fund?.address && (
+          <DetailRow label={t("activity.sourceDetail.platformAddress")}>
+            <CopyValue value={fund.address} action={t("activity.sourceDetail.copyAddress")} mono truncate />
+          </DetailRow>
+        )}
         {dexOrder && (
           <DetailRow label={t("dex.history.rowLabel")} testId="tx-detail-swap">
             <span className="tx-detail-contact">

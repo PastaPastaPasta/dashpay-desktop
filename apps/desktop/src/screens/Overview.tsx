@@ -1,23 +1,18 @@
-// Overview (Home), UX-SPEC §4.5: hero band with the balance, its fiat value (MP-01) and breakdown
-// strip, the shortcut card straddling its edge, the DashPay card (DP1-08), the frequent contacts
-// (DP3-07), the recent history in day-group cards, then the notices, the one-time price
-// disclosure and the CoinJoin card (U-06) at the foot of the page.
-
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
-import { navigate, ui, useUi } from "../app/ui";
+import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
 import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
-import { dismissPhraseBackupRow, usePhraseBackupRow, usePhraseNotBackedUp } from "../app/phraseBackup";
+import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
-import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncomingTransfers, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
@@ -31,7 +26,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -217,7 +212,12 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
   const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight, shown.phone);
+  // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
+  // their destination. Home's total keeps them and the destination says pending.
+  const incoming = useIncomingTransfers(walletId).data ?? [];
+  const arriving = { core: 0, shielded: 0, platform: 0 };
+  for (const t of incoming) arriving[t.to] += t.duffs;
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -234,21 +234,39 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
     if (press.current) clearTimeout(press.current.timer);
   };
   const quiet = useQuietPools(walletId);
-  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
+  // A balance at zero shows only while something is on its way to or from it (main's busy rule); a pool
+  // the wallet never used stays quiet on top of that unless a transfer is on its way to it.
+  const busy = balances
+    ? {
+        core: coreDetails(balances, fmt) !== "" || arriving.core > 0,
+        shielded: shieldedDetails(shieldedHold, fmt, shieldedPendingCredits) !== "" || transferTo.shielded || arriving.shielded > 0,
+        platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) || transferTo.platform || arriving.platform > 0,
+      }
+    : {};
+  const rows = home
+    ? breakdownRows(home.pools, busy, discreet).filter(
+        (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
+      )
+    : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
-  const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
+  const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   const syncLine = heroSyncLine(balances, hero);
   return (
-    <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
-      {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
-      <span className="hero-caption" role="status" data-testid="hero-sync-line">
-        {syncLine}
-      </span>
+    <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")} data-no-strip={(!!home && rows.length === 0) || undefined}>
+      {/* A phone's band lays the capsule and the caption out in its own first row (compact-design.css);
+          the label is the desktop's. */}
+      <div className="hero-heading">
+        <span className="hero-label">{tr("home.hero.label")}</span>
+        {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
+        <span className="hero-caption" role="status" data-testid="hero-sync-line">
+          {syncLine}
+        </span>
+      </div>
       <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
       {home && digits ? (
         <button
@@ -280,6 +298,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           }}
         >
           {settling ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
+          <EyeIcon hidden={discreet} />
         </button>
       ) : (
         <div className="hero-amount hero-unknown" data-testid="hero-amount" title={tr("home.hero.unavailableTitle")}>
@@ -293,14 +312,15 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           {singlePending}
         </button>
       )}
-      {home && balances && !single && (
+      {home && balances && !single && rows.length > 0 && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {rows.map((row, i) => {
             const reading = home.pools[row.pool];
+            const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             let subtitle = "";
             let detail = "";
             if (!discreet && row.pool === "core") {
-              subtitle = corePending(balances, fmt);
+              subtitle = corePending(balances, fmt, arriving.core);
               detail = coreDetails(balances, fmt);
             }
             if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
@@ -310,7 +330,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] + arriving[row.pool] : 0;
             const transferPending = pendingAmount > 0;
             if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
@@ -321,7 +341,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   description={row.subtitle}
                   subtitle={subtitle}
                   detail={detail}
-                  amount={known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
+                  amount={maskedCoinJoin ? shown.masked() : known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
@@ -343,7 +363,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               {tr("home.poolInfo.exact", { amount: discreet ? shown.masked() : known(home.pools[infoPool]) ? shown.withUnit(home.pools[infoPool] as number) : "—" })}
             </p>
           )}
-          {infoPool === "mixing" && <ResumeSheetPart r={resume} />}
+          {infoPool === "mixing" && home && home.pools.mixing !== "absent" && <ResumeSheetPart r={resume} />}
           {infoPool === "core" && <RouteFinishPart walletId={walletId} network={network} onFinishing={() => setInfoPool(null)} />}
           {(infoPool === "shielded" || infoPool === "platform") && <PendingTransfersPart walletId={walletId} network={network} pool={infoPool} onFinishing={() => setInfoPool(null)} />}
           {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
@@ -430,16 +450,24 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
-/** A wallet made with "Later": one quiet row that opens the phrase and its check; dismissed, it
- * stays in Security until the phrase is checked. */
+/** A wallet whose phrase was never backed up (made with "Later"): one quiet row that opens the
+ * phrase and its check. Put away, it comes back in a day while the wallet holds funds; on an empty
+ * wallet it stays away until the wallet holds funds. Security keeps the entry until the phrase is checked. */
 function PhraseBackupRow({ walletId }: { walletId: string }) {
   const tr = useT();
+  const b = useBackend();
   const compact = useCompact();
-  const shown = usePhraseBackupRow(walletId);
-  if (!shown) return null;
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const balance = useBalance(walletId);
+  const row = usePhraseBackupRowState(walletId);
+  const funded = (balance.data?.total ?? 0) > 0;
+  const now = b.now().getTime();
+  const wallet = wallets.data?.find((w) => w.walletId === walletId);
+  if (!phraseNotBackedUp(facts, wallet) || !phraseBackupRowShown(row, funded, now)) return null;
   const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
   const dismiss = (
-    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => dismissPhraseBackupRow(walletId)}>
+    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => putOffPhraseBackupRow(walletId, funded, now)}>
       <VectorIcon name="close" size={16} />
     </button>
   );
@@ -481,7 +509,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const phraseDue = usePhraseNotBackedUp(walletId);
+  // A phrase never backed up has its own row (PhraseBackupRow); this one is the backup file's.
+  const phraseDue = phraseNotBackedUp(usePhraseBackups(), wallet);
   const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
@@ -557,7 +586,7 @@ function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: st
       contacts={compact && contacts.length < PHONE_FREQUENT_MIN ? [] : contacts}
       testId="home-frequent"
       className="home-frequent card-l1"
-      onPick={(p) => navigate("pay", { payContact: { walletId, identity, contact: p.contact } })}
+      onPick={(p) => openPayContact({ walletId, identity, contact: p.contact })}
     />
   );
 }
@@ -631,7 +660,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), [pages, shielded.data, shieldedStatus.data]);
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
@@ -734,10 +763,10 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && !hero.offline && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => openActivity()}>
                 {tr("home.history.filter")}
               </DashButton>
-              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => navigate("activity")}>
+              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => openActivity()}>
                 {tr("home.history.seeAllShort")}
               </button>
             </span>
@@ -768,7 +797,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                 <>
                   <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="overview" decorate={decorate} />
                   <div className="see-all" data-testid="see-all">
-                    <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
+                    <DashButton variant="tintedBlue" size="medium" onClick={() => openActivity()}>
                       {tr("home.history.seeAll")}
                     </DashButton>
                   </div>

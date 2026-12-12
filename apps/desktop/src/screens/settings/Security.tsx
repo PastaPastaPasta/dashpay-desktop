@@ -1,13 +1,14 @@
 // Settings ▸ Security (UX-SPEC §4.13, QT-111, QT-113, IOS-011…016, IOS-108, IOS-109): the
 // vault's encryption and passphrase, Show Recovery Phrase and Forgot passphrase (U-02's), quick
-// unlock (not yet, D11), auto lock (D12), payment authentication (D13), autohide (D14) and the
+// unlock, auto lock (D12), payment authentication (D13), autohide (D14) and the
 // wipe (D16).
 
 import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DeviceUnlockStatus, LockStatus } from "../../api/generated/types";
-import { keys, useBackend, useBackupDirectory, useLockStatus } from "../../api/queries";
+import { hasCode } from "../../api/backend";
+import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -25,7 +26,7 @@ import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 import { isPinWallet } from "../../app/pin";
-import { usePhraseNotBackedUp } from "../../app/phraseBackup";
+import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
 
 /** A phone's Face ID or fingerprint unlock of a passphrase wallet (docs/design/MOBILE-UNLOCK.md):
@@ -196,7 +197,9 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
-  const notBackedUp = usePhraseNotBackedUp(walletId);
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const notBackedUp = phraseNotBackedUp(facts, wallets.data?.find((w) => w.walletId === walletId));
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
@@ -272,6 +275,8 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}
         {!deviceLock && mobile && <BiometricUnlockRow encrypted={encrypted} />}
+        {/* Touch ID or Windows Hello: a computer's quick unlock (a phone's is the row above). */}
+        {!mobile && <DeviceUnlock status={status} />}
         <ChoiceOnPhone
           title={t("settings.security.autoLock")}
           icon="clock"
@@ -341,7 +346,14 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
           onClose={(done) => {
             setSheet(null);
             if (!done) return;
-            setNotice(deviceLock ? t("settings.security.passphraseAdded") : SecurityText.passphraseChanged);
+            setNotice(
+              deviceLock
+                ? t("settings.security.passphraseAdded")
+                : status?.quickUnlockEnrolled
+                  ? `${SecurityText.passphraseChanged} ${mobile ? t("settings.security.biometric.off", { method: biometricLabel(t) }) : t("settings.security.deviceDisabled")}`
+                  : SecurityText.passphraseChanged,
+            );
+            void lock.refetch();
             // The wallet asks for its new passphrase now: the device status changed with it.
             void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
           }}
@@ -362,11 +374,86 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   );
 }
 
+function DeviceUnlock({ status }: { status?: LockStatus }) {
+  const t = useT();
+  const backend = useBackend();
+  const client = useQueryClient();
+  const provider = useQuickUnlockProvider();
+  const [lock] = useState(() => new LockModel(backend));
+  useLockTimer(lock);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const enrolled = status?.quickUnlockEnrolled === true;
+  const busy = saving || lock.working;
+  const change = async (passphrase?: string) => {
+    if (busy) return;
+    setError(null);
+    let grant: string | undefined;
+    if (passphrase !== undefined) {
+      const ok = await lock.attempt(passphrase, async (pass) => {
+        grant = (await backend.authorize({ kind: "changeCredential" }, null, { kind: "passphrase", passphrase: pass })).id;
+      });
+      if (!ok || !grant) return;
+      if (!mounted.current) return void backend.revokeGrant(grant).catch(() => {});
+    }
+    setSaving(true);
+    try {
+      if (grant) await backend.enrollQuickUnlock(grant);
+      else await backend.removeQuickUnlock();
+      setOpen(false);
+    } catch (error) {
+      if (grant) void backend.revokeGrant(grant).catch(() => {});
+      setError(t(hasCode(error, "vault.attestation_unsupported") ? "settings.security.helloUnsupported"
+        : hasCode(error, "vault.attestation_failed") ? "settings.security.helloRetry"
+        : grant ? "settings.security.deviceSetupFailed" : "settings.security.deviceFailed"));
+    } finally {
+      await client.invalidateQueries({ queryKey: keys.lockStatus });
+      setSaving(false);
+    }
+  };
+  const name = status?.legacyQuickUnlock ? null : provider.data;
+  return (
+    <div data-testid="settings-quick-unlock">
+      {name || enrolled ? (
+        <label className="checkbox-row">
+          <input type="checkbox" data-testid="settings-device-toggle" checked={enrolled}
+            disabled={busy || (!enrolled && (!status?.encrypted || status.state !== "unlocked"))}
+            onChange={() => {
+              if (enrolled) return void change();
+              setError(null);
+              setOpen(true);
+              void lock.load();
+            }} />
+          {name ? t("settings.security.deviceUse", { provider: name }) : t("settings.security.quickUnlock")}
+        </label>
+      ) : <span className="settings-row-title">{t("settings.security.quickUnlock")}</span>}
+      <Hint>{status?.legacyQuickUnlock ? t("settings.security.legacyDevice") : provider.isPending ? "…" : !name ? SecurityText.quickUnlockUnavailable : !status?.encrypted ? SecurityText.encryptFirst : t("settings.security.deviceHint")}</Hint>
+      {!open && <Problem text={error} testId="settings-device-error" />}
+      {open && name && (
+        <Sheet title={t("settings.security.deviceEnable", { provider: name })} width="small" testId="settings-device-sheet" closable={!busy} onClose={() => { setOpen(false); setError(null); }}>
+          <p className="sheet-text">{t("settings.security.deviceSetup", { provider: name })}</p>
+          {name === "Windows Hello" && <p className="sheet-text">{t("settings.security.helloSetup")}</p>}
+          <PassphrasePrompt testId="settings-device" error={lock.message ?? error} busy={busy} disabled={lock.blocked}
+            submitLabel={t("settings.security.turnOn")} onSubmit={change} />
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
 function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypted: boolean; known: boolean; deviceLock: boolean; pinWallet: boolean }) {
   const t = useT();
   // A device-protected wallet confirms with the phone's prompt: the words name it, not a passphrase.
   const method = useUnlockMethodName();
   const requireLabel = pinWallet ? t("settings.security.pin.confirmEvery") : deviceLock ? t("settings.security.requireDevice", { method }) : SecurityText.requireAuthentication;
+  // A PIN wallet's biometric confirms any amount: its limit only spares the prompt after unlocking.
+  const limitLabel = pinWallet ? t("settings.security.pin.spendLimit") : SecurityText.spendLimit;
   const backend = useBackend();
   const id = useId();
   const [model] = useState(() => new PaymentAuthModel(backend));
@@ -402,7 +489,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       {!(device.info.mobile && askEveryTime) && (
         <>
       <ChoiceOnPhone
-        title={SecurityText.spendLimit}
+        title={limitLabel}
         icon="coins"
         choices={SPEND_LIMITS.map((c) => ({ value: c.duffs, label: c.label, testId: `settings-spend-limit-${c.duffs}` }))}
         current={limit.unreadable ? null : limit.limit}
@@ -413,7 +500,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
-          {SecurityText.spendLimit}
+          {limitLabel}
         </label>
         <select
           id={`${id}-spend-limit`}
@@ -436,7 +523,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       </ChoiceOnPhone>
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
-          <span className="form-problem">{t("settings.security.spendLimitUnreadable")}</span>
+          <span className="form-problem">{pinWallet ? t("settings.security.pin.spendLimitUnreadable") : t("settings.security.spendLimitUnreadable")}</span>
           <DashButton variant="tintedBlue" size="small" data-testid="settings-spend-limit-set-again" disabled={!known || !encrypted || limit.busy} onClick={() => limit.ask(DEFAULT_SPEND_LIMIT)}>
             {t("settings.security.spendLimitSetAgain")}
           </DashButton>
@@ -460,7 +547,9 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
                 : deviceLock
                   ? t("settings.security.turnOnDeviceText", { method })
                   : t("settings.security.turnOnText")
-              : t("settings.security.turnOffText")}
+              : pinWallet
+                ? t("settings.security.pin.turnOffText")
+                : t("settings.security.turnOffText")}
           </p>
           <PassphrasePrompt
             testId="settings-payment-auth-passphrase"
@@ -474,7 +563,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         </Sheet>
       )}
       {limit.pending !== null && (
-        <Sheet title={SecurityText.spendLimit} width="small" testId="settings-spend-limit-sheet" closable={!limit.busy} onClose={() => limit.cancel()}>
+        <Sheet title={limitLabel} width="small" testId="settings-spend-limit-sheet" closable={!limit.busy} onClose={() => limit.cancel()}>
           <p className="sheet-text" data-testid="settings-spend-limit-pending">
             {t("settings.security.spendLimitChange", { from: spendLimitLabel(limit.limit ?? 0), to: spendLimitLabel(limit.pending) })}
           </p>

@@ -1,6 +1,6 @@
 // Tools ▸ PSBT (QT-076…080): load a PSBT from a file (D2) or a pasted base64 text (D16), or the
 // one Pay's Create Unsigned made (D18); dash-qt's PSBT Operations lines and status; Sign under a
-// spend grant (D17), Broadcast, Copy and Save…. External signers wait on M6.
+// spend grant (D17), Broadcast, Copy and Save….
 
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
@@ -18,6 +18,7 @@ import { useAcrossLock } from "../../app/acrossLock";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { Outcome, ToolCard } from "./common";
+import { PasteButton } from "../../components/PasteButton";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
@@ -54,12 +55,12 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   };
 
   const { step } = model;
+  const trezor = model.analysis?.signability === "trezor" && (network.kind === "mainnet" || network.kind === "testnet");
   const busy = step === "loading" || step === "signing" || step === "broadcasting";
   // A phone has no file manager: the PSBT comes from the clipboard and leaves through the share sheet.
-  const { fileManager, pasteText, share } = device.info.capabilities;
-  const paste = async () => {
-    const text = await device.pasteText();
-    if (text === null) return;
+  const { fileManager, pasteText, pasteButton, share } = device.info.capabilities;
+  const paste = (text: string | null) => {
+    if (!text) return;
     setPasted(text);
     void model.loadText(text);
   };
@@ -94,10 +95,10 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             onChange={(e) => setPasted(e.target.value)}
           />
           <div className="tool-actions">
-            {!fileManager && pasteText && (
-              <DashButton variant="tintedBlue" size="small" data-testid="psbt-paste-button" disabled={busy} onClick={() => void paste()}>
+            {!fileManager && (pasteText || pasteButton) && (
+              <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="psbt-paste-button" disabled={busy} onText={paste}>
                 {t("tools.psbt.paste")}
-              </DashButton>
+              </PasteButton>
             )}
             <DashButton type="submit" variant="tintedBlue" size="small" data-testid="psbt-load-text" disabled={busy || pasted.trim() === ""}>
               {t("tools.psbt.loadButton")}
@@ -124,7 +125,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           </ul>
           {model.status && (
             <p className="placeholder-note" data-testid="psbt-status">
-              {model.status}
+              {trezor && model.analysis?.status === "needsSignatures" ? t("tools.psbt.hardware") : model.status}
             </p>
           )}
           {model.notice && (
@@ -133,8 +134,8 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             </p>
           )}
           <div className="tool-actions">
-            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={!model.canSign} onClick={() => void model.sign()}>
-              {step === "signing" ? t("tools.psbt.signing") : t("tools.psbt.signButton")}
+            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={trezor ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(trezor)}>
+              {trezor ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
             </DashButton>
             <DashButton variant="filledBlue" size="small" data-testid="psbt-broadcast" disabled={!model.canBroadcast} onClick={() => void model.broadcast()}>
               {step === "broadcasting" ? t("tools.psbt.broadcasting") : t("tools.psbt.broadcastButton")}

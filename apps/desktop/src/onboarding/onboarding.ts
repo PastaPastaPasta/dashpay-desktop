@@ -8,8 +8,7 @@ import { isPinCredential, pinCredential } from "../app/pin";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
-import { notePhraseNotBackedUp } from "../app/phraseBackup";
-import type { LockStateName, NetworkInfo } from "../api/generated/types";
+import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
 import { birthHeightFor } from "./birthHeight";
@@ -22,6 +21,7 @@ import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
 export type OnboardingStep =
   | "welcome"
+  | "hardware"
   /** The vault passphrase for a network without a vault (QT-111, IOS-010); a phone's app PIN. */
   | "choosePassphrase"
   /** A phone's PIN is set: "Use Face ID?" (briefs/pin-unlock.md). */
@@ -35,15 +35,15 @@ export type OnboardingStep =
   /** Word chips (IOS-004). */
   | "verifyPhrase"
   | "restorePhrase"
-  /** BIP39 passphrase, Dash Core compatibility, scan start (QT-104, QT-105). */
-  | "restoreOptions"
   /** A backup or Dash Core wallet file: its path, then what it needs (U-04 D21's import). */
   | "restoreFile"
   | "working"
   | "done"
   | "failed";
 
-export type OnboardingFlow = "create" | "restore" | "file";
+export type OnboardingFlow = "create" | "restore" | "file" | "hardware";
+
+type DeviceApi = Pick<Backend, "trezorAccount" | "importTrezorAccount">;
 
 export type { VerifyChip } from "./phraseCheck";
 
@@ -66,7 +66,7 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
@@ -109,7 +109,6 @@ export class OnboardingModel extends Model {
   options: RestoreOptions = { birthHeight: null, coreCompat: false };
   /** The user said a phrase that passes only Dash Core's weak checksum came from Dash Core. */
   coreConfirmed = false;
-  #optionsInline = false;
   #coreCompatChosen = false;
 
   /** A phone: a new wallet's backup can wait ("Later"), and a restore's biometric is the system
@@ -135,8 +134,13 @@ export class OnboardingModel extends Model {
 
   /** Restore from a file: `null` when the app gave no file commands. */
   readonly file: ImportFileModel | null;
+  readonly device?: DeviceApi;
+  account: TrezorAccount | null = null;
 
   #phrase: string | null = null;
+  /** dw-app's check for the new phrase: the positions asked, and the ticket that records the answer
+   * (src/phrase_backup.rs). Without it the wallet is added as not backed up. */
+  #check: PhraseCheck | null = null;
   #bip39: string | null = null;
   #vaultPassphrase: string | null = null;
   #skipEncryption = false;
@@ -159,10 +163,11 @@ export class OnboardingModel extends Model {
   constructor(
     private readonly api: Api,
     private readonly network: NetworkInfo["kind"],
-    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string } } = {},
+    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string }; device?: DeviceApi } = {},
   ) {
     super();
     this.entry = new PhraseEntry(api.checkMnemonic);
+    if (network === "mainnet" || network === "testnet") this.device = opts.device;
     this.file = opts.files ? new ImportFileModel(opts.files.api, opts.files.network) : null;
     this.file?.subscribe(() => this.changed());
     this.lock = new LockModel(api);
@@ -182,6 +187,43 @@ export class OnboardingModel extends Model {
     if (!CREATE_COUNTS.includes(count as CreateCount)) return;
     this.wordCount = count as CreateCount;
     this.changed();
+  }
+
+  startHardware() {
+    if (!this.device || this.busy || this.step !== "welcome") return;
+    this.#clear();
+    this.flow = "hardware";
+    this.#go("hardware");
+  }
+
+  async connectHardware() {
+    const device = this.device;
+    if (!device || this.step !== "hardware") return;
+    await this.#exclusive(async () => {
+      this.failure = null;
+      try {
+        const account = await device.trezorAccount();
+        if (this.#stale) return;
+        if (this.account && (this.account.xpub !== account.xpub || this.account.firstAddress !== account.firstAddress)) {
+          this.account = null;
+          this.failure = t("onboarding.hardware.errors.mismatch");
+          return;
+        }
+        this.account = account;
+      } catch (error) {
+        this.account = null;
+        if (!this.#stale) this.failure = failureText(error);
+      }
+    });
+  }
+
+  async confirmHardware() {
+    if (this.step !== "hardware" || !this.account) return;
+    await this.#exclusive(async () => {
+      if (!(await this.#readVault())) return;
+      if (this.#needsUnlock()) await this.#askUnlock("finish");
+      else await this.#finish();
+    });
   }
 
   // Create
@@ -218,7 +260,7 @@ export class OnboardingModel extends Model {
   /** The user wrote the phrase down: hide it and draw the verify challenge (D4). */
   confirmWrittenDown() {
     if (this.step !== "showPhrase" || !this.#phrase) return;
-    const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random);
+    const { challenge, chips } = drawChallenge(wordsOf(this.#phrase), this.#random, this.#check?.positions);
     this.verifyChallenge = challenge;
     this.verifyChips = chips;
     this.verifiedWords = [];
@@ -244,7 +286,7 @@ export class OnboardingModel extends Model {
       this.verifiedWords = [...this.verifiedWords, chip.word];
       this.verifyMistake = false;
       this.changed();
-      if (this.isVerified) await this.#exclusive(() => this.#finish());
+      if (this.isVerified) await this.#exclusive(() => this.#confirmCheck().then(() => this.#finish()));
     } else {
       this.verifyMistake = true;
       this.verifyMistakes++;
@@ -390,26 +432,11 @@ export class OnboardingModel extends Model {
   }
 
   get canContinueRestore(): boolean {
-    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed);
+    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed) && this.birthDateError === null;
   }
 
-  continueRestore() {
-    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
-    this.#optionsInline = false;
-    this.#go("restoreOptions");
-  }
-
-  /** A phone's one-screen restore: the options were on the phrase's screen (under Advanced), so
-   * Continue goes on as Restore on the options step would, and Back skips that step. */
-  async continueRestoreWithOptions() {
-    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
-    this.#optionsInline = true;
-    await this.finishRestore();
-  }
-
-  /** The restore options were shown on the phrase's screen. */
-  get optionsInline(): boolean {
-    return this.#optionsInline;
+  get customRestoreOptions(): boolean {
+    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart !== "genesis";
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */
@@ -477,8 +504,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    const atOptions = this.step === "restoreOptions" || (this.step === "restorePhrase" && this.#optionsInline);
-    if (!atOptions || this.birthDateError !== null || !this.canContinueRestore) return;
+    if (this.step !== "restorePhrase" || !this.canContinueRestore || this.busy) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -488,6 +514,7 @@ export class OnboardingModel extends Model {
   back() {
     if (this.busy) return;
     switch (this.step) {
+      case "hardware":
       case "showPhrase":
         if (this.phone && this.flow === "create") {
           this.phraseWords = [];
@@ -502,9 +529,6 @@ export class OnboardingModel extends Model {
       case "verifyPhrase":
         this.#showPhrase();
         return;
-      case "restoreOptions":
-        this.#go("restorePhrase");
-        return;
       case "restoreFile":
         if (this.file?.step === "details") this.file.back();
         else this.cancel();
@@ -514,24 +538,25 @@ export class OnboardingModel extends Model {
         this.#go("choosePassphrase");
         return;
       case "choosePassphrase":
-        if (this.flow === "restore") this.#go(this.#optionsStep);
+        if (this.flow === "restore") this.#go("restorePhrase");
         else if (this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
         } else this.cancel();
         return;
       case "unlockVault":
+        if (this.flow === "hardware") return this.cancel();
         if (this.#afterUnlock === "finish" && this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
         }
-        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go(this.#optionsStep);
+        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restorePhrase");
         else if (this.#afterUnlock === "finish") this.#backToPhrase();
         else this.cancel();
         return;
       case "failed":
         if (!this.#activePhrase) this.cancel();
-        else if (this.flow === "restore") this.#go(this.#optionsStep);
+        else if (this.flow === "restore") this.#go("restorePhrase");
         else this.#backToPhrase();
         return;
       default:
@@ -580,7 +605,8 @@ export class OnboardingModel extends Model {
    * without a passphrase only when the user chose that. */
   async #finish() {
     const phrase = this.#activePhrase;
-    if ((this.flow === "file" ? !this.#fileInputs : !phrase) || this.step === "working") return;
+    const ready = this.flow === "file" ? this.#fileInputs : this.flow === "hardware" ? this.account : phrase;
+    if (!ready || this.step === "working") return;
     if (this.vaultState === "noVault" && !this.#vaultPassphrase && !this.#skipEncryption) return this.#go("choosePassphrase");
     this.#go("working");
     // A restore's biometric is asked once the wallet is added, over Done: a prompt the phone never
@@ -606,14 +632,15 @@ export class OnboardingModel extends Model {
     if (this.flow === "file") return this.#finishFile();
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
-      const id = await this.api.importWallet(phrase!, this.#bip39, {
-        name: null,
-        birthHeight: this.options.birthHeight,
-        coreCompat: this.options.coreCompat,
-        lookahead: null,
-      });
+      const id = this.flow === "hardware"
+        ? await this.device!.importTrezorAccount(this.account!.xpub)
+        : await this.api.importWallet(phrase!, this.#bip39, {
+            name: null,
+            birthHeight: this.options.birthHeight,
+            coreCompat: this.options.coreCompat,
+            lookahead: null,
+          });
       if (withBip39) noteBip39Restore(id);
-      if (this.flow === "create" && this.#backupLater) notePhraseNotBackedUp(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
@@ -692,6 +719,8 @@ export class OnboardingModel extends Model {
       const phrase = await this.api.generateMnemonic(this.wordCount);
       if (this.#stale) return;
       this.#phrase = phrase;
+      this.#check = (await this.api.checkNewPhrase?.(phrase).catch(() => null)) ?? null;
+      if (this.#stale) return;
     } catch (e) {
       if (this.#stale) return;
       // Nothing will use the vault passphrase now (review r1-Sol minor 2).
@@ -701,6 +730,15 @@ export class OnboardingModel extends Model {
       return;
     }
     this.#toPhrase();
+  }
+
+  /** The check answered: dw-app records the phrase as checked, and the wallet as backed up when it
+   * is added. A refusal (an expired check) leaves it to be backed up later; nothing stops here. */
+  async #confirmCheck() {
+    const check = this.#check;
+    this.#check = null;
+    if (!check || check.positions.length !== this.verifiedWords.length) return;
+    await this.api.confirmPhraseBackup?.(check.ticket, this.verifiedWords).catch(() => null);
   }
 
   /** The new phrase's first step: on a phone the backup offer, else the phrase itself. */
@@ -757,11 +795,6 @@ export class OnboardingModel extends Model {
     this.verifyMistake = false;
   }
 
-  /** Where Back from after the restore options goes: their own step, or the phrase's screen. */
-  get #optionsStep(): OnboardingStep {
-    return this.#optionsInline ? "restorePhrase" : "restoreOptions";
-  }
-
   #go(step: OnboardingStep) {
     this.step = step;
     this.changed();
@@ -784,12 +817,13 @@ export class OnboardingModel extends Model {
   #clear() {
     this.passphraseRoute = false;
     this.#backupLater = false;
+    this.account = null;
     this.#fileInputs = null;
-    this.#optionsInline = false;
     this.restoredCount = 0;
     this.restoredSkipped = null;
     this.file?.reset();
     this.#phrase = null;
+    this.#check = null;
     this.#bip39 = null;
     this.#dropVaultChoice();
     this.phraseWords = [];

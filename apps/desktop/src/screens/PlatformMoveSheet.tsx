@@ -5,7 +5,7 @@ import { useEffect, useId } from "react";
 import type { MoveToCoreQuote, NetworkInfo } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
-import { navigate, useUi } from "../app/ui";
+import { openActivity, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
@@ -104,7 +104,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           {C.back}
         </DashButton>
         {block === "pending" ? (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-move-blocked-view" onClick={() => { flow.close(); navigate("activity"); }}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-move-blocked-view" onClick={() => { flow.close(); openActivity(); }}>
             {C.waiting.action}
           </DashButton>
         ) : (
@@ -133,7 +133,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const credits = (c: string) => amount(creditsToDuffs(c));
   // "About" a figure: a phone's short one, not eight decimals.
   const phone = usePhoneAmount();
@@ -165,7 +165,6 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
         <TransferOutcome
           kind={network.kind} prefix="platform-move"
           success={step === "done"}
-          detailsOpen={step === "running"}
           title={step === "done" && outcome?.expectedDuffs != null
             ? tr("transfer.outcome.onItsWay")
             : C.running.title}

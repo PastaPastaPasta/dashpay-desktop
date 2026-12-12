@@ -9,14 +9,14 @@ import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
-import { navigate, useUi } from "../app/ui";
+import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
 import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
-import { useDisplay } from "../format/display";
+import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
@@ -130,7 +130,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
 function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
 }
 
 /** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
@@ -478,7 +478,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(shown.full(duffs)), shown.full)}
+          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), (duffs) => fieldAmount(shown, duffs))}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
@@ -565,7 +565,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
             data-testid="platform-move-view"
             onClick={() => {
               t.close();
-              navigate("activity");
+              openActivity();
             }}
           >
             {MOVE_COPY.waiting.action}
@@ -580,7 +580,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? shown.full(creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? shown.full(movable) : ""} />
+          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? fieldAmount(shown, creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? fieldAmount(shown, movable) : ""} />
         </label>
         <DashButton variant="tintedBlue" size="medium" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
           {T.max}
@@ -770,7 +770,7 @@ function TransferSheetDialog({
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
           <>
-            {stepName !== "confirm" && <RouteHeader route={steps} />}
+            {stepName !== "confirm" && !(steps === "coreToShielded" && t.flows.shielded.request?.kind === "resume" && t.flows.shielded.request.recipient) && <RouteHeader route={steps} />}
             <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
           </>
         ) : (
@@ -839,7 +839,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           testId: "sheet-error-activity",
           onClick: () => {
             t.hideAfterError();
-            navigate("activity");
+            openActivity();
           },
         }}
         onReload={null}

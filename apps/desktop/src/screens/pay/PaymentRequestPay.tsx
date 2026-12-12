@@ -25,6 +25,7 @@ import { ackNote, expiryText, failureText, requestLive, type RequestFacts } from
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
+import { NotKept } from "../../app/KeptPage";
 
 type Shown = ReturnType<typeof useDisplay>;
 
@@ -231,7 +232,7 @@ export function RequestPanel({
     <section className="card-l1 request-panel" data-testid="pay-request">
       <h2>{t("pay.request.title")}</h2>
       <div className="confirm-summary">
-        <AmountText className="confirm-amount" text={shown.full(r.total)} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="confirm-amount" text={shown.exact(r.total)} unitName={unit} glyphFactor={0.8} />
         <p className="placeholder-note">{t("pay.request.feeNote")}</p>
       </div>
       <dl className="detail-list" data-testid="pay-request-facts">
@@ -262,12 +263,12 @@ export function RequestPanel({
           <DetailRow key={o.address} label={i === 0 ? (many ? t("pay.request.payToMany", { count: r.outputs.length }) : t("pay.request.payTo")) : ""} testId={`pay-request-output-${i}`}>
             <span className="request-output">
               <span className="address-full">{o.address}</span>
-              <AmountText className="detail-amount" text={shown.full(o.amount)} unitName={unit} glyph={false} />
+              <AmountText className="detail-amount" text={shown.exact(o.amount)} unitName={unit} glyph={false} />
             </span>
           </DetailRow>
         ))}
         <DetailRow label={t("pay.request.total")} testId="pay-request-total">
-          <AmountText text={shown.full(r.total)} unitName={unit} glyph={false} />
+          <AmountText text={shown.exact(r.total)} unitName={unit} glyph={false} />
         </DetailRow>
         <DetailRow label={t("pay.request.expires")} testId="pay-request-expiry">
           {expiryText(r.expiresAt, nowMs)}
@@ -379,6 +380,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
 
   return (
     <>
+      <NotKept when={sheets.inFlight} />
       <RequestPanel
         view={view}
         shown={shown}
@@ -395,7 +397,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         onRetry={() => setAttempt((n) => n + 1)}
         onFallback={() => {
           const fallback = opened.data?.kind === "failed" ? opened.data.fallback : null;
-          if (fallback) openPayForm({ payPrefill: { address: fallback.address, amount: fallback.amount, label: fallback.label, message: fallback.message, username: null } });
+          if (fallback) openPayForm({ payPrefill: { address: fallback.address, amount: fallback.amount, label: fallback.label, message: fallback.message, username: null, memo: fallback.memo } });
         }}
         onBack={() => openPayForm()}
       />

@@ -335,6 +335,10 @@ struct Platform {
     /// The first this many bring-ups end `PartialNoIdentity` and find
     /// nothing: their discovery did not answer in the budget.
     partial_bring_ups: u32,
+    /// The next this many bring-ups find the identities but leave later
+    /// identity indexes unanswered behind a queued contact account
+    /// (`PartialAccountsPending`, the scan flag set).
+    scan_incomplete_bring_ups: u32,
     bring_ups: Arc<AtomicU32>,
     hold_bring_up: Option<Arc<Notify>>,
     hold_names: Option<Arc<Notify>>,
@@ -392,6 +396,7 @@ impl MockPlatform for Platform {
             self.replayed_names.clone(),
         );
         let (contacts, partial) = (self.contacts.clone(), self.partial_bring_ups);
+        let scan_incomplete = partial.saturating_add(self.scan_incomplete_bring_ups);
         Box::pin(async move {
             if let Some(hold) = hold {
                 hold.notified().await;
@@ -418,7 +423,10 @@ impl MockPlatform for Platform {
             // N1: not a fabricated absence).
             let on_file = add_identities(&manager, id, &identities).await;
             establish(&manager, id, &contacts).await;
-            let status = if on_file.is_empty() {
+            let incomplete = call < scan_incomplete;
+            let status = if incomplete {
+                WalletStartupStatus::PartialAccountsPending
+            } else if on_file.is_empty() {
                 WalletStartupStatus::NoIdentity
             } else {
                 WalletStartupStatus::Ready
@@ -429,9 +437,9 @@ impl MockPlatform for Platform {
                 discovery_attempts: 1,
                 dashpay_sync_ran: true,
                 seed_binding_unverified: false,
-                identity_scan_incomplete: false,
+                identity_scan_incomplete: incomplete,
                 contact_accounts_drained: 0,
-                contact_accounts_pending: 0,
+                contact_accounts_pending: usize::from(incomplete),
                 elapsed: Duration::ZERO,
             })
         })
@@ -659,6 +667,11 @@ fn session_with(
 
 /// The network opened, offline.
 fn open_offline(engine: &Engine) -> Arc<NetworkSession> {
+    open_offline_with(engine, false)
+}
+
+/// [`open_offline`], before masternode sync when `before_sync`.
+fn open_offline_with(engine: &Engine, before_sync: bool) -> Arc<NetworkSession> {
     engine
         .block_on(engine.open_network(
             DashNetwork::Regtest,
@@ -666,10 +679,24 @@ fn open_offline(engine: &Engine) -> Arc<NetworkSession> {
                 dapi_addresses: vec!["http://127.0.0.1:1".into()],
                 quorum_url: Some("http://127.0.0.1:1".into()),
                 spv_peers: vec!["127.0.0.1:1".into()],
+                before_masternode_sync: before_sync,
                 ..Default::default()
             },
         ))
         .unwrap()
+}
+
+/// [`session`] opened before masternode sync, as every session is.
+fn session_before_sync(
+    dir: &std::path::Path,
+    platform: Arc<Platform>,
+) -> (Engine, Arc<NetworkSession>) {
+    let engine = engine(dir);
+    let s = open_offline_with(&engine, true);
+    engine.block_on(s.vault_op(|v| v.create(None))).unwrap();
+    engine.block_on(s.adopt_signing_window_default()).unwrap();
+    *guard(&s.platform.recovery.mock) = Some(platform);
+    (engine, s)
 }
 
 /// The network of an engine opened again on `dir` (after a shutdown), its
@@ -2421,6 +2448,259 @@ fn a_held_flow_has_a_partial_bring_up_run_again() {
         Some(base58(ALICE))
     );
     assert!(!s.platform.retry_startup(id), "answered: nothing to run");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A new install opens in strict mode in a release build: quorum keys from
+/// SPV only and the trusted service never asked, so no Platform read sets
+/// the fallback latch, in this session or the next, and nothing it fetches
+/// reads unverified. (SPV is not started here; the provider's own tests
+/// cover the lookups while SPV runs.)
+#[test]
+fn a_new_install_never_latches_the_fallback() {
+    use super::startup::QuorumSource;
+    use super::trust::Rule5;
+
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path());
+    let open = |engine: &Engine| {
+        engine
+            .block_on(engine.open_network(
+                DashNetwork::Regtest,
+                SessionOptions {
+                    dapi_addresses: vec!["http://127.0.0.1:1".into()],
+                    quorum_url: Some("http://127.0.0.1:1".into()),
+                    spv_peers: vec!["127.0.0.1:1".into()],
+                    as_release_build: true,
+                    before_masternode_sync: true,
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+    };
+    let s = open(&engine);
+    assert_eq!(s.quorum_source().unwrap(), QuorumSource::Spv);
+    assert_eq!(s.trust.rule_5(), Rule5::Enforce);
+    assert!(!s.trust.trusted_only_allowed());
+    for _ in 0..2 {
+        assert!(s.trust.quorum_public_key(106, [0xaa; 32], 1000).is_err());
+        s.trust.note_masternodes_synced();
+    }
+    assert!(!s.live().unwrap().provenance.fallback_used());
+    drop(s);
+    engine.block_on(engine.shutdown()).unwrap();
+    drop(engine);
+
+    let engine = self::engine(dir.path());
+    let s = open(&engine);
+    assert!(
+        !s.live().unwrap().provenance.fallback_used(),
+        "after a reopen"
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: the bring-up runs before SPV starts, when nothing on
+/// Platform can verify, so a restore's first look ends unanswered. Until
+/// masternode sync the status says DashPay is still starting, not that the
+/// look failed; masternode sync runs the bring-up again by itself, once.
+#[test]
+fn masternode_sync_runs_an_unanswered_bring_up_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    assert!(s.trust.requires_spv(), "sessions open in strict mode");
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+            && s.platform.startup_of(&id).map(|s| s.startup)
+                == Some(StartupStatus::PartialNoIdentity)
+    });
+    assert_eq!(startup(&s, id), StartupStatus::Starting);
+    assert_eq!(
+        s.dashpay_status_of(id).unwrap(),
+        crate::platform::DashPayStatus::StartupIncomplete {
+            startup: StartupStatus::Starting
+        }
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        platform.bring_ups.load(Ordering::SeqCst),
+        1,
+        "not before sync"
+    );
+
+    s.trust.note_masternodes_synced();
+    wait_until("the bring-up again", || {
+        startup(&s, id) == StartupStatus::Ready
+    });
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().identity,
+        Some(base58(ALICE))
+    );
+    s.trust.note_masternodes_synced();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2, "once");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: a bring-up that began while SPV ran, before its masternode
+/// sync, and ended after it, unanswered, is run again too (a wallet restored
+/// during sync).
+#[test]
+fn a_bring_up_begun_before_sync_and_ended_after_it_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let hold = Arc::new(Notify::new());
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        hold_bring_up: Some(Arc::clone(&hold)),
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    start(&engine, &s);
+    let id = restore(&engine, &s);
+    wait_until("the bring-up", || {
+        guard(&s.platform.looked_unverifiable).contains(&id)
+    });
+    s.trust.note_masternodes_synced();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while startup(&s, id) != StartupStatus::Ready {
+        assert!(
+            Instant::now() < deadline,
+            "not run again: {:?}",
+            startup(&s, id)
+        );
+        hold.notify_one();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: a rerun at masternode sync that Platform still leaves
+/// unanswered runs again later, by itself, on the held-flow backoff (30 s
+/// first).
+#[test]
+fn an_unanswered_rerun_after_sync_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 2,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+    });
+    s.trust.note_masternodes_synced();
+    wait_until("the rerun at sync", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 2
+            && startup(&s, id) == StartupStatus::PartialNoIdentity
+    });
+    let deadline = Instant::now() + Duration::from_secs(45);
+    while startup(&s, id) != StartupStatus::Ready {
+        assert!(Instant::now() < deadline, "no rerun after the backoff");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 3);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust, per SPV run: Repair stops SPV and starts it again in the
+/// same session. The first run synced and left the identity unanswered; the
+/// second run's bring-up, before SPV, cannot verify either, and its own
+/// masternode sync runs it again and finds the identity.
+#[test]
+fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 3,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+    });
+    s.trust.note_masternodes_synced();
+    wait_until("the rerun at the first sync", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 2
+            && s.platform.startup_of(&id).map(|s| s.startup)
+                == Some(StartupStatus::PartialNoIdentity)
+    });
+
+    stop(&engine, &s);
+    assert!(s.trust.writes_wait(), "a stopped SPV verifies nothing");
+    engine.block_on(s.reset_chain_data()).unwrap();
+    start(&engine, &s);
+    wait_until("the second run's bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 3
+            && s.platform.startup_of(&id).map(|s| s.startup)
+                == Some(StartupStatus::PartialNoIdentity)
+    });
+    assert_eq!(startup(&s, id), StartupStatus::Starting);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        platform.bring_ups.load(Ordering::SeqCst),
+        3,
+        "not before sync"
+    );
+
+    s.trust.note_masternodes_synced();
+    wait_until("the rerun at the second sync", || {
+        startup(&s, id) == StartupStatus::Ready
+    });
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 4);
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().identity,
+        Some(base58(ALICE))
+    );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Strict trust: a rerun after sync that found the identity but left later
+/// identity indexes unanswered, behind contact work whose status outranks
+/// that (`PartialAccountsPending`), runs again on the backoff (30 s).
+#[test]
+fn a_rerun_leaving_the_identity_scan_incomplete_runs_again() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        identities: vec![(ALICE, 0)],
+        partial_bring_ups: 1,
+        scan_incomplete_bring_ups: 1,
+        ..Platform::default()
+    });
+    let (engine, s) = session_before_sync(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    start(&engine, &s);
+    wait_until("the first bring-up", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 1
+    });
+    s.trust.note_masternodes_synced();
+    wait_until("the rerun at sync", || {
+        platform.bring_ups.load(Ordering::SeqCst) == 2
+            && s.platform.startup_of(&id).map(|s| s.startup)
+                == Some(StartupStatus::PartialAccountsPending)
+    });
+    assert!(s.dashpay_startup(&id).unwrap().identity_scan_incomplete);
+    let deadline = Instant::now() + Duration::from_secs(45);
+    while startup(&s, id) != StartupStatus::Ready {
+        assert!(Instant::now() < deadline, "no rerun after the backoff");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 3);
+    assert!(!s.dashpay_startup(&id).unwrap().identity_scan_incomplete);
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -22,7 +22,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
@@ -66,7 +66,7 @@ import {
   type Outcome,
   type Sending,
 } from "./model";
-import { phoneFee, type PayAttempt } from "./form";
+import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
 
@@ -257,6 +257,12 @@ export function ConfirmSheet({
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
+  const device = useDeviceApproval(prompt !== "passphrase" || !policyKnown ? null
+    : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: total }]
+    : acceptQuote.isSuccess ? [
+      { kind: "platformOp", maxDuffs: acceptQuote.data.maxDuffs, maxCredits: acceptQuote.data.maxCredits },
+      { kind: "spend", maxDuffs: total },
+    ] : null);
   // The policy loads after the sheet opened: once it asks for nothing, Cancel takes the focus,
   // so Return does not send (U-03 D4). The passphrase field focuses itself when it appears.
   const cancel = useRef<HTMLButtonElement>(null);
@@ -305,9 +311,10 @@ export function ConfirmSheet({
   // Set before the first await, so a second Send in the same frame (before `busy` renders) does
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
-  const send = async () => {
+  const send = async (withDevice = false) => {
     if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
-    if (prompt === "passphrase" && !deviceLock && passphrase === "") {
+    if (withDevice && (!device || requestExpired)) return;
+    if (!withDevice && prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
     }
@@ -318,7 +325,7 @@ export function ConfirmSheet({
       attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
       if (attempt) {
         release = draft.own?.();
-        await sendOnce(attempt);
+        await sendOnce(attempt, withDevice);
       }
     } finally {
       inFlight.current = false;
@@ -326,14 +333,14 @@ export function ConfirmSheet({
       release?.();
     }
   };
-  const sendOnce = async (attempt: PayAttempt) => {
+  const sendOnce = async (attempt: PayAttempt, withDevice: boolean) => {
     holdFocus();
     setCreatingUnsigned(false);
     setBusy(true);
     setError(null);
     const secret = pinWallet ? (pinSecret.current ?? BIOMETRIC_CREDENTIAL) : deviceLock ? DEVICE_CREDENTIAL : passphrase;
     pinSecret.current = null;
-    const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
+    const credential: CredentialSpec = withDevice ? { kind: "quickUnlock" } : prompt === "passphrase" ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
     setPassphrase("");
     const refused = (e: unknown) => {
       setBusy(false);
@@ -342,7 +349,11 @@ export function ConfirmSheet({
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (pinWallet && hasCode(e, "app.pin_destroyed")) {
+      if (withDevice && (hasCode(e, "vault.quick_unlock_unavailable") || hasCode(e, "vault.passphrase_stale"))) {
+        attempt.release();
+        setAskAnyway(true);
+        setError(t(hasCode(e, "vault.passphrase_stale") ? "settings.security.deviceStale" : "settings.security.deviceFailed"));
+      } else if (pinWallet && hasCode(e, "app.pin_destroyed")) {
         attempt.release();
         pinRefused.current = true;
         setPinLost(true);
@@ -414,6 +425,14 @@ export function ConfirmSheet({
           const recipient = confirmed.recipient;
           if (draft.giftProvider === "ctx") {
             const { order } = await b.ctxGiftCardDetails(walletId, draft.giftOrderId);
+            if (order.status !== "unpaid" || order.txid || order.expiresAt * 1000 <= Date.now()
+              || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
+              || order.invoice.duffs !== recipient.amount) {
+              attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+              return;
+            }
+          } else if (draft.giftProvider === "cardsrelay") {
+            const { order } = await b.cardsrelayGiftCardDetails(walletId, draft.giftOrderId);
             if (order.status !== "unpaid" || order.txid || order.expiresAt * 1000 <= Date.now()
               || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
               || order.invoice.duffs !== recipient.amount) {
@@ -609,19 +628,10 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           {isContact(recipient) && recipient.note && <DetailRow label={t("pay.confirm.note")}>{recipient.note}</DetailRow>}
+          {/* Money leaving the wallet: the exact fee and total in DASH, fiat beside them (a phone too). */}
           <DetailRow label={t("pay.confirm.networkFee")} testId="pay-confirm-fee">
-            {compact ? (
-              // A phone says the fee in money people know, and the total as its balances read; the exact
-              // fee and total are under Details.
-              <span className="confirm-phone-value" data-testid="pay-confirm-fee-fiat">
-                {phoneFee(estimate.fee, shown, discreet ? null : fiat.text)}
-              </span>
-            ) : (
-              <>
-                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-                {value(estimate.fee, "pay-confirm-fee-fiat")}
-              </>
-            )}
+            <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
+            {value(estimate.fee, "pay-confirm-fee-fiat")}
           </DetailRow>
           {!compact && feeRows}
           {changeAddress !== null && (
@@ -631,13 +641,7 @@ export function ConfirmSheet({
             </DetailRow>
           )}
           <DetailRow label={t("pay.confirm.total")} testId="pay-confirm-total">
-            {compact ? (
-              <span className="confirm-phone-value" data-testid="pay-confirm-total-value">
-                {shown.brief(total) === shown.exact(total) ? `${shown.brief(total)} ${unit}` : t("pay.confirm.about", { amount: `${shown.brief(total)} ${unit}` })}
-              </span>
-            ) : (
-              <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
-            )}
+            <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>
         </dl>
@@ -661,12 +665,6 @@ export function ConfirmSheet({
           // coins pay open as their own sheet, Details, moving nothing on the confirm.
           <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details">
             <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
-              <DetailRow label={t("pay.confirm.exactFee")} testId="pay-confirm-fee-exact">
-                <AmountText text={shown.exact(estimate.fee)} unitName={unit} glyph={false} />
-              </DetailRow>
-              <DetailRow label={t("pay.confirm.exactTotal")} testId="pay-confirm-total-exact">
-                <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
-              </DetailRow>
               {feeRows}
             </dl>
           </DetailsSheet>
@@ -675,7 +673,7 @@ export function ConfirmSheet({
           ? subtracting && (
               <p className="placeholder-note" data-testid="pay-confirm-subtract-many">
                 {t.rich("pay.confirm.subtractNoteMany", {
-                  amount: `${shown.full(deducted)} ${unit}`,
+                  amount: `${shown.exact(deducted)} ${unit}`,
                   address: <span className="verbatim">{("label" in subtracting && subtracting.label) || ("address" in subtracting ? subtracting.address : "")}</span>,
                 })}
               </p>
@@ -696,11 +694,11 @@ export function ConfirmSheet({
             {mixed.leftOver !== null &&
               (mixed.largeLeftOver ? (
                 <p className="fee-warning" role="alert" data-testid="pay-confirm-mixed-left-over">
-                  {t.rich("pay.confirm.mixed.largeLeftOver", { amount: <AmountText text={shown.full(mixed.leftOver)} unitName={unit} glyph={false} /> })}
+                  {t.rich("pay.confirm.mixed.largeLeftOver", { amount: <AmountText text={shown.exact(mixed.leftOver)} unitName={unit} glyph={false} /> })}
                 </p>
               ) : (
                 <p className="placeholder-note" data-testid="pay-confirm-mixed-change">
-                  {t.rich("pay.confirm.mixed.noChange", { amount: <AmountText text={shown.full(mixed.leftOver)} unitName={unit} glyph={false} /> })}
+                  {t.rich("pay.confirm.mixed.noChange", { amount: <AmountText text={shown.exact(mixed.leftOver)} unitName={unit} glyph={false} /> })}
                 </p>
               ))}
           </>
@@ -722,6 +720,7 @@ export function ConfirmSheet({
             disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
+            attemptsLeft={unlockStatus?.pinAttemptsLeft}
             waitSecs={retryAt !== null ? waitSecs : null}
             verifying
           />
@@ -748,6 +747,11 @@ export function ConfirmSheet({
                 disabled={busy}
                 onChange={(e) => setPassphrase(e.target.value)}
               />
+              {device && actions.send && (
+                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" disabled={busy || requestExpired || !waitKnown || retryAt !== null || countdown > 0} onClick={() => void send(true)}>
+                  {t("settings.security.deviceSend", { provider: device })}
+                </DashButton>
+              )}
             </div>
           )
         )}

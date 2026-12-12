@@ -92,7 +92,8 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
   for (const scenario of ["platform-dust", "platform-dust-small"]) {
     test(`${scenario}: Platform addresses holding only dust: Home counts nothing and has no card, and no Move is offered`, async ({ page }) => {
       await open(page, scenario);
-      await expect(page.getByTestId("breakdown-platform").locator(".amount-number")).toHaveText("0.00");
+      await expect(page.getByTestId("hero-amount").locator(".amount-number")).toHaveText(/\d/);
+      await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
       await noPoolCards(page);
       expect(await platformMoveWhy(page)).toContain("cannot be moved to your Dash wallet right now");
     });
@@ -195,7 +196,8 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     const shielded = page.getByTestId("breakdown-shielded");
     await expect(shielded.locator(".amount-number")).toHaveText("1.25");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    // The lock's coins have left the Dash wallet; whether Shielded holds them is what Check again finds out.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.54698287 tDASH");
     const row = page.getByTestId("pending-checking");
     await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Shielded/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");

@@ -7,11 +7,10 @@
 //! the ones that end the vault's epoch on purpose go through
 //! `revoking_vault_op` or `change_passphrase`, as dw-ffi's `Vault` does.
 //!
-//! Secrets the renderer sends (passphrases, the quick-unlock wrap key,
+//! Secrets the renderer sends (passphrases,
 //! phrases) are moved into `Zeroizing` buffers as soon as the command body
 //! starts; the renderer's own copies (DOM values, JS strings) cannot be
-//! zeroed (G-01 H-01). Secrets returned to the renderer (a revealed phrase,
-//! a fresh quick-unlock key) are plain strings for the same reason.
+//! zeroed (G-01 H-01). Quick-unlock key material never crosses IPC.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -213,6 +212,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `Vault::status` carries the state",
     ),
     (
+        "Vault::lock_state_with_origin",
+        "internal: the engine separates passphrase and device unlocks for identity discovery",
+    ),
+    (
+        "Vault::retry_device_removals",
+        "internal: network session startup retries removal of retired device credentials",
+    ),
+    (
         "Vault::change_passphrase",
         "internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134)",
     ),
@@ -274,7 +281,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::masternode_withdrawal_signer",
-        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12); the withdrawal calls are deferred (MG-10)",
+        "internal: the evonode credit withdrawal's single-use signer is built by the engine's lease under a MasternodeWithdraw grant (MG-13 P3, P12)",
     ),
     (
         "Vault::masternode_withdrawal_signer_held",
@@ -357,6 +364,12 @@ const MAX_RELOCK_SECS: u64 = 100_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GrantPurposeSpec {
+    ShieldPayment {
+        max_duffs: u64,
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        plan: [u8; 32],
+    },
     /// `TxDraft::prepare`; the transaction may debit at most `max_duffs`.
     Spend { max_duffs: u64 },
     /// Revealing the recovery phrase.
@@ -382,6 +395,17 @@ pub enum GrantPurposeSpec {
     /// Masternode transactions (ProRegTx, ProUpRegTx): each may take at most
     /// `max_duffs` out of the wallet, fee included.
     MasternodeOp { max_duffs: u64 },
+    MasternodeWithdraw {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::hex_array")]
+        pro_tx_hash: [u8; 32],
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        max_credits: u64,
+        #[ts(type = "string | null")]
+        #[serde(with = "crate::dto::hex_array::option")]
+        destination_hash: Option<[u8; 32]>,
+    },
     /// One App Connect login (`app_connect_approve`): the request and plan
     /// its quote named, credits up to `max_credits`. Needs the passphrase
     /// every time: never quick unlock or a cached unlock.
@@ -426,6 +450,7 @@ impl From<GrantPurposeSpec> for GrantPurpose {
         use GrantPurposeSpec as S;
         match p {
             S::Spend { max_duffs } => GrantPurpose::Spend { max_duffs },
+            S::ShieldPayment { max_duffs, plan } => GrantPurpose::ShieldPayment { max_duffs, plan },
             S::RevealSecret => GrantPurpose::RevealSecret,
             S::SignMessage => GrantPurpose::SignMessage,
             S::ChangeCredential => GrantPurpose::ChangeCredential,
@@ -440,6 +465,13 @@ impl From<GrantPurposeSpec> for GrantPurpose {
             S::IdentityScan => GrantPurpose::IdentityScan,
             S::Governance => GrantPurpose::Governance,
             S::MasternodeOp { max_duffs } => GrantPurpose::MasternodeOp { max_duffs },
+            S::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination_hash } => {
+                pro_tx_hash.reverse();
+                GrantPurpose::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination: destination_hash.map(dw_vault::WithdrawalDestination::from_bytes),
+                }
+            }
             S::AppConnect {
                 max_credits,
                 request,
@@ -473,6 +505,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
         use GrantPurpose as P;
         match p {
             P::Spend { max_duffs } => Self::Spend { max_duffs },
+            P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
             P::ChangeCredential => Self::ChangeCredential,
@@ -511,13 +544,13 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                 confirmed_legacy_keys,
                 prior_conflict,
             },
-            // The host cannot request a masternode withdrawal yet (MG-13 is
-            // engine-only; MG-10 binds it): an engine-issued one shows as the
-            // Platform credits it caps, as dw-ffi shows purposes it lacks.
-            P::MasternodeWithdraw { max_credits, .. } => Self::PlatformOp {
-                max_duffs: 0,
-                max_credits,
-            },
+            P::MasternodeWithdraw { mut pro_tx_hash, max_credits, destination } => {
+                pro_tx_hash.reverse();
+                Self::MasternodeWithdraw {
+                    pro_tx_hash, max_credits,
+                    destination_hash: destination.map(|bound| bound.to_bytes()),
+                }
+            }
         }
     }
 }
@@ -528,12 +561,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
 pub enum CredentialSpec {
     /// The vault passphrase.
     Passphrase { passphrase: String },
-    /// The 32-byte key the OS biometric store released, base64.
-    QuickUnlock {
-        #[ts(type = "string")]
-        #[serde(with = "crate::dto::base64")]
-        wrap_key: Vec<u8>,
-    },
+    QuickUnlock,
     /// No credential: an unencrypted vault, or a full-scope unlocked one for
     /// purposes that do not need the passphrase.
     Unencrypted,
@@ -555,7 +583,7 @@ impl std::fmt::Debug for CredentialSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             CredentialSpec::Passphrase { .. } => "Passphrase(<redacted>)",
-            CredentialSpec::QuickUnlock { .. } => "QuickUnlock(<redacted>)",
+            CredentialSpec::QuickUnlock => "QuickUnlock",
             CredentialSpec::Unencrypted => "Unencrypted",
             CredentialSpec::Device { .. } => "Device",
             CredentialSpec::Pin { .. } => "Pin(<redacted>)",
@@ -567,7 +595,7 @@ impl std::fmt::Debug for CredentialSpec {
 /// The credential with its bytes in a zeroing buffer.
 enum OwnedCredential {
     Passphrase(Zeroizing<Vec<u8>>),
-    QuickUnlock(Zeroizing<Vec<u8>>),
+    QuickUnlock,
     None,
     /// A device secret, as the passphrase of the vault it was read for.
     Device {
@@ -591,9 +619,7 @@ impl From<CredentialSpec> for CredentialInput {
             CredentialSpec::Passphrase { passphrase } => {
                 OwnedCredential::Passphrase(Zeroizing::new(passphrase.into_bytes()))
             }
-            CredentialSpec::QuickUnlock { wrap_key } => {
-                OwnedCredential::QuickUnlock(Zeroizing::new(wrap_key))
-            }
+            CredentialSpec::QuickUnlock => OwnedCredential::QuickUnlock,
             CredentialSpec::Unencrypted => OwnedCredential::None,
             CredentialSpec::Device { prompt } => return Self::Device(prompt),
             CredentialSpec::Pin { pin } => return Self::Pin(Zeroizing::new(pin)),
@@ -696,17 +722,60 @@ fn check_new_pin(pin: &str) -> Result<(), AppError> {
 }
 
 /// Purposes the PIN itself must grant, never the biometric item: the
-/// recovery phrase and keys, Wipe, and changing the credential.
+/// recovery phrase and keys, Wipe, changing the credential, connecting an
+/// app, and masternode operations.
 fn pin_only(purpose: &GrantPurpose) -> bool {
     matches!(
         purpose,
-        GrantPurpose::RevealSecret | GrantPurpose::ChangeCredential | GrantPurpose::Wipe
+        GrantPurpose::RevealSecret
+            | GrantPurpose::ChangeCredential
+            | GrantPurpose::Wipe
+            | GrantPurpose::AppConnect { .. }
+            | GrantPurpose::MasternodeOp { .. }
+    )
+}
+
+/// A vault this build created holds no wallet from before dw-app kept the
+/// backup fact: there is no earlier list to take, so none is ever taken and
+/// every wallet it gets is recorded by the path that adds it (or reads as
+/// pending).
+fn new_vault_phrase_backups(session: &NetworkSession) {
+    if let Err(e) = crate::phrase_backup::mark_migrated(session.data_dir()) {
+        tracing::warn!(error = %e, "the new vault's phrase backups were not marked migrated");
+    }
+}
+
+/// The fact in force for each wallet that has one or holds secrets.
+fn phrase_backup_entries(
+    session: &NetworkSession,
+    facts: &crate::phrase_backup::Facts,
+) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+    let status: LockStatus = session.vault().status().into();
+    let mut ids: std::collections::BTreeSet<String> = facts.wallets.keys().cloned().collect();
+    ids.extend(status.wallets_with_secrets);
+    ids.into_iter()
+        .filter_map(|wallet_id| {
+            facts
+                .of(&wallet_id)
+                .map(|state| crate::phrase_backup::PhraseBackupEntry { wallet_id, state })
+        })
+        .collect()
+}
+
+/// What a PIN wallet's last attempt may do (src/phrase_backup.rs): destroy
+/// only while every wallet with secrets has its recovery phrase backed up.
+fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
+    let status: LockStatus = session.vault().status().into();
+    crate::phrase_backup::cap(
+        &crate::phrase_backup::read(session.data_dir()),
+        &status.wallets_with_secrets,
     )
 }
 
 /// One counted PIN attempt (`pin_unlock::attempt`), then the PIN wallet's
 /// passphrase and its PIN slot. The last failed attempt destroys the seal
-/// and the biometric item too.
+/// and the biometric item too, but only while every wallet is backed up
+/// ([`pin_cap`]).
 async fn pin_passphrase(
     state: &AppState,
     session: &NetworkSession,
@@ -726,9 +795,11 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"));
     }
-    match state.device.pin_attempt(&slot, pin).await {
+    match state.device.pin_attempt(&slot, pin, pin_cap(session)).await {
         Ok(secret) => Ok((secret, slot)),
         Err(e) => {
+            // The seal is gone: its biometric item goes with it. An invalidated key
+            // (`app.pin_invalidated`) leaves the biometric item to open the wallet.
             if e.code_str() == AppCode::PinDestroyed.as_str()
                 && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
             {
@@ -748,7 +819,9 @@ async fn pin_biometric_passphrase(
     prompt: DevicePrompt,
 ) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
     let pin = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
-    if state.device.pin_state(&pin).await?.destroyed {
+    // A seal that is gone takes the biometric item with it; one whose key
+    // the store invalidated leaves it to open the wallet.
+    if state.device.pin_state(&pin, pin_cap(session)).await?.destroyed {
         if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
             tracing::warn!(error = %f, "the PIN's biometric item was not removed");
         }
@@ -918,6 +991,7 @@ async fn device_unlock_status_of(
             vault.vault_id(),
             status.encrypted,
             status.quick_unlock_enrolled,
+            pin_cap(session),
         )
         .await
 }
@@ -1093,6 +1167,7 @@ fn pays(purposes: &[GrantPurpose]) -> bool {
             p,
             GrantPurpose::Spend { .. }
                 | GrantPurpose::PlatformOp { .. }
+                | GrantPurpose::ShieldPayment { .. }
                 | GrantPurpose::MasternodeOp { .. }
                 | GrantPurpose::MasternodeWithdraw { .. }
                 | GrantPurpose::Governance
@@ -1104,7 +1179,7 @@ impl OwnedCredential {
     fn as_credential(&self) -> Credential<'_> {
         match self {
             Self::Passphrase(p) | Self::Device { passphrase: p, .. } => Credential::Passphrase(p),
-            Self::QuickUnlock(k) => Credential::QuickUnlock(k),
+            Self::QuickUnlock => Credential::Device,
             Self::None => Credential::None,
         }
     }
@@ -1171,6 +1246,9 @@ pub struct RevealedMnemonic {
     pub phrase: String,
     /// The BIP39 passphrase ("25th word"); empty when none.
     pub bip39_passphrase: String,
+    /// The written-down check to ask before the wallet counts as backed up
+    /// (`confirmPhraseBackup`).
+    pub check: crate::phrase_backup::PhraseCheck,
 }
 
 impl std::fmt::Debug for RevealedMnemonic {
@@ -1183,7 +1261,7 @@ impl RevealedMnemonic {
     /// Text for the renderer. The vault's copies are zeroed on drop; the
     /// BIP39 passphrase of a Dash Core import can be any bytes, and text
     /// cannot carry those unchanged.
-    fn from_vault(revealed: dw_vault::RevealedMnemonic) -> Result<Self, AppError> {
+    fn from_vault(revealed: dw_vault::RevealedMnemonic, dir: &std::path::Path, wallet: &str) -> Result<Self, AppError> {
         let dw_vault::RevealedMnemonic {
             phrase,
             bip39_passphrase,
@@ -1196,9 +1274,12 @@ impl RevealedMnemonic {
                 )
             })
         };
+        let phrase = text(&phrase, "recovery phrase")?;
+        let check = crate::phrase_backup::for_reveal(dir, wallet, &phrase)?;
         Ok(RevealedMnemonic {
-            phrase: text(&phrase, "recovery phrase")?,
+            phrase,
             bip39_passphrase: text(&bip39_passphrase, "BIP39 passphrase")?,
+            check,
         })
     }
 }
@@ -1336,6 +1417,18 @@ fn mnemonic_error(e: MnemonicError) -> AppError {
     .into()
 }
 
+/// The user just typed `id`'s recovery phrase to restore it: it counts as
+/// backed up.
+fn restored_from_phrase(session: &NetworkSession, id: &dw_engine::WalletId) {
+    if let Err(e) = crate::phrase_backup::record(
+        session.data_dir(),
+        &id.to_string(),
+        crate::phrase_backup::PhraseBackup::Verified,
+    ) {
+        tracing::warn!(error = %e, "the restored wallet's phrase backup was not recorded");
+    }
+}
+
 /// A fresh phrase as text; the vault-side buffer is zeroed on drop.
 fn generated_phrase(word_count: u8, language: Language) -> Result<String, AppError> {
     let phrase = dw_vault::mnemonic::generate(word_count.into(), language).map_err(mnemonic_error)?;
@@ -1452,6 +1545,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -1479,7 +1573,12 @@ commands! {
         let new = Zeroizing::new(new_passphrase.into_bytes());
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
+        let _changes = state.device.changes().await;
+        let had_quick_unlock = session.vault().status().quick_unlock_enrolled;
         let status = session.change_passphrase(old, new).await?;
+        if had_quick_unlock && !status.quick_unlock_enrolled {
+            forget_device(&state, &session, &[SlotKind::Biometric]).await;
+        }
         Ok(status.into())
     }
 
@@ -1617,28 +1716,85 @@ commands! {
         let revealed = session
             .vault_op(move |v| v.reveal_mnemonic(&id.0, &grant_id))
             .await?;
-        RevealedMnemonic::from_vault(revealed)
+        RevealedMnemonic::from_vault(revealed, session.data_dir(), &id.to_string())
     }
 
-    /// Enrols the biometric slot (IOS-011) and returns the 32-byte wrap key,
-    /// base64, for the host to keep in the OS biometric store. Needs an
-    /// encrypted vault and a `changeCredential` grant. Only macOS has such
-    /// a store today; elsewhere `vault.quick_unlock_unavailable`.
-    #[facade("NetworkSession::vault_op", "Vault::enroll_quick_unlock")]
-    fn enroll_quick_unlock(state, grant_id: String) -> String {
-        use ::base64::Engine as _;
+    /// Each wallet's recovery-phrase backup as recorded here
+    /// (src/phrase_backup.rs); a wallet not listed has no record yet and
+    /// counts as not backed up. Works while locked.
+    #[facade()]
+    fn phrase_backups(state) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
         let session = state.session().await?;
-        if !cfg!(target_os = "macos") {
-            return Err(dw_vault::VaultError::QuickUnlockUnavailable.into());
-        }
-        let key = session
-            .vault_op(move |v| v.enroll_quick_unlock(&grant_id))
-            .await?;
-        Ok(::base64::engine::general_purpose::STANDARD.encode(&key[..]))
+        let facts = crate::phrase_backup::read(session.data_dir())
+            .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        Ok(phrase_backup_entries(&session, &facts))
+    }
+
+    /// The written-down check for a phrase `generateMnemonic` handed out in
+    /// this run of the app; any other phrase is refused.
+    #[facade()]
+    fn check_new_phrase(state, phrase: String) -> crate::phrase_backup::PhraseCheck {
+        let phrase = Zeroizing::new(phrase);
+        crate::phrase_backup::for_generated(&phrase)
+    }
+
+    /// The words at the check's positions. Right: a revealed wallet's phrase
+    /// is recorded as backed up, a generated one as checked for
+    /// `importWallet`. A check is used once, right or wrong.
+    #[facade()]
+    fn confirm_phrase_backup(state, ticket: String, words: Vec<String>) -> () {
+        let words = Zeroizing::new(words);
+        crate::phrase_backup::confirm(&ticket, &words)
+    }
+
+    /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
+    /// for the vault's wallets made before dw-app kept the fact: pending when
+    /// named, backed up otherwise. Taken once only: afterwards it changes
+    /// nothing, and a wallet with no fact reads as pending. The facts in
+    /// force come back, as `phraseBackups`.
+    #[facade()]
+    fn adopt_phrase_backups(state, later: Vec<String>) -> Vec<crate::phrase_backup::PhraseBackupEntry> {
+        let later = later
+            .iter()
+            .map(|id| parse_wallet_id(id).map(|id| id.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let session = state.session().await?;
+        let status: LockStatus = session.vault().status().into();
+        let facts =
+            crate::phrase_backup::migrate(session.data_dir(), &status.wallets_with_secrets, &later)
+                .map_err(|e| AppError::new(EngineCode::Internal, e))?;
+        Ok(phrase_backup_entries(&session, &facts))
+    }
+
+    #[facade("NetworkSession::vault_op", "Vault::device_available")]
+    fn quick_unlock_provider(state) -> Option<String> {
+        let session = state.session().await?;
+        let available = session.vault_op(|vault| Ok(vault.device_available())).await?;
+        Ok(available.then(|| if cfg!(windows) { "Windows Hello".into() } else { "Touch ID".into() }))
+    }
+
+    #[facade("NetworkSession::vault", "Vault::device_approval_eligible")]
+    fn device_approval_eligible(state, purposes: Vec<GrantPurposeSpec>) -> bool {
+        let purposes: Vec<_> = purposes.into_iter().map(GrantPurpose::from).collect();
+        Ok(state.session().await?.vault().device_approval_eligible(&purposes))
+    }
+
+    #[facade("NetworkSession::vault_op", "Vault::enroll_device")]
+    fn enroll_quick_unlock(state, grant_id: String) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(move |vault| vault.enroll_device(&grant_id)).await?.into())
+    }
+
+    /// Unlocks with Touch ID or Windows Hello (the desktop's device key in
+    /// slot B). A phone's device-protected wallet unlocks with
+    /// `unlock_with_device` instead.
+    #[facade("NetworkSession::vault_op", "Vault::unlock_device")]
+    fn quick_unlock(state) -> LockStatus {
+        let session = state.session().await?;
+        Ok(session.vault_op(dw_vault::Vault::unlock_device).await?.into())
     }
 
     /// Deletes the biometric slot. Idempotent; the spending limit is kept.
-    /// The host deletes its OS item.
     #[facade("NetworkSession::vault_op", "Vault::remove_quick_unlock")]
     fn remove_quick_unlock(state) -> LockStatus {
         let session = state.session().await?;
@@ -1724,6 +1880,7 @@ commands! {
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
         forget_device(&state, &session, ALL_SLOTS).await;
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -1808,6 +1965,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -1960,6 +2118,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2139,6 +2298,7 @@ commands! {
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
+        new_vault_phrase_backups(&session);
         Ok(status.into())
     }
 
@@ -2353,6 +2513,7 @@ commands! {
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
         };
+        restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
@@ -2403,7 +2564,9 @@ commands! {
         if let Ok(session) = state.session().await {
             dw_engine::store_upgrade::refuse_while_restored(session.data_dir())?;
         }
-        generated_phrase(word_count, language.into())
+        let phrase = generated_phrase(word_count, language.into())?;
+        crate::phrase_backup::note_generated(&phrase);
+        Ok(phrase)
     }
 
     /// Validates a typed or pasted phrase without importing it.
@@ -2441,6 +2604,10 @@ mod tests {
             destination: None,
         };
         assert!(pays(&[withdraw]));
+        assert!(pays(&[GrantPurpose::ShieldPayment {
+            max_duffs: 123,
+            plan: [7; 32],
+        }]));
         assert!(pays(&[GrantPurpose::SignMessage, withdraw]));
         assert!(!pays(&[GrantPurpose::SignMessage, GrantPurpose::IdentityScan]));
     }
@@ -2473,6 +2640,10 @@ mod tests {
             GrantPurposeSpec::ChangeCredential,
             GrantPurposeSpec::Wipe,
             platform,
+            GrantPurposeSpec::ShieldPayment {
+                max_duffs: 123,
+                plan: [7; 32],
+            },
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {
@@ -2505,11 +2676,10 @@ mod tests {
             owned(c).as_credential(),
             Credential::Passphrase(p) if p == b"hunter2"
         ));
-        let c: CredentialSpec =
-            serde_json::from_str(r#"{"kind":"quickUnlock","wrapKey":"AQID"}"#).unwrap();
+        let c: CredentialSpec = serde_json::from_str(r#"{"kind":"quickUnlock"}"#).unwrap();
         assert!(matches!(
             owned(c).as_credential(),
-            Credential::QuickUnlock(k) if k == [1, 2, 3]
+            Credential::Device
         ));
         let c: CredentialSpec = serde_json::from_str(r#"{"kind":"unencrypted"}"#).unwrap();
         assert!(matches!(
@@ -2574,16 +2744,17 @@ mod tests {
         let ok = RevealedMnemonic::from_vault(dw_vault::RevealedMnemonic {
             phrase: Zeroizing::new(ABANDON_12.as_bytes().to_vec()),
             bip39_passphrase: Zeroizing::new(Vec::new()),
-        })
+        }, tempfile::tempdir().unwrap().path(), "w")
         .unwrap();
         assert_eq!(ok.phrase, ABANDON_12);
         assert!(ok.bip39_passphrase.is_empty());
+        assert_eq!(ok.check.positions.len(), 4);
         assert_eq!(format!("{ok:?}"), "RevealedMnemonic(<redacted>)");
 
         let err = RevealedMnemonic::from_vault(dw_vault::RevealedMnemonic {
             phrase: Zeroizing::new(ABANDON_12.as_bytes().to_vec()),
             bip39_passphrase: Zeroizing::new(vec![0xff, 0xfe]),
-        })
+        }, tempfile::tempdir().unwrap().path(), "w")
         .unwrap_err();
         assert_eq!(err.code_str(), "internal");
     }

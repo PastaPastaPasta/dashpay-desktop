@@ -34,6 +34,11 @@ export const components = {
     prev: { days: "Previous month", months: "Previous year", years: "Earlier years" },
     next: { days: "Next month", months: "Next year", years: "Later years" },
   },
+  /** The search at the top of a long list of choices (a currency, a language). */
+  choices: {
+    search: "Search",
+    noMatch: "No match",
+  },
   /** A phone's − and + beside a whole-number setting; `name` is the setting's. */
   stepper: {
     less: "Decrease {name}",
@@ -56,8 +61,12 @@ export const components = {
     camera: "Camera",
     /** A camera the system gives no name. */
     unnamed: "Camera {n}",
+    /** The picker before the system says which camera the preview uses. */
+    default: "Default camera",
     starting: "Starting the camera…",
     tryAgain: "Try Again",
+    /** A phone whose shell opens the app's page in the OS settings, where the camera is turned back on. */
+    openSettings: "Open Settings",
     denied: "DashPay Desktop is not allowed to use the camera.",
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
@@ -105,6 +114,10 @@ export const components = {
     failedKeys: "This screen can't be opened right now. Try again.",
     tryAgain: "Try again",
     label: "Recovery phrase",
+    copy: "Copy recovery phrase…",
+    copyWarning: "Writing your phrase down is safer. Other apps can read your clipboard, and clipboard history can save or sync the words across devices. Anyone with them can take your Dash. Paste only into a trusted password manager. Passphrases aren’t included.",
+    copyAnyway: "Copy anyway",
+    copied: "Copied. After pasting, clear your clipboard and its history.",
     suggestions: "Suggestions",
     /** A phone's count of the words typed, of the phrase's length. */
     count: "{count} of {total}",

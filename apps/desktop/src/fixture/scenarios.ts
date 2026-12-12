@@ -8,7 +8,7 @@ import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { CtxInvoiceProblem } from "../api/generated/types";
-import type { AppError, AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { CtxSaved } from "./giftCards";
@@ -55,11 +55,19 @@ export interface FixtureWallet {
   notes?: Record<string, TxNote>;
 }
 
+/** A lock proved on the chain has spent its coins: the Dash wallet's balance no longer holds them. */
+function lockedFromCore(world: World, duffs: number) {
+  const b = world.wallets[0]?.summary.balances;
+  if (b) world.wallets[0].summary = { ...world.wallets[0].summary, balances: { ...b, confirmed: b.confirmed - duffs, total: b.total - duffs } };
+}
+
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
 export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGOQKd3zHxkzkC4AAMqAJMErkdEyAAAAAElFTkSuQmCC";
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
+  incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
@@ -126,6 +134,12 @@ export interface World {
   phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
+  /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
+  phraseBackups?: Record<string, "verified" | "pending">;
+  /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
+  phraseBackupsMigrated?: boolean;
+  /** Phrases `generate_mnemonic` gave (true once their check was answered), and the checks handed out. */
+  phraseChecks?: { generated: Record<string, boolean>; tickets: Record<string, { phrase: string; positions: number[]; walletId: string | null }>; next: number };
   wallets: FixtureWallet[];
   sync: SyncStatus;
   /** The first wallet's DashPay state. */
@@ -133,7 +147,7 @@ export interface World {
   /** Another wallet's own DashPay state, by wallet id; a wallet not here shares `dashpay`. */
   dashpayOf?: Record<string, DashPayWorld>;
   /** The session's quorum source and the developer toggle (E0-10b; DP6-03). The default is the
-   * degraded mode's `trusted` (DEC-168). */
+   * strict mode's `spv`; `dashpay-info-degraded` shows the degraded mode's `trusted` (DEC-168). */
   trust: { source: QuorumSource; trustedOnly: boolean };
   leases: Lease[];
   /** The vault grants `authorize` issued since the last lock or unlock (each revokes them all). */
@@ -180,6 +194,9 @@ export interface World {
   paymentAuth: boolean;
   /** Quick-unlock and signing-window spend limit, in duffs. Default 0.5 DASH. */
   spendLimitDuffs: number;
+  deviceProvider?: "Touch ID" | "Windows Hello";
+  deviceAttestationError?: "vault.attestation_failed" | "vault.attestation_unsupported";
+  lastPassphraseAt?: number;
   /** The sealed limit no longer authenticates (issue 173, item 10): while unlocked the engine reports
    * it, the limit in force is 0, and setting the limit again clears it. */
   spendLimitUnreadable?: boolean;
@@ -228,6 +245,8 @@ export interface World {
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** CardsRelay's read of every unpaid order: refunded with this refund (giftCards.ts); unset: as bought. */
+  cardsrelayRefund?: CardsRelayRefund;
 }
 
 /** A vault grant: single use (`used` once redeemed or revoked); `ownKey` when it was issued
@@ -416,7 +435,7 @@ function base(theme: ThemeName | null, variant: HistoryVariant = "default", plai
     wallets: [main],
     sync: caughtUp(),
     dashpay: noIdentity(),
-    trust: { source: "trusted", trustedOnly: false },
+    trust: { source: "spv", trustedOnly: false },
     leases: [],
     grants: [],
     flowLeases: {},
@@ -1236,8 +1255,7 @@ const SCENARIOS = {
   "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
   /** Started in this run: step 2 sends on its own once the funds arrive. */
   "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
-  /** Ready and armed: step 2 runs on its own while the wallet is unlocked; Finish sends it now. */
-  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
+  "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "awaitingPassphrase" } }),
   /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
   "two-step-auto-refused": (t) =>
     withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "refused", error: { code: "send.broadcast_rejected", message: "fixture: broadcast rejected", data: null } as AppError } }),
@@ -1411,6 +1429,7 @@ const SCENARIOS = {
     const w = base(t);
     const p = w.pending.platform!;
     p.funds = [{ txid: "f0dd".padEnd(64, "d"), duffs: 50_000_000, proved: true, consumptionUnknown: false, state: "ready" }];
+    lockedFromCore(w, 50_000_000);
     p.nextResume = "needsGrant";
     return w;
   },
@@ -1420,6 +1439,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0bb".padEnd(64, "d");
     p.funds = [{ txid, duffs: 50_000_000, proved: true, consumptionUnknown: true, state: "checking" }];
+    lockedFromCore(w, 50_000_000);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: "pending", credits: String(50_000_000n * 1000n - 56_000_000n), address: p.receive.address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000) - 600, mayLand: false, estimated: true }, ...p.activity];
     return w;
   },
@@ -1429,6 +1449,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0cc".padEnd(64, "d");
     p.funds = [{ txid, duffs: 5_000, proved: true, consumptionUnknown: false, state: "tooSmall" }];
+    lockedFromCore(w, 5_000);
     return w;
   },
   /** A send Platform has not confirmed: Pay from Platform and Move wait for it. */
@@ -1550,12 +1571,14 @@ const SCENARIOS = {
     w.pending.shielded!.ready = false;
     w.pending.shielded!.balance = "0";
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A shield lock that may already be applied (`consumption_unknown`): "Checking", and Check again. */
   "shielded-checking": (t) => {
     const w = base(t);
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee01".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: true }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A spend of unknown result whose record was lost (DEC-1057): sends and moves need a confirmation. */
@@ -1651,6 +1674,7 @@ const SCENARIOS = {
     const w = base(t);
     w.pending.shielded!.spendsAvailable = false;
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** Shielded has too few notes to withdraw from. */
@@ -1879,7 +1903,7 @@ const SCENARIOS = {
     const now = Math.floor(Date.now() / 1000);
     stashRoute(w.stash, { kind: "invitation", linkId: "" }, now - 3 * 86_400);
     stashRoute(w.stash, { kind: "addContact", identity: SAVED_CONTACT, username: "alice" }, now - 2 * 3600);
-    stashRoute(w.stash, { kind: "pay", uri: { address: SAVED_PAYEE, amount: 25_000_000, label: "Coffee", message: null }, username: null }, now - 5 * 60);
+    stashRoute(w.stash, { kind: "pay", uri: { address: SAVED_PAYEE, amount: 25_000_000, label: "Coffee", message: null, memo: null }, username: null }, now - 5 * 60);
     return w;
   },
   // DP5-03: an invitation in the stash (its status `World.invitations`, else valid from Bob).
@@ -2116,8 +2140,8 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
-  // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` is its degraded mode (the
-  // default quorum source, DEC-168); the states without an identity are the scenarios above.
+  // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
+  // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts
    * waiting to be built: the card says Running. Forward-looking: the engine reports no pass yet
    * (`last_pass` is `None`, DP6-03 D4/F2), so the Last pass row is ahead of today's engine. */
@@ -2126,6 +2150,9 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, contactAccountsPending: 2 };
     return w;
   },
+  /** DEC-168's degraded mode: the trusted service's keys, compared with SPV's. No session opens
+   * in it since strict mode became the default; the card still shows it. */
+  "dashpay-info-degraded": (t) => withSyncInfo(t, { source: "trusted", trustedOnly: false }),
   /** Before masternode sync: the trusted service's keys, results unverified. */
   "dashpay-info-fallback": (t) => withSyncInfo(t, { source: "trustedFallback", trustedOnly: false }),
   /** The developer toggle: the trusted service only. */

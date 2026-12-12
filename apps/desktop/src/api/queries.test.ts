@@ -4,7 +4,31 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Backend } from "./backend";
 import type { NetworkChoiceView, Balances, PlatformActivity, ShieldedStatus } from "./generated/types";
-import { isFirstRun, keys, networkOpenAllowed, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
+import { isFirstRun, keys, networkOpenAllowed, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, readShieldedHistory, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading, uniqueIncoming } from "./queries";
+import { newShieldedWorld } from "../fixture/shielded";
+
+describe("readShieldedHistory", () => {
+  const [receipt, sent] = newShieldedWorld().activity;
+  const first = Array.from({ length: 500 }, (_, index) => ({ ...sent, id: String(index) }));
+
+  it("keeps one row per id when a new row shifts the page boundary", async () => {
+    const rows = await readShieldedHistory({
+      shieldedHistory: async (wallet, offset, limit) => {
+        expect([wallet, limit]).toEqual(["wallet", 500]);
+        return offset === 0 ? first : [first.at(-1)!, receipt];
+      },
+    }, "wallet", new AbortController().signal);
+    expect(rows).toEqual([...first, receipt]);
+  });
+
+  it("stops on cancellation between pages and preserves an absent source", async () => {
+    const controller = new AbortController();
+    await expect(readShieldedHistory({ shieldedHistory: async () => null }, "wallet", controller.signal)).resolves.toBeNull();
+    const read = readShieldedHistory({ shieldedHistory: async () => first }, "wallet", controller.signal);
+    controller.abort();
+    await expect(read).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
 
 const row = (over: Partial<PlatformActivity>): PlatformActivity => ({
   id: "r",
@@ -165,5 +189,12 @@ describe("what payments that may still go through hold of Shielded", () => {
     expect(shieldedHold(status("0", []))).toBeNull();
     expect(shieldedHold(status("30000000000", ["30000000000"], false))).toBeNull();
     expect(shieldedHold(null)).toBeNull();
+  });
+});
+
+describe("uniqueIncoming", () => {
+  it("keeps one entry per source record", () => {
+    const entry = (id: string, duffs: number) => ({ id, from: "platform" as const, to: "core" as const, credits: String(duffs * 1000), duffs, since: 1 });
+    expect(uniqueIncoming([entry("a", 5), entry("b", 7), entry("a", 5)]).map((t) => t.id)).toEqual(["a", "b"]);
   });
 });
