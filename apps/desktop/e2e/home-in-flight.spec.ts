@@ -46,11 +46,12 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
     const arriving = await page.evaluate(() => window.__dwFixture!.world.incoming!.arrivals.reduce((sum, a) => sum + a.transfer.duffs, 0));
     expect(arriving).toBeGreaterThan(0);
-    // The destination's caption counts what is on its way (Dash's adds it to the 0.20 still confirming).
+    // The destination's caption counts what is on its way (Dash says it apart from its own 0.20 still confirming).
     const caption = page.getByTestId(`breakdown-${to}`);
-    await expect(caption).toContainText("pending");
-    const pendingShown = async () => duffsOf(/([\d.,]+) pending/.exec(await caption.innerText())?.[1] ?? "0");
-    await expect.poll(pendingShown).toBeGreaterThanOrEqual(Math.floor(((to === "core" ? 20_000_000 : 0) + arriving) / 1_000_000) * 1_000_000);
+    const word = to === "core" ? "arriving" : "pending";
+    await expect(caption).toContainText(word);
+    const pendingShown = async () => duffsOf(new RegExp(`([\\d.,]+) ${word}`).exec(await caption.innerText())?.[1] ?? "0");
+    await expect.poll(pendingShown).toBeGreaterThanOrEqual(Math.floor(arriving / 1_000_000) * 1_000_000);
     const held = duffsOf(await hero.innerText());
     // Only the move's fees left the wallet.
     expect(duffsOf(FUNDED) - held).toBeGreaterThanOrEqual(0);
@@ -60,9 +61,21 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
     await page.evaluate(() => window.__dwFixture!.landIncoming());
     // Landed: the list is read again after the destination's new reading, and the total has not moved.
     await expect.poll(reads).toBeGreaterThan(before);
-    if (to !== "core") await expect(caption).not.toContainText("pending");
+    await expect(caption).not.toContainText(word);
     await expect.poll(async () => duffsOf(await hero.innerText())).toBe(held);
     await page.waitForTimeout(300);
     expect(duffsOf(await hero.innerText())).toBe(held);
   });
 }
+
+test("the total waits for its first reading of what is on its way: it never jumps when that lands", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
+  await page.getByTestId("hero").waitFor();
+  await page.waitForTimeout(500);
+  // Settling, as while a balance is read: no figure, and never "unavailable".
+  await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  await page.evaluate(() => window.__dwFixture!.release("incoming_transfers"));
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+});

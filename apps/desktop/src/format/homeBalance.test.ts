@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { t } from "../i18n";
 import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
 import { compact, masked } from "./amount";
@@ -503,10 +504,11 @@ describe("the line above Home's balance", () => {
 });
 
 describe("corePending with money arriving from another balance", () => {
-  it("adds it to what is pending", () => {
+  it("says it apart from what is pending in the Dash balance", () => {
     const b = { confirmed: 0, unconfirmed: 20_000_000, restoreHeld: 0, immature: 0, locked: 0, total: 20_000_000, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
     const fmt = (d: number) => (d / 1e8).toFixed(2);
-    expect(corePending(b, fmt, 50_000_000)).toBe(corePending({ ...b, unconfirmed: 70_000_000, total: 70_000_000 }, fmt));
+    expect(corePending(b, fmt, 50_000_000)).toBe(`0.20 pending${t("home.core.separator")}0.50 arriving`);
+    expect(corePending({ ...b, unconfirmed: 0, total: 0 }, fmt, 50_000_000)).toBe("0.50 arriving");
     expect(corePending({ ...b, unconfirmed: 0, total: 0 }, fmt, 0)).toBe("");
   });
 });

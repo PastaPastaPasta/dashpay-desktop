@@ -211,10 +211,12 @@ export function homeBalance(core: Balances, shielded: PoolReading, platform: Poo
 
 /** `arriving`: duffs on their way to the Dash wallet from another balance (`incoming_transfers`). */
 export function corePending(core: Balances, fmt: (duffs: number) => string, arriving = 0): string {
-  const included = pendingCoreDuffs(core) + arriving;
+  const included = pendingCoreDuffs(core);
   const excluded = homeCoreExcludedPending(core);
   const parts: string[] = [];
   if (included > 0) parts.push(t("home.core.pending", { amount: fmt(included) }));
+  // On its way from Platform or Shielded: not in the Dash balance yet, so not said as pending in it.
+  if (arriving > 0) parts.push(t("home.core.arriving", { amount: fmt(arriving) }));
   if (excluded > 0) parts.push(t("home.core.pendingExcluded", { amount: fmt(excluded) }));
   return parts.join(t("home.core.separator"));
 }

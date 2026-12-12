@@ -214,7 +214,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
   // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
   // their destination. Home's total keeps them and the destination says pending.
-  const incoming = useIncomingTransfers(walletId).data ?? [];
+  const incomingRead = useIncomingTransfers(walletId);
+  const incoming = incomingRead.data ?? [];
   const arriving = { core: 0, shielded: 0, platform: 0 };
   for (const t of incoming) arriving[t.to] += t.duffs;
   const home = balances && homeBalance(balances, shielded, platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
@@ -226,7 +227,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // wallet), or no network, is not waited for.
   const account = useShieldedStatus(walletId).data?.account;
   const shieldedWaits = shielded === "loading" && account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
-  const settling = useSettling(walletId, !!home && !hero.offline && (shieldedWaits || platform === "loading"));
+  // The total settles too until the first reading of what is on its way: never drawn without it, then jumping.
+  const settling = useSettling(walletId, !!home && !hero.offline && (shieldedWaits || platform === "loading" || incomingRead.isPending));
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);

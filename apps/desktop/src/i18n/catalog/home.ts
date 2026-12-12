@@ -45,6 +45,8 @@ export const home = {
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */
   core: {
     pending: "{amount} pending",
+    /** On its way to the Dash wallet from Platform or Shielded (`incoming_transfers`). */
+    arriving: "{amount} arriving",
     pendingExcluded: "{amount} held",
     pendingDetail: "Included in your balance while it confirms",
     pendingExcludedDetail: "Not included until it's confirmed",
