@@ -713,6 +713,8 @@ test.describe("PIN in sheets", () => {
     // What a screen reader is told is what the screen shows (both tick from the same start).
     const shown = (await page.getByTestId("pay-confirm-pin-status").textContent())!;
     await expect(page.getByTestId("pay-confirm-pin-status-wait-said")).toContainText(shown.replace(/\d$/, ""));
+    // Said once: the ticking line is for the eye only.
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveAttribute("aria-hidden", "true");
   });
 
   test("a wrong PIN shows Wrong PIN on every pad: Send, Change PIN, a vote", async ({ page }) => {
