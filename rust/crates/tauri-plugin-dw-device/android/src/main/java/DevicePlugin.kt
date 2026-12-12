@@ -440,8 +440,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
           val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
           runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
             .onSuccess {
-              // With a session the tab says when it shows and hides; without one it is a bounded cover.
-              if (session != null) Presence.openedBrowser() else Presence.openedOwnScreen()
+              // With a session the tab is a cover that says when it hides; without one, leaving.
+              Presence.openedBrowser(session = session != null)
               invoke.resolve()
             }
             .onFailure { invoke.reject(it.message ?: "no browser") }

@@ -127,7 +127,10 @@ pub enum Presence {
     Front,
     /// Still in the app, under a system surface of its own: a Face ID
     /// prompt, a permission alert, Control Center (iOS `willResignActive`
-    /// with no background after it).
+    /// with no background after it). Android's `browsing` (the in-app
+    /// browser with a Custom Tabs session) reads as this until the shell
+    /// takes it as its own state.
+    #[serde(alias = "browsing")]
     Covered,
     /// The user left: home, another app, the lock screen (iOS
     /// `didEnterBackground`).
@@ -482,4 +485,18 @@ fn native<R: Runtime>(
     _api: PluginApi<R, ()>,
 ) -> std::result::Result<DwDevice<R>, Box<dyn std::error::Error>> {
     Ok(DwDevice { _app: app.clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Presence;
+
+    #[test]
+    fn android_browsing_reads_as_a_cover() {
+        let read = |s: &str| serde_json::from_str::<Presence>(s).unwrap();
+        assert_eq!(read("\"front\""), Presence::Front);
+        assert_eq!(read("\"covered\""), Presence::Covered);
+        assert_eq!(read("\"browsing\""), Presence::Covered);
+        assert_eq!(read("\"away\""), Presence::Away);
+    }
 }
