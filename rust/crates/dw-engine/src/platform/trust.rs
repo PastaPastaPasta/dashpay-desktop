@@ -245,7 +245,7 @@ pub(crate) struct TrustProvider {
     /// SPV runs now: a quorum it has not verified may still be verified.
     spv_running: Arc<AtomicBool>,
     /// The height this SPV run's synced masternode list reached; 0 before.
-    list_height: AtomicU32,
+    list_height: Arc<AtomicU32>,
     unknown_quorum_wait: Duration,
     spv_poll: Duration,
     spv_lookup_timeout: Duration,
@@ -274,7 +274,7 @@ impl TrustProvider {
             #[cfg(test)]
             every_run_synced: AtomicBool::new(false),
             spv_running: Arc::default(),
-            list_height: AtomicU32::new(0),
+            list_height: Arc::default(),
             unknown_quorum_wait: UNKNOWN_QUORUM_WAIT,
             spv_poll: SPV_POLL,
             spv_lookup_timeout: SPV_LOOKUP_TIMEOUT,
@@ -612,6 +612,7 @@ impl TrustProvider {
             return Err(unknown());
         }
         let spv = Arc::clone(&attached.spv);
+        let listed = Arc::clone(&self.list_height);
         let (wait, poll) = (self.unknown_quorum_wait, self.spv_poll);
         let limit = self.spv_lookup_timeout;
         let verified = block_on(async move {
@@ -622,8 +623,14 @@ impl TrustProvider {
             loop {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 let lookup = spv.lookup(quorum.0, quorum.1, height);
-                if let SpvAnswer::Verified(key) = bounded(lookup, limit.min(left)).await {
+                let answer = bounded(lookup, limit.min(left)).await;
+                if let SpvAnswer::Verified(key) = answer {
                     return Some(key);
+                }
+                // SPV's list has since reached the proof's height and still
+                // lacks the quorum: unavailable now, as `resolve` says it.
+                if answer == SpvAnswer::Absent && height <= listed.load(Ordering::SeqCst) {
+                    return None;
                 }
                 stopped_polls = if spv.running() { 0 } else { stopped_polls + 1 };
                 if tokio::time::Instant::now() + poll > deadline

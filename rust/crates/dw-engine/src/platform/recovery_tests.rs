@@ -2527,7 +2527,10 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
             startup: StartupStatus::Starting
         }
     );
-    std::thread::sleep(Duration::from_millis(300));
+    // Its loop has begun: only masternode sync starts another look.
+    wait_until("the supervisor's loop", || {
+        s.platform.supervisor_turns.load(Ordering::SeqCst) > 0
+    });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),
         1,
@@ -2544,7 +2547,10 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
         Some(base58(ALICE))
     );
     s.trust.note_masternodes_synced();
-    std::thread::sleep(Duration::from_millis(300));
+    // The look ended; the next is a backoff (30 s) away, and finds nothing.
+    wait_until("the look's end", || {
+        s.platform.looks_ended.load(Ordering::SeqCst) > 0
+    });
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 2, "once");
     engine.block_on(engine.shutdown()).unwrap();
 }
@@ -2642,6 +2648,7 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
     stop(&engine, &s);
     assert!(s.trust.writes_wait(), "a stopped SPV verifies nothing");
     engine.block_on(s.reset_chain_data()).unwrap();
+    let turns = s.platform.supervisor_turns.load(Ordering::SeqCst);
     start(&engine, &s);
     wait_until("the second run's bring-up", || {
         platform.bring_ups.load(Ordering::SeqCst) == 3
@@ -2649,7 +2656,9 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
                 == Some(StartupStatus::PartialNoIdentity)
     });
     assert_eq!(startup(&s, id), StartupStatus::Starting);
-    std::thread::sleep(Duration::from_millis(300));
+    wait_until("the second supervisor's loop", || {
+        s.platform.supervisor_turns.load(Ordering::SeqCst) > turns
+    });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),
         3,

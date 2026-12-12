@@ -374,6 +374,12 @@ pub(crate) struct PlatformRuntime {
     /// running (`runtime_tests.rs`).
     #[cfg(test)]
     pub(super) pause_before_running: Mutex<Option<Arc<TestPause>>>,
+    /// Tests: turns the supervisor's loop has begun, and post-sync looks it
+    /// has ended (`supervise`).
+    #[cfg(test)]
+    pub(super) supervisor_turns: Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    pub(super) looks_ended: Arc<std::sync::atomic::AtomicU64>,
     /// Tests: [`Self::await_bring_up`]'s queued and running waits in place
     /// of [`super::bringup::FLOW_QUEUE_WAIT`] and [`super::bringup::FLOW_WAIT`].
     #[cfg(test)]
@@ -723,6 +729,10 @@ impl PlatformRuntime {
             pause_after_keys: Mutex::new(None),
             #[cfg(test)]
             pause_before_running: Mutex::new(None),
+            #[cfg(test)]
+            supervisor_turns: Arc::default(),
+            #[cfg(test)]
+            looks_ended: Arc::default(),
             #[cfg(test)]
             bring_up_waits: Mutex::new(None),
             #[cfg(test)]

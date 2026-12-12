@@ -333,9 +333,16 @@ impl NetworkSession {
         let mut looking = std::collections::HashSet::new();
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
+        #[cfg(test)]
+        let (turns, looks_ended) = (
+            Arc::clone(&self.platform.supervisor_turns),
+            Arc::clone(&self.platform.looks_ended),
+        );
         drop(self);
         let mut balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
         loop {
+            #[cfg(test)]
+            turns.fetch_add(1, Ordering::SeqCst);
             let retry = async {
                 if loops_pending {
                     tokio::time::sleep(LOOP_RETRY).await;
@@ -405,6 +412,8 @@ impl NetworkSession {
                     looks += 1;
                     if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
                         look_again = false;
+                        #[cfg(test)]
+                        looks_ended.fetch_add(1, Ordering::SeqCst);
                         continue;
                     }
                     let stamp = this.platform.stamp();
@@ -423,6 +432,8 @@ impl NetworkSession {
                         return;
                     }
                     look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
+                    #[cfg(test)]
+                    looks_ended.fetch_add(1, Ordering::SeqCst);
                     continue;
                 }
                 // The balance pass (DP1-06, `balances.rs`), in the
