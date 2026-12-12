@@ -70,6 +70,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var snapshotCover: UIView?
   var coverGeneration = 0
   var frontGeneration = 0
+  var awayMarkedGeneration = -1
   var uncoverWhenActive = false
   /// Presence.swift, debug builds only: a `front` held back by `DW_DEBUG_FRONT_DELAY_MS`.
   var heldFront: DispatchWorkItem?

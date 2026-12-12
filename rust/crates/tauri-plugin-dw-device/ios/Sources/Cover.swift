@@ -29,13 +29,15 @@ enum OwnPrompts {
   }
 }
 
-/// How long a cover outlasts a return the renderer has not drawn (Android `Privacy.kt`): a live
-/// page that heard `front` and is not deciding is uncovered after `revealWait`, one that never heard
-/// it after `awayWait`, any page after `stuck`.
+/// How long a cover outlasts a return the renderer has not drawn. Only a page that heard `front`
+/// is ever uncovered by a timer: one that drew it but whose `uncover` was lost after `revealWait`,
+/// one still deciding after `stuck`. A page that never heard `front` stays covered: the shell holds
+/// `front` back while a lock it owes leaves the vault unlocked, and the frame under the cover is the
+/// wallet from before leaving. Stuck on the cover is the safe failure; it is logged every `logEvery`.
 enum ReturnWait {
   static let revealWait = 8.0
-  static let awayWait = 32.0
   static let stuck = 64.0
+  static let logEvery = 32.0
 }
 
 extension DevicePlugin {
@@ -118,6 +120,9 @@ extension DevicePlugin {
     }
   }
 
+  /// The page's root says where its return is (app/returnCover.ts): "away" as this cover laid it
+  /// (no `front` yet), "pending" once the renderer heard `front` and is drawing it, nothing once
+  /// drawn. Nothing counts as heard only if this cover's "away" is known to have landed.
   private func revealLate(generation: Int, waited: Double) {
     guard generation == coverGeneration, snapshotCover != nil, let webview = hostWebView,
       UIApplication.shared.applicationState == .active
@@ -126,23 +131,19 @@ extension DevicePlugin {
       [weak self] value, _ in
       guard let self, generation == self.coverGeneration else { return }
       let answer = value as? String
-      let waiting: Bool
-      if waited >= ReturnWait.stuck {
-        waiting = false
-      } else if answer == nil || answer == "pending" {
-        waiting = true
-      } else if answer == "away" {
-        waiting = waited < ReturnWait.awayWait
-      } else {
-        waiting = false
-      }
-      if waiting {
-        DispatchQueue.main.asyncAfter(deadline: .now() + ReturnWait.revealWait) {
-          self.revealLate(generation: generation, waited: waited + ReturnWait.revealWait)
-        }
-      } else {
-        NSLog("dw-device: the page did not draw its return (it reads %@); uncovered", answer ?? "nothing")
+      let heardFront =
+        answer == "pending" || (answer == "idle" && self.awayMarkedGeneration == generation)
+      let lift = heardFront && (answer == "idle" || waited >= ReturnWait.stuck)
+      if lift {
+        NSLog("dw-device: the page heard front but did not uncover (it reads %@); uncovered", answer ?? "nothing")
         self.hideSnapshotCover(generation: generation)
+        return
+      }
+      if !heardFront, waited == ReturnWait.revealWait || Int(waited) % Int(ReturnWait.logEvery) == 0 {
+        NSLog("dw-device: no front %.0f s after the return (the page reads %@); the cover stays", waited, answer ?? "nothing")
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + ReturnWait.revealWait) {
+        self.revealLate(generation: generation, waited: waited + ReturnWait.revealWait)
       }
     }
   }
@@ -152,7 +153,11 @@ extension DevicePlugin {
   private func showSnapshotCover() {
     coverGeneration += 1
     uncoverWhenActive = false
-    hostWebView?.evaluateJavaScript("document.documentElement.dataset.dwReturn = 'away'")
+    let generation = coverGeneration
+    hostWebView?.evaluateJavaScript("document.documentElement.dataset.dwReturn = 'away'") {
+      [weak self] _, error in
+      if error == nil { self?.awayMarkedGeneration = generation }
+    }
     guard snapshotCover == nil, let window = hostWebView?.window else { return }
     // VoiceOver reads only the cover, never the page under it.
     hostWebView?.accessibilityElementsHidden = true
