@@ -22,6 +22,8 @@ const MAX_FEE_PER_KB = 10_000_000;
 const MAX_TX_FEE = 10_000_000;
 const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
 const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
+/** dw-engine `send::WAITS_FOR_INCOMING`. */
+const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;
@@ -190,6 +192,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string, pendin
     assetLockSpendable: confirmations > 0,
     excluded: null,
     pendingUnproven: false,
+    receivedUnconfirmed: false,
     ...extra,
   });
   return [
@@ -334,26 +337,34 @@ function rescanHeld(world: World): undefined {
 /** Confirmed or InstantSend-locked: what the fixture marks `spendable` from the start. */
 const isTrusted = (u: Utxo) => u.confirmations > 0 || u.instantLocked;
 
-/** An unconfirmed coin a normal payment may spend with "Spend unconfirmed funds" on (dw-engine
- * `WalletCoin::auto_round`, owner ruling 2026-12-12): held by nothing, not immature. */
+/** An unconfirmed coin held by nothing and not immature: coin control may pick it (dw-engine
+ * `WalletCoin::chosen_selectable`). */
 const isFreeUnconfirmed = (u: Utxo) =>
   !isTrusted(u) && !u.reserved && !u.userLocked && !u.isCoinbase && !u.pendingUnproven && u.excluded === null;
 
-/** The round a normal payment reaches for the coin in (dw-engine `AutoRound`): trusted coins, then
- * the wallet's own unconfirmed ones (change, an unshield or withdrawal), then ones received. */
-function autoRound(wallet: FixtureWallet, u: Utxo): number {
-  if (isTrusted(u)) return 0;
+/** The wallet's own unconfirmed coin (dw-engine `own_unconfirmed`, Dash Core's `CachedTxIsTrusted`):
+ * change, an unshield or withdrawal, or what its own payment left. */
+function isOwnUnconfirmed(wallet: FixtureWallet, u: Utxo): boolean {
   const row = wallet.rows.find((r) => r.txid === u.outpoint.txid);
-  return u.isChange || row?.txType === "platformTransfer" || row?.category === "sent" ? 1 : 2;
+  return u.isChange || row?.txType === "platformTransfer" || row?.category === "sent";
 }
 
+/** Someone else's payment, neither locked nor confirmed: coin control only (`received_unconfirmed`). */
+export function isReceivedUnconfirmed(wallet: FixtureWallet, u: Utxo): boolean {
+  return !isTrusted(u) && !isOwnUnconfirmed(wallet, u);
+}
+
+/** The coins `source` may spend: a normal payment takes trusted coins first, then, with "Spend
+ * unconfirmed funds" on, the wallet's own unconfirmed ones (dw-engine `AutoRound`), never one
+ * received and unconfirmed; coin control may pick any coin held by nothing. */
 function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): Utxo[] {
   rescanHeld(world);
-  const reach = source.kind === "any" && world.settings.spendUnconfirmedChange;
-  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || (reach && isFreeUnconfirmed(u)));
+  const reach = (u: Utxo) =>
+    isFreeUnconfirmed(u) && (source.kind === "outpoints" || (source.kind === "any" && world.settings.spendUnconfirmedChange && isOwnUnconfirmed(wallet, u)));
+  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || reach(u));
   const picked = pickCoins(world, coins, source);
   return source.kind === "any"
-    ? picked.toSorted((a, b) => autoRound(wallet, a) - autoRound(wallet, b) || b.amount - a.amount)
+    ? picked.toSorted((a, b) => Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
     : picked.toSorted((a, b) => b.amount - a.amount);
 }
 
@@ -440,6 +451,8 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     sum += u.amount;
     if (d.source.kind !== "outpoints" && sum >= (subtract ? pay : pay + feeWith(inputs.length, true))) break;
   }
+  // A swap deposit must arrive within the provider's window (dw-engine `resolve`).
+  if (d.swapMemo && inputs.some((u) => isReceivedUnconfirmed(wallet, u))) throw fail("invalid_argument", WAITS_FOR_INCOMING);
   // `base`: the transaction's fee at the rate, which a subtract-fee recipient pays.
   let base = feeWith(inputs.length, true);
   let change: number | null = sum - pay - (subtract ? 0 : base);
@@ -676,6 +689,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         spendable: true,
         assetLockSpendable: true,
         pendingUnproven: false,
+        receivedUnconfirmed: false,
       });
     const row: TxRow = {
       txid: s.txid,
@@ -722,11 +736,16 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
             (!filter.fullyMixedOnly || isFullyMixed(u)) &&
             (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
         )
-        .map((coin) => ({ ...coin, assetLockSpendable: isAssetLockSpendable(coin) })),
+        .map((coin) => ({
+          ...coin,
+          spendable: coin.spendable || isFreeUnconfirmed(coin),
+          assetLockSpendable: isAssetLockSpendable(coin),
+          receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
+        })),
     coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
-      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && u.spendable));
+      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = payAmounts.reduce((n, a) => n + a, 0);
@@ -831,6 +850,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       if (w.summary.watchOnly) throw fail("send.watch_only", "the wallet has no keys");
       if (d.contact) checkContact(world, d.walletId, d.contact, "prepare");
       const built = build(world, w, d);
+      const waitsForIncoming = built.inputs.some((u) => isReceivedUnconfirmed(w, u));
       const h = world.send.handles + 1;
       const recipient = d.recipients[0];
       const changeAddress = d.change.kind === "address" ? d.change.address : receiveAddress(w, 1000 + h, null).address;
@@ -866,6 +886,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         totalSent: built.totalSent,
         totalDebit: debit,
         externalSent,
+        waitsForIncoming,
       };
       const paid = { ...recipient, address: outputs[0].address };
       world.send.prepared[h] = { draft, walletId: d.walletId, summary, recipient: paid, contact: d.contact, handedOver: false };

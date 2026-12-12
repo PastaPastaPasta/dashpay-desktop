@@ -1020,12 +1020,24 @@ export function useSpendUnconfirmedChange() {
 }
 
 /** The wallet's unconfirmed Dash as a normal payment sees it. With "Spend unconfirmed funds" on
- * (the default; owner ruling 2026-12-12) it is `spendable`: the engine's Available and Max count it.
- * Off, it is `confirming`, and a refusal it would cover says it is still confirming. */
+ * (the default; owner ruling 2026-12-12) the wallet's own unconfirmed Dash is `spendable`: the
+ * engine's Available and Max count it. Dash someone else sent that is neither locked nor confirmed
+ * is `confirming` either way, as is all of it with the setting off; a refusal it would cover says
+ * it is still confirming. */
 export function usePaymentPending(walletId: string): { spendable: number; confirming: number } {
   const pending = pendingCoreDuffs(useBalance(walletId).data);
   const on = useSpendUnconfirmedChange().data !== false;
-  return on ? { spendable: pending, confirming: 0 } : { spendable: 0, confirming: pending };
+  const received = receivedPendingDuffs(useUtxos(walletId, on && pending > 0).data);
+  if (!on) return { spendable: 0, confirming: pending };
+  // Until the coins are read, either part may be all of it.
+  if (received === undefined) return { spendable: pending, confirming: pending };
+  const confirming = Math.min(pending, received);
+  return { spendable: pending - confirming, confirming };
+}
+
+/** Dash someone else sent that is neither locked nor confirmed, kept out of no balance. */
+export function receivedPendingDuffs(coins: readonly Utxo[] | undefined): number | undefined {
+  return coins?.reduce((total, coin) => total + (coin.receivedUnconfirmed && coin.excluded === null ? coin.amount : 0), 0);
 }
 
 /** What a normal payment spends of confirmed or InstantSend-locked Dash (`usePlainSpendable` less the

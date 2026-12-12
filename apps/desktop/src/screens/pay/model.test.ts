@@ -68,6 +68,7 @@ const summary = (over: Partial<PreparedTxSummary> = {}): PreparedTxSummary => ({
   totalSent: 50_000_000,
   totalDebit: 50_000_226,
   externalSent: 50_000_000,
+  waitsForIncoming: false,
   ...over,
 });
 

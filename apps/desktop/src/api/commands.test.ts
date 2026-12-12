@@ -47,6 +47,7 @@ const fixture: Fixture = {
     totalSent: prepared,
     totalDebit: prepared + 226,
     externalSent: prepared,
+    waitsForIncoming: false,
   }),
   // DashPay
   identities: ({ walletId }) => [

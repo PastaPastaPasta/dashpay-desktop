@@ -152,6 +152,12 @@ export const components = {
       short: "Pending",
       text: "This coin isn't spendable until the payment that sent it confirms.",
     },
+    /** Someone else's payment, neither InstantSend-locked nor confirmed: only coin control spends
+     * it, and a payment from it confirms after it. The Status cell's word and its tooltip. */
+    notLocked: {
+      short: "Not locked yet",
+      text: "A payment from this coin waits for the payment that brought it to confirm.",
+    },
   },
   date: {
     /** A date and its time of day, each already formatted for the display locale. */

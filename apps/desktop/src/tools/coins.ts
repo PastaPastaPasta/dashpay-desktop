@@ -8,7 +8,7 @@ import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import { format, type Unit } from "../format/amount";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
-import { DEFAULT_TARGET_BLOCKS, notSelectable, outpointKey, outpointOf } from "../screens/pay/model";
+import { bulkSelectable, DEFAULT_TARGET_BLOCKS, notSelectable, outpointKey, outpointOf } from "../screens/pay/model";
 
 export type CoinColumn = "amount" | "label" | "address" | "rounds" | "date" | "confirmations";
 
@@ -193,7 +193,7 @@ export class CoinSelectionModel extends Model {
 
   /** Whether every selectable shown coin is selected: the select button then clears them. */
   get allSelected(): boolean {
-    const selectable = this.visible.filter((u) => notSelectable(u) === null).map((u) => outpointKey(u.outpoint));
+    const selectable = this.visible.filter(bulkSelectable).map((u) => outpointKey(u.outpoint));
     return selectable.length > 0 && selectable.every((k) => this.selected.includes(k));
   }
 
@@ -204,7 +204,7 @@ export class CoinSelectionModel extends Model {
 
   /** A tree's address row: its selectable coins, or none of them when all are selected. */
   toggleCoins(coins: Utxo[]) {
-    const selectable = coins.filter((u) => notSelectable(u) === null).map((u) => outpointKey(u.outpoint));
+    const selectable = coins.filter(bulkSelectable).map((u) => outpointKey(u.outpoint));
     const all = selectable.length > 0 && selectable.every((k) => this.selected.includes(k));
     this.selected = all ? this.selected.filter((k) => !selectable.includes(k)) : [...new Set([...this.selected, ...selectable])];
     this.unselectedNotice = false;
