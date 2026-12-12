@@ -92,6 +92,20 @@ describe("watchReturnCover", () => {
     expect(t.uncover).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the pending mark when the return is left for a prompt or another app", async () => {
+    let listener: (event: ShellEvent) => void = () => {};
+    const marks: boolean[] = [];
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>(() => {}) },
+      { closed: () => false, subscribe: () => () => {} },
+      vi.fn(),
+      (p) => marks.push(p),
+    );
+    listener(front);
+    listener({ kind: "presence", state: "covered" } as ShellEvent);
+    expect(marks).toEqual([true, false]);
+  });
+
   it("answers only a return: away, covered and other events leave the cover alone", async () => {
     const t = setup("unlocked");
     t.send({ kind: "presence", state: "away" } as ShellEvent);
@@ -99,6 +113,53 @@ describe("watchReturnCover", () => {
     t.send({ kind: "linksPending" } as ShellEvent);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+  });
+
+  it("drops a return the user left again before its status came", async () => {
+    let answer: (s: LockStatus) => void = () => {};
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>((r) => (answer = r)) },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    listener({ kind: "presence", state: "away" } as ShellEvent);
+    answer({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).not.toHaveBeenCalled();
+  });
+
+  it("answers each return with its own lock status, not an earlier one's", async () => {
+    const answers: ((s: LockStatus) => void)[] = [];
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>((r) => answers.push(r)) },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    listener(front);
+    answers[0]!({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).not.toHaveBeenCalled();
+    answers[1]!({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a drawn return is stale once the user has left again", async () => {
+    const t = setup("unlocked");
+    t.send(front);
+    await flush();
+    const current = t.uncover.mock.calls[0]![0] as () => boolean;
+    expect(current()).toBe(true);
+    t.send({ kind: "presence", state: "away" } as ShellEvent);
+    expect(current()).toBe(false);
   });
 
   it("does nothing once stopped", async () => {

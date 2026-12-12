@@ -477,7 +477,6 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
-  useReturnCover(backend);
   // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
   // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
   // one and then the other (components/passphrase.tsx).
@@ -764,6 +763,8 @@ export function App() {
     preloadScreens();
   }, []);
   const backend = useBackend();
+  // Every screen the app can return to (Shell, first run, the splash, a refusal) draws its return.
+  useReturnCover(backend);
   useAutomaticUpdateCheck(backend);
   const restartRequired = useModel(updatesModel(backend)).view.kind === "restartRequired";
   // A network switch that failed booted this page again; it says what happened (row 74).

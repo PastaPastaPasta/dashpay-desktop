@@ -65,19 +65,21 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(
       ViewTreeObserver.OnWindowFocusChangeListener { focused ->
         // The in-app browser takes the focus as it opens; once stopped, only the start says front.
-        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !stopped && state != AWAY && !browser) {
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !stopped && !settling && state != AWAY && !browser) {
           change(if (focused) FRONT else COVERED)
         }
       },
     )
-    ContextCompat.registerReceiver(
-      activity,
-      object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = left()
-      },
-      IntentFilter(Intent.ACTION_SCREEN_OFF),
-      ContextCompat.RECEIVER_NOT_EXPORTED,
-    )
+    val screenOff = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) = left()
+    }
+    ContextCompat.registerReceiver(activity, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+    owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+      override fun onDestroy(owner: LifecycleOwner) {
+        runCatching { activity.unregisterReceiver(screenOff) }
+        main.removeCallbacks(settled)
+      }
+    })
   }
 
   private fun back() {
