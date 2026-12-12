@@ -7031,12 +7031,17 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
+/* Keep room for choices when an unavailable route has only a hint below the buttons. */
+.transfer-ends + .field-hint:last-child {
+  min-block-size: 6rem;
+}
+
 .transfer-picker {
   position: absolute;
   inset-block-start: calc(100% + var(--dw-space-xs));
   inset-inline: 0;
   z-index: var(--z-popover);
-  max-height: max(6rem, calc(var(--room) - var(--dw-space-s)));
+  max-height: calc(var(--room) - var(--dw-space-s));
   overflow: auto;
   overscroll-behavior: contain;
   margin: 0;
