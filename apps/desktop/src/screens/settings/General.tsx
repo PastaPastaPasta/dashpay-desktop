@@ -402,6 +402,8 @@ function NetworkCard() {
   const { network } = useLaunch();
   const node = useNodeInfo();
   const picker = useNetworkPicker();
+  const { prefs, save, problem } = useSavePrefs();
+  const hint = useId();
   return (
     <SettingsCard title={t("settings.general.network")} testId="settings-network">
       <dl className="detail-list settings-details">
@@ -413,6 +415,18 @@ function NetworkCard() {
         </DetailRow>
       </dl>
       <NetworkPicker state={picker} testId="settings-network-choice" />
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          data-testid="settings-retain-filters"
+          checked={prefs.retainBlockFilters}
+          aria-describedby={hint}
+          onChange={(e) => void save({ retainBlockFilters: e.target.checked })}
+        />
+        {t("settings.general.retainFilters")}
+      </label>
+      <Hint id={hint}>{t("settings.general.retainFiltersHint")}</Hint>
+      <Problem text={problem} testId="settings-retain-filters-error" />
     </SettingsCard>
   );
 }

@@ -4,7 +4,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -475,6 +475,7 @@ pub struct NetworkSession {
     /// registers wallets external-signable, so this is the only key material.
     pub(crate) vault: Vault,
     pub(crate) spv_peers: Vec<SocketAddr>,
+    retain_filters: Arc<AtomicBool>,
     pub(crate) hub: Arc<SessionHub>,
     /// Admission of operations vs close (review M1).
     pub(crate) gate: OpGate,
@@ -1092,6 +1093,7 @@ impl NetworkSession {
             trust,
             vault,
             spv_peers,
+            retain_filters: Arc::default(),
             hub: Arc::clone(&hub),
             gate: OpGate::default(),
             #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -1530,6 +1532,11 @@ impl NetworkSession {
         self.rt.spawn(fut).await?
     }
 
+    /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.
+    pub fn set_retain_block_filters(&self, enabled: bool) {
+        self.retain_filters.store(enabled, Ordering::Relaxed);
+    }
+
     /// The configuration dash-spv is started with: storage under
     /// `<network dir>/spv` and restricted to the configured peers when any
     /// were given. Plain regtest nodes cannot answer QRInfo, which can stall
@@ -1540,6 +1547,7 @@ impl NetworkSession {
         let mut config = ClientConfig::new(self.network.core_network())
             .with_storage_path(self.data_dir.join(SPV_DIR))
             .with_user_agent(crate::tools::USER_AGENT);
+        config.retain_filters = Arc::clone(&self.retain_filters);
         configure_spv_masternodes(&mut config, || std::env::var_os("DWD_REGTEST_MASTERNODES"));
         // A payment and its InstantSend lock reach the wallet while the
         // filters still sync, not only once they are done.
