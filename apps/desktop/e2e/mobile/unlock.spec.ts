@@ -81,6 +81,17 @@ test("a timed-out prompt's line goes after a few seconds and nothing moves", asy
   await expect(unlock).toBeEnabled();
   await expect(line).toBeHidden();
   expect(await unlock.boundingBox()).toEqual(before);
+  // A second timeout is news again, for its own few seconds.
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["timeout"]));
+  await unlock.tap();
+  await expect(line).toBeVisible();
+  await expect(line).toHaveText("The unlock prompt timed out. Try again.");
+  await expect(line).toBeHidden({ timeout: 10_000 });
+  // Another failure is said, over the faded line.
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["lockedOut"]));
+  await unlock.tap();
+  await expect(line).toBeVisible();
+  await expect(line).toHaveText("Too many attempts. Wait, then try again, or unlock another way.");
   expect(await lockState(page)).toBe("locked");
 });
 

@@ -205,9 +205,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // the pad, or as the next attempt begins. Its words stay as hidden room (`faded`), so nothing
   // below moves, until another line takes their place.
   const [faded, setFaded] = useState<string | null>(null);
-  const fresh = model.code === TIMED_OUT && faded === null ? model.message : null;
+  // The words the last attempt's timeout set: only they fade, never a line a later read put there.
+  const [timedOut, setTimedOut] = useState<string | null>(null);
+  const fresh = timedOut !== null && model.message === timedOut && faded === null ? timedOut : null;
   const fade = () => {
-    if (model.code === TIMED_OUT && model.message !== null) setFaded(model.message);
+    if (timedOut !== null && model.message === timedOut) setFaded(timedOut);
   };
   useEffect(() => {
     if (fresh === null) return;
@@ -219,6 +221,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const unlockWith = async (secret: string): Promise<boolean> => {
     fade();
     const ok = await model.unlock(secret, mixingOnly);
+    setTimedOut(model.code === TIMED_OUT ? model.message : null);
     // A new line is news: it takes the faded one's place.
     if (model.message !== null) setFaded(null);
     // A cancelled prompt is the user's choice, not a failure.
