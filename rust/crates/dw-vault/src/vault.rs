@@ -1707,9 +1707,9 @@ impl Vault {
     ///   slot P, a payment (`Spend`, `PlatformOp`, `MasternodeWithdraw`)
     ///   also needs the open signing window, within its sealed limit; a
     ///   limit of 0 admits none.
-    /// - `QuickUnlock`: the slot B wrap key. Issues `Spend`, `PlatformOp`,
-    ///   `SignMessage`, `Governance`, `MasternodeOp` and `MasternodeWithdraw`
-    ///   grants whose value
+    /// - `QuickUnlock` and `Device`: the slot B wrap key, or the device
+    ///   prompt's. Issues `Spend`, `PlatformOp`, `ShieldPayment`,
+    ///   `SignMessage` and `MasternodeWithdraw` grants whose value
     ///   ([`GrantPurpose::quick_unlock_value`]) is within the spending limit
     ///   (`QuickUnlockLimitExceeded` above it), only while the passphrase was
     ///   entered within [`PASSPHRASE_MAX_AGE_SECS`] (`PassphraseStale`).

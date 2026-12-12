@@ -67,7 +67,7 @@ fn check_throttle(file: &VaultFile, now: u64) -> Result<(), VaultError> {
 }
 
 pub(super) fn approval_total(purposes: &[GrantPurpose]) -> Result<u64, VaultError> {
-    if purposes.is_empty() {
+    if purposes.is_empty() || purposes.iter().any(GrantPurpose::requires_credential) {
         return Err(VaultError::CredentialRequired);
     }
     purposes.iter().try_fold(0u64, |total, purpose| {
