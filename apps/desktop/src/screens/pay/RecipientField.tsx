@@ -139,7 +139,8 @@ export function RecipientField({
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = addressFallback && options.length > 0;
-  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
+  // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once.
+  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && (((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
   const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
@@ -454,7 +455,12 @@ export function RecipientField({
               </DashButton>
             )}
             {identity === null ? (
-              owner.kind === "starting" ? <p role="status">{t("pay.contact.starting")}</p> : (
+              owner.kind === "starting" ? (
+                <p role="status" className="pay-picker-starting" data-testid="pay-picker-starting">
+                  <span className="spinner" aria-hidden="true" />
+                  {t("pay.contact.starting")}
+                </p>
+              ) : (
                 <div data-testid="pay-contact-none">
                   <p>{ownerNote?.next === "join" ? t("pay.contact.joinLine") : ownerNote?.message ?? ownerNote?.title}</p>
                   {owner.kind === "error" && <DashButton variant="tintedBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}

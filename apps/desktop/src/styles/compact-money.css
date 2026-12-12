@@ -2234,3 +2234,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* DashPay still starting: one quiet line with the shared spinner, where its names will be. */
+[data-layout="compact"] .pay-picker-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: var(--dw-space-s) var(--dw-space-l);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
