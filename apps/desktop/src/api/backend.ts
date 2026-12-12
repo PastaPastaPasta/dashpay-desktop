@@ -7,6 +7,8 @@ import type { Bip70Open, Bip70Payment, SendRouteQuote, SendRouteSource, SendRout
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
+import type { TrezorAccount } from "./generated/types";
+import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -68,6 +70,7 @@ export interface Backend {
   /** Where the wallet's Shielded sync stands, read with no read of the note store, so it answers
    * while a pass runs (`shielded_sync_info`): the status bar, Sync progress and Receive. */
   shieldedSyncInfo(walletId: string): Promise<ShieldedSyncInfo | null>;
+  shieldedReceiveCheck(): Promise<null>;
   /** The account's receive address, for Receive and its QR. */
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
   /** The Shielded balance's fundraising address (diversifier index 1) and how many notes it has received (`null` while checking). */
@@ -76,6 +79,8 @@ export interface Backend {
   revealShieldedViewingKey(walletId: string, grant: string): Promise<ShieldedViewingKey>;
   /** Core → Shielded: what `duffs` cost and buy. */
   shieldQuote(walletId: string, amount: FundAmount): Promise<ShieldQuote>;
+  shieldPaymentQuote(walletId: string, to: string, amountDuffs: number): Promise<ShieldQuote>;
+  shieldPayment(walletId: string, to: string, amountDuffs: number, grant: string): Promise<ShieldOutcome>;
   shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId?: number): Promise<ShieldOutcome>;
   /** Applies a pending lock. */
   resumeShield(walletId: string, txid: string, grant: string): Promise<ShieldOutcome>;
@@ -128,7 +133,7 @@ export interface Backend {
   sendRouteQuote(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number): Promise<SendRouteQuote>;
   /** Records the payment, then runs step 1 under a `platformOp` `grant` of the quote's caps. `auto`:
    * the confirm sheet said step 2 runs on its own (armed only if the engine agrees). */
-  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, auto: boolean, grant: string): Promise<SendRouteView>;
+  sendRouteStart(walletId: string, source: SendRouteSource, recipient: string, amountDuffs: number, step1Credits: string, spendGrant: string, grant: string, confirmUnrecorded: boolean): Promise<SendRouteView>;
   /** The wallet's two-step payments, each with its state. */
   sendRoutes(walletId: string): Promise<SendRouteView[]>;
   /** Step 2 of a ready payment under a `spend` `grant`: pays the recipient once. */
@@ -182,7 +187,7 @@ export interface Backend {
   // Receive (U-03 D11).
   currentReceiveAddress(walletId: string): Promise<AddressInfo>;
   nextReceiveAddress(walletId: string, label: string | null): Promise<AddressInfo>;
-  createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null): Promise<ReceiveRequest>;
+  createReceiveRequest(walletId: string, amount: number | null, label: string | null, message: string | null, includeUsername: boolean | null, pool: ReceiveRequest["pool"]): Promise<ReceiveRequest>;
   receiveRequests(walletId: string): Promise<ReceiveRequest[]>;
   deleteReceiveRequest(walletId: string, requestId: number): Promise<null>;
   /** The wallet's DashPay username for the Receive QR (DP3-03); `null` without one. */
@@ -297,6 +302,11 @@ export interface Backend {
   paymentAuthentication(): Promise<boolean>;
   /** The spend limit and whether the post-unlock signing window is open. */
   quickUnlockPolicy(): Promise<QuickUnlockPolicy>;
+  quickUnlockProvider(): Promise<string | null>;
+  deviceApprovalEligible(purposes: GrantPurposeSpec[]): Promise<boolean>;
+  enrollQuickUnlock(grantId: string): Promise<LockStatus>;
+  removeQuickUnlock(): Promise<LockStatus>;
+  unlockWithDevice(): Promise<LockStatus>;
   /** Sets the spend limit the signing window and quick unlock share. Needs a `changeCredential` grant. */
   setQuickUnlockSpendLimit(grantId: string, spendLimitDuffs: number): Promise<QuickUnlockPolicy>;
   // Settings (U-04). Passphrases and key material are secret, as in onboarding.
@@ -361,6 +371,12 @@ export interface Backend {
   /** Deletes a wallet and its data with a `wipe` grant (IOS-110). */
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
+  trezorAccount(): Promise<TrezorAccount>;
+  importTrezorAccount(xpub: string): Promise<string>;
+  trezorMessageSupported(message: string): Promise<boolean>;
+  trezorVerifyAddress(walletId: string, address: string): Promise<null>;
+  trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
+  trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
   backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
@@ -437,6 +453,7 @@ export interface Backend {
   /** DPNS usernames starting with `prefix` (DP2-03). */
   searchUsers(walletId: string, prefix: string, limit: number): Promise<UserHit[]>;
   // Username marketplace (browse).
+  refreshUsernames(walletId: string, identity: string): Promise<null>;
   /** DPNS names with sale state, ordered by normalized label. Empty prefix browses alphabetically. */
   searchMarketplaceNames(walletId: string, prefix: string, limit: number, startAfter: string | null): Promise<MarketplaceName[]>;
   /** The marketplace state of a single DPNS name. */
@@ -672,6 +689,12 @@ export interface Backend {
   /** By ProTx hash or `ip[:port]`; refuses anything else. */
   mnFind(query: string): Promise<ListedMasternode[]>;
   mnEvonodeCredits(proTxHash: string): Promise<EvonodeCredits>;
+  mnWithdrawalQuote(walletId: string, proTxHash: string): Promise<MnWithdrawalQuote>;
+  mnReviewWithdrawal(request: MnWithdrawalRequest): Promise<MnWithdrawalReview>;
+  mnWithdrawCredits(walletId: string, request: MnWithdrawalRequest, retryId: string | null, grant: string): Promise<MnWithdrawal>;
+  mnWithdrawals(proTxHash: string): Promise<MnWithdrawal[]>;
+  mnRecheckWithdrawal(id: string): Promise<MnWithdrawal>;
+  mnMarkWithdrawal(id: string, mark: MnWithdrawalMark): Promise<MnWithdrawal>;
   mnTrack(proTxHash: string, label: string | null): Promise<ListedMasternode>;
   mnUntrack(proTxHash: string): Promise<UntrackOutcome>;
   mnSetLabel(proTxHash: string, label: string | null): Promise<null>;

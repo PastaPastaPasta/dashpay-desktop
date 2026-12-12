@@ -3,14 +3,14 @@
 // needs.
 
 import { useEffect, useEffectEvent, type ReactNode } from "react";
-import { useSyncStatus } from "../../api/queries";
+import { useDeviceApproval, useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
@@ -28,11 +28,20 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
 function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
   const t = useT();
   const { lock } = grants;
+  const { purpose } = request;
+  const provider = useDeviceApproval(purpose.kind === "platformSend"
+    ? purpose.credits ? [{ kind: "platformOp", maxDuffs: 0, maxCredits: purpose.credits }] : null
+    : grantPurposes(purpose));
   const prompt = grants.prompt === PAYMENT_PROMPT ? t("tools.grant.spend") : grants.prompt;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!lock.working} onClose={() => grants.cancel()}>
       <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>
+      {provider && (
+        <DashButton type="button" variant="tintedBlue" fill data-testid="grant-device" disabled={lock.working || lock.blocked} onClick={() => void grants.submit(null)}>
+          {t("settings.security.deviceUse", { provider })}
+        </DashButton>
+      )}
       <PassphrasePrompt
         testId="grant-sheet"
         error={lock.message}

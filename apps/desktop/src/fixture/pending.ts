@@ -554,7 +554,9 @@ function cancelQuote(ctx: Ctx, walletId: string, of: string): PlatformCancelQuot
  * the wallet's own. */
 function recipient(world: Ctx["world"], p: PlatformWorld, to: string): string {
   const network = world.launch.network.dirName;
-  const t = to.trim();
+  const typed = to.trim();
+  // As the engine: a bech32m address is held and answered in its canonical lower case.
+  const t = /^t?dash1/i.test(typed) ? typed.toLowerCase() : typed;
   const refuse = (reason: string) => fail("credits.recipient_invalid", `recipient invalid: ${reason}`, { kind: "reason", reason });
   const c = classifyAddress(network, t);
   if (c.kind === "core" || c.kind === "shielded") throw refuse(c.kind);
@@ -718,10 +720,9 @@ function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: strin
   return { duffs: plan.duffs, feeDuffs: plan.feeDuffs, totalDuffs: plan.totalDuffs, feeCredits: String(FUND_FEE_CREDITS), credits: String(fundCredits(plan.duffs)), to: p.receive.address, grant: { maxDuffs: plan.totalDuffs, maxCredits: "0" }, max: plan.max };
 }
 
-/** As the engine's `refuse_on_mainnet`: a payment from a balance is off on mainnet, before anything else. */
 function refusePayoutOnMainnet(world: Ctx["world"], source: PaymentSourceName) {
-  if (source === "core" || world.launch.network.kind !== "mainnet") return;
-  const feature = source === "shielded" ? "shielded_contact_payment" : "platform_contact_payment";
+  if (source !== "platform" || world.launch.network.kind !== "mainnet") return;
+  const feature = "platform_contact_payment";
   throw fail("platform.feature_off", feature, { kind: "feature", feature });
 }
 

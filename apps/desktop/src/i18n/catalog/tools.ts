@@ -394,6 +394,7 @@ export const tools = {
     alreadyInBookUnlabeled: 'The entered address "{address}" is already in the address book.',
   },
   signVerify: {
+    deviceFormat: "Enter 1 to 1,024 characters for Trezor. Use printable ASCII characters, spaces and line breaks only.",
     signTitle: "Sign Message",
     signIntro:
       "You can sign messages with your addresses to prove you can receive Dash sent to them. Be careful not to sign anything vague or random, as phishing attacks may try to trick you into signing your identity over to them. Only sign fully-detailed statements you agree to.",
@@ -434,8 +435,7 @@ export const tools = {
     broadcasting: "Broadcasting…",
     copyToClipboard: "Copy to Clipboard",
     save: "Save…",
-    externalSignerTitle: "External signer",
-    externalSignerSoon: "Signing with a hardware wallet is coming soon.",
+    hardware: "For a Trezor Model T account, check the recipient, amount and fee on your device. Signing does not send the payment. You can also copy or save this transaction to sign elsewhere.",
     sends: " * Sends {amount} to {to}",
     sendsOwn: " * Sends {amount} to {to} (own address)",
     unknownAddress: "unknown address",

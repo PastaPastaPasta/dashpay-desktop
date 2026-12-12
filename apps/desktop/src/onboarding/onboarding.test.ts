@@ -31,6 +31,42 @@ async function solve(model: OnboardingModel) {
   }
 }
 
+describe("hardware onboarding", () => {
+  it("drops the pending import if rechecking returns another account", async () => {
+    const device = {
+      trezorAccount: vi.fn().mockResolvedValueOnce({ xpub: "first", firstAddress: "address" }).mockResolvedValueOnce({ xpub: "other", firstAddress: "address" }),
+      importTrezorAccount: vi.fn(),
+    };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    await model.connectHardware();
+    expect(model.account).toBeNull();
+    expect(model.failure).toContain("does not match");
+    await model.confirmHardware();
+    expect(device.importTrezorAccount).not.toHaveBeenCalled();
+  });
+
+  it("waits for address confirmation and imports only the public account", async () => {
+    const world = unlockedWorld();
+    const device = {
+      trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
+      importTrezorAccount: vi.fn(async () => NEXT_WALLET),
+    };
+    const model = new OnboardingModel(world, "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    expect(model.account?.firstAddress).toBe("address");
+    expect(device.importTrezorAccount).not.toHaveBeenCalled();
+    await model.confirmHardware();
+    expect(device.importTrezorAccount).toHaveBeenCalledWith("tpub");
+    expect(model.walletId).toBe(NEXT_WALLET);
+    expect(model.step).toBe("done");
+    expect(model.account).toBeNull();
+    expect(new OnboardingModel(world, "regtest", { device }).device).toBeUndefined();
+  });
+});
+
 describe("onboarding view model: create", () => {
   it("IOS002_createShowsAFreshPhraseAndStoresNothing", async () => {
     const world = unlockedWorld();
@@ -444,7 +480,6 @@ describe("onboarding view model: unlock before adding", () => {
     ]);
     expect(model.step).toBe("restorePhrase");
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("done");
   });
@@ -466,7 +501,6 @@ describe("onboarding view model: unlock before adding", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("unlockVault");
     await model.unlockVault("right");
@@ -482,12 +516,11 @@ describe("onboarding view model: unlock before adding", () => {
     await model.startRestore();
     await model.unlockVault("right");
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("failed");
     expect(model.failure).toBe("This wallet has already been added.");
     model.back();
-    expect(model.step).toBe("restoreOptions");
+    expect(model.step).toBe("restorePhrase");
   });
 
   it("emptyUnlockPassphraseIsNotSent", async () => {
@@ -512,7 +545,6 @@ describe("onboarding view model: unlock before adding", () => {
     expect(model.step).toBe("restorePhrase");
     expect(model.flow).toBe("restore");
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("done");
     expect(world.imports).toHaveLength(1);
@@ -521,10 +553,15 @@ describe("onboarding view model: unlock before adding", () => {
 
 describe("onboarding view model: restore", () => {
   it("QT104_restoreDefaultsScanFromGenesisWithoutLookahead", async () => {
-    const model = make(unlockedWorld());
+    const world = unlockedWorld();
+    const model = make(world);
     await model.startRestore();
     expect(model.step).toBe("restorePhrase");
-    expect(model.options).toEqual({ birthHeight: 0, coreCompat: false });
+    await model.updateRestoreText(PHRASE);
+    await model.finishRestore();
+    expect(world.imports).toEqual([
+      { mnemonic: PHRASE, bip39Passphrase: null, options: { name: null, birthHeight: 0, coreCompat: false, lookahead: null } },
+    ]);
   });
 
   it("IOS007_liveValidationAndSuggestions", async () => {
@@ -540,8 +577,7 @@ describe("onboarding view model: restore", () => {
     expect(model.entry.check?.wordCount).toBe(12);
     expect(model.entry.problem).toBeNull();
     expect(model.entry.valid).toBe(true);
-    model.continueRestore();
-    expect(model.step).toBe("restoreOptions");
+    expect(model.canContinueRestore).toBe(true);
   });
 
   it("IOS007_unknownWordsAndBadChecksumAreReported", async () => {
@@ -601,7 +637,7 @@ describe("onboarding view model: restore", () => {
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
     expect(model.canContinueRestore).toBe(false);
-    model.continueRestore();
+    await model.finishRestore();
     expect(model.step).toBe("restorePhrase");
     model.setCoreConfirmed(true);
     expect(model.canContinueRestore).toBe(true);
@@ -609,8 +645,6 @@ describe("onboarding view model: restore", () => {
     expect(model.coreConfirmed).toBe(false);
     expect(model.canContinueRestore).toBe(false);
     model.setCoreConfirmed(true);
-    model.continueRestore();
-    expect(model.step).toBe("restoreOptions");
     await model.finishRestore();
     expect(world.imports.map((i) => i.options.coreCompat)).toEqual([true]);
   });
@@ -638,7 +672,6 @@ describe("onboarding view model: restore", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     model.setBip39Passphrase("25th word");
     model.setCoreCompatible(true);
     model.setBirthHeight(1_000_000);
@@ -655,11 +688,10 @@ describe("onboarding view model: restore", () => {
     await model.startRestore();
     expect(model.step).toBe("restorePhrase");
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("choosePassphrase");
     model.back();
-    expect(model.step).toBe("restoreOptions");
+    expect(model.step).toBe("restorePhrase");
     await model.finishRestore();
     await model.submitPassphrase("vault pass", "vault pass");
     expect(world.creates).toEqual(["vault pass"]);
@@ -692,16 +724,16 @@ describe("onboarding view model: restore", () => {
   });
 
   it("theScanStartSurvivesGoingBackAndForth", async () => {
-    // Review r1 #8: the options step remounts; its choice and the typed height stay.
-    const model = make(unlockedWorld());
+    const model = make(new FakeWorld());
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     model.setScanStart("height");
     model.setScanHeight("1234");
     model.setBip39Passphrase("25th word");
+    await model.finishRestore();
+    expect(model.step).toBe("choosePassphrase");
     model.back();
-    model.continueRestore();
+    expect(model.step).toBe("restorePhrase");
     expect(model.scanStart).toBe("height");
     expect(model.scanHeight).toBe("1234");
     expect(model.options.birthHeight).toBe(1234);
@@ -723,7 +755,6 @@ describe("onboarding view model: restore", () => {
     const model = new OnboardingModel(world, "mainnet", { random: seeded(42n), now: () => now });
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     model.setScanStart("date");
     model.setScanDate("2026-10-14");
     expect(model.birthDateError).toBeNull();
@@ -742,11 +773,10 @@ describe("onboarding view model: restore", () => {
     const model = new OnboardingModel(world, "mainnet", { random: seeded(42n), now: () => now });
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     model.setScanStart("date");
     expect(model.birthDateError).toBe(OnboardingText.birthDateMissing);
     await model.finishRestore();
-    expect(model.step).toBe("restoreOptions");
+    expect(model.step).toBe("restorePhrase");
 
     model.setScanDate("2023-02-31");
     expect(model.birthDateError).toBe(OnboardingText.birthDateMissing);
@@ -787,11 +817,10 @@ describe("onboarding view model: restore", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
-    model.continueRestore();
     await model.finishRestore();
     expect(model.step).toBe("failed");
     model.back();
-    expect(model.step).toBe("restoreOptions");
+    expect(model.step).toBe("restorePhrase");
     await model.finishRestore();
     expect(model.step).toBe("done");
   });

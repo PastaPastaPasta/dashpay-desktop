@@ -24,14 +24,16 @@ use super::provenance::{Entity, Provenance, contact_request_key, kind};
 use super::reverify::{Held, Refetcher, ShownProfile, confirmed, record_all, reverify};
 use super::startup::QuorumSource;
 use super::trust::{
-    BoxFuture, SpvAnswer, SpvQuorums, TrustMode, TrustProvider, TrustedQuorums, is_trust_mismatch,
-    scoped,
+    BoxFuture, DEFAULT_MODE, SpvAnswer, SpvQuorums, TrustMode, TrustProvider, TrustedQuorums,
+    is_trust_mismatch, scoped,
 };
 use crate::{DashNetwork, EngineEvent, EventSink, NoticeCode};
 
-const A: (u32, [u8; 32]) = (6, [0xaa; 32]);
-const B: (u32, [u8; 32]) = (6, [0xbb; 32]);
-const C: (u32, [u8; 32]) = (6, [0xcc; 32]);
+/// LLMQ_TEST_PLATFORM, regtest's Platform quorum type.
+const PT: u32 = 106;
+const A: (u32, [u8; 32]) = (PT, [0xaa; 32]);
+const B: (u32, [u8; 32]) = (PT, [0xbb; 32]);
+const C: (u32, [u8; 32]) = (PT, [0xcc; 32]);
 const REAL: [u8; 48] = [1; 48];
 const FORGED: [u8; 48] = [2; 48];
 
@@ -44,6 +46,8 @@ struct FakeSpv {
     /// Lookups never answer, as behind an engine lock held for the whole
     /// masternode sync.
     hung: AtomicBool,
+    /// The next this many readings find the run loop ended.
+    stopped_readings: AtomicUsize,
 }
 
 impl FakeSpv {
@@ -56,6 +60,12 @@ impl FakeSpv {
 }
 
 impl SpvQuorums for FakeSpv {
+    fn running(&self) -> bool {
+        self.stopped_readings
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_err()
+    }
+
     fn lookup(&self, t: u32, h: [u8; 32], _height: u32) -> BoxFuture<SpvAnswer> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let a = self
@@ -153,6 +163,9 @@ fn rig_with(mode: TrustMode, f: impl FnOnce(TrustProvider) -> TrustProvider) -> 
         DashNetwork::Regtest,
     ));
     trust.attach(Arc::clone(&spv) as _, &provenance);
+    // As in a session once SPV has started; tests of the bring-up's window
+    // before it turn it off.
+    trust.note_spv_running(true);
     Rig {
         trust: Arc::new(trust),
         spv,
@@ -203,17 +216,257 @@ fn a_verified_spv_key_is_served_and_cached() {
     assert!(!r.latched());
 }
 
-/// Rule 2: before masternode sync the trusted service is the fallback, and
-/// only behind the durable latch.
+/// Only the network's Platform quorum type verifies a Platform proof: SPV
+/// verifies the other types too (LLMQ_50_60 needs a smaller share of the
+/// masternodes to sign), and in no mode is such a key served.
 #[test]
-fn before_masternode_sync_the_trusted_key_is_the_fallback() {
+fn only_the_platform_quorum_type_is_served() {
+    use dashcore::sml::llmq_type::network::NetworkLLMQExt;
+    assert_eq!(
+        PT,
+        u32::from(u8::from(dashcore::Network::Regtest.platform_type()))
+    );
+    let other = (100, [0xaa; 32]);
+    for mode in [TrustMode::Enforcing, TrustMode::Degraded] {
+        let r = rig(mode);
+        r.spv.set(other, SpvAnswer::Verified(REAL));
+        r.trusted.set(other, REAL);
+        assert!(r.lookup(other).is_err(), "{mode:?}");
+        r.trust.set_trusted_only(true);
+        assert!(r.lookup(other).is_err(), "{mode:?}: the toggle too");
+        assert_eq!((r.spv.calls(), r.trusted.calls()), (0, 0));
+    }
+}
+
+/// After masternode sync, a quorum SPV does not hold at all, cited at a
+/// height SPV's synced list has reached, is refused at once: an evonode
+/// behind the chain or on another one cites one (trust-spike §2, §9), but so
+/// can an honest node, for a quorum mined between the lists dash-spv kept
+/// (rust-dashcore#1557, not in our pin). So it is unavailable, which asks
+/// another node and bans none. Cited above that height it waits for SPV,
+/// which may be behind, and so does a quorum SPV holds unverified.
+#[test]
+fn a_quorum_unknown_below_spvs_list_is_unavailable_at_once() {
+    use dash_sdk::dapi_client::CanRetry;
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+            .with_lookup_timeout(Duration::from_millis(100))
+    });
+    r.trust.note_masternodes_synced();
+    r.trust.note_masternode_list_height(2000);
+    r.spv.set(C, SpvAnswer::Held(REAL));
+    let started = Instant::now();
+    let stale = r.trust.quorum_public_key(A.0, A.1, 1500).unwrap_err();
+    assert!(started.elapsed() < Duration::from_millis(200), "at once");
+    assert!(matches!(
+        &stale,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    let sdk = dash_sdk::Error::from(dash_sdk::ProofVerifierError::QuorumKeyUnavailable {
+        quorum_type: PT,
+        quorum_hash: A.1,
+        core_chain_locked_height: 1500,
+        error: stale,
+    });
+    assert!(!sdk.can_retry(), "the node is not banned");
+    assert!(sdk.is_quorum_source_unavailable(), "another node is asked");
+    for (q, height) in [(B, 2100), (C, 1500)] {
+        let started = Instant::now();
+        let waited = r.trust.quorum_public_key(q.0, q.1, height).unwrap_err();
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "{height}: it waited"
+        );
+        assert!(matches!(
+            waited,
+            ContextProviderError::QuorumSourceUnavailable(_)
+        ));
+    }
+    // A lookup SPV did not answer is not the node's fault, nor is a miss
+    // while SPV is stopped, or after a restart before its lists synced.
+    r.spv.hung.store(true, Ordering::SeqCst);
+    let missed = r.trust.quorum_public_key(B.0, B.1, 1500).unwrap_err();
+    assert!(matches!(
+        missed,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    r.spv.hung.store(false, Ordering::SeqCst);
+    r.trust.note_spv_running(false);
+    let stopped = r
+        .trust
+        .quorum_public_key(A.0, [0x11; 32], 1500)
+        .unwrap_err();
+    assert!(matches!(
+        stopped,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    r.trust.note_spv_running(true);
+    let started = Instant::now();
+    let restarted = r
+        .trust
+        .quorum_public_key(A.0, [0x12; 32], 1500)
+        .unwrap_err();
+    assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
+    assert!(matches!(
+        restarted,
+        ContextProviderError::QuorumSourceUnavailable(_)
+    ));
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(!r.latched());
+}
+
+/// A strict refusal is our side having no answer, not the node's fault: the
+/// SDK neither retries it on other nodes nor bans the node, and it reads as
+/// `platform.context_unavailable`, the "verifying with the network" wait the
+/// app shows, not as a proof that failed to verify.
+#[test]
+fn a_strict_refusal_is_unavailable_and_bans_no_node() {
+    use dash_sdk::dapi_client::CanRetry;
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(60), Duration::from_millis(20))
+    });
+    r.spv.set(B, SpvAnswer::Held(REAL));
+    let not_running = {
+        r.trust.note_spv_running(false);
+        r.lookup(A).unwrap_err()
+    };
+    r.trust.note_spv_running(true);
+    for refused in [
+        not_running,
+        r.lookup(B).unwrap_err(),
+        r.lookup(B).unwrap_err(),
+    ] {
+        let sdk = dash_sdk::Error::from(dash_sdk::ProofVerifierError::QuorumKeyUnavailable {
+            quorum_type: PT,
+            quorum_hash: [0xaa; 32],
+            core_chain_locked_height: 1000,
+            error: refused,
+        });
+        assert!(!sdk.can_retry(), "{sdk:?}");
+        assert_eq!(PlatformError::from(sdk), PlatformError::ContextUnavailable);
+    }
+}
+
+/// Rule 2 as ruled for strict mode: no fallback before masternode sync
+/// either. With SPV not running (the bring-up runs before SPV starts) a
+/// quorum SPV has not verified fails at once. The trusted service is never
+/// asked and no latch is set.
+#[test]
+fn before_masternode_sync_there_is_no_fallback() {
     let r = rig(TrustMode::Enforcing);
+    r.trust.note_spv_running(false);
     r.trusted.set(A, REAL);
-    assert_eq!(r.trust.source(), QuorumSource::TrustedFallback);
+    r.trusted.set(B, REAL);
+    r.spv.set(B, SpvAnswer::Held(REAL));
+    assert_eq!(r.trust.source(), QuorumSource::Spv);
     assert!(r.trust.writes_wait());
+    let started = Instant::now();
+    assert!(r.lookup(A).is_err(), "SPV does not hold it");
+    assert!(r.lookup(B).is_err(), "SPV holds it unverified");
+    assert!(started.elapsed() < Duration::from_secs(1), "at once");
+    assert_eq!(r.trusted.calls(), 0, "never the trusted service");
+    assert!(!r.latched());
+    assert!(!r.latched_on_reopen());
+}
+
+/// While SPV runs and before masternode sync, a lookup waits for SPV to
+/// verify its quorum rather than falling back, and is served SPV's key.
+#[test]
+fn while_spv_syncs_a_lookup_waits_for_its_verified_key() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(5), Duration::from_millis(20))
+    });
+    r.trusted.set(A, FORGED);
+    let spv = Arc::clone(&r.spv);
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        spv.set(A, SpvAnswer::Verified(REAL));
+    });
+    let started = Instant::now();
     assert_eq!(r.lookup(A).unwrap(), REAL);
-    assert!(r.latched(), "the fallback set the latch");
-    assert!(r.latched_on_reopen(), "durably");
+    assert!(started.elapsed() >= Duration::from_millis(100), "it waited");
+    later.join().unwrap();
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(!r.latched());
+}
+
+/// While SPV runs and before masternode sync, a quorum SPV does not verify
+/// within the wait fails closed. A wait ends as soon as SPV stops.
+#[test]
+fn while_spv_syncs_an_unverified_quorum_fails_closed() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+    });
+    r.trusted.set(A, REAL);
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let started = Instant::now();
+    assert!(r.lookup(A).is_err());
+    assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
+
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(10), Duration::from_millis(20))
+    });
+    let trust = Arc::clone(&r.trust);
+    let stop = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        trust.note_spv_running(false);
+    });
+    let started = Instant::now();
+    assert!(r.lookup(A).is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "SPV stopped: the wait ended"
+    );
+    stop.join().unwrap();
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(!r.latched());
+}
+
+/// Sessions open in strict mode in every build, and in a release build no
+/// key the trusted service supplies ever verifies a proof: not before SPV
+/// runs, not while it syncs, not after masternode sync, not once SPV
+/// stopped again, not with the developer toggle stored on, not even when
+/// SPV holds the quorum unverified with the same key. Only SPV's verified
+/// key is served.
+#[test]
+fn in_a_release_build_no_trusted_key_verifies_a_proof() {
+    assert_eq!(DEFAULT_MODE, TrustMode::Enforcing);
+    let r = rig_with(DEFAULT_MODE, |t| {
+        t.in_release_build()
+            .with_waits(Duration::from_millis(200), Duration::from_millis(20))
+    });
+    r.trust.note_spv_running(false);
+    r.trust.set_trusted_only(true);
+    assert!(!r.trust.trusted_only(), "the toggle is ignored");
+    r.trusted.set(A, REAL);
+    r.spv.set(B, SpvAnswer::Held(REAL));
+    r.trusted.set(B, REAL);
+    r.spv.set(C, SpvAnswer::Verified(REAL));
+    r.trusted.set(C, FORGED);
+    let mut phases = vec![
+        "before SPV runs",
+        "while SPV syncs",
+        "after sync",
+        "SPV stopped",
+    ]
+    .into_iter();
+    loop {
+        let phase = phases.next();
+        for q in [A, B] {
+            assert!(r.lookup(q).is_err(), "{phase:?}");
+        }
+        assert_eq!(r.lookup(C).unwrap(), REAL, "{phase:?}: SPV's key");
+        match phase {
+            Some("before SPV runs") => r.trust.note_spv_running(true),
+            Some("while SPV syncs") => r.trust.note_masternodes_synced(),
+            Some("after sync") => r.trust.note_spv_running(false),
+            _ => break,
+        }
+    }
+    assert_eq!(r.trust.source(), QuorumSource::Spv);
+    assert_eq!(r.trusted.calls(), 0, "the trusted service is never asked");
+    assert!(!r.latched(), "nothing unverified was served");
+    assert!(!r.latched_on_reopen());
 }
 
 /// Rules 2 and 3: once masternode sync is done the trusted service is never
@@ -264,10 +517,11 @@ fn after_masternode_sync_a_quorum_verified_during_the_wait_is_served() {
     assert_eq!(r.trusted.calls(), 0);
 }
 
-/// H-09, E0-10b Opus-high N3: masternode sync that completes while the
-/// trusted service answers the lookup (the service marks it inside
-/// `quorum_key`) ends the fallback for that very lookup. It waits for SPV
-/// and fails closed rather than serving the trusted key, and sets no latch.
+/// H-09, E0-10b Opus-high N3: a trusted source that marks masternode sync
+/// inside `quorum_key` cannot get its key served around sync. In strict
+/// mode it is never asked at all: the lookup, with SPV running and the
+/// quorum held unverified, waits for SPV and fails closed, and sets no
+/// latch.
 #[test]
 fn sync_marked_inside_the_trusted_lookup_waits_and_fails_closed() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -281,21 +535,21 @@ fn sync_marked_inside_the_trusted_lookup_waits_and_fails_closed() {
             t.note_masternodes_synced();
         }
     }));
-    assert_eq!(r.trust.source(), QuorumSource::TrustedFallback);
+    assert_eq!(r.trust.source(), QuorumSource::Spv);
 
     let started = Instant::now();
     let refused = r.lookup(A).unwrap_err();
     assert!(
-        matches!(&refused, ContextProviderError::InvalidQuorum(m) if m.contains("not verified by SPV")),
+        matches!(&refused, ContextProviderError::QuorumSourceUnavailable(m) if m.contains("not verified by SPV")),
         "failed closed, not served: {refused:?}"
     );
     assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
-    assert_eq!(r.trusted.calls(), 1);
     assert!(r.spv.calls() >= 3, "SPV was polled during the wait");
     assert!(!r.latched(), "no fallback was served");
     assert!(!r.latched_on_reopen());
-    assert!(r.lookup(A).is_err(), "and stays closed");
-    assert_eq!(r.trusted.calls(), 1, "never the fallback after sync");
+    r.trust.note_masternodes_synced();
+    assert!(r.lookup(A).is_err(), "and stays closed after sync");
+    assert_eq!(r.trusted.calls(), 0, "never the trusted service");
 }
 
 /// Rule 4 in both modes, against a verified or a held SPV key: a refusal
@@ -336,10 +590,16 @@ fn a_mismatch_refuses_and_notifies_once_per_quorum() {
         "an unjudged proof is not an invalid one"
     );
 
+    // Strict mode never asks the trusted service, so it never compares: a
+    // held key refuses as unverified, with no notice.
     let r = rig(TrustMode::Enforcing);
+    r.trust.note_spv_running(false);
     r.spv.set(A, SpvAnswer::Held(REAL));
     r.trusted.set(A, FORGED);
-    assert!(mismatch(r.lookup(A)), "before sync, against a held key");
+    let refused = r.lookup(A).unwrap_err();
+    assert!(!is_trust_mismatch(&refused), "{refused:?}");
+    assert_eq!(r.trusted.calls(), 0);
+    assert!(r.notices.codes().is_empty());
 }
 
 /// The acceptance case: a forged trusted key, with SPV holding the real
@@ -472,23 +732,34 @@ fn after_masternode_sync_the_degraded_mode_falls_back_at_once() {
 }
 
 /// BL-162: a lookup SPV never answers counts as `Absent` once its bound
-/// passes, in both modes before masternode sync: the trusted key is served
-/// and no proof waits longer than the bound.
+/// passes, before masternode sync with SPV not running: the degraded mode
+/// serves the trusted key, strict mode refuses, and no proof waits longer
+/// than the bound.
 #[test]
-fn a_hung_spv_lookup_is_bounded_and_falls_back() {
+fn a_hung_spv_lookup_is_bounded() {
     for mode in [TrustMode::Degraded, TrustMode::Enforcing] {
         let r = rig_with(mode, |t| t.with_lookup_timeout(Duration::from_millis(200)));
+        r.trust.note_spv_running(false);
         r.trusted.set(A, REAL);
         r.spv.hung.store(true, Ordering::SeqCst);
         let started = Instant::now();
-        assert_eq!(r.lookup(A).unwrap(), REAL, "{mode:?}");
+        let served = r.lookup(A);
         let took = started.elapsed();
         // Under the production 5 s: the field bounds it, not the constant.
         assert!(
             took >= Duration::from_millis(200) && took < Duration::from_millis(4500),
             "{mode:?}: bounded by the lookup timeout: {took:?}"
         );
-        assert!(r.latched(), "{mode:?}: served unverified");
+        match mode {
+            TrustMode::Degraded => {
+                assert_eq!(served.unwrap(), REAL);
+                assert!(r.latched(), "served unverified");
+            }
+            TrustMode::Enforcing => {
+                assert!(served.is_err());
+                assert!(!r.latched());
+            }
+        }
     }
 }
 
@@ -722,6 +993,44 @@ async fn the_post_sync_refetch_records_verified_matches_only() {
     );
 }
 
+/// An install from before strict mode has its latch set, so what it fetched
+/// reads unverified. The re-fetch (after masternode sync, then every ten
+/// minutes, `reverify.rs`) now goes through the strict provider: it records
+/// nothing while SPV has not verified the quorum, with no trusted key
+/// standing in, and records the entity once SPV has. Nothing is left
+/// unverified.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_latched_install_converges_once_spv_verifies() {
+    let r = rig_with(DEFAULT_MODE, |t| {
+        t.with_waits(Duration::from_millis(100), Duration::from_millis(20))
+    });
+    r.provenance.fallback_in_use().unwrap();
+    r.trusted.set(A, REAL);
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    r.trust.note_masternodes_synced();
+    let alice = Identifier::new([7; 32]);
+    let held = Held::Identity {
+        id: alice,
+        keys: BTreeMap::new(),
+    };
+    let fetch = || FakeRefetch {
+        trust: Arc::clone(&r.trust),
+        keys: BTreeMap::new(),
+        profile: ShownProfile::default(),
+        domain: ("alice".into(), alice),
+        requests: Vec::new(),
+        quorum: HashMap::from([(kind::IDENTITY, A)]),
+    };
+    assert!(r.provenance.is_unverified(&held.entity()));
+    assert!(!refetch(&r, held.clone(), fetch()).await);
+    assert!(r.provenance.is_unverified(&held.entity()), "not yet");
+
+    r.spv.set(A, SpvAnswer::Verified(REAL));
+    assert!(refetch(&r, held.clone(), fetch()).await);
+    assert!(!r.provenance.is_unverified(&held.entity()), "converged");
+    assert_eq!(r.trusted.calls(), 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn our_sent_request_held_without_its_proof_verifies() {
     let r = rig(TrustMode::Degraded);
@@ -942,8 +1251,8 @@ async fn rule_3_holds_on_a_runtime_worker() {
     assert!(!r.latched());
 }
 
-/// The re-fetch task starts on the masternode-sync transition, which is
-/// sticky.
+/// The re-fetch task starts on the masternode-sync transition, which holds
+/// for the rest of the SPV run.
 #[tokio::test]
 async fn masternode_sync_wakes_the_refetch_once_and_stays() {
     let r = rig(TrustMode::Enforcing);
@@ -962,16 +1271,43 @@ async fn masternode_sync_wakes_the_refetch_once_and_stays() {
 
 /// Opus-high N1: SPV progress reaches the provider through the session hub.
 /// The masternode phase alone is not enough (headers can be stale); once
-/// both are done, the hub notes it and the re-fetch task wakes.
+/// both are done, the hub notes it and the re-fetch task wakes. Progress
+/// while the hub reads SPV stopped (a stopped run's late report) marks
+/// nothing.
 #[tokio::test]
 async fn spv_progress_marks_masternode_sync_through_the_hub() {
     use dash_spv::EventHandler;
     use dash_spv::{BlockHeadersProgress, MasternodesProgress, SyncProgress, SyncState};
 
-    let r = rig(TrustMode::Enforcing);
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_millis(300), Duration::from_millis(20))
+    });
     let hub = crate::events::SessionHub::new(DashNetwork::Regtest, Arc::new(Notices::default()));
     assert!(hub.trust.set(Arc::clone(&r.trust)).is_ok());
     let mut synced = r.trust.subscribe_synced();
+    let done = |tip: u32| {
+        let mut p = SyncProgress::default();
+        let mut headers = BlockHeadersProgress::default();
+        headers.update_target_height(tip);
+        headers.update_tip_height(tip);
+        headers.set_state(SyncState::Synced);
+        p.update_headers(headers);
+        let mut masternodes = MasternodesProgress::default();
+        masternodes.update_target_height(tip);
+        masternodes.update_current_height(tip);
+        masternodes.set_state(SyncState::WaitForEvents);
+        p.update_masternodes(masternodes);
+        p
+    };
+    hub.on_progress(&done(1000));
+    assert!(!r.trust.masternodes_synced(), "SPV is not running");
+    assert!(!synced.has_changed().unwrap());
+    // Nor did it raise the list height: below it the miss would refuse at
+    // once; without a list the lookup waits for SPV.
+    let started = Instant::now();
+    assert!(r.trust.quorum_public_key(A.0, [0x21; 32], 900).is_err());
+    assert!(started.elapsed() >= Duration::from_millis(250), "it waited");
+    hub.set_spv_running(true);
     let mut p = SyncProgress::default();
     let mut headers = BlockHeadersProgress::default();
     headers.update_target_height(1000);
@@ -991,10 +1327,55 @@ async fn spv_progress_marks_masternode_sync_through_the_hub() {
     p.update_headers(headers);
     hub.on_progress(&p);
     assert!(r.trust.masternodes_synced());
+    let started = Instant::now();
+    assert!(
+        matches!(
+            r.trust.quorum_public_key(A.0, A.1, 900),
+            Err(ContextProviderError::QuorumSourceUnavailable(_))
+        ),
+        "the list height reached the provider"
+    );
+    assert!(started.elapsed() < Duration::from_millis(200), "at once");
     tokio::time::timeout(Duration::from_secs(5), synced.wait_for(|s| *s))
         .await
         .expect("the re-fetch task is woken")
         .unwrap();
+}
+
+/// SPV starting and stopping reaches the provider through the session hub:
+/// while SPV runs a lookup waits for its quorum to verify, once SPV stops it
+/// fails at once.
+#[test]
+fn the_hub_tells_the_provider_whether_spv_runs() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(5), Duration::from_millis(20))
+    });
+    r.trust.note_spv_running(false);
+    let hub = crate::events::SessionHub::new(DashNetwork::Regtest, Arc::new(Notices::default()));
+    assert!(hub.trust.set(Arc::clone(&r.trust)).is_ok());
+    let started = Instant::now();
+    assert!(r.lookup(A).is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "not running: at once"
+    );
+
+    hub.set_spv_running(true);
+    let spv = Arc::clone(&r.spv);
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        spv.set(B, SpvAnswer::Verified(REAL));
+    });
+    assert_eq!(r.lookup(B).unwrap(), REAL, "running: it waited");
+    later.join().unwrap();
+
+    hub.set_spv_running(false);
+    let started = Instant::now();
+    assert!(r.lookup(C).is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "stopped: at once"
+    );
 }
 
 /// One re-fetch of `h` through `fetch`, recording it if it verified (the
@@ -1329,4 +1710,110 @@ fn a_failed_record_write_is_not_counted() {
     holder.execute_batch("ROLLBACK").unwrap();
     assert_eq!(record_all(&r.provenance, &records), 1);
     assert!(!r.provenance.is_unverified(&entity));
+}
+
+/// A wait for SPV ends once SPV's run loop has ended on its own (two
+/// readings in a row), not at its deadline; a single reading while a start
+/// or stop holds the client does not end it.
+#[test]
+fn a_wait_ends_when_spvs_run_loop_has_ended() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(10), Duration::from_millis(20))
+    });
+    r.spv.stopped_readings.store(1, Ordering::SeqCst);
+    let spv = Arc::clone(&r.spv);
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        spv.set(A, SpvAnswer::Verified(REAL));
+    });
+    assert_eq!(r.lookup(A).unwrap(), REAL, "one reading: it waited on");
+    later.join().unwrap();
+
+    r.spv.stopped_readings.store(usize::MAX, Ordering::SeqCst);
+    let started = Instant::now();
+    assert!(matches!(
+        r.lookup(B),
+        Err(ContextProviderError::QuorumSourceUnavailable(_))
+    ));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "it waited {:?}",
+        started.elapsed()
+    );
+}
+
+/// Masternode sync is per SPV run: a stop or a start reopens the window
+/// where Platform reads may not verify and writes wait, until the new run
+/// syncs.
+#[test]
+fn masternode_sync_counts_for_one_spv_run() {
+    let r = rig(TrustMode::Enforcing);
+    let mut synced = r.trust.subscribe_synced();
+    assert!(r.trust.awaits_spv());
+    r.trust.note_masternodes_synced();
+    assert!(!r.trust.awaits_spv() && !r.trust.writes_wait());
+    assert!(*synced.borrow_and_update());
+
+    r.trust.note_spv_running(false);
+    assert!(r.trust.awaits_spv() && r.trust.writes_wait(), "stopped");
+    assert!(!*synced.borrow_and_update());
+    r.trust.note_spv_running(true);
+    assert!(r.trust.awaits_spv(), "restarted, not synced yet");
+    r.trust.note_masternodes_synced();
+    assert!(!r.trust.awaits_spv());
+    assert!(*synced.borrow_and_update());
+}
+
+/// `wait_synced` (`platform_status`): at once while SPV is not running;
+/// otherwise until this run's masternode sync, its bound, or SPV stopping.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wait_synced_needs_spv_and_ends_at_sync() {
+    let r = rig(TrustMode::Enforcing);
+    let started = Instant::now();
+    r.trust.note_spv_running(false);
+    assert!(matches!(
+        r.trust.wait_synced(Duration::from_secs(10)).await,
+        Err(crate::EngineError::SpvNotRunning)
+    ));
+    assert!(started.elapsed() < Duration::from_millis(500));
+
+    r.trust.note_spv_running(true);
+    let trust = Arc::clone(&r.trust);
+    let later = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        trust.note_masternodes_synced();
+    });
+    r.trust.wait_synced(Duration::from_secs(10)).await.unwrap();
+    later.await.unwrap();
+
+    r.trust.note_spv_running(true);
+    let started = Instant::now();
+    assert!(matches!(
+        r.trust.wait_synced(Duration::from_millis(300)).await,
+        Err(crate::EngineError::Sdk(_))
+    ));
+    assert!(started.elapsed() >= Duration::from_millis(300));
+
+    let trust = Arc::clone(&r.trust);
+    let stop = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        trust.note_spv_running(false);
+    });
+    let started = Instant::now();
+    assert!(matches!(
+        r.trust.wait_synced(Duration::from_secs(10)).await,
+        Err(crate::EngineError::SpvNotRunning)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    stop.await.unwrap();
+
+    // SPV's run loop ended on its own: two readings in a row end the wait.
+    r.trust.note_spv_running(true);
+    r.spv.stopped_readings.store(usize::MAX, Ordering::SeqCst);
+    let started = Instant::now();
+    assert!(matches!(
+        r.trust.wait_synced(Duration::from_secs(10)).await,
+        Err(crate::EngineError::SpvNotRunning)
+    ));
+    assert!(started.elapsed() < Duration::from_secs(4));
 }

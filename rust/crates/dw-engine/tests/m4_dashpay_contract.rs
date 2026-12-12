@@ -173,6 +173,8 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_fundraising",
     "DashPay.reveal_shielded_viewing_key",
     "DashPay.shield_quote",
+    "DashPay.shield_payment_quote",
+    "DashPay.shield_payment",
     "DashPay.shield_from_core",
     "DashPay.resume_shield",
     "DashPay.shield_mixed_quote",
@@ -200,6 +202,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
     // #1386: marketplace browse.
+    "DashPay.refresh_usernames",
     "DashPay.search_marketplace_names",
     "DashPay.marketplace_name_state",
     "DashPay.marketplace_name_history",
@@ -1488,6 +1491,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
     let id58 = || "11111111111111111111111111111111".to_string();
     let secret = || BearerSecret::new(s());
     let request = || RegistrationRequest {
+        identity_only: false,
         label: s(),
         temporary_label: None,
         funding: RegistrationFunding::CoreBalance,
@@ -1617,6 +1621,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
 
         // #1386 marketplace browse: an unknown wallet is refused.
         for refused in [
+            dp.refresh_usernames(id58()).await,
             dp.search_marketplace_names(s(), 10, None).await.map(drop),
             dp.marketplace_name_state(s()).await.map(drop),
             dp.marketplace_name_history(s()).await.map(drop),
@@ -1803,6 +1808,8 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.shield_quote(FundAmount::Duffs { duffs: 1 })
                 .await
                 .map(drop),
+            dp.shield_payment_quote(s(), 1).await.map(drop),
+            dp.shield_payment(s(), 1, s()).await.map(drop),
             dp.shield_from_core(FundAmount::Duffs { duffs: 1 }, s(), None)
                 .await
                 .map(drop),

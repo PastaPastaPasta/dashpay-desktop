@@ -6,7 +6,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { noteBip39Restore } from "../app/bip39Restore";
-import type { LockStateName, NetworkInfo } from "../api/generated/types";
+import type { LockStateName, NetworkInfo, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
 import { birthHeightFor } from "./birthHeight";
@@ -18,6 +18,7 @@ import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
 export type OnboardingStep =
   | "welcome"
+  | "hardware"
   /** The vault passphrase for a network without a vault (QT-111, IOS-010). */
   | "choosePassphrase"
   /** The vault is locked or unlocked for mixing only: its passphrase comes first (D3). */
@@ -27,15 +28,15 @@ export type OnboardingStep =
   /** Word chips (IOS-004). */
   | "verifyPhrase"
   | "restorePhrase"
-  /** BIP39 passphrase, Dash Core compatibility, scan start (QT-104, QT-105). */
-  | "restoreOptions"
   /** A backup or Dash Core wallet file: its path, then what it needs (U-04 D21's import). */
   | "restoreFile"
   | "working"
   | "done"
   | "failed";
 
-export type OnboardingFlow = "create" | "restore" | "file";
+export type OnboardingFlow = "create" | "restore" | "file" | "hardware";
+
+type DeviceApi = Pick<Backend, "trezorAccount" | "importTrezorAccount">;
 
 /** One word chip on the verify screen. */
 export interface VerifyChip {
@@ -119,6 +120,8 @@ export class OnboardingModel extends Model {
 
   /** Restore from a file: `null` when the app gave no file commands. */
   readonly file: ImportFileModel | null;
+  readonly device?: DeviceApi;
+  account: TrezorAccount | null = null;
 
   #phrase: string | null = null;
   #bip39: string | null = null;
@@ -139,10 +142,11 @@ export class OnboardingModel extends Model {
   constructor(
     private readonly api: Api,
     private readonly network: NetworkInfo["kind"],
-    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string } } = {},
+    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string }; device?: DeviceApi } = {},
   ) {
     super();
     this.entry = new PhraseEntry(api.checkMnemonic);
+    if (network === "mainnet" || network === "testnet") this.device = opts.device;
     this.file = opts.files ? new ImportFileModel(opts.files.api, opts.files.network) : null;
     this.file?.subscribe(() => this.changed());
     this.lock = new LockModel(api);
@@ -162,6 +166,43 @@ export class OnboardingModel extends Model {
     if (!CREATE_COUNTS.includes(count as CreateCount)) return;
     this.wordCount = count as CreateCount;
     this.changed();
+  }
+
+  startHardware() {
+    if (!this.device || this.busy || this.step !== "welcome") return;
+    this.#clear();
+    this.flow = "hardware";
+    this.#go("hardware");
+  }
+
+  async connectHardware() {
+    const device = this.device;
+    if (!device || this.step !== "hardware") return;
+    await this.#exclusive(async () => {
+      this.failure = null;
+      try {
+        const account = await device.trezorAccount();
+        if (this.#stale) return;
+        if (this.account && (this.account.xpub !== account.xpub || this.account.firstAddress !== account.firstAddress)) {
+          this.account = null;
+          this.failure = t("onboarding.hardware.errors.mismatch");
+          return;
+        }
+        this.account = account;
+      } catch (error) {
+        this.account = null;
+        if (!this.#stale) this.failure = failureText(error);
+      }
+    });
+  }
+
+  async confirmHardware() {
+    if (this.step !== "hardware" || !this.account) return;
+    await this.#exclusive(async () => {
+      if (!(await this.#readVault())) return;
+      if (this.#needsUnlock()) await this.#askUnlock("finish");
+      else await this.#finish();
+    });
   }
 
   // Create
@@ -332,12 +373,11 @@ export class OnboardingModel extends Model {
   }
 
   get canContinueRestore(): boolean {
-    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed);
+    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed) && this.birthDateError === null;
   }
 
-  continueRestore() {
-    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
-    this.#go("restoreOptions");
+  get customRestoreOptions(): boolean {
+    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart !== "genesis";
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */
@@ -405,7 +445,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
+    if (this.step !== "restorePhrase" || !this.canContinueRestore || this.busy) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -415,6 +455,7 @@ export class OnboardingModel extends Model {
   back() {
     if (this.busy) return;
     switch (this.step) {
+      case "hardware":
       case "showPhrase":
       case "restorePhrase":
         this.cancel();
@@ -422,32 +463,30 @@ export class OnboardingModel extends Model {
       case "verifyPhrase":
         this.#showPhrase();
         return;
-      case "restoreOptions":
-        this.#go("restorePhrase");
-        return;
       case "restoreFile":
         if (this.file?.step === "details") this.file.back();
         else this.cancel();
         return;
       case "choosePassphrase":
-        if (this.flow === "restore") this.#go("restoreOptions");
+        if (this.flow === "restore") this.#go("restorePhrase");
         else if (this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
         } else this.cancel();
         return;
       case "unlockVault":
+        if (this.flow === "hardware") return this.cancel();
         if (this.#afterUnlock === "finish" && this.flow === "file") {
           this.#fileInputs = null;
           this.#go("restoreFile");
         }
-        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restoreOptions");
+        else if (this.#afterUnlock === "finish" && this.flow === "restore") this.#go("restorePhrase");
         else if (this.#afterUnlock === "finish") this.#showPhrase();
         else this.cancel();
         return;
       case "failed":
         if (!this.#activePhrase) this.cancel();
-        else if (this.flow === "restore") this.#go("restoreOptions");
+        else if (this.flow === "restore") this.#go("restorePhrase");
         else this.#showPhrase();
         return;
       default:
@@ -496,7 +535,8 @@ export class OnboardingModel extends Model {
    * without a passphrase only when the user chose that. */
   async #finish() {
     const phrase = this.#activePhrase;
-    if ((this.flow === "file" ? !this.#fileInputs : !phrase) || this.step === "working") return;
+    const ready = this.flow === "file" ? this.#fileInputs : this.flow === "hardware" ? this.account : phrase;
+    if (!ready || this.step === "working") return;
     if (this.vaultState === "noVault" && !this.#vaultPassphrase && !this.#skipEncryption) return this.#go("choosePassphrase");
     this.#go("working");
     if (this.vaultState === "noVault") {
@@ -516,12 +556,14 @@ export class OnboardingModel extends Model {
     if (this.flow === "file") return this.#finishFile();
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
-      const id = await this.api.importWallet(phrase!, this.#bip39, {
-        name: null,
-        birthHeight: this.options.birthHeight,
-        coreCompat: this.options.coreCompat,
-        lookahead: null,
-      });
+      const id = this.flow === "hardware"
+        ? await this.device!.importTrezorAccount(this.account!.xpub)
+        : await this.api.importWallet(phrase!, this.#bip39, {
+            name: null,
+            birthHeight: this.options.birthHeight,
+            coreCompat: this.options.coreCompat,
+            lookahead: null,
+          });
       if (withBip39) noteBip39Restore(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
@@ -666,6 +708,7 @@ export class OnboardingModel extends Model {
   }
 
   #clear() {
+    this.account = null;
     this.#fileInputs = null;
     this.restoredCount = 0;
     this.restoredSkipped = null;

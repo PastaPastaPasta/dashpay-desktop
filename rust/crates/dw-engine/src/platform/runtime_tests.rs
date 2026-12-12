@@ -15,7 +15,7 @@ use super::runtime::{TestPause, guard, prompt_free};
 use super::{PlatformCadence, SpvState, StartupStatus};
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
-    NetworkSession, SessionOptions, WalletId,
+    NetworkSession, SessionOptions, WalletId, device_auth,
 };
 
 /// Held for the whole run by the tests that start SPV and wait on it or time
@@ -51,6 +51,7 @@ fn engine_with(dir: &std::path::Path, worker_threads: usize, sink: Arc<dyn Event
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
                 os_store: Arc::new(MemoryOsStore::new()),
+                device_auth: Some(Arc::new(device_auth::TestDevice)),
                 ..VaultConfig::default()
             },
         },
@@ -629,6 +630,57 @@ impl EventSink for StateAtRunning {
             guard(&self.seen).push(s.spv_state().unwrap());
         }
     }
+}
+
+#[test]
+fn onboarding_sync_starts_at_the_latest_checkpoint_before_the_first_wallet() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    for network in [DashNetwork::Mainnet, DashNetwork::Testnet] {
+        let checkpoint = dash_spv::chain::CheckpointManager::for_network(network.core_network())
+            .checkpoints()
+            .last()
+            .unwrap();
+        let session = engine
+            .block_on(engine.open_network(
+                network.clone(),
+                SessionOptions {
+                    dapi_addresses: vec!["https://127.0.0.1:1".into()],
+                    quorum_url: Some("https://127.0.0.1:1".into()),
+                    spv_peers: vec!["127.0.0.1:1".into()],
+                    no_platform: true,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        engine.block_on(session.start_spv()).unwrap();
+        wait_until("SPV running", Duration::from_secs(10), || {
+            session.spv_state().unwrap() == SpvState::Running
+        });
+        let manager = session.manager().unwrap();
+        let snapshot = session.sync_snapshot().unwrap();
+        assert_eq!(snapshot.tip_height, Some(checkpoint.height()), "{network}");
+        assert!(!snapshot.caught_up);
+        assert!(session.wallet_infos().unwrap().is_empty());
+        engine
+            .block_on(session.vault_op(|vault| vault.create(None)))
+            .unwrap();
+        let id = engine
+            .block_on(session.import_wallet(
+                Zeroizing::new(ABANDON_12.to_vec()),
+                Zeroizing::new(Vec::new()),
+                ImportOptions::default(),
+            ))
+            .unwrap();
+        assert_eq!(
+            session.wallet_info(&id).unwrap().birth_height,
+            snapshot.tip_height
+        );
+        assert_eq!(manager.spv().run_session(), 1);
+        engine.block_on(session.stop_spv()).unwrap();
+    }
+    engine.block_on(engine.shutdown()).unwrap();
 }
 
 /// #231: a renderer that refreshes on `SpvStateChanged{running: true}` must
@@ -1554,6 +1606,95 @@ fn a_contact_account_queued_while_unlocked_is_built_at_once() {
 
 fn drains_run(s: &NetworkSession) -> u64 {
     s.platform.contact_drains_run.load(Ordering::SeqCst)
+}
+
+#[test]
+fn device_cleanup_runs_when_a_session_opens_without_an_enrollment() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    let marker = session
+        .vault()
+        .dir()
+        .join(format!("retire-device-{}", "ab".repeat(32)));
+    drop(session);
+    engine
+        .block_on(engine.close_network(DashNetwork::Regtest))
+        .unwrap();
+    std::fs::write(&marker, []).unwrap();
+    let session = engine
+        .block_on(engine.open_network(
+            DashNetwork::Regtest,
+            SessionOptions {
+                dapi_addresses: vec!["http://127.0.0.1:1".into()],
+                quorum_url: Some("http://127.0.0.1:1".into()),
+                spv_peers: vec!["127.0.0.1:1".into()],
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    assert!(!session.vault().status().quick_unlock_enrolled);
+    wait_until("retired credential cleanup", Duration::from_secs(5), || {
+        !marker.exists()
+    });
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+#[test]
+fn device_unlock_drains_known_contacts_after_locked_startup_without_discovery() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    let id = engine
+        .block_on(session.create_wallet(12))
+        .unwrap()
+        .wallet_id;
+    give_identity(&engine, &session, id);
+    engine
+        .block_on(session.vault_op(|vault| device_auth::enroll(vault, PASSPHRASE)))
+        .unwrap();
+    session.lock_vault_sync().unwrap();
+    queue_contact_account(&engine, &session, id);
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("locked startup", Duration::from_secs(30), || {
+        startup(&session, &id) == StartupStatus::IdentityUnsettled
+    });
+    assert_eq!(queued_contact_work(&engine, &session, id), 1);
+    engine
+        .block_on(session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    wait_until("receiving account", Duration::from_secs(20), || {
+        let status = session.dashpay_startup(&id).unwrap();
+        status.contact_accounts_pending == 0 && queued_contact_work(&engine, &session, id) == 0
+    });
+    assert_eq!(startup(&session, &id), StartupStatus::IdentityUnsettled);
+    assert!(!session.platform.lock.borrow().scan_ready);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+#[test]
+fn device_unlock_drains_existing_and_new_contact_work_without_scan_authority() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id) = started_with_identity(dir.path());
+    engine
+        .block_on(session.vault_op(|vault| device_auth::enroll(vault, PASSPHRASE)))
+        .unwrap();
+    session.lock_vault_sync().unwrap();
+    queue_contact_account(&engine, &session, id);
+    assert_eq!(queued_contact_work(&engine, &session, id), 1);
+    engine
+        .block_on(session.vault_op(dw_vault::Vault::unlock_device))
+        .unwrap();
+    wait_until("unlock drain", Duration::from_secs(20), || {
+        queued_contact_work(&engine, &session, id) == 0
+    });
+    let before = drains_run(&session);
+    queue_contact_account(&engine, &session, id);
+    wait_until("new queued drain", Duration::from_secs(20), || {
+        drains_run(&session) > before && queued_contact_work(&engine, &session, id) == 0
+    });
+    assert!(!session.platform.lock.borrow().scan_ready);
+    engine.block_on(engine.shutdown()).unwrap();
 }
 
 /// An unlocked session with SPV started and our identity on file, past

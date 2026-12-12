@@ -131,7 +131,7 @@ what dashmate's gateway actually serves:
 | U-04 | Settings and Options, Security, Wallets, About, backups, imports and exports | U-01 | L | UI | T0, T1 | N | QT and IOS rows keep their status. |
 | U-05 | Tools (Information, Console, Peers, Repair), PSBT, Sign/Verify, address book, Coin Selection | U-01 | L | UI | T0, T1 | N | as U-04 |
 | U-06 | CoinJoin card, page and settings | U-03 | M | UI | T0, T1 | N | Mixing starts and stops from the UI. |
-| U-08 | Retire Swift after the `swift-final` tag: the Swift targets, UniFFI generation, `Vendor/swift-cross-ui`, `Apps/macOS`; README update | U-02…U-07, PK-02 | S | UI / infra | CI | N | The repo builds without Swift. On macOS, Touch ID quick unlock stays off until B4 verifies it. |
+| U-08 | Retire the Swift UI after the `swift-final` tag: the Swift targets, UniFFI generation, `Vendor/swift-cross-ui`, `Apps/macOS`; README update | U-02…U-07, PK-02 | S | UI / infra | CI | N | Only the macOS Touch ID adapter needs Swift. Verify the notarized app on hardware in B4. |
 
 If **SwiftCrossUI** had been chosen, the U track would have become (**not taken**: G-04 chose Tauri):
 
@@ -294,7 +294,7 @@ Service and Revoke, the Unban parts of IOS-081/082) are marked "node/CLI, out of
 | H-06 | Performance: a large wallet with 500 contacts; a 10k-row history; cold restore with DashPay; contacts query < 100 ms at 1k contacts | DP3-02 | M | Y | The U5 budgets still hold. |
 | H-07 | Mainnet canary (T4): a non-contested name, a contact round trip **with an iOS user**, payments both ways, one faucet invitation claim | DP5-02, **B3** | M | Y | Interoperability confirmed. |
 | H-08 | `agentic-qa` full pass with evidence | H-04 | L | N | Report published; no open blocker or critical defect. |
-| H-09 | Trust release gate: the layered provider on by default; the DP3-04 gate; mismatch handling | E0-10b, DP3-04 | M | Y | A forged quorum key makes every DashPay read and money-moving write refuse (or, in the degraded mode, a mismatch refuses). A test pins the Enforcing-mode re-check (E0-10b Opus-high N3): a trusted source that marks masternode sync inside `quorum_key` makes that lookup wait and fail closed instead of serving the trusted key. |
+| H-09 | Trust release gate: the layered provider on by default; the DP3-04 gate; mismatch handling | E0-10b, DP3-04 | M | Y | A forged quorum key makes every DashPay read and money-moving write refuse (or, in the degraded mode, a mismatch refuses). A test pins the Enforcing-mode re-check (E0-10b Opus-high N3): a trusted source that marks masternode sync inside `quorum_key` makes that lookup wait and fail closed instead of serving the trusted key. Since 2026-12-12 `Enforcing` is the default with no trusted fallback (owner's ruling): that source is never asked, and a test pins that no trusted key verifies a proof in a release build. |
 | H-10 | DAPI healthy-node pinning (3–5 nodes, ban on proof failure) | E0-05 | M | Y | Fewer reconnects in a sync burst (measured). |
 
 ## 3. Waves

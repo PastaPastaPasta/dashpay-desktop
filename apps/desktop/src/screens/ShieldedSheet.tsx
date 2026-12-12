@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, latestSyncRead, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, latestSyncRead, SHIELDED_SCAN_POLL_MS, shieldedDuffs, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { MoveSteps } from "../components/MoveSteps";
@@ -263,6 +263,13 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
   const line = confirmedFees(flow, flow.request);
   const common = { kind: network.kind, prefix: "shielded", details: progress, fees: line && { line, duffs: fmt.duffs } };
+  if (flow.request?.kind === "resume" && flow.request.recipient) {
+    const sent = result?.kind === "shield" && result.outcome.state.kind === "applied";
+    return <TransferOutcome kind={network.kind} prefix="shielded" success={sent}
+      title={running ? t("pay.route.card.finishing") : sent ? t("pay.result.title.sent") : t("pay.route.pendingTitle")}
+      text={<bdi className="withdraw-to" dir="ltr">{flow.request.recipient}</bdi>}
+      onDone={running ? undefined : () => flow.close()} />;
+  }
   if (running) {
     return <TransferOutcome {...common} detailsOpen title={C.running.title}
       currentStep={stage && t(`transfer.shielded.progress.stage.${stage}`)}
@@ -439,7 +446,16 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
     return loading;
   })();
   const shown = !spendsOff && gate === "address" && !address.isError && address.data;
+  useQuery({
+    queryKey: ["shieldedReceiveCheck", walletId],
+    queryFn: () => status?.syncing ? null : b.shieldedReceiveCheck(),
+    enabled: enabled && !!shown,
+    staleTime: 0,
+    refetchInterval: SHIELDED_SCAN_POLL_MS,
+    retry: false,
+  });
   return {
+    ready: !!shown,
     text: <p className="sheet-text">{C.receive.text}</p>,
     before,
     after: shown ? (
