@@ -132,6 +132,9 @@ pub enum Presence {
     /// The user left: home, another app, the lock screen (iOS
     /// `didEnterBackground`).
     Away,
+    /// The user is in the app's in-app browser (an Android Custom Tab with a
+    /// session): a cover with its own, longer allowance, never `Front`.
+    Browsing,
 }
 
 /// Where [`DwDevice::paste_button`] puts the system Paste button, in the

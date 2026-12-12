@@ -982,6 +982,19 @@ export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockS
 }
 
 /**
+ * A new PIN for a wallet whose PIN can no longer open it (the store
+ * invalidated the seal's key, or, on a wallet whose phrase was never
+ * backed up, lost the seal), confirmed with the PIN's biometric item:
+ * it already releases the secret the new PIN seals, so it gains nothing
+ * it lacked. Any other PIN wallet is refused (`app.pin_required`: Change
+ * PIN takes the current PIN). The secret goes into a new PIN slot that
+ * replaces the dead one; the vault does not change.
+ */
+export function resetPinWithBiometric(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("reset_pin_with_biometric", { newPin, prompt });
+}
+
+/**
  * "Use a passphrase" on a PIN wallet: the PIN (counted), then the
  * vault's passphrase changes from the secret to `newPassphrase` (as
  * `changePassphrase` does, revoking every lease), and the PIN and
@@ -5076,6 +5089,7 @@ export type CommandArgs = {
   create_vault_with_pin: { pin: string };
   unlock_with_pin: { pin: string; mixingOnly: boolean };
   change_pin: { oldPin: string; newPin: string };
+  reset_pin_with_biometric: { newPin: string; prompt: DevicePrompt };
   pin_to_passphrase: { pin: string; newPassphrase: string };
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
@@ -5637,6 +5651,7 @@ export type CommandResults = {
   create_vault_with_pin: LockStatus;
   unlock_with_pin: LockStatus;
   change_pin: DeviceUnlockStatus;
+  reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus;
@@ -6200,6 +6215,7 @@ export const COMMANDS: Record<CommandName, string> = {
   create_vault_with_pin: "vault",
   unlock_with_pin: "vault",
   change_pin: "vault",
+  reset_pin_with_biometric: "vault",
   pin_to_passphrase: "vault",
   passphrase_to_pin: "vault",
   device_to_pin: "vault",

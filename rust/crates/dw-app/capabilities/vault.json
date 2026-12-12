@@ -43,6 +43,7 @@
     "allow-create-vault-with-pin",
     "allow-unlock-with-pin",
     "allow-change-pin",
+    "allow-reset-pin-with-biometric",
     "allow-pin-to-passphrase",
     "allow-passphrase-to-pin",
     "allow-device-to-pin",

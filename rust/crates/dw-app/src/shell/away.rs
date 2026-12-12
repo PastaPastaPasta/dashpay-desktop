@@ -11,6 +11,12 @@
 /// Auto-Lock setting if longer.
 pub const COVERED_LIMIT_SECS: u64 = 180;
 
+/// The in-app browser (Buy Dash, an Android Custom Tab with a session) is not time away up to
+/// this long, or the Auto-Lock setting if longer: a purchase takes minutes with the tab in front
+/// and the screen on, as iOS's in-app Safari view counts as front. Any sign the user left (the
+/// screen off, the tab hidden) is `away`, timed from the same start.
+pub const BROWSING_LIMIT_SECS: u64 = 10 * 60;
+
 /// A wall clock this little behind is a network time correction, not a clock set back.
 pub const WALL_BACK_TOLERANCE_MS: u64 = 5_000;
 
@@ -34,19 +40,15 @@ pub fn away_ms(left: &Left, now: &Now) -> Option<u64> {
     now.boot_ms?.checked_sub(left.boot_ms?)
 }
 
-/// Whether the vault locks: `limit_secs` is the Auto-Lock setting (`None`: Never); `covered`
-/// counts the time as a system surface over the app rather than time away, with its allowance.
+/// Whether the vault locks: `limit_secs` is the Auto-Lock setting (`None`: Never); a cover's
+/// `allowance_secs` ([`Cover::allowance_secs`]; 0 for time away) is not time away up to its length.
 /// Locks when the boot clock was unreadable either time or ran back, the wall clock was set back,
 /// or the time reached the limit.
-pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, covered: bool) -> bool {
+pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, allowance_secs: u64) -> bool {
     let Some(limit) = limit_secs else {
         return false;
     };
-    let limit = if covered {
-        limit.max(COVERED_LIMIT_SECS)
-    } else {
-        limit
-    };
+    let limit = limit.max(allowance_secs);
     if now.wall_ms.saturating_add(WALL_BACK_TOLERANCE_MS) < left.wall_ms {
         return true;
     }
@@ -54,6 +56,131 @@ pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, covered: bool) -> 
         Some(ms) => ms >= limit.saturating_mul(1000),
         None => true,
     }
+}
+
+/// What covers the app while it is not in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cover {
+    /// A system surface, or a screen of the app's own launched over it: [`COVERED_LIMIT_SECS`].
+    System,
+    /// The in-app browser: [`BROWSING_LIMIT_SECS`].
+    Browsing,
+}
+
+impl Cover {
+    pub fn allowance_secs(self) -> u64 {
+        match self {
+            Cover::System => COVERED_LIMIT_SECS,
+            Cover::Browsing => BROWSING_LIMIT_SECS,
+        }
+    }
+}
+
+/// The app's absence since it was last in front, from the first event that began it. Every
+/// return decides on it ([`Absence::returned`]), so no timer has to have run.
+///
+/// The platforms' event contract (docs/design/MOBILE-UNLOCK.md, "Auto-lock"):
+/// - `covered` / `browsing` stamp the boot clock; another cover never moves the stamp (the larger
+///   allowance holds);
+/// - `away` stamps it, or, while covered, keeps the cover's stamp and holds it to the plain limit
+///   (a frozen process delivers a late `away`: timed from its arrival it would be about 0 s);
+///   another `away` never moves it;
+/// - `front` decides; a `front` with no stamp after the app was paused (events lost) locks;
+///   one with neither (a repeated `front`) locks nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Absence {
+    pub away: Option<Left>,
+    pub covered: Option<(Left, Cover)>,
+    /// The window was paused (`Suspended`) since the last return.
+    pub paused: bool,
+}
+
+/// What a return decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Returned {
+    /// The vault locks before the app says it is in front.
+    pub lock: bool,
+    /// Time away by the boot clock, when the user left.
+    pub away_ms: Option<u64>,
+}
+
+impl Absence {
+    pub const IN_FRONT: Absence = Absence {
+        away: None,
+        covered: None,
+        paused: false,
+    };
+
+    /// Nothing stamped: no bound runs.
+    pub fn in_front(&self) -> bool {
+        self.away.is_none() && self.covered.is_none()
+    }
+
+    /// The user left.
+    pub fn away(&mut self, at: Left) {
+        if self.away.is_some() {
+            return;
+        }
+        self.away = Some(self.covered.take().map_or(at, |(since, _)| since));
+    }
+
+    /// Something covers the app. Nothing changes once the user left.
+    pub fn covered(&mut self, at: Left, cover: Cover) {
+        if self.away.is_some() {
+            return;
+        }
+        let (since, was) = self.covered.unwrap_or((at, cover));
+        self.covered = Some((since, was.max(cover)));
+    }
+
+    /// The window was paused.
+    pub fn paused(&mut self) {
+        self.paused = true;
+    }
+
+    /// Whether the bound that began is reached at `now` (see [`locks`]).
+    pub fn due(&self, now: &Now, limit_secs: Option<u64>) -> bool {
+        self.away.is_some_and(|l| locks(&l, now, limit_secs, 0))
+            || self
+                .covered
+                .is_some_and(|(l, c)| locks(&l, now, limit_secs, c.allowance_secs()))
+    }
+
+    /// Seconds until the bound is reached, at least one; `None` while nothing is stamped or with
+    /// Auto-Lock Never.
+    pub fn next_check_secs(&self, now: &Now, limit_secs: Option<u64>) -> Option<u64> {
+        let limit = limit_secs?;
+        let (since, allowance) = match (self.away, self.covered) {
+            (Some(l), _) => (l, 0),
+            (None, Some((l, c))) => (l, c.allowance_secs()),
+            (None, None) => return None,
+        };
+        let gone = away_ms(&since, now).unwrap_or(0) / 1000;
+        Some(limit.max(allowance).saturating_sub(gone).max(1))
+    }
+
+    /// Back in front: decides, then the absence ends.
+    pub fn returned(&mut self, now: &Now, limit_secs: Option<u64>) -> Returned {
+        let lost = self.paused && self.in_front();
+        let returned = Returned {
+            lock: limit_secs.is_some() && (lost || self.due(now, limit_secs)),
+            away_ms: self.away.map(|l| away_ms(&l, now).unwrap_or(0)),
+        };
+        *self = Self::IN_FRONT;
+        returned
+    }
+}
+
+/// A return's order: the lock, when due, ends first; only then does the renderer hear `front`.
+pub async fn settle_return(
+    lock_due: bool,
+    lock: impl std::future::Future<Output = ()>,
+    front: impl FnOnce(),
+) {
+    if lock_due {
+        lock.await;
+    }
+    front();
 }
 
 #[cfg(test)]
@@ -81,22 +208,22 @@ mod tests {
     #[test]
     fn a_short_leave_stays_unlocked_and_one_past_the_limit_locks() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(40_000, 50 * DAY + 30_000), MINUTE, false));
-        assert!(locks(&l, &now(70_000, 50 * DAY + 60_000), MINUTE, false));
+        assert!(!locks(&l, &now(40_000, 50 * DAY + 30_000), MINUTE, 0));
+        assert!(locks(&l, &now(70_000, 50 * DAY + 60_000), MINUTE, 0));
     }
 
     #[test]
     fn the_wall_clock_set_back_locks_even_after_a_short_leave() {
         // The review's case: away a few seconds, the date set back a day.
         let l = left(10_000, 50 * DAY);
-        assert!(locks(&l, &now(15_000, 49 * DAY), MINUTE, false));
-        assert!(locks(&l, &now(15_000, 49 * DAY), IMMEDIATELY, false));
+        assert!(locks(&l, &now(15_000, 49 * DAY), MINUTE, 0));
+        assert!(locks(&l, &now(15_000, 49 * DAY), IMMEDIATELY, 0));
     }
 
     #[test]
     fn the_wall_clock_set_forward_does_not_shorten_or_lengthen_the_count() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(20_000, 52 * DAY), MINUTE, false));
+        assert!(!locks(&l, &now(20_000, 52 * DAY), MINUTE, 0));
         assert_eq!(away_ms(&l, &now(20_000, 52 * DAY)), Some(10_000));
     }
 
@@ -107,22 +234,22 @@ mod tests {
             &l,
             &now(10_000 + 3_600_000, 50 * DAY + 3_600_000),
             MINUTE,
-            false
+            0
         ));
     }
 
     #[test]
     fn a_network_time_correction_of_a_few_seconds_back_is_no_clock_set_back() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(20_000, 50 * DAY - 3_000), MINUTE, false));
-        assert!(locks(&l, &now(20_000, 50 * DAY - 6_000), MINUTE, false));
+        assert!(!locks(&l, &now(20_000, 50 * DAY - 3_000), MINUTE, 0));
+        assert!(locks(&l, &now(20_000, 50 * DAY - 6_000), MINUTE, 0));
     }
 
     #[test]
     fn a_boot_clock_that_went_backwards_locks() {
         // Only a reset (a reboot, which ends this process) runs it back: fail closed.
         let l = left(10_000_000, 50 * DAY);
-        assert!(locks(&l, &now(5_000, 50 * DAY + 1_000), MINUTE, false));
+        assert!(locks(&l, &now(5_000, 50 * DAY + 1_000), MINUTE, 0));
     }
 
     #[test]
@@ -132,7 +259,7 @@ mod tests {
             boot_ms: None,
             wall_ms: 50 * DAY + 1_000,
         };
-        assert!(locks(&readable, &unreadable_now, MINUTE, false));
+        assert!(locks(&readable, &unreadable_now, MINUTE, 0));
         let unreadable_left = Left {
             boot_ms: None,
             wall_ms: 50 * DAY,
@@ -141,27 +268,22 @@ mod tests {
             &unreadable_left,
             &now(11_000, 50 * DAY + 1_000),
             MINUTE,
-            false
+            0
         ));
     }
 
     #[test]
     fn immediately_locks_after_a_second_away() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(10_400, 50 * DAY + 400), IMMEDIATELY, false));
-        assert!(locks(
-            &l,
-            &now(11_000, 50 * DAY + 1_000),
-            IMMEDIATELY,
-            false
-        ));
+        assert!(!locks(&l, &now(10_400, 50 * DAY + 400), IMMEDIATELY, 0));
+        assert!(locks(&l, &now(11_000, 50 * DAY + 1_000), IMMEDIATELY, 0));
     }
 
     #[test]
     fn never_stays_never() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(10_000 + 30 * DAY, 80 * DAY), None, false));
-        assert!(!locks(&l, &now(15_000, 49 * DAY), None, false));
+        assert!(!locks(&l, &now(10_000 + 30 * DAY, 80 * DAY), None, 0));
+        assert!(!locks(&l, &now(15_000, 49 * DAY), None, 0));
     }
 
     #[test]
@@ -169,22 +291,213 @@ mod tests {
         // A Face ID prompt or a share sheet's system window for two minutes: not away, also
         // with Immediately; held past three minutes it locks.
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(130_000, 50 * DAY + 120_000), MINUTE, true));
+        assert!(!locks(
+            &l,
+            &now(130_000, 50 * DAY + 120_000),
+            MINUTE,
+            COVERED_LIMIT_SECS
+        ));
         assert!(!locks(
             &l,
             &now(130_000, 50 * DAY + 120_000),
             IMMEDIATELY,
-            true
+            COVERED_LIMIT_SECS
         ));
-        assert!(locks(&l, &now(190_000, 50 * DAY + 180_000), MINUTE, true));
+        assert!(locks(
+            &l,
+            &now(190_000, 50 * DAY + 180_000),
+            MINUTE,
+            COVERED_LIMIT_SECS
+        ));
         // A setting longer than the allowance keeps its own length.
         assert!(!locks(
             &l,
             &now(250_000, 50 * DAY + 240_000),
             Some(300),
-            true
+            COVERED_LIMIT_SECS
         ));
         // A clock set back under a cover locks all the same.
-        assert!(locks(&l, &now(20_000, 49 * DAY), MINUTE, true));
+        assert!(locks(
+            &l,
+            &now(20_000, 49 * DAY),
+            MINUTE,
+            COVERED_LIMIT_SECS
+        ));
+    }
+
+    const HOUR: u64 = 3_600_000;
+
+    fn at(boot_ms: u64, wall_ms: u64) -> Left {
+        left(boot_ms, wall_ms)
+    }
+
+    #[test]
+    fn covered_stamps_the_boot_clock_and_a_cover_with_the_phone_asleep_locks_on_front() {
+        // The review's N-1: covered, the phone asleep 3 h (no timer ran), then front.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        let back = a.returned(&now(10_000 + 3 * HOUR, 50 * DAY + 3 * HOUR), MINUTE);
+        assert!(back.lock);
+        assert_eq!(back.away_ms, None);
+        assert!(a.in_front());
+    }
+
+    #[test]
+    fn a_repeated_cover_does_not_move_the_stamp() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        a.covered(at(10_000 + HOUR, 50 * DAY + HOUR), Cover::System);
+        a.covered(at(10_000 + HOUR, 50 * DAY + HOUR), Cover::Browsing);
+        assert_eq!(a.covered, Some((at(10_000, 50 * DAY), Cover::Browsing)));
+        assert!(
+            a.returned(&now(10_000 + HOUR + 1_000, 50 * DAY + HOUR + 1_000), MINUTE)
+                .lock
+        );
+    }
+
+    #[test]
+    fn away_while_covered_keeps_the_covers_stamp_and_holds_it_to_the_plain_limit() {
+        // A frozen process: covered at 0:00, `away` and `front` both at the 10:00 thaw.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        a.away(at(10_000 + 600_000, 50 * DAY + 600_000));
+        assert_eq!(a.away, Some(at(10_000, 50 * DAY)));
+        assert_eq!(a.covered, None);
+        let back = a.returned(&now(10_000 + 600_000, 50 * DAY + 600_000), MINUTE);
+        assert!(back.lock);
+        assert_eq!(back.away_ms, Some(600_000));
+        // Covered 20 s, then away (the screen went off) 30 s: 50 s from the stamp, under the limit.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        a.away(at(30_000, 50 * DAY + 20_000));
+        assert!(!a.returned(&now(60_000, 50 * DAY + 50_000), MINUTE).lock);
+    }
+
+    #[test]
+    fn a_repeated_away_does_not_move_the_stamp_and_a_cover_after_it_changes_nothing() {
+        let mut a = Absence::IN_FRONT;
+        a.away(at(20_000, 50 * DAY + 10_000));
+        a.away(at(10_000 + HOUR, 50 * DAY + HOUR));
+        a.covered(at(10_000 + HOUR, 50 * DAY + HOUR), Cover::Browsing);
+        assert_eq!(a.away, Some(at(20_000, 50 * DAY + 10_000)));
+        assert_eq!(a.covered, None);
+        assert!(
+            a.returned(&now(10_000 + HOUR + 1_000, 50 * DAY + HOUR + 1_000), MINUTE)
+                .lock
+        );
+    }
+
+    #[test]
+    fn front_after_a_cover_alone_decides_on_its_allowance() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        assert!(!a.returned(&now(70_000, 50 * DAY + 60_000), MINUTE).lock);
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        assert!(a.returned(&now(190_000, 50 * DAY + 180_000), MINUTE).lock);
+        // A setting longer than the allowance keeps its own length.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        assert!(
+            !a.returned(&now(250_000, 50 * DAY + 240_000), Some(300))
+                .lock
+        );
+    }
+
+    #[test]
+    fn browsing_takes_minutes_and_locks_past_ten_minutes_or_the_setting() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        let nine = 9 * 60_000;
+        assert!(!a.due(&now(10_000 + nine, 50 * DAY + nine), MINUTE));
+        assert!(a.due(&now(10_000 + 600_000, 50 * DAY + 600_000), MINUTE));
+        assert!(!a.due(&now(10_000 + 600_000, 50 * DAY + 600_000), Some(900)));
+        assert!(
+            !a.returned(&now(10_000 + nine, 50 * DAY + nine), MINUTE)
+                .lock
+        );
+        // Left on screen 3 h with no leave signal: locks on return.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        assert!(
+            a.returned(&now(10_000 + 3 * HOUR, 50 * DAY + 3 * HOUR), MINUTE)
+                .lock
+        );
+    }
+
+    #[test]
+    fn a_front_with_no_stamp_after_a_pause_locks_and_a_repeated_front_locks_nothing() {
+        // Events lost: paused, then `front` with nothing stamped: unknown time away.
+        let mut a = Absence::IN_FRONT;
+        a.paused();
+        assert!(a.returned(&now(20_000, 50 * DAY), MINUTE).lock);
+        // A `front` that arrives twice: the second decides nothing.
+        let mut a = Absence::IN_FRONT;
+        a.paused();
+        a.away(at(10_000, 50 * DAY));
+        assert!(
+            a.returned(&now(10_000 + HOUR, 50 * DAY + HOUR), MINUTE)
+                .lock
+        );
+        let again = a.returned(&now(10_000 + HOUR + 1, 50 * DAY + HOUR + 1), MINUTE);
+        assert_eq!(
+            again,
+            Returned {
+                lock: false,
+                away_ms: None
+            }
+        );
+        // Never stays never, lost events included.
+        let mut a = Absence::IN_FRONT;
+        a.paused();
+        assert!(!a.returned(&now(20_000, 50 * DAY), None).lock);
+    }
+
+    #[test]
+    fn a_stamp_on_an_unreadable_clock_locks_on_return() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(
+            Left {
+                boot_ms: None,
+                wall_ms: 50 * DAY,
+            },
+            Cover::Browsing,
+        );
+        assert!(a.returned(&now(11_000, 50 * DAY + 1_000), MINUTE).lock);
+    }
+
+    #[test]
+    fn the_next_check_follows_the_bound() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::System);
+        assert_eq!(a.next_check_secs(&now(10_000, 50 * DAY), MINUTE), Some(180));
+        a.away(at(70_000, 50 * DAY + 60_000));
+        assert_eq!(
+            a.next_check_secs(&now(70_000, 50 * DAY + 60_000), MINUTE),
+            Some(1)
+        );
+        assert_eq!(
+            a.next_check_secs(&now(70_000, 50 * DAY + 60_000), None),
+            None
+        );
+        assert_eq!(Absence::IN_FRONT.next_check_secs(&now(0, 0), MINUTE), None);
+    }
+
+    #[tokio::test]
+    async fn a_return_past_the_limit_says_front_only_after_the_lock_ended() {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        let step = AtomicU8::new(0);
+        let lock = async {
+            // The lock takes its time (a drain): `front` must still wait for it.
+            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            assert_eq!(step.swap(1, Ordering::SeqCst), 0);
+        };
+        settle_return(true, lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1)).await;
+        assert_eq!(step.load(Ordering::SeqCst), 2);
+        // Not due: no lock runs, `front` at once.
+        let ran = AtomicU8::new(0);
+        settle_return(false, async { ran.store(1, Ordering::SeqCst) }, || {}).await;
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
 }

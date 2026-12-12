@@ -102,14 +102,28 @@ pub fn seal(
 pub enum OpenError {
     /// The PIN is wrong (or the blob was made for another label).
     Wrong,
-    /// The bytes are not a seal of this version (truncated, damaged).
+    /// The bytes are not a seal of this version (truncated, damaged, or one
+    /// a newer build wrote): never a reason to delete it.
     Malformed,
     Failed(String),
 }
 
+/// Whether this build can read `sealed` (its length and version).
+pub fn readable_seal(sealed: &[u8]) -> bool {
+    sealed.len() == SEALED_LEN && sealed[0] == SEAL_VERSION
+}
+
+fn unreadable_seal(sealed: &[u8]) -> PinRefusal {
+    let version = sealed.first().copied().unwrap_or(0);
+    PinRefusal::Store(DeviceStoreError::Failed(format!(
+        "a PIN seal this build can't read ({} bytes, version {version}): kept",
+        sealed.len()
+    )))
+}
+
 /// S from a seal made by [`seal`] for `label`.
 pub fn open(pin: &str, sealed: &[u8], label: &str) -> Result<DeviceSecret, OpenError> {
-    if sealed.len() != SEALED_LEN || sealed[0] != SEAL_VERSION {
+    if !readable_seal(sealed) {
         return Err(OpenError::Malformed);
     }
     let salt = &sealed[1..1 + SALT_LEN];
@@ -405,13 +419,15 @@ pub enum PinRefusal {
     Wrong { attempts_left: u32 },
     /// Not counted: the wait after earlier failures runs.
     Wait { secs: u64 },
-    /// The last attempt failed (now or before), or the seal's entry is
-    /// verifiably gone or damaged: the items are gone, the biometric item
-    /// with them.
+    /// The PIN can no longer open the wallet: the last attempt failed under
+    /// [`Cap::Destroys`] (now or before; the seal and record were deleted),
+    /// or the store says the seal's entry is gone (`Missing`). Only under
+    /// [`Cap::Destroys`] does the biometric item go with it.
     Destroyed,
-    /// The store says the seal's key was permanently invalidated (on Android,
-    /// the screen lock was removed): the PIN can never open it again. Nothing
-    /// is deleted; the biometric item may still open the wallet.
+    /// The PIN can never open the seal again and nothing is deleted: the
+    /// store says its key was permanently invalidated (on Android, the screen
+    /// lock was removed), or, while a phrase was never backed up, that the
+    /// seal is gone. The biometric item may still open the wallet.
     Invalidated,
     /// The store failed; nothing was tried after the record failed to write.
     Store(DeviceStoreError),
@@ -419,9 +435,12 @@ pub enum PinRefusal {
 
 /// A read that said `KeyLost`, checked against the store's own state of the
 /// seal: a store that fails, or one that says the key is lost while its state
-/// says present, is a store failure, never a destroyed PIN.
-fn lost_seal(items: &dyn PinItems, why: String) -> PinRefusal {
+/// says present, is a store failure, never a destroyed PIN. A seal that is
+/// gone is a destroyed PIN on a backed-up wallet; while a phrase was never
+/// backed up it reads as invalidated, so nothing deletes the biometric item.
+fn lost_seal(items: &dyn PinItems, why: String, cap: Cap) -> PinRefusal {
     match items.seal_state() {
+        Ok(DeviceKeyState::Missing) if cap == Cap::Waits => PinRefusal::Invalidated,
         Ok(DeviceKeyState::Missing) => PinRefusal::Destroyed,
         Ok(DeviceKeyState::Invalidated) => PinRefusal::Invalidated,
         Ok(DeviceKeyState::Present) => PinRefusal::Store(DeviceStoreError::Failed(format!(
@@ -444,17 +463,22 @@ static RECORDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn record_now(
     items: &dyn PinItems,
     clock: &dyn BootClock,
+    cap: Cap,
 ) -> Result<(AttemptRecord, BootInstant), PinRefusal> {
     let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
-    Ok((current_record(items, now)?, now))
+    Ok((current_record(items, now, cap)?, now))
 }
 
 /// The record as it stands at `now`: a missing or damaged one reads as
 /// tampering while the seal exists, and as destroyed once the seal is gone
 /// too. The tampered record is written back, so its wait runs from the first
 /// time it was seen rather than from every read; so is one anchored to `now`.
-fn current_record(items: &dyn PinItems, now: BootInstant) -> Result<AttemptRecord, PinRefusal> {
+fn current_record(
+    items: &dyn PinItems,
+    now: BootInstant,
+    cap: Cap,
+) -> Result<AttemptRecord, PinRefusal> {
     match items.read_record() {
         Ok(Some(bytes)) => {
             if let Some(record) = AttemptRecord::decode(&bytes) {
@@ -489,7 +513,7 @@ fn current_record(items: &dyn PinItems, now: BootInstant) -> Result<AttemptRecor
                 .map_err(PinRefusal::Store)?;
             Ok(record)
         }
-        Err(DeviceStoreError::KeyLost(why)) => Err(lost_seal(items, why)),
+        Err(DeviceStoreError::KeyLost(why)) => Err(lost_seal(items, why, cap)),
         Err(e) => Err(PinRefusal::Store(e)),
     }
 }
@@ -513,7 +537,7 @@ pub fn attempt(
 ) -> Result<DeviceSecret, PinRefusal> {
     let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
     let now = clock.now().map_err(PinRefusal::Store)?;
-    let record = current_record(items, now)?.under(cap);
+    let record = current_record(items, now, cap)?.under(cap);
     if cap == Cap::Destroys && record.failures >= PIN_MAX_ATTEMPTS {
         let _ = items.destroy();
         return Err(PinRefusal::Destroyed);
@@ -526,6 +550,17 @@ pub fn attempt(
     if items.seal_state().map_err(PinRefusal::Store)? == DeviceKeyState::Invalidated {
         return Err(PinRefusal::Invalidated);
     }
+    // The seal is read before the attempt counts; it is opened only after.
+    // One this build can't read (damaged, or from a newer build) is a store
+    // failure: nothing counted, nothing deleted.
+    let sealed = match items.read_seal() {
+        Ok(sealed) => sealed,
+        Err(DeviceStoreError::KeyLost(why)) => return Err(lost_seal(items, why, cap)),
+        Err(e) => return Err(PinRefusal::Store(e)),
+    };
+    if !readable_seal(&sealed) {
+        return Err(unreadable_seal(&sealed));
+    }
     let counted = AttemptRecord {
         failures: match cap {
             Cap::Destroys => record.failures + 1,
@@ -536,11 +571,6 @@ pub fn attempt(
     items
         .write_record(&counted.encode())
         .map_err(PinRefusal::Store)?;
-    let sealed = match items.read_seal() {
-        Ok(sealed) => sealed,
-        Err(DeviceStoreError::KeyLost(why)) => return Err(lost_seal(items, why)),
-        Err(e) => return Err(PinRefusal::Store(e)),
-    };
     match open(pin, &sealed, label) {
         Ok(secret) => {
             if let Err(e) = items.write_record(&AttemptRecord::default().encode()) {
@@ -548,9 +578,7 @@ pub fn attempt(
             }
             Ok(secret)
         }
-        Err(OpenError::Wrong) | Err(OpenError::Malformed)
-            if cap == Cap::Destroys && counted.failures >= PIN_MAX_ATTEMPTS =>
-        {
+        Err(OpenError::Wrong) if cap == Cap::Destroys && counted.failures >= PIN_MAX_ATTEMPTS => {
             if let Err(e) = items.destroy() {
                 tracing::warn!(error = %e, "the PIN items were not all destroyed");
             }
@@ -562,12 +590,7 @@ pub fn attempt(
                 Cap::Waits => u32::MAX,
             },
         }),
-        Err(OpenError::Malformed) => {
-            if let Err(e) = items.destroy() {
-                tracing::warn!(error = %e, "a damaged PIN seal was not removed");
-            }
-            Err(PinRefusal::Destroyed)
-        }
+        Err(OpenError::Malformed) => Err(unreadable_seal(&sealed)),
         Err(OpenError::Failed(why)) => Err(PinRefusal::Store(DeviceStoreError::Failed(why))),
     }
 }
