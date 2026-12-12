@@ -35,7 +35,6 @@ object Privacy {
   private const val TAG = "dw-privacy"
   private const val REVEAL_WAIT_MS = 8_000L
 
-
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
   private var webView: WebView? = null
@@ -43,6 +42,9 @@ object Privacy {
 
   /** Bumped by every stop: a frame callback for an earlier return does not uncover a later one. */
   private var epoch = 0L
+
+  /** The [epoch] whose return the shell was told was `front` ([fronted]); only then may the cover lift. */
+  private var frontedEpoch = -1L
 
   /** What the page read at the last check since the cover went up, for the log. */
   private var lastRead: String? = null
@@ -58,7 +60,7 @@ object Privacy {
       view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
         if (cover == null) return@evaluateJavascript
         val read = answer?.trim('"')?.takeUnless { it == "null" } ?: "no answer"
-        if (read == "drawn") {
+        if (read == "drawn" && frontedEpoch == epoch) {
           Log.w(TAG, "the page drew its return but the cover was still up; uncovering")
           uncover()
           return@evaluateJavascript
@@ -71,7 +73,6 @@ object Privacy {
       }
     }
   }
-
 
   fun attach(activity: Activity, webView: WebView) {
     this.activity = activity
@@ -109,6 +110,7 @@ object Privacy {
       val host = activity ?: return@post
       epoch++
       lastRead = null
+      main.removeCallbacks(revealLate)
       matchTaskColour(host)
       webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
       if (cover != null) return@post
@@ -132,12 +134,24 @@ object Privacy {
     }
   }
 
-  /** The renderer drew the return: the cover goes once that frame is on screen. Not while the app is stopped. */
+  /** Called on the main thread as the shell is told the return is `front`: from now the cover may lift. */
+  fun fronted() {
+    frontedEpoch = epoch
+  }
+
+  /**
+   * The renderer drew the return: the cover goes once that frame is on screen. Not while the app
+   * is stopped, nor before the shell was told this return is `front`.
+   */
   fun uncover() {
     main.post {
       val started = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
       if (!started) return@post
       val view = webView
+      if (cover != null && frontedEpoch != epoch) {
+        Log.w(TAG, "asked to uncover before this return's front; the cover stays")
+        return@post
+      }
       if (cover == null || view == null) return@post remove()
       val mine = epoch
       view.postVisualStateCallback(

@@ -14,21 +14,25 @@ type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
 /**
  * Where the shell can read how far a return got (the root's `data-dw-return`): the shell writes
  * `away` as it covers the app; `pending` once the shell's `front` came and the return is being
- * decided; `drawn` once it is drawn. The shell lifts its cover on its own only from a page that
- * reads `drawn`: never before `front`.
+ * decided; `drawn` once it is drawn. Android's shell lifts its cover on its own only from a page
+ * that reads `drawn` after it sent that return's `front`; iOS's Cover.swift still has its own
+ * timed fallbacks.
  */
 type Mark = (state: "pending" | "drawn" | "away") => void;
 
-// Only a pending return moves on: the shell's "away" written after it (a new stop) stays.
-const markRoot: Mark = (state) => {
-  const root = document.documentElement.dataset;
-  if (state === "pending") root.dwReturn = "pending";
-  else if (root.dwReturn === "pending") root.dwReturn = state;
-};
+/** Only a pending return moves on: the shell's `away` written after it (a new stop) stays. */
+export const markOn =
+  (root: { dwReturn?: string }): Mark =>
+  (state) => {
+    if (state === "pending") root.dwReturn = "pending";
+    else if (root.dwReturn === "pending") root.dwReturn = state;
+  };
 
-/** How often an unread lock status is asked again before the return waits for the gate. */
-const STATUS_TRIES = 3;
+const markRoot: Mark = (state) => markOn(document.documentElement.dataset)(state);
+
+/** An unread lock status is taken as locked, and asked again, each wait longer, up to the last. */
 const STATUS_RETRY_MS = 300;
+const STATUS_RETRY_MAX_MS = 5_000;
 
 /** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show;
  * `current()` says, when the frame is drawn, whether that return is still the latest. */
@@ -64,7 +68,7 @@ export function watchReturnCover(
       return;
     }
     mark("pending");
-    const read = (tries: number): void =>
+    const read = (wait: number): void =>
       void backend.lockStatus().then(
         (status) => {
           if (mine !== generation) return;
@@ -73,16 +77,16 @@ export function watchReturnCover(
         },
         () => {
           if (mine !== generation) return;
-          if (tries > 1) {
-            setTimeout(() => read(tries - 1), STATUS_RETRY_MS);
-            return;
-          }
-          // Unread, it is taken as locked: the cover stays until the gate closes.
+          // Unread, it is taken as locked: a closed gate lifts the cover now; else ask again.
           lockFirst = true;
           check();
+          if (!waiting) return;
+          setTimeout(() => {
+            if (live && mine === generation && waiting) read(Math.min(wait * 2, STATUS_RETRY_MAX_MS));
+          }, wait);
         },
       );
-    read(STATUS_TRIES);
+    read(STATUS_RETRY_MS);
   });
   return () => {
     live = false;

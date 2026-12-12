@@ -107,6 +107,7 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
       settling = false
       reset()
       state = FRONT
+      Privacy.fronted()
       send(FRONT)
     }
   }
@@ -116,14 +117,16 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
    * `debug.dw.presence.hold_front` is `1` (only adb sets it), as the shell does while it locks, to
    * prove the cover stays up until `front`. A release build is never debuggable.
    */
-  private fun frontHeldForTest(): Boolean {
-    if (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
-    fun prop(name: String) = runCatching {
-      ProcessBuilder("getprop", name).start().inputStream.bufferedReader().use { it.readText().trim() }
-    }.getOrDefault("")
-    val emulator = prop("ro.kernel.qemu") == "1" || prop("ro.boot.qemu") == "1"
-    return emulator && prop("debug.dw.presence.hold_front") == "1"
+  private val debuggableEmulator by lazy {
+    activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+      (prop("ro.kernel.qemu") == "1" || prop("ro.boot.qemu") == "1")
   }
+
+  private fun prop(name: String) = runCatching {
+    ProcessBuilder("getprop", name).start().inputStream.bufferedReader().use { it.readText().trim() }
+  }.getOrDefault("")
+
+  private fun frontHeldForTest(): Boolean = debuggableEmulator && prop("debug.dw.presence.hold_front") == "1"
 
   private fun reset() {
     ownScreen = false
