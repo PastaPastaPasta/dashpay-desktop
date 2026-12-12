@@ -8,7 +8,7 @@ use std::str::FromStr;
 use key_wallet::bip32::DerivationPath;
 
 use super::*;
-use crate::platform::lease::FlowOutcome;
+use crate::platform::lease::{ArtifactId, FlowOutcome, FundingBlock};
 use crate::platform::unfinished_auto as auto;
 use crate::platform::unfinished_conformance::{self as conformance, End, Rig};
 use crate::platform::unfinished_locks::{
@@ -2096,4 +2096,108 @@ fn an_unverifiable_platform_read_keeps_a_restored_shield_checking() {
         [(LockOrigin::Restored, UnfinishedState::Checking)]
     );
     assert!(pending_of(&fx, &lib).is_empty());
+}
+
+/// A shield lock of another install that a restore read back from the chain
+/// before its block's ChainLock: `Broadcast` with no proof, as the library
+/// reconstructs it, until a later ChainLock promotes it.
+fn reconstructed_row(n: u8) -> TrackedAssetLock {
+    TrackedAssetLock {
+        proof: None,
+        status: AssetLockStatus::Broadcast,
+        ..restored_row(&lock_transaction(n), 0)
+    }
+}
+
+/// A shield of 1,000,000 duffs on `lib`, under a grant of its own.
+fn shield_now(fx: &Fixture, lib: &Arc<FakeShielded>) -> Result<(), ShieldedError> {
+    let (wallet, grant) = (fx.wallet, shield_grant(fx, 2_000_000));
+    run(fx, lib, move |s, lib| async move {
+        let amount = FundAmount::Duffs { duffs: 1_000_000 };
+        pool::shield(&s, wallet, &*lib, amount, &grant).await.map(drop)
+    })
+}
+
+/// What the funding gate answers the wallet's first shield step now.
+fn shield_gate(fx: &Fixture) -> Option<FundingBlock> {
+    fx.s.leases.funding_block(fx.wallet, "shield/0/funding")
+}
+
+/// Whether the funding gate's own snapshot admits the first shield step
+/// within a few seconds, without a funding call refreshing it.
+fn shield_gate_opens(fx: &Fixture, lib: &Arc<FakeShielded>) -> bool {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, _| async move {
+        for _ in 0..500 {
+            if s.leases.funding_block(wallet, "shield/0/funding").is_none() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    })
+}
+
+/// After a restore, a shield of another install that the background check
+/// proved used up on Platform is final on Core: nothing is left to send
+/// and its inputs are spent. It no longer holds a new shield as
+/// "will be sent", also after a Core send right before the shield (the
+/// wallet's next changeset reads the rows again). Before the check it does.
+#[test]
+fn a_restored_lock_platform_proved_used_does_not_hold_a_new_shield() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let row = reconstructed_row(6);
+    let at = row.out_point;
+    fx.engine.block_on(lib.track(row, true));
+    assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
+    assert_eq!(
+        shield_gate(&fx),
+        Some(FundingBlock::Row(ArtifactId::from_txid(&at.txid)))
+    );
+    assert_eq!(code(shield_now(&fx, &lib)), "platform.will_be_sent");
+    assert!(lib.funded.lock().unwrap().is_empty(), "nothing funded");
+
+    lib.spent_reads.lock().unwrap().insert(at, SpentRead::Consumed);
+    assert_eq!(check_all(&fx, &lib), [(at, SpentRead::Consumed)]);
+    assert!(shield_gate_opens(&fx, &lib), "{:?}", shield_gate(&fx));
+
+    // A Core send right before the shield.
+    assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
+    assert_eq!(shield_gate(&fx), None);
+    shield_now(&fx, &lib).unwrap();
+    assert_eq!(lib.funded.lock().unwrap().len(), 1, "the new shield's lock");
+}
+
+/// A restored lock with no proved answer may still be sent: it holds a new
+/// shield, named, while one Platform proved used up beside it does not.
+/// Once the catch-up resumed it, the shield goes ahead.
+#[test]
+fn a_restored_lock_with_no_proved_answer_still_holds_a_new_shield() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let (used, open) = (reconstructed_row(6).out_point, reconstructed_row(7).out_point);
+    for n in [6, 7] {
+        fx.engine.block_on(lib.track(reconstructed_row(n), true));
+    }
+    lib.spent_reads.lock().unwrap().insert(used, SpentRead::Consumed);
+    lib.spent_reads.lock().unwrap().insert(open, SpentRead::Unread);
+    let mut read = check_all(&fx, &lib);
+    read.sort_by_key(|(at, _)| *at);
+    let mut expected = vec![(used, SpentRead::Consumed), (open, SpentRead::Unread)];
+    expected.sort_by_key(|(at, _)| *at);
+    assert_eq!(read, expected);
+    assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
+
+    assert_eq!(
+        shield_gate(&fx),
+        Some(FundingBlock::Row(ArtifactId::from_txid(&open.txid)))
+    );
+    assert_eq!(code(shield_now(&fx, &lib)), "platform.will_be_sent");
+    assert!(lib.funded.lock().unwrap().is_empty(), "nothing funded");
+
+    fx.s.leases.note_resumed(fx.wallet, open.txid);
+    assert_eq!(shield_gate(&fx), None);
+    shield_now(&fx, &lib).unwrap();
+    assert_eq!(lib.funded.lock().unwrap().len(), 1);
 }

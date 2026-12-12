@@ -470,6 +470,7 @@ export const transfer = {
       refused: "A shielded payment from before the restart may still go through. Confirm to send anyway.",
     },
     fundingUnknown: "The payment may have been sent. Open Tools ▸ Repair to settle it; you can move Dash into Shielded again once it has.",
+    fundingWillBeSent: "An earlier move into Shielded is still being sent. Wait a few minutes and try again. If it still stops here, open Tools ▸ Repair.",
     close: "Close",
     show: "Show",
     unseen: "Your Shielded move has an update.",
