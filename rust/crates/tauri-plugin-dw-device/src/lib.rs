@@ -74,6 +74,9 @@ pub struct NativeInfo {
 pub enum NativeBiometric {
     Face,
     Fingerprint,
+    /// A kind this build does not know: named generically, never a failed `info`.
+    #[serde(other)]
+    Other,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).
@@ -504,6 +507,24 @@ fn native<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {
+        let read = |json: &str| serde_json::from_str::<NativeInfo>(json).unwrap();
+        let touch =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.0,"biometricKind":"fingerprint"}"#);
+        assert_eq!(touch.biometric_kind, Some(NativeBiometric::Fingerprint));
+        let later =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.3,"biometricKind":"optic"}"#);
+        assert_eq!(later.biometric_kind, Some(NativeBiometric::Other));
+        assert!(later.haptics && later.text_scale > 1.0);
+        assert_eq!(
+            read(r#"{"haptics":false,"camera":false}"#).biometric_kind,
+            None
+        );
+    }
+
     use super::Presence;
 
     #[test]

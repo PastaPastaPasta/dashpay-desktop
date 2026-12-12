@@ -82,6 +82,7 @@ extension DevicePlugin {
   /// prompt may keep it from becoming active for a while after that, and the user's unlock there
   /// must not be followed by a lock for the time away.
   @objc func presenceFront() {
+    frontGeneration = coverGeneration
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
     send("front")

@@ -90,13 +90,14 @@ extension DevicePlugin {
   }
 
   /// The renderer drew the app's return: the cover goes once a frame after it is on screen. Only
-  /// while the app is in front (`presence`, set before a resign lays a new cover), so a call that
-  /// crossed a new resign leaves that cover up; the next `front` asks again. A call that comes
-  /// while the app is still on its way back from the background waits for it to be active.
+  /// the cover the last `front` came back to: a call that crossed a resign laying a new cover
+  /// leaves that one up, and the next `front` asks again; a resign that laid none (the app's own
+  /// prompt, an iPad pane losing focus) does not hold it. A call that comes while the app is still
+  /// on its way back from the background waits for it to be active.
   @objc public func uncover(_ invoke: Invoke) {
     invoke.resolve()
     DispatchQueue.main.async {
-      guard self.presence == "front", self.snapshotCover != nil else { return }
+      guard self.frontGeneration == self.coverGeneration, self.snapshotCover != nil else { return }
       if UIApplication.shared.applicationState == .background {
         self.uncoverWhenActive = true
         return
@@ -106,14 +107,13 @@ extension DevicePlugin {
   }
 
   private func uncoverAfterFrame() {
-    guard let webview = hostWebView else { return }
+    guard let webview = hostWebView, frontGeneration == coverGeneration else { return }
     let generation = coverGeneration
     webview.callAsyncJavaScript(
       "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
       arguments: [:], in: nil, in: .defaultClient
     ) { _ in
-      guard self.presence == "front", UIApplication.shared.applicationState != .background
-      else { return }
+      guard UIApplication.shared.applicationState != .background else { return }
       self.hideSnapshotCover(generation: generation)
     }
   }
@@ -167,12 +167,14 @@ extension DevicePlugin {
     cover.accessibilityViewIsModal = true
     window.addSubview(cover)
     snapshotCover = cover
+    UIAccessibility.post(notification: .screenChanged, argument: nil)
   }
 
   private func hideSnapshotCover(generation: Int) {
     guard generation == coverGeneration, let cover = snapshotCover else { return }
     snapshotCover = nil
     hostWebView?.accessibilityElementsHidden = false
+    UIAccessibility.post(notification: .screenChanged, argument: nil)
     UIView.animate(
       withDuration: 0.12, delay: 0, options: .curveEaseOut, animations: { cover.alpha = 0 },
       completion: { _ in cover.removeFromSuperview() })

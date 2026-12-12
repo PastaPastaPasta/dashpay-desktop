@@ -65,10 +65,11 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var pasteLook: String?
   var locating: LocateOnce?
   weak var hostWebView: WKWebView?
-  /// Cover.swift: the switcher cover, a count that ignores stale lifts, and a lift asked for
-  /// while the app was still coming back from the background.
+  /// Cover.swift: the switcher cover, a count that ignores stale lifts, the cover the last `front`
+  /// came back to, and a lift asked for while the app was still coming back from the background.
   var snapshotCover: UIView?
   var coverGeneration = 0
+  var frontGeneration = 0
   var uncoverWhenActive = false
 
   override func load(webview: WKWebView) {

@@ -752,9 +752,12 @@ impl NativeDevice for Phone {
             text_scale: (self.native.text_scale > 0.0
                 && (self.native.text_scale - 1.0).abs() > 0.01)
                 .then_some(self.native.text_scale),
-            biometric_kind: self.native.biometric_kind.map(|kind| match kind {
-                tauri_plugin_dw_device::NativeBiometric::Face => BiometricKind::Face,
-                tauri_plugin_dw_device::NativeBiometric::Fingerprint => BiometricKind::Fingerprint,
+            biometric_kind: self.native.biometric_kind.and_then(|kind| match kind {
+                tauri_plugin_dw_device::NativeBiometric::Face => Some(BiometricKind::Face),
+                tauri_plugin_dw_device::NativeBiometric::Fingerprint => {
+                    Some(BiometricKind::Fingerprint)
+                }
+                tauri_plugin_dw_device::NativeBiometric::Other => None,
             }),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
