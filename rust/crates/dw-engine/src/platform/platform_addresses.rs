@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::TipBinding;
 use super::credits::{FundAmount, WithdrawAmount};
 use super::dashpay::DashPay;
 use super::errors::{CreditsError, PlatformError};
@@ -697,6 +698,7 @@ impl DashPay {
         &self,
         operation: String,
         grant: String,
+        tip: Option<TipBinding>,
     ) -> Result<PlatformSendOutcome, CreditsError> {
         #[cfg(all(debug_assertions, feature = "test-support"))]
         {
@@ -713,7 +715,16 @@ impl DashPay {
                 sdk: manager.sdk_arc(),
                 wallet: Arc::clone(&wallet),
             };
-            platform_moves::send(&net, &session, &wallet, wallet_id, &operation, &grant).await
+            platform_moves::send(
+                &net,
+                &session,
+                &wallet,
+                wallet_id,
+                &operation,
+                &grant,
+                tip.as_ref(),
+            )
+            .await
         })
         .await
     }

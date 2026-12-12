@@ -10,6 +10,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { saveErrorText } from "../../dashpay/editProfile";
+import { feeWarning, feeWarningText } from "../../format/feeWarning";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { onMoveSettledNotify } from "../../platform/move";
@@ -110,6 +111,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
         return;
       }
       setProblem(review.action === "collect" ? t("dashpay.tips.collectError") :
+        review.change.address && hasCode(e, "invalid_argument") ? t("dashpay.tips.checkReceive") :
         hasCode(e, "profile.conflict") ? t("dashpay.tips.conflict") :
         hasCode(e, "profile.empty") ? t("dashpay.tips.emptyProfile") : saveErrorText(e));
     } finally {
@@ -126,6 +128,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
     } });
   };
   const list = read.isError ? null : read.data;
+  const fee = review?.action === "collect" ? feeWarning(BigInt(review.quote.feeCredits), BigInt(review.quote.credits)) : null;
   const funds = balance.isError ? null : balance.data;
   const title = own ? t("dashpay.tips.title") : t("dashpay.tips.to", { name: username ? "@" + username : middleTruncate(identity) });
   return (
@@ -145,6 +148,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
                 <>
                   <h3>{t("dashpay.tips.collectTitle")}</h3>
                   <p className="sheet-text">{t("dashpay.tips.move", { amount: fmt.credits(review.quote.credits), fee: fmt.credits(review.quote.feeCredits) })}</p>
+                  {fee && <p role="alert" className="fee-warning" data-testid="tip-fee-warning">{feeWarningText(fee)}</p>}
                   {review.warning && <p role="alert" className="form-problem" data-testid="tip-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
                 </>
               )}

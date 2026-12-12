@@ -263,7 +263,10 @@ pub(crate) trait JournalBackend: Send + Sync + 'static {
         Err("this journal keeps no shielded artifacts".into())
     }
 
-    fn shielded_dispatch_holds(&self, _wallet: &[u8; 32]) -> Result<BTreeSet<[u8; 32]>, String> {
+    fn shielded_dispatch_holds(
+        &self,
+        _wallet: &[u8; 32],
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>, String> {
         Err("this journal keeps no shielded artifacts".into())
     }
     fn shielded_refusal_activity(
@@ -574,7 +577,10 @@ impl JournalBackend for dw_appdb::dispatch::DispatchJournal {
             .map_err(|e| e.to_string())
     }
 
-    fn shielded_dispatch_holds(&self, wallet: &[u8; 32]) -> Result<BTreeSet<[u8; 32]>, String> {
+    fn shielded_dispatch_holds(
+        &self,
+        wallet: &[u8; 32],
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>, String> {
         self.shielded_dispatch_holds(wallet)
             .map_err(|e| e.to_string())
     }

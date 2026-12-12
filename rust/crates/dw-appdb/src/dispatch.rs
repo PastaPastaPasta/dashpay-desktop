@@ -2384,17 +2384,26 @@ impl DispatchJournal {
     /// Selected notes that may have been spent by a local dispatch.
     /// Keep the evidence across scans because the note store is rebuilt
     /// after a restart and a lagging node may omit a known spend.
-    pub fn shielded_dispatch_holds(&self, wallet: &[u8; 32]) -> Result<BTreeSet<[u8; 32]>> {
+    pub fn shielded_dispatch_holds(
+        &self,
+        wallet: &[u8; 32],
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT DISTINCT n.nullifier FROM shielded_artifact a
+            "SELECT DISTINCT a.source_account, n.nullifier FROM shielded_artifact a
              JOIN shielded_artifact_note n USING (wallet, activity)
              WHERE a.wallet = ?1 AND a.origin = 'dispatched' AND a.status <> 'archived'
                AND (a.status <> 'not_executed' OR n.spent = 1)",
         )?;
-        stmt.query_map(params![&wallet[..]], |r| r.get::<_, Vec<u8>>(0))?
-            .map(|row| fixed(row?, "shielded_artifact_note.nullifier"))
-            .collect()
+        let mut holds = BTreeMap::<u32, BTreeSet<[u8; 32]>>::new();
+        let mut rows = stmt.query(params![&wallet[..]])?;
+        while let Some(row) = rows.next()? {
+            holds
+                .entry(row.get(0)?)
+                .or_default()
+                .insert(fixed(row.get(1)?, "shielded_artifact_note.nullifier")?);
+        }
+        Ok(holds)
     }
 
     /// Every shielded artifact of `wallet`, archived ones included, by

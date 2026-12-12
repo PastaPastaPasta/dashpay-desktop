@@ -77,9 +77,17 @@ async fn spend(
     grant: &str,
 ) -> Result<ShieldedSpendState, ShieldedError> {
     match kind {
-        Kind::Send => (pool::send(s, wallet, lib, (&payee_text(), credits), None, grant, false))
-            .await
-            .map(|o| o.state),
+        Kind::Send => (pool::send(
+            s,
+            wallet,
+            lib,
+            (&payee_text(), credits, false),
+            None,
+            grant,
+            false,
+        ))
+        .await
+        .map(|o| o.state),
         Kind::ToCore => (pool::unshield(s, wallet, lib, credits, None, grant, false))
             .await
             .map(|o| o.state),

@@ -383,6 +383,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       return t("transfer.shielded.error.coinsLocked");
     case SHIELDED_CODES.unrecordedSpend:
       return SHIELDED_COPY.unrecorded.refused;
+    case SHIELDED_CODES.tipPending:
+      return t("dashpay.tips.spendPending");
     case SHIELDED_CODES.spendRefused:
       return t("transfer.shielded.error.spendRefused");
     case SHIELDED_CODES.storeClosed:
@@ -829,7 +831,7 @@ export class ShieldedFlow extends Model {
       case "resume":
         return { kind: "shield", outcome: await this.api.resumeShield(this.walletId, r.txid, grant) };
       case "send":
-        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded) };
+        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, !!r.tip) };
       case "out":
         return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to ?? null, grant, confirmUnrecorded, this.progressId) };
       case "toPlatform":

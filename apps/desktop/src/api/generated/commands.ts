@@ -271,6 +271,7 @@ import type {
   TimedHistoryRows,
   TipAddresses,
   TipBalance,
+  TipBinding,
   TipChange,
   TokenBalance,
   TokenHistory,
@@ -2451,8 +2452,8 @@ export function platformSendQuote(walletId: string, to: string, amount: Withdraw
  * Sends the quoted `operation` (its recipient and amount, once) under
  * `grant`, a fresh `platformOp` grant.
  */
-export function platformSend(walletId: string, operation: string, grant: string): Promise<PlatformSendOutcome> {
-  return invoke<PlatformSendOutcome>("platform_send", { walletId, operation, grant });
+export function platformSend(walletId: string, operation: string, grant: string, tip: TipBinding | null): Promise<PlatformSendOutcome> {
+  return invoke<PlatformSendOutcome>("platform_send", { walletId, operation, grant, tip });
 }
 
 /**
@@ -2735,8 +2736,8 @@ export function shieldedSendQuote(walletId: string, to: string, credits: string)
 /**
  * Shielded → Shielded: sends `credits` to `to` under `grant`.
  */
-export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded });
+export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip });
 }
 
 /**
@@ -5015,7 +5016,7 @@ export type CommandArgs = {
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
   platform_receive_address: { walletId: string };
   platform_send_quote: { walletId: string; to: string; amount: WithdrawAmount; retryOf: string | null };
-  platform_send: { walletId: string; operation: string; grant: string };
+  platform_send: { walletId: string; operation: string; grant: string; tip: TipBinding | null };
   platform_fund_quote: { walletId: string; amount: FundAmount };
   platform_fund: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   pending_platform_funds: { walletId: string };
@@ -5052,7 +5053,7 @@ export type CommandArgs = {
   dashpay_tip_balance: { walletId: string; identity: string };
   dashpay_collect_tips: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean };
   shielded_send_quote: { walletId: string; to: string; credits: string };
-  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean };
+  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
@@ -6695,6 +6696,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "credits.recipient_invalid",
   "credits.send_out_of_range",
   "credits.quote_changed",
+  "credits.tip_changed",
   "credits.fund_pending",
   "credits.too_many_inputs",
   "credits.coins_changed",
@@ -6714,6 +6716,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.too_many_inputs",
   "shielded.too_many_notes",
   "shielded.unrecorded_spend",
+  "shielded.tip_pending",
   "shielded.spend_refused",
   "shielded.mixing_active",
   "shielded.nothing_to_move",

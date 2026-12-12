@@ -879,10 +879,11 @@ impl DashPay {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        tip: bool,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            let what = (to.as_str(), credits);
+            let what = (to.as_str(), credits, tip);
             let (memo, confirmed) = (memo.as_deref(), confirm_unrecorded);
             pool::send(&session, wallet, &lib, what, memo, &grant, confirmed).await
         })

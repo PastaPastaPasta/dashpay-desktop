@@ -37,7 +37,7 @@ use self::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote,
+    PlatformShieldOutcome, PlatformShieldQuote, TipBinding,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -904,10 +904,11 @@ commands! {
         wallet_id: String,
         operation: String,
         grant: String,
+        tip: Option<TipBinding>,
     ) -> PlatformSendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let _in_flight = state.broadcasting();
-        Ok(dashpay.platform_send(operation, grant).await?.into())
+        Ok(dashpay.platform_send(operation, grant, tip.map(Into::into)).await?.into())
     }
 
     /// What adding `amount` of the Core balance to the wallet's Platform
@@ -1242,11 +1243,12 @@ commands! {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        tip: bool,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, confirm_unrecorded)
+            .shielded_send(to, credits, memo, grant, confirm_unrecorded, tip)
             .await?
             .into())
     }

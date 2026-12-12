@@ -159,6 +159,7 @@ export class SendRouteFlow extends Model {
 
   start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
     return this.run("start", null, async () => {
+      if (tip && quote.source !== "core") throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
       const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;

@@ -12,6 +12,18 @@ use super::unfinished::UnfinishedState;
 use crate::dto::mirror_enum;
 use crate::dto::platform::PendingDispatch;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TipBinding {
+    pub identity: String,
+    pub username: Option<String>,
+}
+
+impl From<TipBinding> for engine::TipBinding {
+    fn from(t: TipBinding) -> Self {
+        Self { identity: t.identity, username: t.username }
+    }
+}
+
 /// The wallet's Platform addresses as the last sync pass left them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

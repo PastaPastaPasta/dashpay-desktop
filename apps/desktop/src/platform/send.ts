@@ -253,6 +253,8 @@ export function sendErrorText(e: unknown, credits: (c: string) => string, activi
           return SEND_COPY.heldOther;
       }
     }
+    case "credits.tip_changed":
+      return t("dashpay.tips.changed");
     case "credits.quote_changed":
       return SEND_COPY.quoteChanged;
     case "platform.trust_mismatch":
@@ -421,7 +423,7 @@ export class PlatformSendFlow extends Model {
         this.#spent.add(quote.operation);
         this.step = "running";
         this.changed();
-        return this.api.platformSend(this.walletId, quote.operation, g.id);
+        return this.api.platformSend(this.walletId, quote.operation, g.id, tip ? { identity: tip.identity, username: tip.username } : null);
       });
       if (got) {
         this.outcome = got.value;

@@ -17,7 +17,7 @@ use super::errors::{PlatformError, ProfileError, ShieldedError};
 use super::profiles::{self, ProfileDocument, ProfileProperties, ProfileSchema};
 use super::requests::{RequestNet, SdkRequests};
 use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
-use super::shielded_pool::{self as pool, ShieldedLib};
+use super::shielded_pool as pool;
 use super::{platform_moves, trust};
 use crate::{NetworkSession, WalletId};
 
@@ -185,6 +185,32 @@ impl TipChange {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TipBinding {
+    pub identity: String,
+    pub username: Option<String>,
+}
+
+impl TipBinding {
+    pub(super) async fn resolve(
+        &self,
+        session: &NetworkSession,
+        net: &SdkRequests,
+    ) -> Result<TipAddresses, PlatformError> {
+        let id = identifier(&self.identity).map_err(profiles::platform)?;
+        if let Some(name) = &self.username {
+            session.verify_tip_name(name, id).await?;
+        }
+        supported(net.profile_schema().await?.as_ref())?;
+        let (doc, scope) = trust::scoped(net.profile_document(id)).await;
+        let doc = doc?;
+        if !scope.verified() {
+            return Err(PlatformError::ProofInvalid);
+        }
+        Ok(addresses(doc.as_ref(), session.vault.network()))
+    }
+}
+
 impl DashPay {
     /// Live profile payment addresses. When a name was selected, also prove it still belongs to this identity.
     pub async fn tip_addresses(
@@ -193,18 +219,9 @@ impl DashPay {
         username: Option<String>,
     ) -> Result<TipAddresses, PlatformError> {
         self.on_wallet(move |session, manager, _| async move {
-            let id = identifier(&identity).map_err(profiles::platform)?;
-            if let Some(name) = username {
-                session.verify_tip_name(&name, id).await?;
-            }
-            let net = SdkRequests(manager.sdk_arc());
-            supported(net.profile_schema().await?.as_ref())?;
-            let (doc, scope) = trust::scoped(net.profile_document(id)).await;
-            let doc = doc?;
-            if !scope.verified() {
-                return Err(PlatformError::ProofInvalid);
-            }
-            Ok(addresses(doc.as_ref(), session.vault.network()))
+            TipBinding { identity, username }
+                .resolve(&session, &SdkRequests(manager.sdk_arc()))
+                .await
         })
         .await
     }
@@ -231,8 +248,7 @@ impl DashPay {
             move |_, mut lib| async move {
                 let address = lib.select_tip_account(&identity).await?;
                 let (spendable, quote) = pool::collection_quote(&lib).await?;
-                let pending =
-                    !lib.reservations().await?.is_empty() || !lib.unresolved().await?.is_empty();
+                let pending = lib.pending_spend().await?;
                 Ok(TipBalance {
                     pending,
                     address,
@@ -260,7 +276,7 @@ impl DashPay {
                 &session,
                 wallet,
                 &lib,
-                (&to, credits),
+                (&to, credits, false),
                 None,
                 &grant,
                 confirm_unrecorded,

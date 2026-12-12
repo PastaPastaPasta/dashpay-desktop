@@ -1837,8 +1837,14 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 return Ok(json!({"quote": quote}));
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
-            let outcome =
-                ctx.block_on(dp.shielded_send(to, credits, memo, grant, confirm_unrecorded))?;
+            let outcome = ctx.block_on(dp.shielded_send(
+                to,
+                credits,
+                memo,
+                grant,
+                confirm_unrecorded,
+                false,
+            ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }
         ShieldedCmd::Unshield {

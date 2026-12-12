@@ -2135,11 +2135,39 @@ pub(super) async fn unhooked(lib: &impl ShieldedLib) -> Result<(), ShieldedError
     Ok(())
 }
 
+pub(super) async fn journal_pending(
+    session: &NetworkSession,
+    wallet: WalletId,
+    account: u32,
+) -> Result<bool, ShieldedError> {
+    let artifacts = session
+        .leases
+        .unarchived_shielded_artifacts(wallet)
+        .await
+        .map_err(store_error)?;
+    Ok(artifacts.iter().any(|a| {
+        a.source_account == account
+            && a.status.holds()
+            && a.selected.iter().any(|(_, spent)| !spent)
+    }))
+}
+
+async fn spend_pending(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    account: u32,
+) -> Result<bool, ShieldedError> {
+    Ok(!lib.reservations().await?.is_empty()
+        || !lib.unresolved().await?.is_empty()
+        || journal_pending(session, wallet, account).await?)
+}
+
 pub(crate) async fn send(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    (to, credits): (&str, u64),
+    (to, credits, tip): (&str, u64, bool),
     memo: Option<&str>,
     grant: &str,
     confirmed: bool,
@@ -2150,6 +2178,11 @@ pub(crate) async fn send(
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, confirmed).await?;
+    // Recovery deliberately stores no recipient. A previous transfer could pay
+    // this identity even if it has since changed its published address.
+    if tip && spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+        return Err(ShieldedError::TipPending);
+    }
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
@@ -3148,6 +3181,19 @@ impl PwShielded {
         })
     }
 
+    fn require_main_account(&self) -> Result<(), SpendError> {
+        if self.account != SHIELDED_ACCOUNT {
+            return Err(SpendError::Lease(LeaseError::Vault(
+                "expected main shielded account",
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn pending_spend(&self) -> Result<bool, ShieldedError> {
+        spend_pending(&self.pw.session, self.pw.wallet_id, self, self.account).await
+    }
+
     fn subwallet(&self) -> SubwalletId {
         SubwalletId::new(self.pw.wallet_id.0, self.account)
     }
@@ -3598,7 +3644,6 @@ pub(crate) async fn sync_drained_holds(
     wallets: &[[u8; 32]],
 ) -> Result<(), String> {
     let mut failed = None;
-    let registered = coordinator.registered_subwallets().await;
     'wallets: for &wallet in wallets {
         let mut want: HashSet<(u32, [u8; 32])> = match session
             .leases
@@ -3632,25 +3677,17 @@ pub(crate) async fn sync_drained_holds(
             continue;
         }
         let mut store = coordinator.store().write().await;
-        if !dispatched.is_empty() {
-            for subwallet in std::iter::once(SubwalletId::new(wallet, SHIELDED_ACCOUNT)).chain(
-                registered
-                    .iter()
-                    .copied()
-                    .filter(|s| s.wallet_id == wallet && s.account_index != SHIELDED_ACCOUNT),
-            ) {
-                let notes = match store.get_all_notes(subwallet) {
-                    Ok(notes) => notes,
-                    Err(e) => {
-                        failed = Some(format!("the dispatched shielded notes were not read: {e}"));
-                        continue 'wallets;
-                    }
-                };
-                want.extend(notes.into_iter().filter_map(|n| {
-                    (!n.is_spent && dispatched.contains(&n.nullifier))
-                        .then_some((subwallet.account_index, n.nullifier))
-                }));
-            }
+        for (account, nullifiers) in dispatched {
+            let notes = match store.get_all_notes(SubwalletId::new(wallet, account)) {
+                Ok(notes) => notes,
+                Err(e) => {
+                    failed = Some(format!("the dispatched shielded notes were not read: {e}"));
+                    continue 'wallets;
+                }
+            };
+            want.extend(notes.into_iter().filter_map(|n| {
+                (!n.is_spent && nullifiers.contains(&n.nullifier)).then_some((account, n.nullifier))
+            }));
         }
         let mut held =
             (session.platform.drained_held.lock()).unwrap_or_else(PoisonError::into_inner);
@@ -4282,7 +4319,9 @@ impl EngineDispatch {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend was not marked started");
             return None;
         }
-        if let Some(row) = row.clone() {
+        if payload.account_index == SHIELDED_ACCOUNT
+            && let Some(row) = row.clone()
+        {
             let kept = session
                 .appdb_op(move |db| super::shielded_kept::stage(db, wallet, row))
                 .await;
@@ -4366,7 +4405,7 @@ impl EngineDispatch {
             .shielded_dispatch_holds(WalletId(payload.wallet_id))
             .await
             .map_err(|e| refused(format!("the dispatched holds could not be read: {e}")))?;
-        if !dispatched.is_disjoint(&selected) {
+        if dispatched.values().any(|held| !held.is_disjoint(&selected)) {
             return Err(refused(
                 "the spend takes a note held by an earlier dispatch",
             ));
@@ -4916,10 +4955,7 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn address(&self) -> Option<[u8; 43]> {
-        self.pw
-            .wallet
-            .shielded_default_address(SHIELDED_ACCOUNT)
-            .await
+        self.pw.wallet.shielded_default_address(self.account).await
     }
 
     async fn owns_address(&self, address: [u8; 43]) -> Option<bool> {
@@ -4988,7 +5024,7 @@ impl ShieldedLib for PwShielded {
             .shielded_dispatch_holds(self.pw.wallet_id)
             .await
             .map_err(store_error)?;
-        notes.retain(|n| !blocked.contains(&n.nullifier));
+        notes.retain(|n| !blocked.values().any(|held| held.contains(&n.nullifier)));
         Ok(notes)
     }
 
@@ -5157,6 +5193,7 @@ impl ShieldedLib for PwShielded {
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
+        self.require_main_account()?;
         let keys = permit.shielded_keys()?;
         (self.pw.wallet)
             .shielded_withdraw_to_with_keyset(
@@ -5186,6 +5223,7 @@ impl ShieldedLib for PwShielded {
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
+        self.require_main_account()?;
         let keys = permit.shielded_keys()?;
         (self.pw.wallet)
             .shielded_unshield_to_with_keyset(
@@ -5208,6 +5246,7 @@ impl ShieldedLib for PwShielded {
         create: &ShieldedCreate,
     ) -> Result<(), SpendError> {
         use dpp::state_transition::public_key_in_creation::IdentityPublicKeyInCreation;
+        self.require_main_account()?;
         let signer = permit.identity_signer(&[create.index])?;
         let public = (signer
             .derive_public_keys(create.index, &super::keys_policy::registration_specs()))

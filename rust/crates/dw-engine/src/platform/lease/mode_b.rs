@@ -1724,7 +1724,7 @@ impl LeaseTable {
     pub(crate) async fn shielded_dispatch_holds(
         &self,
         wallet: WalletId,
-    ) -> Result<BTreeSet<[u8; 32]>, String> {
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>, String> {
         let backend = self.journal.get().ok_or("the journal is closed")?;
         self.rt
             .spawn_blocking(move || backend.shielded_dispatch_holds(&wallet.0))

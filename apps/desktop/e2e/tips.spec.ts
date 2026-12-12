@@ -90,6 +90,59 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
+  test(`a new receiving address requires a new preview · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const publish = page.getByTestId("tip-core").getByRole("button", { name: "Publish" });
+    await publish.click();
+    const before = await page.getByTestId("tip-sheet").locator(".withdraw-to").textContent();
+    await page.getByTestId("tip-confirm").click();
+    await page.evaluate(() => { window.__dwFixture!.world.wallets[0].receive.firstUnused++; });
+    await authorize(page);
+    await expect(page.getByTestId("tip-sheet").getByRole("alert")).toContainText("Review the current address");
+    await shot(page, theme, "new-address");
+    await publish.click();
+    await expect(page.getByTestId("tip-confirm")).toBeVisible();
+    await expect(page.getByTestId("tip-sheet").locator(".withdraw-to")).not.toHaveText(before!);
+  });
+
+  test(`Core tips cannot start a delayed payment · ${theme}`, async ({ page }) => {
+    await open(page, "contacts", theme);
+    await page.getByTestId("send-tip").click();
+    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
+    await page.getByTestId("pay-amount").fill("0.01");
+    for (const source of ["platform", "shielded"]) {
+      await page.getByTestId("pay-from-" + source).getByRole("radio").check();
+      await expect(page.getByTestId("pay-from-" + source + "-reason")).toContainText("Use Dash wallet or Mixed");
+      await expect(page.getByTestId("pay-continue")).toBeDisabled();
+      await shot(page, theme, "delayed-" + source);
+    }
+    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("send_route_start");
+  });
+
+  test(`an unresolved Shielded spend blocks a second tip · ${theme}`, async ({ page }) => {
+    await open(page, "pay", theme);
+    await page.getByTestId("send-tip").click();
+    await page.getByTestId("tip-shielded").getByRole("button", { name: /Tip to/ }).click();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("shielded-go").click();
+    await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 }));
+    await authorize(page);
+    await expect(page.getByText(/Wait for it to settle before sending another tip/)).toBeVisible();
+    await shot(page, theme, "pending-spend");
+  });
+
+  test(`the collection fee can exceed the amount received · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.evaluate(id => { window.__dwFixture!.world.dashpay.tipCredits![id] = "200000000"; }, IDENTITY.alice);
+    await page.getByTestId("profile-tips").click();
+    await page.getByRole("button", { name: "Move tips" }).click();
+    await expect(page.getByTestId("tip-fee-warning")).toHaveText("Most of this goes to fees.");
+    await shot(page, theme, "high-fee");
+  });
+
   test(`an address removed during confirmation stops a tip · ${theme}`, async ({ page }) => {
     await open(page, "contacts", theme);
     await page.getByTestId("send-tip").click();
@@ -294,3 +347,28 @@ test("retrying a Platform tip still verifies the original tip address", async ({
   await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_send"))).toHaveLength(1);
 });
+
+for (const theme of THEMES) {
+  test(`retrying a stored tip checks its original owner even when the current profile has the same address · ${theme}`, async ({ page }) => {
+    await open(page, "pay", theme);
+    const address = await page.evaluate(id => window.__dwFixture!.world.dashpay.tips![id].platform!, IDENTITY.mallory);
+    const terms = { ...sendTerms(address, 1_000_000_000n), tip: { identity: IDENTITY.bob, username: "bob" } };
+    await page.evaluate(held => {
+      const f = window.__dwFixture!;
+      const p = f.world.pending.platform!;
+      p.terms["ps-held"] = held;
+      p.activity.unshift({ id: "ps-held", kind: "send", state: "failed", credits: "1000000000", address: null, to: held.to, expectedDuffs: null, feeCredits: null, at: 1700000000, mayLand: true, estimated: false });
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+    }, terms);
+    await page.getByTestId("send-tip").click();
+    await page.getByTestId("tip-platform").getByRole("button", { name: "Tip to Platform" }).click();
+    await expect(page.getByTestId("tip-payee")).toContainText("@mallory");
+    await page.getByTestId("platform-send-retry-held").click();
+    await page.getByTestId("platform-send-go").click();
+    await page.evaluate(id => { window.__dwFixture!.world.dashpay.tips![id].platform = null; }, IDENTITY.bob);
+    await authorize(page);
+    await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter(a => a.kind === "send").map(a => a.id))).toEqual(["ps-held"]);
+    await shot(page, theme, "stale-held");
+  });
+}

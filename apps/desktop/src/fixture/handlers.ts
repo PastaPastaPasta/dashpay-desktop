@@ -39,7 +39,7 @@ import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CRE
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
-import { sendHandlers, type Pair, type SendDeps } from "./send";
+import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
 import { toolsHandlers } from "./tools";
 import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./topup";
 import { ratesHandlers } from "./rates";
@@ -1570,6 +1570,9 @@ export const HANDLERS: Handlers = {
     const tips = dp.tips ??= {};
     const current = tips[identity] ?? { revision: "", core: null, platform: null, shielded: null };
     if (current.revision !== change.revision) throw fail("profile.conflict", "stale tip address revision");
+    const w = wallet(ctx.world, walletId);
+    if (change.kind === "core" && change.address && change.address !== receiveAddress(w, w.receive.firstUnused, null).address)
+      throw fail("invalid_argument", "receive address changed");
     writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
     tips[identity] = { ...current, [change.kind]: change.address, revision: String(Number(current.revision) + 1) };
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });

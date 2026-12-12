@@ -84,7 +84,7 @@ mod profile;
 mod profile_tests;
 mod profiles;
 mod tips;
-pub use tips::{TipAddresses, TipBalance, TipChange, TipKind};
+pub use tips::{TipAddresses, TipBalance, TipBinding, TipChange, TipKind};
 pub(crate) mod protocol;
 pub(crate) mod provenance;
 mod recovery;
