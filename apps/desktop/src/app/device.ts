@@ -129,6 +129,9 @@ export interface DeviceBridge {
    * `false`: the user's brightness and the OS's sleep back. A native `device_set_screen_bright`
    * command (spec: SPEND, fix wave 1); the native lane wires it in `nativeBridge`. */
   screenBright?(on: boolean): Promise<void>;
+  /** The renderer drew the app's return: the shell takes away the cover it laid over the app as
+   * it stopped (Android, app/returnCover.ts). */
+  uncover?(): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -226,6 +229,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
           pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
         }
       : {}),
+    ...(info.os === "android" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
   };
 }
 
@@ -355,6 +359,14 @@ export function setTextScale(scale: unknown) {
 export const device = {
   get info(): DeviceInfo {
     return bridge.info;
+  },
+  /** The shell covers the app when it stops and waits for [uncover] after the return. */
+  get coversReturns(): boolean {
+    return bridge.uncover !== undefined;
+  },
+  /** The return is drawn: the shell's cover goes. */
+  uncover() {
+    void bridge.uncover?.().catch(() => undefined);
   },
   /** A short tap feel on the press that commits something; nothing where the device has none. */
   haptic(kind: HapticKind = "selection") {
