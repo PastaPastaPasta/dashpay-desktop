@@ -127,14 +127,15 @@ pub enum Presence {
     Front,
     /// Still in the app, under a system surface of its own: a Face ID
     /// prompt, a permission alert, Control Center (iOS `willResignActive`
-    /// with no background after it). Android's `browsing` (the in-app
-    /// browser with a Custom Tabs session) reads as this until the shell
-    /// takes it as its own state.
-    #[serde(alias = "browsing")]
+    /// with no background after it); on Android a screen of the app's own
+    /// launched over it, or a system window.
     Covered,
     /// The user left: home, another app, the lock screen (iOS
     /// `didEnterBackground`).
     Away,
+    /// The user is in the app's in-app browser (an Android Custom Tab with a
+    /// session): a cover with its own, longer allowance, never `Front`.
+    Browsing,
 }
 
 /// Where [`DwDevice::paste_button`] puts the system Paste button, in the
@@ -492,11 +493,12 @@ mod tests {
     use super::Presence;
 
     #[test]
-    fn android_browsing_reads_as_a_cover() {
+    fn every_presence_the_platforms_send_reads_as_its_own_state() {
         let read = |s: &str| serde_json::from_str::<Presence>(s).unwrap();
         assert_eq!(read("\"front\""), Presence::Front);
         assert_eq!(read("\"covered\""), Presence::Covered);
-        assert_eq!(read("\"browsing\""), Presence::Covered);
+        assert_eq!(read("\"browsing\""), Presence::Browsing);
         assert_eq!(read("\"away\""), Presence::Away);
+        assert!(serde_json::from_str::<Presence>("\"browser\"").is_err());
     }
 }

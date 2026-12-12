@@ -798,6 +798,14 @@ export function confirmPhraseBackup(ticket: string, words: Array<string>): Promi
 }
 
 /**
+ * The check `ticket` is no longer asked (its sheet closed): it goes
+ * from memory. Unknown tickets change nothing.
+ */
+export function dropPhraseCheck(ticket: string): Promise<null> {
+  return invoke<null>("drop_phrase_check", { ticket });
+}
+
+/**
  * The renderer's earlier "Later" list (`later`, wallet ids), taken once
  * for the vault's wallets made before dw-app kept the fact: pending when
  * named, backed up otherwise. Taken once only: afterwards it changes
@@ -1000,6 +1008,19 @@ export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockSta
  */
 export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
   return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+}
+
+/**
+ * A new PIN for a wallet whose PIN can no longer open it (the store
+ * invalidated the seal's key, or, on a wallet whose phrase was never
+ * backed up, lost the seal), confirmed with the PIN's biometric item:
+ * it already releases the secret the new PIN seals, so it gains nothing
+ * it lacked. Any other PIN wallet is refused (`app.pin_required`: Change
+ * PIN takes the current PIN). The secret goes into a new PIN slot that
+ * replaces the dead one; the vault does not change.
+ */
+export function resetPinWithBiometric(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("reset_pin_with_biometric", { newPin, prompt });
 }
 
 /**
@@ -5254,6 +5275,7 @@ export type CommandArgs = {
   phrase_backups: {  };
   check_new_phrase: { phrase: string };
   confirm_phrase_backup: { ticket: string; words: Array<string> };
+  drop_phrase_check: { ticket: string };
   adopt_phrase_backups: { later: Array<string> };
   quick_unlock_provider: {  };
   device_approval_eligible: { purposes: Array<GrantPurposeSpec> };
@@ -5277,6 +5299,7 @@ export type CommandArgs = {
   create_vault_with_pin: { pin: string };
   unlock_with_pin: { pin: string; mixingOnly: boolean };
   change_pin: { oldPin: string; newPin: string };
+  reset_pin_with_biometric: { newPin: string; prompt: DevicePrompt };
   pin_to_passphrase: { pin: string; newPassphrase: string };
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
@@ -5850,6 +5873,7 @@ export type CommandResults = {
   phrase_backups: Array<PhraseBackupEntry>;
   check_new_phrase: PhraseCheck;
   confirm_phrase_backup: null;
+  drop_phrase_check: null;
   adopt_phrase_backups: Array<PhraseBackupEntry>;
   quick_unlock_provider: string | null;
   device_approval_eligible: boolean;
@@ -5873,6 +5897,7 @@ export type CommandResults = {
   create_vault_with_pin: LockStatus;
   unlock_with_pin: LockStatus;
   change_pin: DeviceUnlockStatus;
+  reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus;
@@ -6448,6 +6473,7 @@ export const COMMANDS: Record<CommandName, string> = {
   phrase_backups: "vault",
   check_new_phrase: "vault",
   confirm_phrase_backup: "vault",
+  drop_phrase_check: "vault",
   adopt_phrase_backups: "vault",
   quick_unlock_provider: "vault",
   device_approval_eligible: "vault",
@@ -6471,6 +6497,7 @@ export const COMMANDS: Record<CommandName, string> = {
   create_vault_with_pin: "vault",
   unlock_with_pin: "vault",
   change_pin: "vault",
+  reset_pin_with_biometric: "vault",
   pin_to_passphrase: "vault",
   passphrase_to_pin: "vault",
   device_to_pin: "vault",

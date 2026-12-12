@@ -799,9 +799,10 @@ impl DeviceUnlock {
                     reason: availability.reason,
                     biometrics: availability.biometrics,
                     protected: true,
-                    // A PIN whose key the store invalidated, while the biometric
-                    // item still opens the wallet, is not a lost wallet.
-                    key_lost: state.destroyed || (state.invalidated && !biometric_present),
+                    // A PIN that can't open the wallet (invalidated, or gone on a
+                    // wallet never backed up), while the biometric item still
+                    // opens it, is not a lost wallet.
+                    key_lost: (state.destroyed || state.invalidated) && !biometric_present,
                     biometric_unlock: biometric_present,
                     pin: true,
                     pin_wait_secs: state.wait_secs,
@@ -1408,16 +1409,19 @@ impl DeviceUnlock {
         tauri::async_runtime::spawn_blocking(move || {
             match store.key_state(&label).map_err(pin_store_error)? {
                 DeviceKeyState::Present => {}
+                // A gone seal is a destroyed PIN only on a backed-up wallet
+                // (`pin_unlock::lost_seal`).
                 seal => {
+                    let gone = seal == DeviceKeyState::Missing;
                     return Ok(PinState {
-                        destroyed: seal == DeviceKeyState::Missing,
-                        invalidated: seal == DeviceKeyState::Invalidated,
+                        destroyed: gone && cap == Cap::Destroys,
+                        invalidated: !gone || cap == Cap::Waits,
                         ..PinState::default()
                     });
                 }
             }
             let items = StoreItems::new(&*store, &label, &dir).map_err(pin_store_error)?;
-            let (record, now) = pin_unlock::record_now(&items, &*clock).map_err(pin_error)?;
+            let (record, now) = pin_unlock::record_now(&items, &*clock, cap).map_err(pin_error)?;
             let record = record.under(cap);
             let destroyed = cap == Cap::Destroys && record.failures >= pin_unlock::PIN_MAX_ATTEMPTS;
             let wait = record.wait_secs(now);
@@ -1432,6 +1436,13 @@ impl DeviceUnlock {
         })
         .await
         .map_err(|e| AppError::app(AppCode::DeviceUnlockFailed, format!("store task: {e}")))?
+    }
+
+    /// What the store says of `slot`'s entry and key, without a prompt.
+    pub(crate) async fn key_state(&self, slot: &Slot) -> Result<DeviceKeyState, AppError> {
+        let store = self.store();
+        let label = slot.label.clone();
+        blocking(move || store.key_state(&label)).await
     }
 
     /// The PIN wallet's secret behind the biometric prompt.
