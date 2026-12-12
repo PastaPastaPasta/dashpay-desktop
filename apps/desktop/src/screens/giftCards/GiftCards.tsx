@@ -3,7 +3,7 @@
 // gift cards (`MyGiftCards`) holds the cards bought and the providers' accounts.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -12,10 +12,10 @@ import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { monogramTone } from "../../explore/model";
-import { systemRegionLocale, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { BitrefillAccountPanel, CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
-import { CARDSRELAY_NETWORKS, combineOrders, findMerchantForOrder, forgetSignedOutOrders, formatMoney, merchantInitials, mergeMerchants, QUERY_ROOT, SUPPORTED_COUNTRIES, type ProviderId, type UnifiedMerchant } from "./model";
+import { CARDSRELAY_NETWORKS, combineOrders, findMerchantForOrder, forgetSignedOutOrders, formatMoney, merchantInitials, mergeMerchants, QUERY_ROOT, type ProviderId, type UnifiedMerchant } from "./model";
 import { OrderPane } from "./OrderPane";
 import { ProviderIdentity } from "./ProviderIdentity";
 import { PurchasePane } from "./PurchasePane";
@@ -42,33 +42,8 @@ function problem(error: unknown, fallback: string): string {
 
 // ------------------------------------------------------------------ country
 
-/** The country whose gift cards Bitrefill lists (CTX and PiggyCards sell US cards only): the
- * system's region when supported, else the US; chosen in the Stores filters, kept for the run. */
-let country: string = (() => {
-  try {
-    const region = new Intl.Locale(systemRegionLocale() ?? "en-US").region;
-    return SUPPORTED_COUNTRIES.some((c) => c.code === region) ? region! : "US";
-  } catch {
-    return "US";
-  }
-})();
-const countryWatchers = new Set<() => void>();
-
-export function setGiftCountry(code: string) {
-  country = code;
-  for (const w of countryWatchers) w();
-}
-
-export function useGiftCountry(): string {
-  return useSyncExternalStore(
-    (w) => {
-      countryWatchers.add(w);
-      return () => void countryWatchers.delete(w);
-    },
-    () => country,
-    () => country,
-  );
-}
+export { setGiftCountry, useGiftCountry } from "./country";
+import { useGiftCountry } from "./country";
 
 // ------------------------------------------------------------------ the catalog
 

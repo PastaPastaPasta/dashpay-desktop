@@ -15,6 +15,8 @@ const DATA = [
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
   /^(Bob Builder|Alice Liddell)$/,
+  // An avatar's initials, when its picture is not loaded.
+  /^[A-Z]{1,2}$/,
   /^[a-z]+\.[a-z_]+$/,
   /^›$/,
   /^https?:\/\/\S+$/,

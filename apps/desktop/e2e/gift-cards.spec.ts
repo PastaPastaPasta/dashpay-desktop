@@ -177,6 +177,28 @@ for (const theme of THEMES) {
     // Unified My gift cards tab shows the CTX order cleanly.
     await openMyCards(page);
     await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
+
+    // Stores leads with the merchant bought from lately, then with the favorites once there are any.
+    await toStores(page);
+    const pinned = page.getByTestId("explore-pinned");
+    await expect(pinned.locator('[data-gift-key="hudson market"]')).toBeVisible();
+    const coffee = page.getByRole("button", { name: "Favorite Corner Roast Coffee" });
+    await coffee.click();
+    await expect(page.getByTestId("gift-purchase-pane")).toHaveCount(0);
+    await expect(pinned.locator("li")).toHaveCount(1);
+    await expect(pinned.locator('[data-gift-key="corner roast coffee"]')).toBeVisible();
+    await expect(page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]')).toHaveCount(1);
+    await page.getByTestId("sidebar-home").click();
+    await toStores(page);
+    await expect(coffee).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("explore-search").fill("hudson");
+    await expect(pinned).toHaveCount(0);
+    await expect(coffee).toHaveCount(0);
+    await page.getByTestId("explore-search").clear();
+    await coffee.press("Space");
+    await expect(coffee).toBeFocused();
+    await expect(coffee).toHaveAttribute("aria-pressed", "false");
+    await expect(pinned.locator('[data-gift-key="hudson market"]')).toBeVisible();
   });
 }
 
@@ -324,10 +346,11 @@ for (const theme of THEMES) {
     await pickGroceries(page, 10000);
     const short = page.getByTestId("gift-insufficient");
     await expect(short).toContainText("Not enough DASH in your Dash wallet for this card.");
-    // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.05000000 DASH.
+    // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.25000000 DASH, the 0.20 still
+    // confirming included (Spend unconfirmed funds is on by default).
     await expect(short).toContainText("About 3.21666667 DASH needed");
-    await expect(short).toContainText("your Dash wallet has 0.05000000 DASH");
-    await expect(short).toContainText("Add about 3.16666667 DASH");
+    await expect(short).toContainText("your Dash wallet has 0.25000000 DASH");
+    await expect(short).toContainText("Add about 2.96666667 DASH");
     await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
     await page.getByTestId("gift-quote-submit").click({ force: true });
     await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
@@ -444,11 +467,11 @@ for (const network of ["testnet", "regtest"]) {
     await page.getByTestId("sidebar-settings").click();
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
-    // PiggyCards works on mainnet only: Stores lists its gift cards nowhere else. Testnet has CardsRelay's
-    // test cards on by default, so My gift cards shows there; regtest has none.
+    // PiggyCards works on mainnet only: Stores lists its gift cards nowhere else, and CardsRelay's
+    // test cards wait for their own switch, so My gift cards shows on neither network.
     await toStores(page);
     await expect(page.getByTestId("explore-merchants")).toBeVisible();
-    await expect(page.getByTestId("explore-my-cards")).toHaveCount(network === "testnet" ? 1 : 0);
+    await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("sidebar-settings").click();
     await piggyToggle(page).uncheck();

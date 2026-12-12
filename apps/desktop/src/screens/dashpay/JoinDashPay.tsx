@@ -128,6 +128,36 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
   const tr = useT();
   const ready = readiness.denomination !== null && readiness.checks.every((check) => check.ready);
   const checkState = (name: ShieldedCheckName) => readiness.checks.find((check) => check.check === name)?.ready === true;
+  const compact = useCompact();
+  const checks = (
+    <ul className="join-shielded-checks" role="list">
+      {readiness.checks.map(({ check: name }) => {
+        const ok = checkState(name);
+        const copy = READINESS_COPY[name];
+        return (
+          <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
+            <span className="join-shielded-check-title">{copy.title}</span>{" "}
+            <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const notes = readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>;
+  // A window folds the checks under the card's title; a phone keeps them behind its own disclosure.
+  if (!compact)
+    return (
+      <details className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
+        <summary>
+          {tr("dashpay.join.shieldedReadiness.title")}
+          <span className="join-line" data-testid="join-shielded-readiness-summary">
+            {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
+          </span>
+        </summary>
+        {checks}
+        {notes}
+      </details>
+    );
   return (
     <section className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
       <h2 className="join-shielded-readiness-title">{tr("dashpay.join.shieldedReadiness.title")}</h2>
@@ -135,19 +165,8 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
         {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
       </p>
       <PhoneDisclosure label={tr("dashpay.mobile.readinessDetails")} testId="join-shielded-details">
-        <ul className="join-shielded-checks" role="list">
-          {readiness.checks.map(({ check: name }) => {
-            const ok = checkState(name);
-            const copy = READINESS_COPY[name];
-            return (
-              <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
-                <span className="join-shielded-check-title">{copy.title}</span>{" "}
-                <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
-              </li>
-            );
-          })}
-        </ul>
-        {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
+        {checks}
+        {notes}
       </PhoneDisclosure>
     </section>
   );
