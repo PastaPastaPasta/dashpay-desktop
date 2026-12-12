@@ -34,10 +34,11 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
         if (activity.isChangingConfigurations) return
         when {
           // A tab that said it shows reports leaving itself (TAB_HIDDEN); one that has not is a cover.
-          browser && browserShows -> Unit
+          browser && browserShows -> return
           browser || ownScreen -> change(COVERED)
           else -> change(AWAY)
         }
+        Privacy.coverNow()
       }
     })
     activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(
@@ -51,6 +52,7 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   }
 
   private fun back() {
+    Privacy.returned()
     main.removeCallbacks(leftBrowser)
     ownScreen = false
     browser = false
@@ -91,7 +93,12 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     @Volatile
     private var browserShows = false
 
-    private val leftBrowser = Runnable { if (browser) live?.change(AWAY) }
+    private val leftBrowser = Runnable {
+      if (browser) {
+        live?.change(AWAY)
+        Privacy.coverNow()
+      }
+    }
 
     /** The app opened a screen of its own for a result (call once the launch went through). */
     @JvmStatic

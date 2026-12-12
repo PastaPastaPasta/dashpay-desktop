@@ -385,6 +385,12 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// Android: the cover laid over the app when it stopped goes once the web
+    /// view has drawn what the renderer has now; answers at once.
+    pub fn uncover(&self) -> Result<()> {
+        self.call::<serde_json::Value>("uncover", ()).map(drop)
+    }
+
     /// Keeps the window out of screenshots and recordings (Android:
     /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
     /// switcher's snapshot) and while the screen is captured (iOS, which

@@ -127,6 +127,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun load(webView: WebView) {
     this.webView = webView
+    Privacy.attach(activity, webView)
     takeTap(activity.intent)?.let(::tapped)
     // The theme's window background (the renderer's canvas) shows until the page paints: no white flash.
     webView.setBackgroundColor(Color.TRANSPARENT)
@@ -299,6 +300,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun setSecure(invoke: Invoke) {
     val args = invoke.parseArgs(SecureArgs::class.java)
     activity.runOnUiThread {
+      Privacy.secureScreen(args.on)
       if (args.on) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
       } else {
@@ -307,6 +309,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val set = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
       if (set == args.on) invoke.resolve() else invoke.reject("the window did not take FLAG_SECURE")
     }
+  }
+
+  /** The renderer drew the app's return (the lock screen, or the app): the cover over it goes once that frame is on screen. */
+  @Command
+  fun uncover(invoke: Invoke) {
+    Privacy.uncover()
+    invoke.resolve()
   }
 
   /** The app's page in the system settings (a permission the user refused). */
