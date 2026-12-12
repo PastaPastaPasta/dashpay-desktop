@@ -330,6 +330,23 @@ pub struct TrezorAccount {
     pub first_address: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TrezorPromptKind {
+    Pin,
+    Passphrase,
+    PairPassphrase,
+}
+
+mirror_enum!(dw_engine::TrezorPromptKind => TrezorPromptKind { Pin, Passphrase, PairPassphrase });
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TrezorPrompt {
+    pub prompt_id: String,
+    pub kind: TrezorPromptKind,
+}
+
 /// An account-level extended public key (IOS-111).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -475,9 +492,22 @@ commands! {
     }
 
     #[facade("NetworkSession::trezor_account")]
-    fn trezor_account(state) -> TrezorAccount {
-        let (xpub, first_address) = state.session().await?.trezor_account().await?;
+    fn trezor_account(state, operation_id: String) -> TrezorAccount {
+        let (xpub, first_address) = state.session().await?.trezor_account(operation_id).await?;
         Ok(TrezorAccount { xpub, first_address })
+    }
+
+    #[facade("NetworkSession::trezor_prompt")]
+    fn trezor_prompt(state, operation_id: String) -> Option<TrezorPrompt> {
+        Ok(state.session().await?.trezor_prompt(&operation_id)
+            .map(|(prompt_id, kind)| TrezorPrompt { prompt_id, kind: kind.into() }))
+    }
+
+    #[facade("NetworkSession::trezor_reply")]
+    fn trezor_reply(state, operation_id: String, prompt_id: String, answer: Option<String>, confirmation: Option<String>) -> bool {
+        let answer = answer.map(Zeroizing::new);
+        let confirmation = confirmation.map(Zeroizing::new);
+        Ok(state.session().await?.trezor_reply(&operation_id, &prompt_id, answer, confirmation))
     }
 
     #[facade("NetworkSession::import_trezor_account")]
@@ -486,9 +516,9 @@ commands! {
     }
 
     #[facade("NetworkSession::trezor_verify_address")]
-    fn trezor_verify_address(state, wallet_id: String, address: String) -> () {
+    fn trezor_verify_address(state, wallet_id: String, address: String, operation_id: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;
-        Ok(state.session().await?.trezor_verify_address(id, address).await?)
+        Ok(state.session().await?.trezor_verify_address(id, address, operation_id).await?)
     }
 
     #[facade()]
@@ -498,9 +528,9 @@ commands! {
     }
 
     #[facade("NetworkSession::trezor_sign_message")]
-    fn trezor_sign_message(state, wallet_id: String, address: String, message: String, grant_id: String) -> String {
+    fn trezor_sign_message(state, wallet_id: String, address: String, message: String, grant_id: String, operation_id: String) -> String {
         let id = parse_wallet_id(&wallet_id)?;
-        Ok(state.session().await?.trezor_sign_message(id, address, message.into_bytes(), grant_id).await?)
+        Ok(state.session().await?.trezor_sign_message(id, address, message.into_bytes(), grant_id, operation_id).await?)
     }
 
     /// Registers a watch-only wallet from a BIP44 account xpub (QT-114).

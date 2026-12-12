@@ -1,6 +1,27 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
+
+const HIDDEN = "Fixture hidden wallet";
+
+const replies = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "trezor_reply").length);
+
+async function pressPin(page: Page, cells: [number, number][]) {
+  for (const [row, column] of cells) await page.getByTestId(`trezor-pin-${row}-${column}`).click();
+}
+
+async function expectBlankGrid(page: Page) {
+  const cells = page.getByTestId("trezor-pin").locator(".trezor-pin-cell");
+  await expect(cells).toHaveCount(9);
+  for (const text of await cells.allInnerTexts()) expect(text.trim()).toBe("");
+  await expect(page.getByTestId("trezor-pin")).not.toContainText(/[0-9]/);
+}
+
+async function expectNothingKept(page: Page, secrets: string[]) {
+  const kept = await page.evaluate(() => JSON.stringify({ calls: window.__dwFixture!.calls, world: window.__dwFixture!.world }));
+  for (const secret of secrets) expect(kept).not.toContain(secret);
+}
 
 for (const theme of THEMES) {
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
@@ -80,6 +101,131 @@ for (const theme of THEMES) {
     await page.getByTestId("sign-sign").click();
     await expect(page.getByTestId("sign-signature")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd.endsWith("sign_message")))).toEqual(["trezor_sign_message"]);
+    expect(errors).toEqual([]);
+  });
+
+  test(`Model One PIN grid, wrong PIN and hidden wallet pairing (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("no-wallet", theme, "&trezorPin=73&trezorPassphrase=standard"));
+    await page.getByTestId("onboarding-trezor").click();
+    await expect(page.getByText("A Model One shows its PIN grid on the device")).toBeVisible();
+    await page.getByTestId("hardware-connect").click();
+    const prompt = page.getByTestId("trezor-prompt");
+    await expect(prompt.getByRole("heading", { name: "Enter your Trezor PIN" })).toBeVisible();
+    await expectBlankGrid(page);
+    await expect(page.getByTestId("trezor-pin-submit")).toBeDisabled();
+    await expect(page.getByTestId("trezor-pin-1-1")).toBeFocused();
+    await page.keyboard.type("73");
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await pressPin(page, [[1, 1], [1, 1]]);
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "2");
+    await expect(page.getByTestId("trezor-pin-entered")).toContainText("2 digits entered");
+    await page.getByTestId("trezor-pin-submit").click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText("Wrong PIN. Your Trezor waits longer after each wrong PIN");
+    await expect(page.getByTestId("hardware-connect")).toBeEnabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "trezor_account").length)).toBe(1);
+
+    await page.getByTestId("hardware-connect").click();
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
+    await pressPin(page, [[1, 1], [2, 2]]);
+    await page.getByTestId("trezor-pin-backspace").click();
+    await pressPin(page, [[3, 3]]);
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "2");
+    await page.getByTestId("trezor-pin-submit").click();
+
+    const form = page.getByTestId("trezor-passphrase");
+    await expect(form).toHaveAttribute("data-kind", "pairPassphrase");
+    await expect(prompt.getByRole("heading", { name: "Open a wallet on your Trezor" })).toBeVisible();
+    await expect(page.getByTestId("trezor-passphrase-trust")).toContainText("Do this only on a computer you trust.");
+    await expect(form).toContainText("Never enter your recovery words on this computer.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    const sent = await replies(page);
+    await page.getByTestId("trezor-passphrase-field").fill(HIDDEN);
+    await expect(page.getByTestId("trezor-passphrase-standard")).toBeDisabled();
+    await page.getByTestId("trezor-passphrase-repeat").fill(`${HIDDEN}!`);
+    await page.getByTestId("trezor-passphrase-submit").click();
+    await expect(page.getByTestId("trezor-passphrase-error")).toHaveText("The passphrases don't match. Enter them again.");
+    await expect(page.getByTestId("trezor-passphrase-field")).toHaveValue("");
+    await expect(page.getByTestId("trezor-passphrase-repeat")).toHaveValue("");
+    await expect(page.getByTestId("trezor-passphrase-submit")).toBeDisabled();
+    expect(await replies(page)).toBe(sent);
+    await page.getByTestId("trezor-passphrase-field").fill(HIDDEN);
+    await page.getByTestId("trezor-passphrase-repeat").fill(HIDDEN);
+    await page.getByTestId("trezor-passphrase-submit").click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.getByTestId("hardware-address")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.world.settings.trezor)).toMatchObject({ hidden: true });
+    await expectNothingKept(page, [HIDDEN]);
+    expect(errors).toEqual([]);
+  });
+
+  test(`Model One prompt: Cancel, then a lock clears it (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("watch-only", theme, "&trezorPin=73"));
+    await page.getByTestId("sidebar-receive").click();
+    await page.getByTestId("receive-verify").click();
+    await pressPin(page, [[1, 1]]);
+    await page.getByTestId("trezor-prompt-cancel").click();
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: "Cancelled on the Trezor." })).toBeVisible();
+    await expect(page.getByTestId("receive-verify")).toHaveText("Verify on Trezor");
+
+    await page.getByTestId("receive-verify").click();
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
+    await pressPin(page, [[3, 3]]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: "Cancelled on the Trezor." })).toBeVisible();
+
+    await page.getByTestId("receive-verify").click();
+    await pressPin(page, [[1, 1]]);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-screen")).toBeVisible();
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await page.getByTestId("sidebar-receive").click();
+    await expect(page.getByTestId("receive-verify")).toHaveText("Verify on Trezor");
+    await page.getByTestId("receive-verify").click();
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
+    await pressPin(page, [[1, 1], [3, 3]]);
+    await page.getByTestId("trezor-pin-submit").click();
+    await expect(page.getByTestId("receive-verify")).toHaveText("Address verified on Trezor");
+    expect(errors).toEqual([]);
+  });
+
+  test(`Model One hidden wallet signs a message; the standard wallet does not match (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("watch-only", theme, "&trezorPassphrase=hidden"));
+    await page.getByTestId("sidebar-receive").click();
+    const address = await page.getByTestId("receive-address").innerText();
+    await openToolsTab(page, "signVerify");
+    await page.getByTestId("sign-address").fill(address);
+    await page.getByTestId("sign-message").fill("Fixture message");
+    await page.getByTestId("sign-sign").click();
+    const form = page.getByTestId("trezor-passphrase");
+    await expect(form).toHaveAttribute("data-kind", "passphrase");
+    await expect(page.getByTestId("trezor-passphrase-repeat")).toHaveCount(0);
+    await expect(page.getByTestId("trezor-passphrase-trust")).toBeVisible();
+    await page.getByTestId("trezor-passphrase-standard").click();
+    await expect(page.getByText("This account does not match.")).toBeVisible();
+    await expect(page.getByTestId("sign-signature")).toHaveCount(0);
+
+    await page.getByTestId("sign-sign").click();
+    await page.getByTestId("trezor-passphrase-field").fill("x".repeat(51));
+    await expect(page.getByTestId("trezor-passphrase-error")).toHaveText("This passphrase is longer than 50 bytes. Trezor can't use it.");
+    await expect(page.getByTestId("trezor-passphrase-submit")).toBeDisabled();
+    await page.getByTestId("trezor-passphrase-field").fill(HIDDEN);
+    await expect(page.getByTestId("trezor-passphrase-error")).toHaveText("");
+    await page.getByTestId("trezor-passphrase-submit").click();
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await expect(page.getByTestId("sign-signature")).toBeVisible();
+    await expect(page.getByTestId("sign-signature")).not.toHaveValue("");
+    await expectNothingKept(page, [HIDDEN]);
     expect(errors).toEqual([]);
   });
 }

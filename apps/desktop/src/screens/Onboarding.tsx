@@ -162,6 +162,7 @@ function Step({
           ) : (
             <>
               <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
+              <p className="onboarding-text">{t("onboarding.hardware.entry")}</p>
               <p className="onboarding-text">{t("onboarding.hardware.scope")}</p>
               <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
                 {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}

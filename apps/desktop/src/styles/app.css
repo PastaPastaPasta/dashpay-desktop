@@ -4860,6 +4860,56 @@ select.verbatim,
   display: none;
 }
 
+.trezor-pin-entered {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+}
+
+.trezor-pin-dots {
+  flex: 1 1 auto;
+  min-height: var(--dw-type-title3-line);
+  margin: 0;
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title3-size);
+  line-height: var(--dw-type-title3-line);
+  letter-spacing: var(--dw-space-xxs);
+  overflow-wrap: anywhere;
+}
+
+.trezor-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: var(--dw-space-s);
+  justify-content: center;
+}
+
+.trezor-pin-cell {
+  block-size: 64px;
+  padding: 0;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+  cursor: pointer;
+}
+
+.trezor-pin-cell:hover:not(:disabled) {
+  background: var(--dw-role-accent-tint);
+}
+
+.trezor-pin-cell:active:not(:disabled) {
+  background: var(--dw-role-accent-tint-strong);
+}
+
+.trezor-pin-cell:disabled {
+  cursor: default;
+  opacity: var(--dw-opacity-disabled);
+}
+
 .strength {
   display: flex;
   align-items: center;

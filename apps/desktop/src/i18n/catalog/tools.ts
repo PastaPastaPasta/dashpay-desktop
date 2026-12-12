@@ -435,7 +435,7 @@ export const tools = {
     broadcasting: "Broadcasting…",
     copyToClipboard: "Copy to Clipboard",
     save: "Save…",
-    hardware: "For a Trezor Model T account, check the recipient, amount and fee on your device. Signing does not send the payment. You can also copy or save this transaction to sign elsewhere.",
+    hardware: "For a Trezor account, check the recipient, amount and fee on your device. Signing does not send the payment. You can also copy or save this transaction to sign elsewhere.",
     sends: " * Sends {amount} to {to}",
     sendsOwn: " * Sends {amount} to {to} (own address)",
     unknownAddress: "unknown address",

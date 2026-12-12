@@ -41,6 +41,7 @@ import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
 import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
 import { toolsHandlers } from "./tools";
+import { trezorHandlers } from "./trezor";
 import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./topup";
 import { ratesHandlers } from "./rates";
 import { updatesHandlers } from "./updates";
@@ -843,6 +844,7 @@ export const HANDLERS: Handlers = {
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.
   ...settingsHandlers({ wallet, grant: checkGrant, useGrant, dpnsOf }),
+  ...trezorHandlers(),
   ...scanHandlers(),
   // CoinJoin (U-06): coinjoin.ts.
   ...coinjoinHandlers({ wallet, grant: checkGrant, useGrant }),

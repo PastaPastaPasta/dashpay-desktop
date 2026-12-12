@@ -10,6 +10,7 @@
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { noIdentity } from "./dashpay";
+import type { FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
@@ -94,6 +95,8 @@ export interface FixtureFile {
 
 export interface SettingsWorld {
   trezorPairedAt?: number;
+  /** A Model One that asks the computer for its PIN or passphrase (trezor.ts). */
+  trezor?: FixtureTrezor;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */

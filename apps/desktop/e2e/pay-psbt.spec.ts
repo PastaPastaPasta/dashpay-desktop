@@ -115,10 +115,20 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-confirm-unsigned").click();
     await landsInPsbt(page, from);
     await expect(page.getByTestId("psbt-sign")).toHaveText("Sign on Trezor");
+    if (theme === "light") {
+      await page.evaluate(() => { window.__dwFixture!.world.settings.trezor = { pin: "79", passphrase: true }; });
+    }
     await page.getByTestId("psbt-sign").click();
     const password = page.getByTestId("grant-sheet").locator("input[type=password]");
     await password.fill("demo");
     await password.press("Enter");
+    if (theme === "light") {
+      await page.getByTestId("trezor-pin-1-1").click();
+      await page.getByTestId("trezor-pin-1-3").click();
+      await page.getByTestId("trezor-pin-submit").click();
+      await expect(page.getByTestId("trezor-passphrase")).toHaveAttribute("data-kind", "passphrase");
+      await page.getByTestId("trezor-passphrase-standard").click();
+    }
     await expect(page.getByTestId("psbt-broadcast")).toBeEnabled();
     expect((await callsSince(page, from)).filter((cmd) => SIGNS_OR_SENDS.includes(cmd))).toEqual(["authorize", "trezor_sign_psbt"]);
     expect(errors).toEqual([]);

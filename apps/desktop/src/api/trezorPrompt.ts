@@ -1,0 +1,144 @@
+import { useSyncExternalStore } from "react";
+import type { AppError, HardwareReason, TrezorPrompt } from "./generated/types";
+import { subscribeWalletGate, walletGateClosed } from "./lockGate";
+
+export interface TrezorPromptApi {
+  trezorPrompt(operationId: string): Promise<TrezorPrompt | null>;
+  trezorReply(operationId: string, promptId: string, answer: string | null, confirmation: string | null): Promise<boolean>;
+}
+
+export type ShownTrezorPrompt = TrezorPrompt & { operationId: string };
+
+export const POLL_MS = 200;
+
+const KINDS: ReadonlySet<string> = new Set<TrezorPrompt["kind"]>(["pin", "passphrase", "pairPassphrase"]);
+
+const hardwareError = (reason: HardwareReason): AppError => ({ code: "hardware", message: `trezor: ${reason}`, data: { kind: "hardware", reason } });
+
+let shown: ShownTrezorPrompt | null = null;
+let active: Session | null = null;
+const watchers = new Set<() => void>();
+
+function show(prompt: ShownTrezorPrompt | null) {
+  if (shown === prompt) return;
+  shown = prompt;
+  for (const watcher of watchers) watcher();
+}
+
+export const currentTrezorPrompt = (): ShownTrezorPrompt | null => shown;
+
+function subscribeTrezorPrompt(watcher: () => void): () => void {
+  watchers.add(watcher);
+  return () => void watchers.delete(watcher);
+}
+
+export const useTrezorPrompt = (): ShownTrezorPrompt | null => useSyncExternalStore(subscribeTrezorPrompt, currentTrezorPrompt, () => null);
+
+export const trezorOperationPending = (): boolean => active !== null;
+
+class Session {
+  readonly answered = new Set<string>();
+  prompt: ShownTrezorPrompt | null = null;
+  over = false;
+  closing = false;
+  #reject!: (e: unknown) => void;
+  readonly failed = new Promise<never>((_, reject) => (this.#reject = reject));
+
+  constructor(
+    readonly operationId: string,
+    readonly api: TrezorPromptApi,
+  ) {}
+
+  fail(e: unknown) {
+    if (this.over) return;
+    this.end();
+    this.#reject(e);
+  }
+
+  close() {
+    if (this.over) return;
+    this.closing = true;
+    if (this.prompt) void this.answer(this.prompt.promptId, null, null);
+  }
+
+  async poll() {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      if (this.over) return;
+      let prompt: TrezorPrompt | null;
+      try {
+        prompt = await this.api.trezorPrompt(this.operationId);
+      } catch (e) {
+        return this.fail(e);
+      }
+      if (this.over) return;
+      this.#see(prompt);
+    }
+  }
+
+  #see(prompt: TrezorPrompt | null) {
+    if (prompt === null) return this.#hide();
+    if (this.answered.has(prompt.promptId) || this.prompt?.promptId === prompt.promptId) return;
+    if (!KINDS.has(prompt.kind)) {
+      void this.answer(prompt.promptId, null, null);
+      return this.fail(hardwareError("protocol"));
+    }
+    if (this.closing) return void this.answer(prompt.promptId, null, null);
+    this.prompt = { ...prompt, operationId: this.operationId };
+    show(this.prompt);
+  }
+
+  #hide() {
+    if (!this.prompt) return;
+    this.prompt = null;
+    show(null);
+  }
+
+  async answer(promptId: string, answer: string | null, confirmation: string | null) {
+    if (this.answered.has(promptId)) return;
+    this.answered.add(promptId);
+    if (this.prompt?.promptId === promptId) this.#hide();
+    let accepted: boolean;
+    try {
+      accepted = await this.api.trezorReply(this.operationId, promptId, answer, confirmation);
+    } catch (e) {
+      return this.fail(e);
+    }
+    if (!accepted) this.fail(hardwareError(answer === null ? "cancelled" : "protocol"));
+  }
+
+  end() {
+    this.over = true;
+    this.#hide();
+  }
+}
+
+export async function runTrezorOperation<T>(api: TrezorPromptApi, start: (operationId: string) => Promise<T>): Promise<T> {
+  if (active) throw hardwareError("busy");
+  const session = new Session(crypto.randomUUID(), api);
+  active = session;
+  const stopLockWatch = subscribeWalletGate(() => {
+    if (walletGateClosed()) session.close();
+  });
+  try {
+    const operation = start(session.operationId);
+    void session.poll();
+    return await Promise.race([operation, session.failed]);
+  } finally {
+    stopLockWatch();
+    session.end();
+    if (active === session) active = null;
+  }
+}
+
+export function answerTrezorPrompt(prompt: ShownTrezorPrompt, answer: string | null, confirmation: string | null = null) {
+  const session = active;
+  if (!session || session.over || session.operationId !== prompt.operationId || session.prompt?.promptId !== prompt.promptId) return;
+  void session.answer(prompt.promptId, answer, confirmation);
+}
+
+export function closeTrezorPrompts() {
+  active?.close();
+}
+
+if (typeof window !== "undefined") window.addEventListener("pagehide", closeTrezorPrompts);

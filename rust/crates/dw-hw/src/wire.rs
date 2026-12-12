@@ -3,24 +3,28 @@ use std::time::{Duration, Instant};
 use nusb::transfer::{In, Interrupt, Out};
 use nusb::{Endpoint, MaybeFuture};
 use prost::Message;
+use zeroize::{Zeroize, Zeroizing};
 
-use crate::{Error, Result, proto};
+use crate::{Error, Interaction, Prompt, Reply, Result, proto, unlock::Unlock};
 
 pub(crate) trait Link {
-    fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()>;
+    fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()>;
     fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]>;
     fn begin_cancel(&mut self) {}
+    fn prompt(&mut self, _: Prompt, _: Instant) -> Result<Reply> {
+        Err(Error::Protocol)
+    }
 }
 
 pub(crate) struct Usb<'scope> {
     reader: Endpoint<Interrupt, In>,
     writer: Endpoint<Interrupt, Out>,
-    cancelled: &'scope dyn Fn() -> bool,
+    interaction: Interaction<'scope>,
 }
 
 impl<'scope> Usb<'scope> {
-    pub fn open(cancelled: &'scope dyn Fn() -> bool) -> Result<Self> {
-        if cancelled() {
+    pub fn open(interaction: Interaction<'scope>) -> Result<Self> {
+        if (interaction.cancelled)() {
             return Err(Error::Cancelled);
         }
         let mut devices = nusb::list_devices()
@@ -36,20 +40,28 @@ impl<'scope> Usb<'scope> {
         Ok(Self {
             reader: interface.endpoint(0x81).map_err(|_| Error::Usb)?,
             writer: interface.endpoint(0x01).map_err(|_| Error::Usb)?,
-            cancelled,
+            interaction,
         })
     }
 }
 
 impl Link for Usb<'_> {
     fn begin_cancel(&mut self) {
-        self.cancelled = &|| false;
+        self.interaction.cancelled = &|| false;
     }
 
-    fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()> {
-        let transfer = self
+    fn prompt(&mut self, prompt: Prompt, deadline: Instant) -> Result<Reply> {
+        (self.interaction.prompt)(prompt, deadline)
+    }
+
+    fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()> {
+        if (self.interaction.cancelled)() {
+            return Err(Error::Cancelled);
+        }
+        let mut transfer = self
             .writer
             .transfer_blocking(packet.to_vec().into(), timeout);
+        transfer.buffer[..].zeroize();
         if transfer.status.is_err() || transfer.actual_len != 64 {
             return Err(Error::Transport);
         }
@@ -68,7 +80,7 @@ impl Link for Usb<'_> {
             let reply = self
                 .reader
                 .wait_next_complete(remaining.min(Duration::from_millis(200)));
-            if (self.cancelled)() {
+            if (self.interaction.cancelled)() {
                 return Err(Error::Cancelled);
             }
             if let Some(reply) = reply {
@@ -107,17 +119,17 @@ impl<LinkType: Link> Wire<LinkType> {
         if len > LIMIT {
             return Err(Error::Unsupported);
         }
-        let mut frame = Vec::with_capacity(len + 8);
+        let mut frame = Zeroizing::new(Vec::with_capacity(len + 8));
         frame.extend_from_slice(b"##");
         frame.extend_from_slice(&kind.to_be_bytes());
         frame.extend_from_slice(&(len as u32).to_be_bytes());
-        message.encode(&mut frame).map_err(|_| Error::Protocol)?;
+        message.encode(&mut *frame).map_err(|_| Error::Protocol)?;
         for chunk in frame.chunks(63) {
-            let mut packet = [0; 64];
+            let mut packet = Zeroizing::new([0; 64]);
             packet[0] = b'?';
             packet[1..=chunk.len()].copy_from_slice(chunk);
             self.link
-                .send(packet, self.remaining()?.min(Duration::from_secs(2)))?;
+                .send(&packet, self.remaining()?.min(Duration::from_secs(2)))?;
         }
         Ok(())
     }
@@ -154,6 +166,7 @@ impl<LinkType: Link> Wire<LinkType> {
             let failure = proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
             return Err(match failure.code {
                 Some(4 | 6) => Error::Cancelled,
+                Some(7) => Error::WrongPin,
                 _ => Error::Refused,
             });
         }
@@ -166,6 +179,24 @@ impl<LinkType: Link> Wire<LinkType> {
         message: impl Message,
         expect: u16,
     ) -> Result<Response> {
+        self.exchange(kind, message, expect, None)
+    }
+
+    pub fn public_key(
+        &mut self,
+        request: proto::GetPublicKey,
+        unlock: Option<&mut Unlock>,
+    ) -> Result<proto::PublicKey> {
+        self.exchange(11, request, 12, unlock)
+    }
+
+    fn exchange<Response: Message + Default>(
+        &mut self,
+        kind: u16,
+        message: impl Message,
+        expect: u16,
+        mut unlock: Option<&mut Unlock>,
+    ) -> Result<Response> {
         self.write(kind, message)?;
         for _ in 0..128 {
             let (reply, bytes) = self.reply()?;
@@ -174,7 +205,28 @@ impl<LinkType: Link> Wire<LinkType> {
                     self.buttons += 1;
                     self.write(27, proto::Empty {})?;
                 }
-                41 if kind == 11 => self.write(42, proto::PassphraseAck { on_device: true })?,
+                18 => {
+                    let auth = unlock.as_deref_mut().ok_or(Error::Protocol)?;
+                    let request =
+                        proto::PinMatrixRequest::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
+                    if !auth.pin || request.kind != Some(1) {
+                        return Err(Error::Protocol);
+                    }
+                    auth.pin = false;
+                    self.host_reply(19, Prompt::Pin)?;
+                }
+                41 => {
+                    let auth = unlock.as_deref_mut().ok_or(Error::Protocol)?;
+                    if auth.pin || auth.asked {
+                        return Err(Error::Protocol);
+                    }
+                    auth.asked = true;
+                    if auth.on_device {
+                        self.write(42, proto::PassphraseAck { on_device: true })?;
+                    } else {
+                        self.host_reply(42, auth.passphrase.ok_or(Error::Protocol)?)?;
+                    }
+                }
                 _ if reply == expect => {
                     return Response::decode(&bytes[..]).map_err(|_| Error::Protocol);
                 }
@@ -182,6 +234,15 @@ impl<LinkType: Link> Wire<LinkType> {
             }
         }
         Err(Error::Protocol)
+    }
+
+    fn host_reply(&mut self, kind: u16, prompt: Prompt) -> Result<()> {
+        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(180));
+        let ack = prompt.ack(self.link.prompt(prompt, deadline)?)?;
+        if Instant::now() >= deadline {
+            return Err(Error::Transport);
+        }
+        self.write(kind, ack)
     }
 
     pub fn cancel(&mut self) {
@@ -214,12 +275,18 @@ mod tests {
     use std::collections::VecDeque;
 
     #[derive(Default)]
-    struct Loopback(VecDeque<[u8; 64]>);
+    struct Loopback(VecDeque<[u8; 64]>, VecDeque<(Prompt, Result<Reply>)>);
 
     impl Link for Loopback {
-        fn send(&mut self, packet: [u8; 64], _: Duration) -> Result<()> {
-            self.0.push_back(packet);
+        fn send(&mut self, packet: &[u8; 64], _: Duration) -> Result<()> {
+            self.0.push_back(*packet);
             Ok(())
+        }
+
+        fn prompt(&mut self, kind: Prompt, _: Instant) -> Result<Reply> {
+            let (expected, reply) = self.1.pop_front().expect("unexpected host prompt");
+            assert_eq!(kind, expected);
+            reply
         }
 
         fn receive(&mut self, _: Duration) -> Result<[u8; 64]> {
@@ -299,13 +366,145 @@ mod tests {
     }
 
     impl Link for &mut Loopback {
-        fn send(&mut self, packet: [u8; 64], timeout: Duration) -> Result<()> {
+        fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()> {
             (**self).send(packet, timeout)
+        }
+
+        fn prompt(&mut self, kind: Prompt, deadline: Instant) -> Result<Reply> {
+            (**self).prompt(kind, deadline)
         }
 
         fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]> {
             (**self).receive(timeout)
         }
+    }
+
+    #[test]
+    fn model_one_unlocks_once_and_sends_an_explicit_standard_wallet() {
+        let mut wire = Wire::new(Loopback::default());
+        let mut unlock = Unlock {
+            pin: true,
+            passphrase: Some(Prompt::PairPassphrase),
+            on_device: false,
+            asked: false,
+        };
+        for (prompt, value) in [(Prompt::Pin, "789"), (Prompt::PairPassphrase, "")] {
+            wire.link.1.push_back((
+                prompt,
+                Ok(Reply {
+                    answer: Zeroizing::new(value.into()),
+                    confirmation: None,
+                }),
+            ));
+        }
+        wire.write(18, proto::PinMatrixRequest { kind: Some(1) })
+            .unwrap();
+        wire.write(41, proto::Empty {}).unwrap();
+        wire.write(12, proto::PublicKey::default()).unwrap();
+        wire.public_key(Default::default(), Some(&mut unlock))
+            .unwrap();
+        assert!(wire.link.1.is_empty());
+        assert!(!unlock.pin && unlock.asked);
+        assert_eq!(wire.read().unwrap().0, 11);
+        assert_eq!(wire.read().unwrap(), (19, b"\x0a\x03789".to_vec()));
+        assert_eq!(wire.read().unwrap(), (42, vec![10, 0]));
+    }
+
+    #[test]
+    fn mistyped_hidden_wallet_never_sends_an_ack() {
+        let mut wire = Wire::new(Loopback::default());
+        let mut unlock = Unlock {
+            pin: false,
+            passphrase: Some(Prompt::PairPassphrase),
+            on_device: false,
+            asked: false,
+        };
+        wire.link.1.push_back((
+            Prompt::PairPassphrase,
+            Ok(Reply {
+                answer: Zeroizing::new("fixture".into()),
+                confirmation: Some(Zeroizing::new("fixture ".into())),
+            }),
+        ));
+        wire.write(41, proto::Empty {}).unwrap();
+        assert_eq!(
+            wire.public_key(Default::default(), Some(&mut unlock)),
+            Err(Error::PassphraseMismatch)
+        );
+        assert_eq!(wire.read().unwrap().0, 11);
+        assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn only_current_pin_during_one_unlock_can_prompt() {
+        for kind in [None, Some(2), Some(3), Some(4), Some(5), Some(99)] {
+            let mut wire = Wire::new(Loopback::default());
+            let mut unlock = Unlock {
+                pin: true,
+                passphrase: None,
+                on_device: false,
+                asked: false,
+            };
+            wire.write(18, proto::PinMatrixRequest { kind }).unwrap();
+            assert_eq!(
+                wire.public_key(Default::default(), Some(&mut unlock)),
+                Err(Error::Protocol)
+            );
+        }
+        for kind in [18, 41] {
+            let mut wire = Wire::new(Loopback::default());
+            wire.write(kind, proto::PinMatrixRequest { kind: Some(1) })
+                .unwrap();
+            assert_eq!(
+                wire.public_key(Default::default(), None),
+                Err(Error::Protocol)
+            );
+        }
+        let mut wire = Wire::new(Loopback::default());
+        let mut unlock = Unlock {
+            pin: true,
+            passphrase: None,
+            on_device: false,
+            asked: false,
+        };
+        wire.write(18, proto::PinMatrixRequest { kind: Some(1) })
+            .unwrap();
+        wire.write(3, proto::Failure { code: Some(7) }).unwrap();
+        wire.link.1.push_back((
+            Prompt::Pin,
+            Ok(Reply {
+                answer: Zeroizing::new("123".into()),
+                confirmation: None,
+            }),
+        ));
+        assert_eq!(
+            wire.public_key(Default::default(), Some(&mut unlock)),
+            Err(Error::WrongPin)
+        );
+        assert_eq!(wire.read().unwrap().0, 11);
+        assert_eq!(wire.read().unwrap().0, 19);
+        assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn model_t_never_asks_the_host_for_secrets() {
+        let mut wire = Wire::new(Loopback::default());
+        let mut unlock = Unlock::new(crate::Model::Touch, &proto::Features::default(), true);
+        wire.write(41, proto::Empty {}).unwrap();
+        wire.write(41, proto::Empty {}).unwrap();
+        assert_eq!(
+            wire.public_key(Default::default(), Some(&mut unlock)),
+            Err(Error::Protocol)
+        );
+        assert_eq!(wire.read().unwrap().0, 11);
+        assert_eq!(wire.read().unwrap(), (42, vec![24, 1]));
+        assert!(wire.link.0.is_empty());
+        wire.write(18, proto::PinMatrixRequest { kind: Some(1) })
+            .unwrap();
+        assert_eq!(
+            wire.public_key(Default::default(), Some(&mut unlock)),
+            Err(Error::Protocol)
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
+import { useTrezorPrompt } from "../api/trezorPrompt";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
@@ -14,6 +15,7 @@ import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { showShellToast, ToastHost } from "../components/toast";
+import { TrezorPromptHost } from "../components/TrezorPrompt";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
@@ -677,9 +679,10 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  const trezorPrompt = useTrezorPrompt() !== null;
   return (
     <div className="app" data-testid="app-shell">
-      <div className="app-under-switch" inert={switching || restartRequired}>
+      <div className="app-under-switch" inert={switching || restartRequired || trezorPrompt}>
         {switchRefusal ? (
           <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
             onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
@@ -691,6 +694,7 @@ export function App() {
           <Splash error={network.isError ? openFailure(network.error) : null} retrying={network.isFetching} onRetry={() => void network.refetch()} />
         )}
       </div>
+      <TrezorPromptHost />
       <SwitchingCard />
       <UpdateRestartNotice />
       <ToastHost />

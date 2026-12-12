@@ -1727,7 +1727,7 @@ maxDuffs: number,
  */
 maxCredits: string, };
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -4963,6 +4963,10 @@ export type TopUpState = { "kind": "applied", creditsAdded: string | null, balan
 export type TransfersReport = { kind: LockKind, resumed: number, completed: number, stillPending: number, };
 
 export type TrezorAccount = { xpub: string, firstAddress: string, };
+
+export type TrezorPrompt = { promptId: string, kind: TrezorPromptKind, };
+
+export type TrezorPromptKind = "pin" | "passphrase" | "pairPassphrase";
 
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).

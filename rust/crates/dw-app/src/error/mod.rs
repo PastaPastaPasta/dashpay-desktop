@@ -635,6 +635,15 @@ pub enum HardwareReason {
     Usb,
     Transport,
     Firmware,
+    Model,
+    Version,
+    Backup,
+    Safety,
+    Universal,
+    NotReady,
+    WrongPin,
+    PassphraseMismatch,
+    InvalidInput,
     Refused,
     Cancelled,
     Protocol,
@@ -644,7 +653,8 @@ pub enum HardwareReason {
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
-    Missing, Multiple, Busy, Usb, Transport, Firmware, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
+    Missing, Multiple, Busy, Usb, Transport, Firmware, Model, Version, Backup, Safety, Universal,
+    NotReady, WrongPin, PassphraseMismatch, InvalidInput, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).

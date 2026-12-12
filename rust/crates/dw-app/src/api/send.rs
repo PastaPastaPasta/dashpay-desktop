@@ -293,10 +293,10 @@ commands! {
     }
 
     #[facade("NetworkSession::trezor_sign_psbt")]
-    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
+    fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String, operation_id: String) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id).await?;
+        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id, operation_id).await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 

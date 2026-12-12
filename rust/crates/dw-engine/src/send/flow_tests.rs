@@ -7829,6 +7829,7 @@ fn trezor_invalid_messages_leave_the_grant_unused() {
             address.clone(),
             message,
             grant.id.clone(),
+            "message".into(),
         ));
         assert!(
             matches!(
@@ -7874,9 +7875,12 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
     let grant = fixture.spend_grant(COIN);
     payment.inputs[0].sighash_type = Some(dw_psbt::PsbtSighashType::from_u32(2));
     assert_eq!(eligibility(payment.clone()), PsbtSignability::WatchOnly);
-    let result = fixture
-        .engine
-        .block_on(session.trezor_sign_psbt(id, payment, grant.clone()));
+    let result = fixture.engine.block_on(session.trezor_sign_psbt(
+        id,
+        payment,
+        grant.clone(),
+        "payment".into(),
+    ));
     assert!(
         matches!(
             result,
@@ -7908,6 +7912,7 @@ fn trezor_signing_discards_an_over_limit_signed_payment() {
         device,
         payment,
         fixture.spend_grant(COIN),
+        "payment".into(),
         move |_, original, _, _, _| {
             assert_eq!(original.unsigned_tx, signed.unsigned_tx);
             Ok(signed)
@@ -7933,6 +7938,7 @@ fn trezor_psbt_accepts_a_manual_lock_but_still_checks_the_spend_cap() {
         fixture.wallet,
         psbt,
         fixture.spend_grant(COIN - 1_000),
+        "payment".into(),
     ));
     assert_eq!(
         psbt_failure(result),
