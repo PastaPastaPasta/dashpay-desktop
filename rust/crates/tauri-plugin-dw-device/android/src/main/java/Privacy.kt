@@ -25,21 +25,16 @@ import androidx.lifecycle.LifecycleOwner
  * - The return: once the app stopped (the user left, or a full-screen screen of ours went over
  *   it), a cover in the window's colour lies over the web view until the renderer says it drew
  *   the return ([uncover]): the lock screen when Auto-Lock locked, else the app. So the frame from
- *   before leaving never shows again. A live page that has heard the shell's `front`, is not
- *   deciding the return (its root's `data-dw-return`) and still has not said so after
- *   [REVEAL_WAIT_MS] is uncovered with a log line; one that has not heard `front` after
- *   [AWAY_WAIT_MS] too. A page that does not answer, or is still deciding, stays covered, but
- *   never past [STUCK_MS].
+ *   before leaving never shows again. The cover lifts on its own only from a page whose root reads
+ *   `data-dw-return="drawn"`: it heard the shell's `front` and drew the return, and only the call
+ *   to lift was lost. Before `front` (the shell may hold it back while it locks), while the
+ *   return is decided, or with no answer at all, the cover stays: a safe failure, said in the log
+ *   each time what the page reads changes.
  */
 object Privacy {
   private const val TAG = "dw-privacy"
   private const val REVEAL_WAIT_MS = 8_000L
 
-  /** A page that never hears the shell's `front` is uncovered after this. */
-  private const val AWAY_WAIT_MS = 32_000L
-
-  /** The longest a cover outlasts a return, whatever the page says. */
-  private const val STUCK_MS = 64_000L
 
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
@@ -49,9 +44,8 @@ object Privacy {
   /** Bumped by every stop: a frame callback for an earlier return does not uncover a later one. */
   private var epoch = 0L
 
-  /** Checks of a page that has not yet heard the shell's `front` since the cover went up, and of any page. */
-  private var awayChecks = 0
-  private var checks = 0
+  /** What the page read at the last check since the cover went up, for the log. */
+  private var lastRead: String? = null
 
   /** A secret screen asked for FLAG_SECURE (the phrase, the keys). */
   @Volatile
@@ -63,24 +57,21 @@ object Privacy {
       if (cover == null) return
       view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
         if (cover == null) return@evaluateJavascript
-        val waiting = when {
-          // Nothing decides a return for this long: a stuck page or session gives the app back.
-          ++checks * REVEAL_WAIT_MS >= STUCK_MS -> false
-          // No answer: the page is not running. Pending: it is deciding the return.
-          answer == null || answer == "null" || answer.contains("pending") -> true
-          // It has not heard `front` yet: the shell may still be locking.
-          answer.contains("away") -> ++awayChecks * REVEAL_WAIT_MS < AWAY_WAIT_MS
-          else -> false
+        val read = answer?.trim('"')?.takeUnless { it == "null" } ?: "no answer"
+        if (read == "drawn") {
+          Log.w(TAG, "the page drew its return but the cover was still up; uncovering")
+          uncover()
+          return@evaluateJavascript
         }
-        if (waiting) {
-          main.postDelayed(this, REVEAL_WAIT_MS)
-        } else {
-          Log.w(TAG, "the page did not draw its return (it reads $answer); uncovered")
-          remove()
+        if (read != lastRead) {
+          lastRead = read
+          Log.w(TAG, "still covered: the page reads $read (away: no front yet; pending: deciding; idle: no return)")
         }
+        main.postDelayed(this, REVEAL_WAIT_MS)
       }
     }
   }
+
 
   fun attach(activity: Activity, webView: WebView) {
     this.activity = activity
@@ -117,8 +108,7 @@ object Privacy {
     main.post {
       val host = activity ?: return@post
       epoch++
-      awayChecks = 0
-      checks = 0
+      lastRead = null
       matchTaskColour(host)
       webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
       if (cover != null) return@post

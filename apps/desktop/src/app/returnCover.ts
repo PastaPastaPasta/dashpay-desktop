@@ -11,15 +11,24 @@ import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
 
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
-/** Where the shell can see a return still being decided: it never uncovers a page that says so. */
-type Mark = (pending: boolean) => void;
+/**
+ * Where the shell can read how far a return got (the root's `data-dw-return`): the shell writes
+ * `away` as it covers the app; `pending` once the shell's `front` came and the return is being
+ * decided; `drawn` once it is drawn. The shell lifts its cover on its own only from a page that
+ * reads `drawn`: never before `front`.
+ */
+type Mark = (state: "pending" | "drawn" | "away") => void;
 
-// Clearing removes only this page's own mark: the shell's "away" (it covered the app) stays.
-const markRoot: Mark = (pending) => {
+// Only a pending return moves on: the shell's "away" written after it (a new stop) stays.
+const markRoot: Mark = (state) => {
   const root = document.documentElement.dataset;
-  if (pending) root.dwReturn = "pending";
-  else if (root.dwReturn === "pending") delete root.dwReturn;
+  if (state === "pending") root.dwReturn = "pending";
+  else if (root.dwReturn === "pending") root.dwReturn = state;
 };
+
+/** How often an unread lock status is asked again before the return waits for the gate. */
+const STATUS_TRIES = 3;
+const STATUS_RETRY_MS = 300;
 
 /** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show;
  * `current()` says, when the frame is drawn, whether that return is still the latest. */
@@ -39,7 +48,7 @@ export function watchReturnCover(
     if (!live || !waiting || lockFirst === null || (lockFirst && !gate.closed())) return;
     waiting = false;
     lockFirst = null;
-    mark(false);
+    mark("drawn");
     const mine = generation;
     uncover(() => live && mine === generation);
   };
@@ -51,29 +60,32 @@ export function watchReturnCover(
     waiting = event.state === "front";
     lockFirst = null;
     if (!waiting) {
-      if (was) mark(false);
+      if (was) mark("away");
       return;
     }
-    mark(true);
-    void backend.lockStatus().then(
-      (status) => {
-        if (mine !== generation) return;
-        lockFirst = status.state === "locked";
-        check();
-      },
-      // Unread, it is taken as locked; no longer pending, so the shell uncovers a live page after
-      // its wait if the gate never closes.
-      () => {
-        if (mine !== generation) return;
-        lockFirst = true;
-        mark(false);
-        check();
-      },
-    );
+    mark("pending");
+    const read = (tries: number): void =>
+      void backend.lockStatus().then(
+        (status) => {
+          if (mine !== generation) return;
+          lockFirst = status.state === "locked";
+          check();
+        },
+        () => {
+          if (mine !== generation) return;
+          if (tries > 1) {
+            setTimeout(() => read(tries - 1), STATUS_RETRY_MS);
+            return;
+          }
+          // Unread, it is taken as locked: the cover stays until the gate closes.
+          lockFirst = true;
+          check();
+        },
+      );
+    read(STATUS_TRIES);
   });
   return () => {
     live = false;
-    if (waiting) mark(false);
     unsubscribe();
     void off.then((f) => f(), () => undefined);
   };
