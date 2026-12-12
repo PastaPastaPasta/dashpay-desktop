@@ -509,17 +509,20 @@ Restore:            AddressField-style multi-line phrase box with per-word valid
 Full-window overlay on `hero` blue (iOS lock screen: white logo, white text, actions on the dark/blue
 background; we use the hero blue instead of iOS's photo background `image_bg`).
 ```
-                         [Dash wordmark, white]
-                         TESTNET (capsule, non-mainnet only)
-                    Unlock wallet (title2 white)
-         This operation needs your wallet passphrase… (subhead white 80%)
-                 (•••••••••••••••)  white field, r16, 360 w
-                 ☐ For mixing only   (white checkbox + label)
-          [ Unlock ] filledWhiteBlue L        [Touch ID] tintedWhite (when enabled)
-     ── Quick Receive ──  [↙ Quick Receive] tintedWhite M   [⌗ Scan to Send] tintedWhite M
+[Dash wordmark] [TESTNET]                              [QR Quick Receive]
+
+                                Lock
+                           Unlock wallet
+                ( Passphrase                         )
+                [            Use Touch ID            ]
+                ☐ For mixing only   Forgot passphrase?
 ```
-- dash-qt passphrase strings (research 02 §12.3); iOS button names "Quick Receive", "Scan to Send".
-- Wrong passphrase: field shakes (macOS; Cross: red border) + white error text; lockout countdown text.
+- Show the network capsule only off mainnet. Quick Receive opens a sheet while the wallet stays locked.
+- Center the title (title1), focused passphrase field and one large action in a 360 pt column.
+  With an enrolled device and an empty field, the action offers Touch ID or Windows Hello.
+  Only explicit activation starts a device prompt. Typing or choosing mixing only switches the
+  action to Unlock. Enter in the field submits only a nonempty passphrase.
+- Reserve space below the options for errors and retry times. Focus recovery after the last attempt.
 - `UnlockSheet` (operation-triggered unlock while the window is open) = `SheetScaffold` small on `card`
   with the same fields; title from the operation ("Unlock wallet for mixing only" for CoinJoin).
 

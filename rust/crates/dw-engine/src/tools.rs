@@ -884,18 +884,9 @@ impl NetworkSession {
         .await
     }
 
-    /// The open wallets whose history starts below the first block header
-    /// stored under the network's `spv` directory. dash-spv anchors its
-    /// headers once, while its storage is empty, at the checkpoint at or
-    /// below the earliest birth of the wallets open then (raised to the HD
-    /// floor), and never scans a filter below that anchor: a wallet opened
-    /// later with an earlier birth misses its payments there until "Reset
-    /// chain data and resync" downloads the headers again. `None` when no
-    /// header is stored or every open wallet is covered.
-    ///
-    /// A wallet closed while the chain data was reset, and not open at the
-    /// next start, is reported once it is opened although its history was
-    /// scanned under the old anchor: another reset clears it.
+    /// Open wallets whose history starts below the first stored header.
+    /// While SPV runs, a scan still below that header waits for automatic
+    /// backfill. Only a scan already past the gap warrants a reset notice.
     pub async fn history_gap(self: &Arc<Self>) -> Result<Option<HistoryGap>, EngineError> {
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -910,12 +901,16 @@ impl NetworkSession {
                 use dashcore::network::constants::NetworkExt;
                 this.network.core_network().hd_wallet_sync_floor()
             };
+            let syncing = this.platform_spv_state(&manager) != crate::SpvState::Stopped;
             let births: Vec<(WalletId, u32)> = {
                 let wm = manager.wallet_manager_arc();
                 let wm = wm.read().await;
                 (manager.list_wallet_ids_blocking().into_iter())
                     .filter_map(|id| {
                         let info = wm.get_wallet_info(&id)?;
+                        if syncing && info.core_wallet.synced_height() < start_height {
+                            return None;
+                        }
                         Some((WalletId(id), info.core_wallet.birth_height()))
                     })
                     .collect()
@@ -1289,8 +1284,8 @@ pub(crate) fn better_chainlock(
 
 /// The height of the first block header dash-spv stores under `spv_dir`:
 /// the first slot of the lowest header segment that is not an empty slot.
-/// `None` when no header is stored. dash-spv anchors its headers there once
-/// and never scans a filter below it. It replaces a segment file whole (a
+/// `None` when no header is stored. Backfill can lower the start.
+/// dash-spv replaces a segment file whole (a
 /// temporary `.segment_….tmp` renamed over it), so this reads a whole file
 /// while SPV runs too.
 pub(crate) fn stored_header_start(spv_dir: &std::path::Path) -> std::io::Result<Option<u32>> {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, openPaySection, openToolsTab, THEMES, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, lockEnrolled, openPaySection, openToolsTab, THEMES, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 async function capture(page: Page, theme: Theme, id: string, state = id) {
@@ -20,17 +20,41 @@ async function confirm(page: Page, id: string) {
   await page.getByTestId(`${id}-submit`).click();
 }
 
-async function lockEnrolled(page: Page, legacy = false) {
-  await page.getByTestId("toolbar").waitFor();
-  await page.evaluate((old) => {
-    const world = window.__dwFixture!.world;
-    world.deviceProvider = "Touch ID";
-    world.lastPassphraseAt = Math.floor(Date.now() / 1000);
-    world.lock = { ...world.lock, quickUnlockEnrolled: true, legacyQuickUnlock: old };
-  }, legacy);
-  await page.getByTestId("toolbar-lock").click();
-  await page.getByTestId("lock-field").waitFor();
-}
+test("one stable unlock action, with device prompts only on explicit activation", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("funded", "dark"));
+  await lockEnrolled(page);
+  const field = page.getByTestId("lock-field");
+  const device = page.getByTestId("lock-device");
+  const submit = page.getByTestId("lock-submit");
+  const mixing = page.getByTestId("lock-mixing-only");
+  await expect(device).toBeEnabled();
+  await expect(submit).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await fontsReady(page);
+  const position = await device.boundingBox();
+  await field.press("Enter");
+  await field.fill("wrong");
+  await expect(device).toHaveCount(0);
+  await expect(submit).toBeEnabled();
+  expect(await submit.boundingBox()).toEqual(position);
+  await submit.click();
+  await expect(page.getByTestId("lock-error")).toContainText("7 attempts remaining");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await mixing.check();
+  await expect(submit).toBeDisabled();
+  await expect(device).toHaveCount(0);
+  expect(await submit.boundingBox()).toEqual(position);
+  await mixing.uncheck();
+  expect(await device.boundingBox()).toEqual(position);
+  await field.press("Tab");
+  await expect(device).toBeFocused();
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("unlock_with_device");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "unlock_with_device"))).toHaveLength(1);
+});
 
 async function review(page: Page) {
   await page.getByTestId("sidebar-pay").click();
@@ -248,6 +272,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => { window.__dwFixture!.world.deviceProvider = undefined; });
     await page.getByTestId("lock-device").click();
     await expect(page.getByTestId("lock-error")).toContainText("passphrase");
+    await expect(page.getByTestId("lock-field")).toBeFocused();
     await capture(page, theme, "lock-column", "denied");
     expect(await page.evaluate(() => window.__dwFixture!.world.lock.failedAttempts)).toBe(0);
     await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);

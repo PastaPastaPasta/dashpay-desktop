@@ -136,7 +136,7 @@ engine and FFI tests (review H2).
 **Credential requirements** (Rust enforces these in `dw_vault::Vault::authorize`, review M5; Swift's
 `AuthenticationGate.requirement(for:)` must ask for at least as much):
 
-| Vault state | `RevealSecret`, `Wipe`, `ChangeCredential` | `Spend`, `SignMessage`, `PlatformOp`, `IdentityScan` (E0-04), `Governance`, `MasternodeOp` (MG-05) |
+| Vault state | `RevealSecret`, `Wipe`, `ChangeCredential`, `Governance`, `MasternodeOp` (MG-05) | `Spend`, `SignMessage`, `PlatformOp`, `IdentityScan` (E0-04) |
 |---|---|---|
 | `NoVault` | `vault.no_vault` | `vault.no_vault` |
 | `NoKeys`, `Unencrypted` | none (`Unencrypted`); a passphrase gives `vault.not_encrypted` | none (`Unencrypted`); a passphrase gives `vault.not_encrypted` |
@@ -147,12 +147,12 @@ engine and FFI tests (review H2).
 `QuickUnlock` stands in for the passphrase where slot B is enrolled (M2); without it, it returns
 `vault.quick_unlock_unavailable`. It issues `Spend`, `SignMessage` and, since E0-04 (P1), `PlatformOp`, capped at the
 spend limit: a grant's value is `max_duffs` for `Spend`, `max_duffs + ceil(max_credits / 1000)` for `PlatformOp`
-(`dw_vault::CREDITS_PER_DUFF` = 1000 credits per duff) and 0 for `SignMessage`. Since MG-05 (D2) it also issues
-`MasternodeOp`, valued at its `max_duffs`, and `Governance`, valued at 0 (a vote moves no funds). `authorize_set` checks one sum over
+(`dw_vault::CREDITS_PER_DUFF` = 1000 credits per duff) and 0 for `SignMessage`. `authorize_set` checks one sum over
 the whole set, `Spend` grants included, and the passphrase must be fresh, as for `Spend`
 (`vault.passphrase_stale`; DEC-67; E0-04 design §3.7). Anything above the limit is
 `vault.quick_unlock_limit_exceeded`, and the host asks for the passphrase. `RevealSecret`, `Wipe`,
-`ChangeCredential` and `IdentityScan` (which releases the master key) are never issued by quick unlock
+`ChangeCredential`, `IdentityScan` (which releases the master key), `Governance` and `MasternodeOp` (an owner signer
+can redirect payouts or rotate keys; MG-05 D2, #2224) are never issued by quick unlock or the device prompt
 (`vault.credential_required`). Every `PlatformOp` yields the `DashPayCrypto` scope (below), so a quick-unlock
 `PlatformOp{0, 0}`, of value 0, gives a flow contact crypto (never a signature) even at a spend limit of 0, as
 DEC-67 intends for Touch ID DashPay writes.

@@ -44,6 +44,37 @@ test("only the From picker shows account balances", async ({ page }) => {
   }
 });
 
+test("Transfer dropdowns leave the sheet and form in place", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await fontsReady(page);
+  const picker = page.getByTestId("transfer-picker");
+  const boxes = () => Promise.all(["sheet", "from", "to", "amount", "continue"].map((id) => page.getByTestId(`transfer-${id}`).boundingBox()));
+  const initial = await boxes();
+  for (const end of ["to", "from"]) {
+    const trigger = page.getByTestId(`transfer-${end}`);
+    await trigger.click();
+    await expect(picker).toBeVisible();
+    expect(await boxes()).toEqual(initial);
+    const menu = (await picker.boundingBox())!;
+    expect(menu.y).toBeGreaterThanOrEqual(initial[1]!.y + initial[1]!.height);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(initial[0]!.y + initial[0]!.height);
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(await boxes()).toEqual(initial);
+  }
+  await page.getByTestId("transfer-to").click();
+  await page.getByTestId("transfer-sheet-header").click();
+  await expect(picker).toBeHidden();
+  const from = page.getByTestId("transfer-from");
+  await from.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button").first()).toBeFocused();
+  await page.getByTestId("transfer-amount").focus();
+  await expect(picker).toBeHidden();
+});
+
 test("the To amount appears and clears without moving the form", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");

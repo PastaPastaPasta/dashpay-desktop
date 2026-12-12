@@ -3,8 +3,8 @@
 //! the headers and filter headers below its anchor (`HeadersBackfillNeeded`)
 //! and its filters then scan the wallet from its birth. The wallet is added
 //! while SPV runs, or while it is stopped and then started on a reopened
-//! network. It is reported as a history gap until the backfilled headers
-//! are stored, it never reads as scanned past the old anchor without its
+//! network. It is reported as a history gap while SPV is stopped.
+//! It never reads as scanned past the old anchor without its
 //! payment below it, and that payment ends up a coin.
 //!
 //! dash-spv has no regtest checkpoints, so the anchor is made the way a
@@ -431,6 +431,30 @@ fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
     assert_eq!(f.holdings(tip_wallet), (Vec::new(), 0));
     f.wait_scanned(tip_wallet, tip);
     f.engine.block_on(f.session.stop_spv()).unwrap();
+}
+
+#[test]
+fn onboarding_sync_reaches_the_tip_before_a_wallet_and_recovers_older_payments() {
+    let dir = dw_testutil::private_tempdir();
+    let Some((node, paid)) = chain_with_history(dir.path()) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let fixture = Fixture::anchored(dir.path(), &node);
+    fixture.start_spv();
+    let deadline = Instant::now() + LOAD_WAIT;
+    while fixture.session.sync_snapshot().unwrap().tip_height != Some(TIP) {
+        assert!(
+            Instant::now() < deadline,
+            "walletless SPV never reached the tip"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(fixture.session.wallet_infos().unwrap().is_empty());
+    let history = fixture.import(HISTORY_PHRASE, 0);
+    fixture.wait_backfilled(history, &paid, TIP);
+    assert_eq!(fixture.holdings(history), (vec![paid], COIN));
+    fixture.engine.block_on(fixture.session.stop_spv()).unwrap();
 }
 
 #[test]

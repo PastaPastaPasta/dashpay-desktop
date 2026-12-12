@@ -35,6 +35,32 @@ function same(a: Box, b: Box, what: string) {
 }
 
 for (const theme of THEMES) {
+  test(`a failed unlock leaves keyboard focus inside Quick Receive (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&hold=unlock"));
+    await page.getByTestId("toolbar-lock").click();
+    const field = page.getByTestId("lock-field");
+    await field.fill("wrong");
+    await field.press("Enter");
+    await expect(field).toBeDisabled();
+
+    const opener = page.getByTestId("lock-quick-receive");
+    await opener.press("Enter");
+    const close = page.getByTestId("quick-receive").locator(".sheet-close");
+    const done = page.getByTestId("quick-receive-done");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(done).toBeFocused();
+    await page.evaluate(() => window.__dwFixture!.release("unlock"));
+    await expect(page.getByTestId("lock-error")).toContainText("7 attempts remaining");
+    await expect(done).toBeFocused();
+    expect(await contrast(done, "outline")).toBeGreaterThanOrEqual(3);
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    expect(await contrast(close, "outline")).toBeGreaterThanOrEqual(3);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+  });
+
   test(`Quick Receive on the lock screen shows a QR and the address without unlocking (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", theme));
