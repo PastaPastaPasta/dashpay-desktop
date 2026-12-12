@@ -196,7 +196,7 @@ export async function expectInViewport(page: Page, overlay: import("@playwright/
 }
 
 /** An element's box with the screen's size and its safe-area insets (the app's `--safe-*`). */
-export async function overlayBox(overlay: import("@playwright/test").Locator) {
+export async function overlayBox(overlay: import("@playwright/test").Locator, timeout?: number) {
   return overlay.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const probe = document.createElement("div");
@@ -205,7 +205,7 @@ export async function overlayBox(overlay: import("@playwright/test").Locator) {
     const p = probe.getBoundingClientRect();
     probe.remove();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: window.innerWidth, height: window.innerHeight, safeTop: p.top, safeBottom: window.innerHeight - p.bottom };
-  });
+  }, undefined, { timeout });
 }
 
 /** Picks `date` ("YYYY-MM-DD") in a DateField (components/DateField.tsx) whose test id is `testId`:

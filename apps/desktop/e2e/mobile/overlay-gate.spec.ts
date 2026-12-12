@@ -89,6 +89,8 @@ async function markControls(page: Page, root: string, attr = "gate"): Promise<st
  * it holds: its headings, text and controls between the insets. */
 async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: boolean }): Promise<string[]> {
   const el = page.locator(`[data-gate-overlay="${o.key}"]`);
+  // An overlay that went by itself since the listing (a toast) is not waited for: it has no place.
+  const GONE = { timeout: 2_000 };
   if (o.whole) {
     const inner = await el
       .evaluate((root) => {
@@ -101,16 +103,16 @@ async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: bo
           bottom = Math.max(bottom, r.bottom);
         }
         return { top, bottom };
-      })
+      }, undefined, GONE)
       .catch(() => null);
-    const box = await overlayBox(el).catch(() => null);
+    const box = await overlayBox(el, GONE.timeout).catch(() => null);
     if (!inner || !box || inner.top === Infinity) return [];
     const bad: string[] = [];
     if (inner.top < box.safeTop - 1) bad.push(`content top ${inner.top.toFixed(0)} < safe ${box.safeTop}`);
     if (inner.bottom > box.height - box.safeBottom + 1) bad.push(`content bottom ${inner.bottom.toFixed(0)} > ${box.height - box.safeBottom}`);
     return bad;
   }
-  const box = await overlayBox(el).catch(() => null);
+  const box = await overlayBox(el, GONE.timeout).catch(() => null);
   // A toast that went between the listing and this measure has an empty box, not a place.
   if (!box || box.right - box.left < 2) return [];
   const bad: string[] = [];
