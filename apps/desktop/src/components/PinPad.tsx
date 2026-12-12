@@ -348,15 +348,12 @@ export function PinStatus({
   attemptsLeft,
   waitSecs,
   wrong = false,
-  faded = false,
 }: {
   testId: string;
   status?: string | null;
   attemptsLeft?: number | null;
   waitSecs?: number | null;
   wrong?: boolean;
-  /** `status` is no longer news: hidden, its room kept. */
-  faded?: boolean;
 }) {
   const t = useT();
   const status = given ?? (attemptsLeft != null ? t("lock.pin.attemptsLeft", { count: attemptsLeft }) : null);
@@ -378,7 +375,7 @@ export function PinStatus({
           {shown}
         </p>
       ) : (
-        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined} data-faded={(faded && !wrong && given != null) || undefined}>
+        <p className={`pin-status${line ? " is-problem" : ""}`} role="alert" data-testid={testId} data-wrong={wrong || undefined}>
           {line}
         </p>
       )}

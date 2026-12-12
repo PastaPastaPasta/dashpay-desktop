@@ -234,7 +234,7 @@ impl LockGate {
 /// Locks fail-closed: `engine` (the engine's lock, which revokes leases, emits the lock and then
 /// drains) runs to its end in the background, and this returns as soon as `locked()` holds. When
 /// `engine` ends without it (it failed) or `within` passes first (it is held up), `lock_here`
-/// locks the vault itself, which needs nothing but the vault. Whether the vault reads locked.
+/// locks the vault without the engine's admission. Whether the vault reads locked.
 ///
 /// Only the vault's own lock holds up a return: what the engine does after the vault reads
 /// locked (draining in-flight work and shielded passes, clearing WalletConnect) goes on after

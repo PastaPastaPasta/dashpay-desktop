@@ -71,17 +71,21 @@ fn heard_locked(events: &std::sync::Mutex<Vec<String>>) -> bool {
 fn a_lock_the_engine_fails_still_locks_the_vault() {
     let (demo, spend) = unlocked_demo();
     let events = demo.events();
-    let locked = tauri::async_runtime::block_on(lock_using(
-        demo.handle(),
-        "test",
-        away::ENGINE_LOCK_WITHIN,
-        |_| async {
+    let started = std::time::Instant::now();
+    let within = Duration::from_secs(30);
+    let locked =
+        tauri::async_runtime::block_on(lock_using(demo.handle(), "test", within, |_| async {
             Err(AppError::from(dw_engine::EngineError::NetworkNotOpen(
                 "test".into(),
             )))
-        },
-    ));
+        }));
     assert!(locked);
+    // At once: a failed engine lock does not wait out the bound.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
     assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
     assert!(heard_locked(&events), "{:?}", events.lock().unwrap());
     demo.err("authorize", spend.clone(), "vault.locked");

@@ -76,14 +76,17 @@ where
         async move {
             let result = locking.await;
             let ms = started.elapsed().as_millis();
-            let _ = heard.await;
-            match result {
-                Ok(()) => eprintln!("dw-lifecycle: lock finished in {ms} ms ({why})"),
-                Err(e) => eprintln!(
-                    "dw-lifecycle: lock failed after {ms} ms ({why}): {:?}",
-                    e.code
-                ),
-            }
+            // Its own task: the engine's end (a failure most of all) must reach `lock_closed` now.
+            tokio::spawn(async move {
+                let _ = heard.await;
+                match result {
+                    Ok(()) => eprintln!("dw-lifecycle: lock finished in {ms} ms ({why})"),
+                    Err(e) => eprintln!(
+                        "dw-lifecycle: lock failed after {ms} ms ({why}): {:?}",
+                        e.code
+                    ),
+                }
+            });
         }
     };
     let here = {
