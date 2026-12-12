@@ -14,7 +14,8 @@ pub const COVERED_LIMIT_SECS: u64 = 180;
 /// The in-app browser (Buy Dash, an Android Custom Tab with a session) is not time away up to
 /// this long, or the Auto-Lock setting if longer: a purchase takes minutes with the tab in front
 /// and the screen on, as iOS's in-app Safari view counts as front. Any sign the user left (the
-/// screen off, the tab hidden) is `away`, timed from the same start.
+/// screen off, the tab hidden) is `away`, timed from the same start. Under "Immediately" the
+/// allowance is [`COVERED_LIMIT_SECS`] instead ([`Cover::allowance_secs`]).
 pub const BROWSING_LIMIT_SECS: u64 = 10 * 60;
 
 /// "Immediately", as the setting stores it (the renderer's `LOCK_ON_LEAVE_SECS`; 0 is refused):
@@ -71,14 +72,18 @@ pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, allowance_secs: u6
 pub enum Cover {
     /// A system surface, or a screen of the app's own launched over it: [`COVERED_LIMIT_SECS`].
     System,
-    /// The in-app browser: [`BROWSING_LIMIT_SECS`].
+    /// The in-app browser: [`BROWSING_LIMIT_SECS`]; [`COVERED_LIMIT_SECS`] under "Immediately".
     Browsing,
 }
 
 impl Cover {
-    pub fn allowance_secs(self) -> u64 {
+    /// Not time away up to this long, under the Auto-Lock setting `limit_secs`.
+    pub fn allowance_secs(self, limit_secs: Option<u64>) -> u64 {
         match self {
             Cover::System => COVERED_LIMIT_SECS,
+            Cover::Browsing if limit_secs.is_some_and(|l| l <= IMMEDIATELY_SECS) => {
+                COVERED_LIMIT_SECS
+            }
             Cover::Browsing => BROWSING_LIMIT_SECS,
         }
     }
@@ -151,7 +156,7 @@ impl Absence {
         self.away.is_some_and(|l| locks(&l, now, limit_secs, 0))
             || self
                 .covered
-                .is_some_and(|(l, c)| locks(&l, now, limit_secs, c.allowance_secs()))
+                .is_some_and(|(l, c)| locks(&l, now, limit_secs, c.allowance_secs(limit_secs)))
     }
 
     /// Seconds until the bound is reached, at least one; `None` while nothing is stamped or with
@@ -160,7 +165,7 @@ impl Absence {
         let limit = limit_secs?;
         let (since, allowance) = match (self.away, self.covered) {
             (Some(l), _) => (l, 0),
-            (None, Some((l, c))) => (l, c.allowance_secs()),
+            (None, Some((l, c))) => (l, c.allowance_secs(limit_secs)),
             (None, None) => return None,
         };
         let gone = away_ms(&since, now).unwrap_or(0) / 1000;
@@ -519,6 +524,43 @@ mod tests {
         assert!(
             a.returned(&now(10_000 + 3 * HOUR, 50 * DAY + 3 * HOUR), MINUTE)
                 .lock
+        );
+    }
+
+    #[test]
+    fn browsing_under_immediately_is_allowed_three_minutes() {
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        let (s170, s190) = (170_000, 190_000);
+        assert!(!a.due(&now(10_000 + s170, 50 * DAY + s170), IMMEDIATELY));
+        assert!(a.due(&now(10_000 + s190, 50 * DAY + s190), IMMEDIATELY));
+        assert_eq!(
+            a.next_check_secs(&now(10_000, 50 * DAY), IMMEDIATELY),
+            Some(180)
+        );
+        assert!(
+            !a.clone()
+                .returned(&now(10_000 + s170, 50 * DAY + s170), IMMEDIATELY)
+                .lock
+        );
+        assert!(
+            a.returned(&now(10_000 + s190, 50 * DAY + s190), IMMEDIATELY)
+                .lock
+        );
+        // Any other limit keeps ten minutes: one minute does not lock at 190 s or 9 min.
+        let mut a = Absence::IN_FRONT;
+        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        let nine = 9 * 60_000;
+        assert!(!a.due(&now(10_000 + s190, 50 * DAY + s190), MINUTE));
+        assert!(
+            !a.returned(&now(10_000 + nine, 50 * DAY + nine), MINUTE)
+                .lock
+        );
+        assert_eq!(Cover::Browsing.allowance_secs(MINUTE), BROWSING_LIMIT_SECS);
+        assert_eq!(Cover::Browsing.allowance_secs(None), BROWSING_LIMIT_SECS);
+        assert_eq!(
+            Cover::System.allowance_secs(IMMEDIATELY),
+            COVERED_LIMIT_SECS
         );
     }
 
