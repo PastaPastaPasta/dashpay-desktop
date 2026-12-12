@@ -540,10 +540,7 @@ impl TrustProvider {
                 if self.spv_running.load(Ordering::SeqCst)
                     && height <= self.list_height.load(Ordering::SeqCst) =>
             {
-                Err(ContextProviderError::QuorumSourceUnavailable(format!(
-                    "quorum {} cited at height {height} is not in SPV's masternode lists",
-                    hex::encode(quorum_hash)
-                )))
+                Err(not_listed(quorum_hash, height))
             }
             (TrustMode::Enforcing, _) => self.wait_for_verified(attached, quorum, height),
             // Degraded: the trusted key, compared with what SPV holds.
@@ -615,41 +612,42 @@ impl TrustProvider {
         let listed = Arc::clone(&self.list_height);
         let (wait, poll) = (self.unknown_quorum_wait, self.spv_poll);
         let limit = self.spv_lookup_timeout;
-        let verified = block_on(async move {
+        let waited = block_on(async move {
             let deadline = tokio::time::Instant::now() + wait;
             // A run loop that ended on its own verifies nothing more; one
             // reading is not enough, as a start or stop holds the client.
             let mut stopped_polls = 0;
             loop {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                // Read before the lookup, whose answer then reflects a list
+                // at least this high.
+                let covered = height <= listed.load(Ordering::SeqCst);
                 let lookup = spv.lookup(quorum.0, quorum.1, height);
-                let answer = bounded(lookup, limit.min(left)).await;
-                if let SpvAnswer::Verified(key) = answer {
-                    return Some(key);
-                }
-                // SPV's list has since reached the proof's height and still
-                // lacks the quorum: unavailable now, as `resolve` says it.
-                if answer == SpvAnswer::Absent && height <= listed.load(Ordering::SeqCst) {
-                    return None;
+                match bounded(lookup, limit.min(left)).await {
+                    SpvAnswer::Verified(key) => return Waited::Verified(key),
+                    SpvAnswer::Absent if covered => return Waited::NotListed,
+                    _ => {}
                 }
                 stopped_polls = if spv.running() { 0 } else { stopped_polls + 1 };
                 if tokio::time::Instant::now() + poll > deadline
                     || !waits()
                     || stopped_polls >= STOPPED_POLLS
                 {
-                    return None;
+                    return Waited::Ended;
                 }
                 tokio::time::sleep(poll).await;
             }
         })
-        .flatten();
-        match verified {
-            Some(key) => {
+        .unwrap_or(Waited::Ended);
+        match waited {
+            Waited::Verified(key) => {
                 self.remember(quorum, key);
                 guard(&self.failed_closed).remove(&quorum);
                 Ok(Served::by_spv(key))
             }
-            None => {
+            // As `resolve` answers it once SPV's list reaches the height.
+            Waited::NotListed => Err(not_listed(quorum.1, height)),
+            Waited::Ended => {
                 guard(&self.failed_closed).insert(quorum, Instant::now());
                 Err(unknown())
             }
@@ -690,6 +688,25 @@ impl TrustProvider {
         }
         ContextProviderError::InvalidQuorum(format!("{MISMATCH_MARKER}: {detail}"))
     }
+}
+
+/// How a wait for SPV ended.
+enum Waited {
+    Verified([u8; 48]),
+    /// SPV's list reached the proof's height without the quorum.
+    NotListed,
+    /// The deadline, a stop, or a run loop that ended.
+    Ended,
+}
+
+/// The quorum is not in SPV's masternode lists, which reach `height`. Our
+/// pin's dash-spv also misses a quorum mined between the lists it kept
+/// (rust-dashcore#1557), so it is unavailable, not the node's fault.
+fn not_listed(quorum_hash: [u8; 32], height: u32) -> ContextProviderError {
+    ContextProviderError::QuorumSourceUnavailable(format!(
+        "quorum {} cited at height {height} is not in SPV's masternode lists",
+        hex::encode(quorum_hash)
+    ))
 }
 
 /// Whether `e` is a rule-4 refusal from [`TrustProvider`].

@@ -45,6 +45,23 @@ use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 
+/// Tests: never ready; counts each poll, which the supervisor's biased
+/// `select!` reaches only when every arm before it is pending.
+#[cfg(test)]
+fn idle_probe(
+    polls: &Arc<std::sync::atomic::AtomicU64>,
+) -> impl std::future::Future<Output = ()> + '_ {
+    std::future::poll_fn(move |_| {
+        polls.fetch_add(1, Ordering::SeqCst);
+        std::task::Poll::Pending
+    })
+}
+
+#[cfg(not(test))]
+fn idle_probe(_: &()) -> std::future::Pending<()> {
+    std::future::pending()
+}
+
 /// Our budget for a wallet created here and never restored (DASHPAY §3.2):
 /// its seed is new, so the only identities it can own were registered here
 /// and are on file. Restored and imported wallets get the library's
@@ -334,15 +351,15 @@ impl NetworkSession {
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         #[cfg(test)]
-        let (turns, looks_ended) = (
-            Arc::clone(&self.platform.supervisor_turns),
+        let (idle, looks_ended) = (
+            Arc::clone(&self.platform.supervisor_idle),
             Arc::clone(&self.platform.looks_ended),
         );
+        #[cfg(not(test))]
+        let idle = ();
         drop(self);
         let mut balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
         loop {
-            #[cfg(test)]
-            turns.fetch_add(1, Ordering::SeqCst);
             let retry = async {
                 if loops_pending {
                     tokio::time::sleep(LOOP_RETRY).await;
@@ -463,6 +480,7 @@ impl NetworkSession {
                     contests_at = next.map(|at| at.max(contests_floor));
                     continue;
                 }
+                () = idle_probe(&idle), if cfg!(test) => continue,
             };
             let (at, signal) = signal;
             let Some(this) = session.upgrade() else {

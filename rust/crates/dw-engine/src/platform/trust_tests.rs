@@ -83,16 +83,25 @@ impl SpvQuorums for FakeSpv {
 }
 
 /// Runs `then` on another thread once a lookup has entered its wait for
-/// SPV: its first lookup and a poll after it have reached `spv` since the
+/// SPV: its first lookup and one poll after it have reached `spv` since the
 /// call. Bounded: a lookup that never waits fails the test.
 fn once_waiting(
     spv: &Arc<FakeSpv>,
     then: impl FnOnce() + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
+    after_polls(spv, 1, then)
+}
+
+/// [`once_waiting`] after `polls` polls of the wait.
+fn after_polls(
+    spv: &Arc<FakeSpv>,
+    polls: usize,
+    then: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
     let (spv, from) = (Arc::clone(spv), spv.calls());
     std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while spv.calls() < from + 2 {
+        while spv.calls() < from + 1 + polls {
             assert!(Instant::now() < deadline, "the lookup never waited");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -1726,7 +1735,8 @@ fn a_wait_ends_when_spvs_run_loop_has_ended() {
     });
     r.spv.stopped_readings.store(1, Ordering::SeqCst);
     let spv = Arc::clone(&r.spv);
-    let later = once_waiting(&r.spv, move || spv.set(A, SpvAnswer::Verified(REAL)));
+    // After the second poll, which follows the stopped reading.
+    let later = after_polls(&r.spv, 2, move || spv.set(A, SpvAnswer::Verified(REAL)));
     assert_eq!(r.lookup(A).unwrap(), REAL, "one reading: it waited on");
     later.join().unwrap();
 
@@ -1835,7 +1845,7 @@ fn a_wait_ends_once_spvs_list_reaches_the_cited_height() {
     let started = Instant::now();
     assert!(matches!(
         r.trust.quorum_public_key(A.0, A.1, 1500),
-        Err(ContextProviderError::QuorumSourceUnavailable(_))
+        Err(ContextProviderError::QuorumSourceUnavailable(m)) if m.contains("not in SPV's masternode lists")
     ));
     assert!(
         started.elapsed() < Duration::from_secs(5),
@@ -1844,4 +1854,11 @@ fn a_wait_ends_once_spvs_list_reaches_the_cited_height() {
     );
     reached.join().unwrap();
     assert_eq!(r.trusted.calls(), 0);
+    // Not failed closed: a lookup once SPV holds the quorum waits for it
+    // to verify, rather than failing at once.
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let spv = Arc::clone(&r.spv);
+    let later = once_waiting(&r.spv, move || spv.set(A, SpvAnswer::Verified(REAL)));
+    assert_eq!(r.trust.quorum_public_key(A.0, A.1, 1500).unwrap(), REAL);
+    later.join().unwrap();
 }

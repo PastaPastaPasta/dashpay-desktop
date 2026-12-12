@@ -39,7 +39,7 @@ def summarize(p,rows):
     nonver=[r for r in after if r["spv"]!="Verified"]
     byq=collections.defaultdict(list)
     for r in nonver: byq[r["hash"]].append(r)
-    gaps={h:{"n":len(v),"from":round(v[0]["since_start"]),"to":round(v[-1]["since_start"]),"statuses":sorted(set(x["spv"] for x in v)),"heights":sorted(set(x["height"] for x in v))[:3]} for h,v in byq.items()}
+    gaps={h:{"n":len(v),"from":round(asked(v[0])),"to":round(asked(v[-1])),"statuses":sorted(set(x["spv"] for x in v)),"heights":sorted(set(x["height"] for x in v))[:3]} for h,v in byq.items()}
     reads=[r for r in rows if r["kind"]=="read"]
     reads_after=[r for r in reads if synced is not None and r["since_start"]>=synced]
     fail=collections.Counter()

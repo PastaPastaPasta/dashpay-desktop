@@ -2527,9 +2527,10 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
             startup: StartupStatus::Starting
         }
     );
-    // Its loop has begun: only masternode sync starts another look.
-    wait_until("the supervisor's loop", || {
-        s.platform.supervisor_turns.load(Ordering::SeqCst) > 0
+    // Every arm of its loop was pending, the look's too: only masternode
+    // sync starts another look.
+    wait_until("the supervisor idle", || {
+        s.platform.supervisor_idle.load(Ordering::SeqCst) > 0
     });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),
@@ -2648,7 +2649,7 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
     stop(&engine, &s);
     assert!(s.trust.writes_wait(), "a stopped SPV verifies nothing");
     engine.block_on(s.reset_chain_data()).unwrap();
-    let turns = s.platform.supervisor_turns.load(Ordering::SeqCst);
+    let idle = s.platform.supervisor_idle.load(Ordering::SeqCst);
     start(&engine, &s);
     wait_until("the second run's bring-up", || {
         platform.bring_ups.load(Ordering::SeqCst) == 3
@@ -2656,8 +2657,8 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
                 == Some(StartupStatus::PartialNoIdentity)
     });
     assert_eq!(startup(&s, id), StartupStatus::Starting);
-    wait_until("the second supervisor's loop", || {
-        s.platform.supervisor_turns.load(Ordering::SeqCst) > turns
+    wait_until("the second supervisor idle", || {
+        s.platform.supervisor_idle.load(Ordering::SeqCst) > idle
     });
     assert_eq!(
         platform.bring_ups.load(Ordering::SeqCst),
