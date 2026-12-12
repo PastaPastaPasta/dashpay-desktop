@@ -188,7 +188,10 @@ extension DevicePlugin {
       self.pasteTarget = target
       // One control, moved as the renderer's button moves: the system draws a new control a frame
       // or more after it appears, and one replaced before that is never drawn and never pastes.
-      let look = [args.mode ?? "", args.background ?? "", args.foreground ?? ""].joined(separator: "|")
+      let look = [
+        args.mode ?? "", args.background ?? "", args.foreground ?? "",
+        String(host.traitCollection.userInterfaceStyle.rawValue),
+      ].joined(separator: "|")
       let control: UIView
       if let kept = self.pasteControl, kept.superview === host, self.pasteLook == look {
         control = kept
@@ -286,7 +289,9 @@ final class PasteTarget: UIView {
       DispatchQueue.main.async {
         self?.pasted(text)
         // Changing it needs no read: no prompt. The web view's own clear needs a tap in the page.
-        if clear && UIPasteboard.general.changeCount == copied {
+        if clear && UIPasteboard.general.changeCount == copied
+          && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
           UIPasteboard.general.items = []
           NSLog("dw-device: pasteboard cleared after a paste")
         }

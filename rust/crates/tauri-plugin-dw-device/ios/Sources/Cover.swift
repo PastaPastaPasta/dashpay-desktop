@@ -2,9 +2,6 @@ import Tauri
 import UIKit
 import WebKit
 
-/// The app's own system prompts in flight (a biometric prompt, the location permission alert):
-/// iOS resigns the app for them, but the user has not left it, so no switcher cover goes up.
-/// Any thread: the counts are behind a lock, so a prompt never waits on the main thread.
 /// One reading of the two clocks dw-app's `shell::away` uses: the boot clock (Darwin
 /// `CLOCK_MONOTONIC`, which counts sleep and cannot be set) and the wall clock.
 struct AwayClock {
@@ -19,6 +16,9 @@ struct AwayClock {
   }
 }
 
+/// The app's own system prompts in flight (a biometric prompt, the location permission alert):
+/// iOS resigns the app for them, but the user has not left it, so no switcher cover goes up.
+/// Any thread: the counts are behind a lock, so a prompt never waits on the main thread.
 enum OwnPrompts {
   private static let lock = NSLock()
   private static var open = 0
