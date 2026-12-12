@@ -561,7 +561,6 @@ pub(crate) async fn record(
         write_mark(db, wallet, kind, mark, outpoint)
     });
     match write.await {
-        // The funding gate stops counting the used-up lock as one to send.
         Ok(()) if mark == Mark::Used => session.leases.request_refresh(wallet),
         Ok(()) => {}
         Err(e) => {

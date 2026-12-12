@@ -2162,7 +2162,6 @@ fn a_restored_lock_platform_proved_used_does_not_hold_a_new_shield() {
     assert_eq!(check_all(&fx, &lib), [(at, SpentRead::Consumed)]);
     assert!(shield_gate_opens(&fx, &lib), "{:?}", shield_gate(&fx));
 
-    // A Core send right before the shield.
     assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
     assert_eq!(shield_gate(&fx), None);
     shield_now(&fx, &lib).unwrap();
@@ -2198,6 +2197,29 @@ fn a_restored_lock_with_no_proved_answer_still_holds_a_new_shield() {
 
     fx.s.leases.note_resumed(fx.wallet, open.txid);
     assert_eq!(shield_gate(&fx), None);
+    shield_now(&fx, &lib).unwrap();
+    assert_eq!(lib.funded.lock().unwrap().len(), 1);
+}
+
+/// A restored lock proved used up by the Core → Platform address check
+/// (type 4's record) holds no shield either: the gate reads both kinds.
+#[test]
+fn a_restored_lock_proved_used_by_the_address_check_does_not_hold_a_shield() {
+    let fx = Fixture::new(0);
+    let lib = real_rows(&fx);
+    let row = reconstructed_row(8);
+    let at = row.out_point;
+    fx.engine.block_on(lib.track(row, true));
+    assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
+    assert_eq!(
+        shield_gate(&fx),
+        Some(FundingBlock::Row(ArtifactId::from_txid(&at.txid)))
+    );
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |s, _| async move {
+        locks::record(&s, wallet, LockKindId::PlatformAddress, Mark::Used, at).await;
+    });
+    assert!(shield_gate_opens(&fx, &lib), "{:?}", shield_gate(&fx));
     shield_now(&fx, &lib).unwrap();
     assert_eq!(lib.funded.lock().unwrap().len(), 1);
 }

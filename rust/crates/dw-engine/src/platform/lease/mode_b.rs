@@ -419,8 +419,8 @@ pub(crate) trait TrackedLocks: Send + Sync + 'static {
     async fn chain_locked(&self, wallet: WalletId, txid: &[u8; 32]) -> bool;
     /// The lock transactions of `wallet` with an output Platform's proved
     /// state showed used up (an unfinished-lock kind's `Mark::Used`): final
-    /// on Core, so nothing is left to send and their inputs are spent. None
-    /// when the records cannot be read.
+    /// on Core, so nothing is left to send and their inputs are spent.
+    /// Empty when the records cannot be read, so the rows keep blocking.
     async fn consumed(&self, _wallet: WalletId) -> HashSet<Txid> {
         HashSet::new()
     }
