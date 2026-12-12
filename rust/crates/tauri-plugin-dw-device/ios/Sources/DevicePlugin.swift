@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SafariServices
 import SwiftRs
 import Tauri
@@ -471,10 +472,24 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
     // Dynamic Type against the default body size (17 pt).
     let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17) / 17
-    invoke.resolve([
+    var info: [String: Any] = [
       "haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera,
       "textScale": textScale,
-    ])
+    ]
+    if let kind = Self.biometricKind() { info["biometricKind"] = kind }
+    invoke.resolve(info)
+  }
+
+  /// What the biometric reads, enrolled or not (`biometryType` is set by `canEvaluatePolicy`
+  /// whatever it answers; no prompt shows). A Touch ID phone says Touch ID, never Face ID.
+  static func biometricKind() -> String? {
+    let context = LAContext()
+    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    switch context.biometryType {
+    case .faceID: return "face"
+    case .touchID: return "fingerprint"
+    default: return nil
+    }
   }
 
   /// The status bar's style itself (Info.ios.plist sets UIViewControllerBasedStatusBarAppearance

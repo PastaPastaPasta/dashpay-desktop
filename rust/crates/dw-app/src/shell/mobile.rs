@@ -22,9 +22,9 @@ use tauri_plugin_dw_device::DwDeviceExt as _;
 
 use super::away;
 use super::device::{
-    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, GeoPoint,
-    HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode, PastePlace,
-    ShareContent, ShareOutcome,
+    BarStyle, BiometricKind, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult,
+    GeoPoint, HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode,
+    PastePlace, ShareContent, ShareOutcome,
 };
 use super::links::LinkSource;
 use super::{Route, ShellCommand};
@@ -752,6 +752,10 @@ impl NativeDevice for Phone {
             text_scale: (self.native.text_scale > 0.0
                 && (self.native.text_scale - 1.0).abs() > 0.01)
                 .then_some(self.native.text_scale),
+            biometric_kind: self.native.biometric_kind.map(|kind| match kind {
+                tauri_plugin_dw_device::NativeBiometric::Face => BiometricKind::Face,
+                tauri_plugin_dw_device::NativeBiometric::Fingerprint => BiometricKind::Fingerprint,
+            }),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,

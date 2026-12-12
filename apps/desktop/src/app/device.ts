@@ -192,7 +192,8 @@ export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clip
   // Paste is the shell's where it reports it (iOS), else the web view's.
   const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
+  const biometricKind = info.biometricKind ? { biometricKind: info.biometricKind } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */

@@ -62,6 +62,18 @@ pub struct NativeInfo {
     /// Dynamic Type); 0 when the native side did not say.
     #[serde(default)]
     pub text_scale: f32,
+    /// What the biometric reads (iOS: `LAContext.biometryType`), enrolled or
+    /// not; absent where the native side does not say.
+    #[serde(default)]
+    pub biometric_kind: Option<NativeBiometric>,
+}
+
+/// [`NativeInfo::biometric_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeBiometric {
+    Face,
+    Fingerprint,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).

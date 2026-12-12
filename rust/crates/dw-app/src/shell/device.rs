@@ -108,6 +108,19 @@ pub struct DeviceInfo {
     /// accessibility setting, which its web view does not apply itself).
     #[ts(optional)]
     pub text_scale: Option<f32>,
+    /// What the phone's biometric reads (iOS: Face ID or Touch ID), where the
+    /// shell knows; the renderer names the biometric by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub biometric_kind: Option<BiometricKind>,
+}
+
+/// A biometric by what it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BiometricKind {
+    Face,
+    Fingerprint,
 }
 
 impl DeviceInfo {
@@ -118,6 +131,7 @@ impl DeviceInfo {
             os,
             mobile: cfg!(mobile),
             text_scale: None,
+            biometric_kind: None,
             capabilities: DeviceCapabilities {
                 screen_protection: matches!(os, DeviceOs::Macos | DeviceOs::Windows),
                 file_manager: cfg!(desktop),
@@ -388,6 +402,7 @@ mod tests {
             os: DeviceOs::Android,
             mobile: true,
             text_scale: Some(1.3),
+            biometric_kind: Some(BiometricKind::Fingerprint),
             capabilities: DeviceCapabilities {
                 native_scan: true,
                 ..Default::default()
@@ -395,6 +410,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json["os"], "android");
+        assert_eq!(json["biometricKind"], "fingerprint");
         assert_eq!(json["capabilities"]["nativeScan"], true);
         assert_eq!(json["capabilities"]["fileManager"], false);
     }

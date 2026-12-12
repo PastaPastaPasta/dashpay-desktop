@@ -336,6 +336,11 @@ export type BarStyle = "light" | "dark";
 export type BarcodeFormat = "code128" | "code39" | "code93" | "qr" | "pdf417" | "aztec" | "other";
 
 /**
+ * A biometric by what it reads.
+ */
+export type BiometricKind = "face" | "fingerprint";
+
+/**
  * Whether the merchant acknowledged the payment.
  */
 export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kind": "notAcknowledged" } | { "kind": "noPaymentUrl" };
@@ -1439,7 +1444,12 @@ mobile: boolean, capabilities: DeviceCapabilities,
  * The OS text size against its default, where it is not 1 (a phone's
  * accessibility setting, which its web view does not apply itself).
  */
-textScale?: number, };
+textScale?: number,
+/**
+ * What the phone's biometric reads (iOS: Face ID or Touch ID), where the
+ * shell knows; the renderer names the biometric by it.
+ */
+biometricKind?: BiometricKind, };
 
 /**
  * The OS the app runs on.
