@@ -11,11 +11,11 @@ import { navigate, ui, useUi } from "../app/ui";
 import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
-import { dismissPhraseBackupRow, usePhraseBackupRow, usePhraseNotBackedUp } from "../app/phraseBackup";
+import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
 import { dismissJoinRow, joinRowDismissed } from "../app/homeJoinRow";
 import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useStatusBarOver } from "../app/statusBar";
-import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncomingTransfers, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
@@ -217,7 +217,12 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
   const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
-  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight, shown.phone);
+  // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
+  // their destination. Home's total keeps them and the destination says pending.
+  const incoming = useIncomingTransfers(walletId).data ?? [];
+  const arriving = { core: 0, shielded: 0, platform: 0 };
+  for (const t of incoming) arriving[t.to] += t.duffs;
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
@@ -234,10 +239,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
     if (press.current) clearTimeout(press.current.timer);
   };
   const quiet = useQuietPools(walletId);
-  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded)) : [];
+  const rows = home ? breakdownRows(home.pools).filter((row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded)) : [];
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && rows.length === 1 && rows[0].pool === "core";
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "") : "";
+  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
@@ -300,7 +305,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
             let subtitle = "";
             let detail = "";
             if (!discreet && row.pool === "core") {
-              subtitle = corePending(balances, fmt);
+              subtitle = corePending(balances, fmt, arriving.core);
               detail = coreDetails(balances, fmt);
             }
             if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
@@ -310,7 +315,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] : 0;
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] + arriving[row.pool] : 0;
             const transferPending = pendingAmount > 0;
             if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
             return (
@@ -430,16 +435,24 @@ function HomeJoinRow({ title, onOpen, onDismiss }: { title: string; onOpen: () =
   );
 }
 
-/** A wallet made with "Later": one quiet row that opens the phrase and its check; dismissed, it
- * stays in Security until the phrase is checked. */
+/** A wallet whose phrase was never backed up (made with "Later"): one quiet row that opens the
+ * phrase and its check. Put away, it comes back in a day while the wallet holds funds; on an empty
+ * wallet it stays away until the wallet holds funds. Security keeps the entry until the phrase is checked. */
 function PhraseBackupRow({ walletId }: { walletId: string }) {
   const tr = useT();
+  const b = useBackend();
   const compact = useCompact();
-  const shown = usePhraseBackupRow(walletId);
-  if (!shown) return null;
+  const facts = usePhraseBackups();
+  const wallets = useWallets();
+  const balance = useBalance(walletId);
+  const row = usePhraseBackupRowState(walletId);
+  const funded = (balance.data?.total ?? 0) > 0;
+  const now = b.now().getTime();
+  const wallet = wallets.data?.find((w) => w.walletId === walletId);
+  if (!phraseNotBackedUp(facts, wallet) || !phraseBackupRowShown(row, funded, now)) return null;
   const open = () => ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true });
   const dismiss = (
-    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => dismissPhraseBackupRow(walletId)}>
+    <button type="button" className="home-join-dismiss" data-testid="home-phrase-backup-dismiss" aria-label={tr("components.toast.dismiss")} onClick={() => putOffPhraseBackupRow(walletId, funded, now)}>
       <VectorIcon name="close" size={16} />
     </button>
   );
@@ -481,7 +494,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
   }, [funded, now, walletId]);
   void revision;
   const wallet = wallets.data?.find((item) => item.walletId === walletId);
-  const phraseDue = usePhraseNotBackedUp(walletId);
+  // A phrase never backed up has its own row (PhraseBackupRow); this one is the backup file's.
+  const phraseDue = phraseNotBackedUp(usePhraseBackups(), wallet);
   const due = !phraseDue && !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
   if (!due) return null;
   return (
@@ -631,7 +645,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), [pages, shielded.data, shieldedStatus.data]);
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
