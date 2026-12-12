@@ -1213,9 +1213,9 @@ commands! {
 
     /// Transfer received shielded tips to the wallet's main shielded account.
     #[facade("DashPay::collect_tips")]
-    fn dashpay_collect_tips(state, wallet_id: String, identity: String, credits: String, grant: String) -> ShieldedSpendOutcome {
+    fn dashpay_collect_tips(state, wallet_id: String, identity: String, credits: String, grant: String, confirm_unrecorded: bool) -> ShieldedSpendOutcome {
         let credits = shielded::parse_credits(&credits)?;
-        Ok(state.dashpay(&wallet_id).await?.collect_tips(identity, credits, grant).await?.into())
+        Ok(state.dashpay(&wallet_id).await?.collect_tips(identity, credits, grant, confirm_unrecorded).await?.into())
     }
 
     /// What sending `credits` (a decimal string) to the shielded address

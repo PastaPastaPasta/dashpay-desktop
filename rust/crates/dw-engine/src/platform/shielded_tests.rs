@@ -4444,7 +4444,7 @@ fn tip_balance_quotes_only_the_selected_identity_after_fees() {
             Ok(())
         }))
         .unwrap();
-    let balance = f.engine.block_on(dp.tip_balance(me)).unwrap();
+    let balance = f.engine.block_on(dp.tip_balance(me.clone())).unwrap();
     assert_ne!(
         balance.address,
         f.engine
@@ -4457,6 +4457,27 @@ fn tip_balance_quotes_only_the_selected_identity_after_fees() {
     let quote = balance.quote.unwrap();
     assert!(quote.fee_credits > 0);
     assert_eq!(quote.credits + quote.fee_credits, 2 * NOTE);
+    f.engine
+        .block_on(
+            f.s.leases
+                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[8; 32]]),
+        )
+        .unwrap();
+    let grant = f.grant(2 * NOTE);
+    let collect = |credits, confirmed| {
+        f.engine
+            .block_on(dp.collect_tips(me.clone(), credits, grant.clone(), confirmed))
+    };
+    assert!(matches!(
+        collect(quote.credits, false),
+        Err(ShieldedError::UnrecordedSpend)
+    ));
+    assert!(f.unused(&grant));
+    assert!(matches!(
+        collect(0, true),
+        Err(ShieldedError::BelowMinimum { .. })
+    ));
+    assert!(f.unused(&grant));
     assert!(
         f.engine
             .block_on(dp.tip_balance(super::journal_tests::b58(2)))

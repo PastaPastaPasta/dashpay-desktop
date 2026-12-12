@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { sendTerms } from "../src/fixture/pending";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, THEMES, type Theme } from "./helpers";
@@ -190,6 +191,36 @@ for (const theme of THEMES) {
     await expect(balance).toContainText("Transfer pending");
     await expect(balance.getByRole("button")).toHaveCount(0);
     await shot(page, theme, "pending");
+    await page.evaluate(ids => {
+      const f = window.__dwFixture!;
+      f.world.dashpay.pendingTips = [];
+      f.world.dashpay.tips![ids.alice] = f.world.dashpay.tips![ids.bob];
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    }, IDENTITY);
+    await expect(balance.getByRole("button", { name: "Move tips" })).toBeVisible();
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeVisible();
+  });
+
+  test(`collecting tips asks before proceeding past an unrecorded payment · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const move = page.getByTestId("tip-balance").getByRole("button");
+    await move.click();
+    const confirm = page.getByTestId("tip-confirm");
+    await expect(confirm).toHaveText("Move tips");
+    await confirm.click();
+    await page.evaluate(() => {
+      window.__dwFixture!.world.pending.shielded!.unrecorded = [{ activityId: "sh-9", since: 1_700_000_000 }];
+    });
+    await authorize(page);
+    await expect(page.getByTestId("tip-unrecorded")).toContainText("may still go through");
+    await expect(confirm).toHaveText("Move anyway");
+    await shot(page, theme, "unrecorded");
+    expect(await page.evaluate(id => window.__dwFixture!.world.dashpay.tipCredits![id], IDENTITY.alice)).toBe("5000000000");
+    await confirm.click();
+    await authorize(page);
+    await expect(page.getByTestId("tip-sheet")).toContainText("Tips sent");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_collect_tips"))).toHaveLength(2);
   });
 }
 
@@ -200,4 +231,66 @@ test("editing the address clears the tip recipient", async ({ page }) => {
   await expect(page.getByTestId("tip-payee")).toContainText("@bob");
   await page.getByTestId("pay-address").fill("y" + "c".repeat(33));
   await expect(page.getByTestId("tip-payee")).toHaveCount(0);
+});
+
+test("a held Platform payment keeps its own recipient when retried from a different tip", async ({ page }) => {
+  await open(page, "pay", "light");
+  const payee = "tdash1sq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
+  await page.evaluate(terms => {
+    const f = window.__dwFixture!;
+    const p = f.world.pending.platform!;
+    p.terms["ps-held"] = terms;
+    p.activity.unshift({ id: "ps-held", kind: "send", state: "failed", credits: "1000000000", address: null, to: terms.to, expectedDuffs: null, feeCredits: null, at: 1700000000, mayLand: true, estimated: false });
+    p.nextSend = "failed";
+    p.thenSend = "done";
+    f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+  }, sendTerms(payee, 1_000_000_000n));
+  await page.getByTestId("send-tip").click();
+  await page.getByTestId("tip-platform").getByRole("button", { name: "Tip to Platform" }).click();
+  await expect(page.getByTestId("tip-payee")).toContainText("@mallory");
+  await page.getByTestId("platform-send-retry-held").click();
+  for (const result of ["Did not go through", "Sent"]) {
+    await expect(page.getByTestId("platform-send-confirm-to")).toHaveText(payee);
+    await page.getByTestId("platform-send-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("platform-send-outcome-title")).toHaveText(result);
+    if (result !== "Sent") await page.getByTestId("platform-send-retry").click();
+  }
+});
+
+test("a known unrecorded spend warns before authorization and Back spends nothing", async ({ page }) => {
+  await open(page, "profile", "light");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.unrecorded = [{ activityId: "sh-9", since: 1_700_000_000 }];
+    f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+  });
+  await page.getByTestId("profile-tips").click();
+  await page.getByTestId("tip-balance").getByRole("button").click();
+  await expect(page.getByTestId("tip-unrecorded")).toBeVisible();
+  await page.getByTestId("tip-sheet").getByRole("button", { name: "Back" }).click();
+  await expect(page.getByTestId("tip-balance")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("dashpay_collect_tips");
+});
+
+test("retrying a Platform tip still verifies the original tip address", async ({ page }) => {
+  await open(page, "pay", "light");
+  await page.evaluate(() => {
+    const p = window.__dwFixture!.world.pending.platform!;
+    p.nextSend = "failed";
+    p.thenSend = "done";
+  });
+  await page.getByTestId("send-tip").click();
+  await page.getByTestId("tip-platform").getByRole("button", { name: "Tip to Platform" }).click();
+  await expect(page.getByTestId("pay-from-platform").getByRole("radio")).toBeChecked();
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("platform-send-go").click();
+  await authorize(page);
+  await page.getByTestId("platform-send-retry").click();
+  await page.getByTestId("platform-send-go").click();
+  await page.evaluate(id => { window.__dwFixture!.world.dashpay.tips![id].platform = null; }, IDENTITY.mallory);
+  await authorize(page);
+  await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_send"))).toHaveLength(1);
 });

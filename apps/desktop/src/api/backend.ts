@@ -603,7 +603,7 @@ export interface Backend {
   dashpayTipAddresses(walletId: string, identity: string, username: string | null): Promise<TipAddresses>;
   dashpayUpdateTipAddress(walletId: string, identity: string, change: TipChange, grant: string): Promise<null>;
   dashpayTipBalance(walletId: string, identity: string): Promise<TipBalance>;
-  dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string): Promise<ShieldedSpendOutcome>;
+  dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome>;
   dashpayProfileLimits(walletId: string): Promise<DashPayProfileLimits>;
   /** Publishes the whole profile under a `platformOp` grant; nothing to change uses no grant. */
   dashpayUpdateProfile(walletId: string, identity: string, edit: ProfileEditArgs, grant: string): Promise<null>;

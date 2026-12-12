@@ -2720,8 +2720,8 @@ export function dashpayTipBalance(walletId: string, identity: string): Promise<T
 /**
  * Transfer received shielded tips to the wallet's main shielded account.
  */
-export function dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("dashpay_collect_tips", { walletId, identity, credits, grant });
+export function dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("dashpay_collect_tips", { walletId, identity, credits, grant, confirmUnrecorded });
 }
 
 /**
@@ -5050,7 +5050,7 @@ export type CommandArgs = {
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
   dashpay_tip_balance: { walletId: string; identity: string };
-  dashpay_collect_tips: { walletId: string; identity: string; credits: string; grant: string };
+  dashpay_collect_tips: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean };
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };

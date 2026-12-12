@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { GrantRequest, NetworkInfo, ShieldedSpendQuote, TipChange, TipKindName } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { keys, useBackend, useShieldedStatus } from "../../api/queries";
+import { SHIELDED_CODES } from "../../api/pending";
+import { SHIELDED_COPY } from "../../shielded/flow";
 import { openPayForm } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
@@ -16,7 +18,7 @@ import { useFormats } from "../ShieldedSheet";
 import { GrantSheet } from "../tools/common";
 
 type Props = { walletId: string; identity: string; network: NetworkInfo; username?: string | null };
-type Review = { action: "profile"; change: TipChange; grant: GrantRequest } | { action: "collect"; quote: ShieldedSpendQuote };
+type Review = { action: "profile"; change: TipChange; grant: GrantRequest; previous: string | null } | { action: "collect"; quote: ShieldedSpendQuote; warning: boolean };
 const kinds: TipKindName[] = ["core", "platform", "shielded"];
 
 export function TipButton(props: Props) {
@@ -45,13 +47,14 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [result, setResult] = useState("");
+  const status = useShieldedStatus(walletId, false, own);
   const read = useQuery({
-    queryKey: ["tipAddresses", walletId, identity, username ?? null, own],
+    queryKey: keys.tipAddresses(walletId, identity, username),
     queryFn: () => b.dashpayTipAddresses(walletId, identity, username ?? null),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const balance = useQuery({
-    queryKey: ["tipBalance", walletId, identity],
+    queryKey: keys.tipBalance(walletId, identity),
     queryFn: () => b.dashpayTipBalance(walletId, identity),
     enabled: own, retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
@@ -73,7 +76,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
         return;
       }
       const grant = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
-      setReview({ action: "profile", grant, change: { revision: read.data.revision, kind, address } });
+      setReview({ action: "profile", grant, previous: read.data[kind], change: { revision: read.data.revision, kind, address } });
     } catch (e) {
       setProblem(saveErrorText(e));
     } finally {
@@ -88,7 +91,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
     try {
       const got = await grants.withGrant({ kind: "platformOp", ...grant }, walletId, async (g) => {
         if (review.action === "collect") {
-          const outcome = await b.dashpayCollectTips(walletId, identity, review.quote.credits, g.id);
+          const outcome = await b.dashpayCollectTips(walletId, identity, review.quote.credits, g.id, review.warning);
           onMoveSettledNotify();
           return t(outcome.state === "done" ? "dashpay.tips.collected" : "dashpay.tips.pending");
         }
@@ -102,6 +105,10 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
       if (!got) return;
       setResult(got.value);
     } catch (e) {
+      if (review.action === "collect" && hasCode(e, SHIELDED_CODES.unrecordedSpend)) {
+        setReview({ ...review, warning: true });
+        return;
+      }
       setProblem(review.action === "collect" ? t("dashpay.tips.collectError") :
         hasCode(e, "profile.conflict") ? t("dashpay.tips.conflict") :
         hasCode(e, "profile.empty") ? t("dashpay.tips.emptyProfile") : saveErrorText(e));
@@ -130,7 +137,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
               {review.action === "profile" ? (
                 <>
                   <h3>{t(review.change.address ? "dashpay.tips.publishTitle" : "dashpay.tips.removeTitle", { kind: t(`dashpay.tips.${review.change.kind}`) })}</h3>
-                  <div className="withdraw-to" dir="ltr">{review.change.address ?? list?.[review.change.kind]}</div>
+                  <div className="withdraw-to" dir="ltr">{review.change.address ?? review.previous}</div>
                   <p className="sheet-text">{t(review.change.address ? "dashpay.tips.public" : "dashpay.tips.removal")}</p>
                   <p className="sheet-text">{t("dashpay.tips.cost", { amount: fmt.credits(review.grant.maxCredits) })}</p>
                 </>
@@ -138,12 +145,15 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
                 <>
                   <h3>{t("dashpay.tips.collectTitle")}</h3>
                   <p className="sheet-text">{t("dashpay.tips.move", { amount: fmt.credits(review.quote.credits), fee: fmt.credits(review.quote.feeCredits) })}</p>
+                  {review.warning && <p role="alert" className="form-problem" data-testid="tip-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
                 </>
               )}
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" disabled={busy} onClick={() => setReview(null)}>{t("dashpay.tips.back")}</DashButton>
                 <DashButton variant="filledBlue" disabled={busy} data-testid="tip-confirm" onClick={() => void confirm()}>
-                  {t(review.action === "collect" ? "dashpay.tips.collect" : review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
+                  {review.action === "collect"
+                    ? review.warning ? SHIELDED_COPY.unrecorded.go.out : t("dashpay.tips.collect")
+                    : t(review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
                 </DashButton>
               </div>
             </>
@@ -177,7 +187,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
                   {funds?.pending && !result && <p role="status" className="sheet-text">{t("dashpay.tips.pending")}</p>}
                   {funds && !funds.pending && !funds.quote && funds.spendable !== "0" && <p className="sheet-text">{t("dashpay.tips.dust")}</p>}
                   {funds?.quote && !funds.pending && <DashButton variant="tintedBlue" size="small" disabled={busy || balance.isFetching} onClick={() => {
-                    setResult(""); setProblem(""); setReview({ action: "collect", quote: funds.quote! });
+                    setResult(""); setProblem(""); setReview({ action: "collect", quote: funds.quote!, warning: !!status.data?.unrecordedSpends.length });
                   }}>{t("dashpay.tips.collect")}</DashButton>}
                 </section>
               )}

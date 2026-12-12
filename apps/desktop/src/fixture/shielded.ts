@@ -526,9 +526,9 @@ function tipBalance(ctx: Ctx, walletId: string, identity: string): TipBalance {
 
 export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   dashpay_tip_balance: ({ walletId, identity }: { walletId: string; identity: string }, ctx: Ctx) => tipBalance(ctx, walletId, identity),
-  dashpay_collect_tips: ({ walletId, identity, credits, grant }: { walletId: string; identity: string; credits: string; grant: string }, ctx: Ctx): ShieldedSpendOutcome => {
+  dashpay_collect_tips: ({ walletId, identity, credits, grant, confirmUnrecorded }: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "dashpay_collect_tips");
-    gateUnrecorded(ctx, walletId, "dashpay_collect_tips", false);
+    gateUnrecorded(ctx, walletId, "dashpay_collect_tips", confirmUnrecorded);
     const q = tipBalance(ctx, walletId, identity).quote;
     if (!q || q.credits !== credits) return raise("invalid_argument", "tip balance changed");
     spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));

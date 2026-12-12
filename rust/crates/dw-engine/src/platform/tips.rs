@@ -250,12 +250,22 @@ impl DashPay {
         identity: String,
         credits: u64,
         grant: String,
+        confirm_unrecorded: bool,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id();
         pool::on_pool_signing_keyset(&self.session, wallet, move |session, mut lib| async move {
             let to = pool::receive_address(&lib).await?.address;
             lib.select_tip_account(&identity).await?;
-            pool::send(&session, wallet, &lib, (&to, credits), None, &grant, false).await
+            pool::send(
+                &session,
+                wallet,
+                &lib,
+                (&to, credits),
+                None,
+                &grant,
+                confirm_unrecorded,
+            )
+            .await
         })
         .await
     }

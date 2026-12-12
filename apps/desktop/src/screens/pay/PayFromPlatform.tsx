@@ -319,8 +319,9 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, re
   };
   // Retry this payment: the same recipient and amount, quoted again (the engine answers the exact retry).
   const retry = async () => {
+    const previousTip = confirmed?.tip;
     const got = await flow.retry(to);
-    if (got) setConfirmed({ tip, ...got, seen: activity.data });
+    if (got) setConfirmed({ tip: previousTip, ...got, seen: activity.data });
   };
   // An earlier payment that may still go through, retried from the form after its sheet is gone.
   const held = heldSend(activity.data);
