@@ -350,14 +350,20 @@ for (const theme of FUNCTIONAL_THEMES)
 const createCalls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "governance_create_proposal").length);
 
 test("create: a network fee that changed at Pay stops for a fresh confirm, then pays that one (D33)", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
   await open(page, "governance");
   await toReview(page);
+  await page.getByTestId("create-sheet").locator("summary").click();
+  await expect(page.getByTestId("create-json")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("create-passphrase")).toBeFocused();
   await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00000227\s*tDASH/);
   // The coins moved after the review: Pay's re-read finds a higher network fee.
   await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
   await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH (1.00004500 tDASH in all). Nothing was paid.");
+  await expect(page.getByTestId("create-fee-changed")).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00004500\s*tDASH/);
   expect(await createCalls(page)).toBe(0);
   // The next press confirms the figures now shown; the fixture refuses a grant above them plus the margin.
