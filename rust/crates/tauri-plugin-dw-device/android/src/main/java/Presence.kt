@@ -197,10 +197,10 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     }
 
     /**
-     * The app came back by a new intent (a notification, a link) while the in-app browser was up:
-     * the user had left the tab for it, so the absence is `away`, before the return's `front`. The
-     * launcher's icon brings the task back with the tab on top and sends no intent; closing the tab
-     * sends none either.
+     * The app came back by a new intent (a notification, a link, the launcher's icon) while the
+     * in-app browser was up: the user had left the tab for it, so the absence is `away`, before the
+     * return's `front`. The single-task activity gets every such intent and the tab above it is
+     * finished; closing the tab, or Recents, sends none.
      */
     fun cameBackByIntent() {
       main.post { if (browser) live?.left() }

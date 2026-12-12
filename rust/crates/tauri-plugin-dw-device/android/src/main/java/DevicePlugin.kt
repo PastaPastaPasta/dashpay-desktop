@@ -207,7 +207,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /**
-   * The app brought back by an intent (a notification, a link, an explicit launch): with the in-app
+   * The app brought back by an intent (a notification, a link, the launcher's icon): with the in-app
    * browser open the user had left it, not closed it (Presence). A notification's tap is reported.
    */
   override fun onNewIntent(intent: Intent) {
