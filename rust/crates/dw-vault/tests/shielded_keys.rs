@@ -91,6 +91,30 @@ fn the_viewing_keys_are_account_0s_and_the_identity_tip_accounts() {
     assert_eq!(keys, [(0, derived(0)), (tip, derived(tip))]);
     assert_eq!(keys[0].1, v.shielded_viewing_key(&wallet(1)).unwrap());
     assert_ne!(keys[0].1, keys[1].1);
+    let (master, raw) = v.shielded_tip_address(&wallet(1), 2).unwrap();
+    assert_ne!(master, v.shielded_tip_address(&wallet(1), 1).unwrap().0);
+    assert_eq!(
+        raw,
+        AccountViewingKeys::from_fvk_bytes(&keys[1].1)
+            .unwrap()
+            .default_address
+            .to_raw_address_bytes()
+    );
+    let spend = v
+        .shielded_spend_key(&wallet(1), &token(&v, platform_op(0, 1)))
+        .unwrap();
+    assert_eq!(
+        spend
+            .account_keys(tip)
+            .unwrap()
+            .default_address
+            .to_raw_address_bytes(),
+        raw
+    );
+    assert!(matches!(
+        spend.account_keys(1),
+        Err(SignerError::PathNotAllowed(_))
+    ));
     for account in [
         1,
         platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE - 1,

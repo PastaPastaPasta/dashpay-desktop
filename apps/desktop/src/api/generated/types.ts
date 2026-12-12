@@ -4826,6 +4826,14 @@ export type ThemeName = "light" | "dark";
  */
 export type TimedHistoryRows = { engineMicros: number, page: HistoryRows, };
 
+export type TipAddresses = { revision: string, core: string | null, platform: string | null, shielded: string | null, };
+
+export type TipBalance = { address: string, pending: boolean, spendable: string, quote: ShieldedSpendQuote | null, };
+
+export type TipChange = { revision: string, kind: TipKindName, address: string | null, };
+
+export type TipKindName = "core" | "platform" | "shielded";
+
 export type TokenBalance = { tokenId: string, source: TokenSourceName,
 /**
  * The token as its contract configures it; `null` when it is

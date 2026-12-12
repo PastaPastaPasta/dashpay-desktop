@@ -9,6 +9,7 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
+import { verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
@@ -87,8 +88,10 @@ export function ConfirmSheet({
   onOutcome,
   onSend,
   contact,
+  tip,
   unsigned = false,
 }: {
+  tip?: TipRecipient;
   contact?: ConfirmContact;
   /** Advanced's Create unsigned transaction (P15): the sheet reviews a PSBT and sends nothing. */
   unsigned?: boolean;
@@ -387,6 +390,16 @@ export function ConfirmSheet({
     const notSent = (text: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
 
+    if (tip) {
+      try {
+        await verifyTip(b, walletId, tip, isContact(spec.recipient) ? "" : spec.recipient.address);
+      } catch {
+        if (grant) void b.revokeGrant(grant.id).catch(() => null);
+        endLease();
+        notSent(t("dashpay.tips.changed"));
+        return;
+      }
+    }
     const toContact = isContact(spec.recipient);
     let held;
     setCheckingContact(toContact);

@@ -1,6 +1,28 @@
 import type { Tree } from "../core";
 
 export const dashpay = {
+  tips: {
+    title: "Tip addresses", send: "Send tip", to: "Tip {name}", core: "Core", platform: "Platform", shielded: "Shielded",
+    public: "Anyone can see these addresses on your profile. Reusing Core or Platform addresses can link your payments. Shielded tips use a separate address for this identity.",
+    removal: "This hides the address from your profile. Anyone who saved it can still send tips.",
+    publishTitle: "Publish this {kind} address?", removeTitle: "Remove this {kind} address?",
+    cost: "Authorize up to {amount} from your identity balance for this profile update.",
+    publish: "Publish", replace: "Use current address", remove: "Remove", back: "Back", refresh: "Refresh",
+    loading: "Checking tip addresses…", current: "This address is already published.", saved: "Tip addresses updated.",
+    dust: "You need more tips to cover the network fee.",
+    received: "Shielded tips", available: "{amount} available to move", collect: "Move tips", collectTitle: "Move tips to your Shielded balance?",
+    move: "Your Shielded balance will receive {amount}. The network fee is {fee}.",
+    collected: "Tips sent to your Shielded balance.", pending: "Transfer pending. Wait for confirmation before moving more tips.",
+    collectError: "Could not confirm this transfer. Check Shielded activity before trying again.",
+    wait: "Unlock your wallet and finish syncing Shielded to see or move tips.",
+    conflict: "Your profile changed. Check the latest addresses and try again.",
+    emptyProfile: "Add a name or message to your profile before removing its last address.",
+    unsupported: "Tip addresses require Platform protocol version 14 or later.",
+    failed: "Could not verify this profile. Check your connection and try again.",
+    changed: "Could not verify this tip address again. Reopen the profile and check the address before sending.",
+    none: "This user hasn’t published a tip address.", choose: "Choose a public address from this profile. You’ll review the amount and fees in Pay.",
+    pay: "Tip to {kind}", paying: { core: "Core tip to {name}", platform: "Platform tip to {name}", shielded: "Shielded tip to {name}" },
+  },
   /** The DashPay card on Home and the Join page, by state. `username` is "@" and the name. */
   card: {
     error: { title: "Could not read DashPay's state", message: "Your wallet works as usual.", action: "Try again" },

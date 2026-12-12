@@ -2,6 +2,7 @@
 // Platform balance, the fee estimate and its band, then a confirm sheet that runs the send and
 // shows how it ended.
 
+import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
 import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
@@ -22,7 +23,7 @@ import { platformHoldText } from "../../api/platformHold";
 import { NotKept } from "../../app/KeptPage";
 
 /** `seen`: the Platform activity when Confirm opened (what a later read is compared with). */
-type Confirmed = { quote: PlatformSendQuote; amount: WithdrawAmount; seen: readonly PlatformActivity[] | null | undefined };
+type Confirmed = { tip?: TipRecipient; quote: PlatformSendQuote; amount: WithdrawAmount; seen: readonly PlatformActivity[] | null | undefined };
 
 function Row({ label, testId, children, total, address }: { label: string; testId: string; children: ReactNode; total?: boolean; address?: boolean }) {
   return (
@@ -114,7 +115,7 @@ function SendSheet({
               <DashButton variant="tintedGray" size="large" data-testid="platform-send-cancel" disabled={flow.running} onClick={close}>
                 {C.cancel}
               </DashButton>
-              <DashButton variant="filledBlue" size="large" data-testid="platform-send-go" disabled={flow.running || flow.isSpent(q.operation)} onClick={() => void flow.send(q)}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-send-go" disabled={flow.running || flow.isSpent(q.operation)} onClick={() => void flow.send(q, confirmed.tip)}>
                 {C.go}
               </DashButton>
             </div>
@@ -236,7 +237,7 @@ export const platformSendMayLand = (walletId: string) => landingSends.has(wallet
 /** The Platform half of the address form: shown below "Pay to" once it holds a Platform address.
  * `amount` is the form's own field, so what was typed before the address was recognised stays. */
 
-export function PayFromPlatform({ walletId, network, to, amount, onSent, recipientBusy, recipientRevision, payInstance, inputRef }: { walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
+export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, recipientBusy, recipientRevision, payInstance, inputRef }: { tip?: TipRecipient; walletId: string; network: NetworkInfo; to: string; amount: ReturnType<typeof useAmountField>; onSent: () => void; recipientBusy: boolean; recipientRevision: string; payInstance: string; inputRef?: Ref<HTMLInputElement> }) {
   const t = useT();
   const b = useBackend();
   const flow = useModel(sendFor(b, walletId));
@@ -319,7 +320,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
   // Retry this payment: the same recipient and amount, quoted again (the engine answers the exact retry).
   const retry = async () => {
     const got = await flow.retry(to);
-    if (got) setConfirmed({ ...got, seen: activity.data });
+    if (got) setConfirmed({ tip, ...got, seen: activity.data });
   };
   // An earlier payment that may still go through, retried from the form after its sheet is gone.
   const held = heldSend(activity.data);
@@ -460,7 +461,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
           onClick={() => {
             if (!q || !asked) return;
             setNotice(null);
-            setConfirmed({ quote: q, amount: asked, seen: activity.data });
+            setConfirmed({ tip, quote: q, amount: asked, seen: activity.data });
           }}
         >
           {t("pay.form.review")}

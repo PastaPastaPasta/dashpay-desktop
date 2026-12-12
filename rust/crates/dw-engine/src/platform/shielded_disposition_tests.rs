@@ -1643,6 +1643,7 @@ fn close_wallet_right_after_an_executed_spend_is_refused_until_it_is_read() {
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: r.activity_id,
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(Sha256::digest(&r.st_bytes).into()),
@@ -1731,6 +1732,7 @@ fn a_pass_keeps_an_imported_spends_row_for_its_release() {
             r.clone(),
         );
         let imported = NewShieldedArtifact {
+            source_account: 0,
             activity: r.activity_id,
             origin: ArtifactOrigin::ImportedRedrive,
             st_hash: Some(st_hash),
@@ -2706,6 +2708,7 @@ fn a_pass_never_confirms_a_dispatched_spends_pending_row() {
     );
     engine.block_on(async move {
         let dispatched = NewShieldedArtifact {
+            source_account: 0,
             activity: r.activity_id,
             origin: ArtifactOrigin::Dispatched,
             st_hash: Some(Sha256::digest(&r.st_bytes).into()),

@@ -4242,6 +4242,7 @@ impl World {
         let (selected, published) = spending;
         use dw_appdb::dispatch::{ArtifactKind, ArtifactOrigin, NewShieldedArtifact};
         let artifact = NewShieldedArtifact {
+            source_account: 0,
             activity: [n; 32],
             origin: ArtifactOrigin::Dispatched,
             st_hash: Some([n.wrapping_add(1); 32]),

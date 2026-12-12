@@ -81,6 +81,7 @@ export function Pay({
   const [external, setExternal] = useState<ExternalCryptoMatch | null>(null);
   const [externalAssetId, setExternalAssetId] = useState<string>("");
   const lastSearch = useRef("");
+  const [tip, setTip] = useState(prefill?.tip);
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
   const entryNow = useRef(entry);
   const updateEntry = (next: RecipientEntry) => {
@@ -152,7 +153,7 @@ export function Pay({
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
   const [more, setMore] = useState<MoreRow[]>([]);
-  const multi = contact === null && found === null && multiRecipientPay(network);
+  const multi = !tip && contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
   const noteShown = noteOpen ?? (contact ? note !== "" : label !== "" || message !== "");
   const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && watchOnly === true));
@@ -185,6 +186,7 @@ export function Pay({
   const resolve = useResolveLock(walletId, identity, contact);
   const resetRecipient = (text: string) => {
     updateEntry(editRecipient(entryNow.current, text));
+    setTip(undefined);
     setLinkUsername(null);
     if (amountOrigin.current === "link") setAmountFrom("none", "");
     if (labelOrigin.current === "link") setLabelFrom("none", "");
@@ -427,7 +429,7 @@ export function Pay({
   const shieldedActive = contact === null && found === null && !external && !platform && source === "shielded";
   const shieldedPayTo = shieldedTo ? { address: address.address, route: "shielded" as const } : null;
   const shielded = useShieldedPay({
-    walletId, network, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
+    walletId, network, tip, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
     blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
@@ -700,6 +702,7 @@ export function Pay({
         } else if (!platform) review("review");
       }}>
         <section className="pay-section">
+          {tip && <p className="sheet-text" data-testid="tip-payee">{t(`dashpay.tips.paying.${tip.kind}`, { name: tip.username ? `@${tip.username}` : shortId(tip.identity) })}</p>}
           <RecipientField
             walletId={walletId}
             network={network.dirName}
@@ -810,7 +813,7 @@ export function Pay({
             {amountUnderFrom && amountFields}
             {platformPay && (
               <section className="pay-section pay-amount-main">
-                <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
+                <PayFromPlatform tip={tip} key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} payInstance={instance} inputRef={bindAmountField} />
               </section>
             )}
             {coreForm && (
@@ -904,6 +907,7 @@ export function Pay({
       {contact === null && <TransferSheet walletId={walletId} network={network} />}
       {routeConfirm && (
         <RouteConfirmSheet
+          tip={tip}
           quote={routeConfirm}
           walletId={walletId}
           network={network}
@@ -925,6 +929,7 @@ export function Pay({
       )}
       {phase.kind === "confirm" && (
         <ConfirmSheet
+          tip={tip}
           confirmed={phase.confirmed}
           spec={phase.spec}
           coins={advanced}

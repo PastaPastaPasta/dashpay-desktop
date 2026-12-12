@@ -321,6 +321,7 @@ fn store_spends_as(
                 .record_shielded_artifact(
                     wallet,
                     NewShieldedArtifact {
+                        source_account: 0,
                         activity: r.activity_id,
                         origin: ArtifactOrigin::Dispatched,
                         st_hash: Some(Sha256::digest(&r.st_bytes).into()),

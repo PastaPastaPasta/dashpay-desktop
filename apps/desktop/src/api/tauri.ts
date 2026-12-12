@@ -438,6 +438,10 @@ export class IpcBackend implements Backend {
   discoverIdentities = cmd.discoverIdentities;
   contestStatus = cmd.contestStatus;
   dashpayAvatar = cmd.dashpayAvatar;
+  dashpayTipAddresses = cmd.dashpayTipAddresses;
+  dashpayUpdateTipAddress = cmd.dashpayUpdateTipAddress;
+  dashpayTipBalance = cmd.dashpayTipBalance;
+  dashpayCollectTips = cmd.dashpayCollectTips;
   dashpayProfileLimits = cmd.dashpayProfileLimits;
   dashpayUpdateProfile = cmd.dashpayUpdateProfile;
   dashpayPrepareAvatar = cmd.dashpayPrepareAvatar;

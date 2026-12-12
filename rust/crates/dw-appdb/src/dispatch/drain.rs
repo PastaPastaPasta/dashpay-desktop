@@ -554,7 +554,7 @@ mod tests {
             .conn()
             .query_row("SELECT v FROM meta WHERE k = 'schema'", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(schema, 12);
+        assert_eq!(schema, 13);
         assert_eq!(status(&j, 1).0, "registered");
         assert_eq!(j.shielded_drain_state("s").unwrap(), None);
         j.record_shielded_drain("s", &ShieldedDrainPlan::default())

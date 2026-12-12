@@ -925,6 +925,7 @@ impl FakeShielded {
             return Err(refused("the artifact was not written".into()));
         }
         let artifact = NewShieldedArtifact {
+            source_account: 0,
             activity: [n; 32],
             origin: ArtifactOrigin::Dispatched,
             st_hash: Some(st_hash),
@@ -4421,6 +4422,49 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 }
 
 #[test]
+fn tip_balance_quotes_only_the_selected_identity_after_fees() {
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    let f = Fixture::new(0);
+    let wallet = f.wallet;
+    let dp = f.s.dashpay(wallet);
+    let me = super::journal_tests::b58(1);
+    let tip = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    f.engine
+        .block_on(on_pool(&f.s, wallet, move |s, lib| async move {
+            assert!(lib.bind().await?.is_bound());
+            let coordinator = pool::coordinator(&s, &s.manager().unwrap(), None)
+                .await
+                .unwrap();
+            let mut store = coordinator.store().write().await;
+            for (account, n) in [(0, 1), (tip, 2)] {
+                let sub = SubwalletId::new(wallet.0, account);
+                store.save_note(sub, &note(n, n * NOTE)).unwrap();
+                store.set_last_synced_note_index(sub, 3).unwrap();
+            }
+            Ok(())
+        }))
+        .unwrap();
+    let balance = f.engine.block_on(dp.tip_balance(me)).unwrap();
+    assert_ne!(
+        balance.address,
+        f.engine
+            .block_on(dp.shielded_receive_address())
+            .unwrap()
+            .address
+    );
+    assert!(!balance.pending);
+    assert_eq!(balance.spendable, 2 * NOTE);
+    let quote = balance.quote.unwrap();
+    assert!(quote.fee_credits > 0);
+    assert_eq!(quote.credits + quote.fee_credits, 2 * NOTE);
+    assert!(
+        f.engine
+            .block_on(dp.tip_balance(super::journal_tests::b58(2)))
+            .is_err()
+    );
+}
+
+#[test]
 fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
     use platform_wallet::wallet::shielded::{
         ShieldedDispatch, ShieldedDispatchKind, ShieldedDispatchPayload, ShieldedStore, SubwalletId,
@@ -4481,7 +4525,7 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                 .dispatch(ShieldedDispatchPayload {
                     kind: ShieldedDispatchKind::Transfer,
                     wallet_id: wallet.0,
-                    account_index: tip,
+                    account_index: 1,
                     activity_id: [5; 32],
                     st_hash: [6; 32],
                     st_bytes: Vec::new(),
@@ -4956,6 +5000,7 @@ fn a_pass_leaves_hooked_spends_to_their_artifact_and_admit_refuses_unrecorded_on
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: [9; 32],
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(hash),
@@ -5153,6 +5198,7 @@ fn a_pass_records_spends_stored_before_the_hook_and_leaves_hooked_ones_to_their_
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: [9; 32],
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(hash),
@@ -7614,4 +7660,24 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         drop(held);
         s.platform.shielded_refreshes.end(ask);
     });
+}
+
+#[test]
+fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let (_, quote) = run(&fx, &lib, |_, lib| async move {
+        pool::collection_quote(&*lib).await
+    })
+    .unwrap();
+    let quote = quote.unwrap();
+    assert!(quote.fee_credits > 0 && quote.credits > 0);
+    assert_eq!(quote.grant.max_credits, quote.fee_credits + quote.credits);
+    assert_eq!(quote.grant.max_duffs, 0);
+    *lib.notes_now.lock().unwrap() = Some(vec![note(0, 1)]);
+    let (_, quote) = run(&fx, &lib, |_, lib| async move {
+        pool::collection_quote(&*lib).await
+    })
+    .unwrap();
+    assert!(quote.is_none());
 }

@@ -3,13 +3,16 @@
 // registered identity with contacts in every relation and channel state, pending requests in
 // both directions, and a notification journal.
 
-import type { ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
+import type { TipAddresses, ActivityFilterName, ChannelStateName, ContactActivityItem, ContactActivityPage, ContactDetailInfo, ContactList, ContactQueryArgs, ContactSectionName, ContactSortName, ContactSummaryInfo, AvatarSourceArgs, DashPayProfile, DashPayStartupInfo, DashPayEventInfo, DashPayStatus, EventKindName, IdentitySummary, RegistrationStatus, SyncLoopStatus, SyncPassReport, AddressSync, UserHit, UserRelation } from "../api/generated/types";
 import type { IdentitiesWorld } from "./identities";
 import type { PlatformCreateOutcome, PlatformRegisterPlan, ShieldedCreateOutcome } from "./registration";
 import type { CreditsWorld } from "./topup";
 import { FIXTURE_NOW, secs } from "./wallet";
 
 export interface DashPayWorld {
+  tips?: Record<string, TipAddresses>;
+  pendingTips?: string[];
+  tipCredits?: Record<string, string>;
   status: DashPayStatus;
   startup: DashPayStartupInfo;
   identities: IdentitySummary[];
@@ -602,6 +605,11 @@ export function registered(unverifiedContact?: keyof typeof IDENTITY): DashPayWo
     status: { kind: "ready", main: IDENTITY.alice },
     startup: startup("ready", IDENTITY.alice),
     identities: [aliceIdentity()],
+    tips: Object.fromEntries([IDENTITY.bob, IDENTITY.mallory].map(id => [id, {
+      revision: "1", core: "y" + "b".repeat(33), platform: "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h",
+      shielded: "tdash1z" + "p".repeat(76),
+    }])),
+    tipCredits: { [IDENTITY.alice]: "5000000000" },
     registrations: [],
     contacts,
     requestTimes: requestTimesById,

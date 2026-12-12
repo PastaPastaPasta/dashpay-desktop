@@ -1,0 +1,189 @@
+import { expect, test, type Page } from "@playwright/test";
+import { IDENTITY } from "../src/fixture/dashpay";
+import { seriousAxeViolations } from "./axe";
+import { authorize, fixtureUrl, fontsReady, THEMES, type Theme } from "./helpers";
+
+async function open(page: Page, route: "contacts" | "profile" | "pay", theme: Theme) {
+  await page.goto(fixtureUrl("dashpay-registered", theme));
+  await page.getByTestId("toolbar").waitFor();
+  if (route === "pay") {
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByRole("combobox", { name: "Send to" });
+    await field.click();
+    await field.fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+  } else {
+    await page.evaluate(r => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+    if (route === "contacts") await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).click();
+  }
+  await page.getByTestId(route === "profile" ? "profile-edit" : route === "contacts" ? "contact-pay" : "pay-found-name").waitFor();
+  await fontsReady(page);
+}
+
+async function shot(page: Page, theme: Theme, name: string) {
+  if (process.env.DW_ROUTE_SHOTS) await page.screenshot({ path: `${process.env.DW_ROUTE_SHOTS}/${name}-${theme}.png`, animations: "disabled" });
+}
+
+for (const theme of THEMES) {
+  test(`publish, remove and collect tips · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await shot(page, theme, "profile");
+    await page.getByTestId("profile-tips").click();
+    const balance = page.getByTestId("tip-balance");
+    await expect(balance).toContainText("available to move");
+    await shot(page, theme, "manage");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    for (const kind of ["core", "platform", "shielded"]) {
+      const row = page.getByTestId("tip-" + kind);
+      await row.getByRole("button", { name: "Publish" }).click();
+      await expect(page.getByTestId("tip-confirm")).toBeVisible();
+      await shot(page, theme, "publish-" + kind);
+      await page.getByTestId("tip-confirm").click();
+      await authorize(page);
+      await expect(row.getByRole("button", { name: "Remove" })).toBeVisible();
+    }
+    await shot(page, theme, "published");
+    const shielded = page.getByTestId("tip-shielded");
+    await shielded.getByRole("button", { name: "Remove" }).click();
+    await shot(page, theme, "remove");
+    await page.getByTestId("tip-confirm").click();
+    await authorize(page);
+    await expect(shielded.getByRole("button", { name: "Publish" })).toBeVisible();
+    await shot(page, theme, "removed");
+    await balance.getByRole("button", { name: "Move tips" }).click();
+    await shot(page, theme, "collect");
+    await page.getByTestId("tip-confirm").click();
+    await authorize(page);
+    await expect(balance.getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("tip-sheet")).toContainText("Tips sent");
+    await shot(page, theme, "collected");
+  });
+
+  for (const kind of ["core", "platform", "shielded"]) {
+    test(`send a ${kind} tip · ${theme}`, async ({ page }) => {
+      const contact = kind === "core";
+      await open(page, contact ? "contacts" : "pay", theme);
+      if (kind !== "platform") await shot(page, theme, contact ? "contact" : "found");
+      await page.getByTestId("send-tip").click();
+      const choice = page.getByTestId("tip-" + kind).getByRole("button", { name: /Tip to/ });
+      await expect(choice).toBeVisible();
+      if (kind !== "platform") await shot(page, theme, contact ? "contact-choices" : "choices");
+      await choice.click();
+      await expect(page.getByTestId("tip-payee")).toContainText(contact ? "@bob" : "@mallory");
+      await expect(page.getByTestId("pay-from-" + kind).getByRole("radio")).toBeChecked();
+      await page.getByTestId("pay-amount").fill("0.01");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+      await shot(page, theme, "pay-" + kind);
+      await page.getByTestId("pay-continue").click();
+      if (contact) {
+        await page.getByTestId("pay-confirm-passphrase").fill("demo");
+        await page.getByTestId("pay-confirm-send").click();
+        await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+      } else {
+        await page.getByTestId(kind === "platform" ? "platform-send-go" : "shielded-go").click();
+        await authorize(page);
+        await expect.poll(() => page.evaluate(k => window.__dwFixture!.calls.includes(k + "_send"), kind)).toBe(true);
+      }
+      expect(await page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses"))).toHaveLength(2);
+    });
+  }
+}
+
+for (const theme of THEMES) {
+  test(`an address removed during confirmation stops a tip · ${theme}`, async ({ page }) => {
+    await open(page, "contacts", theme);
+    await page.getByTestId("send-tip").click();
+    await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.evaluate(id => { window.__dwFixture!.world.dashpay.tips![id].core = null; }, IDENTITY.bob);
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
+    await shot(page, theme, "stale-core");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(false);
+  });
+
+  for (const kind of ["platform", "shielded", "routed"]) {
+    test(`a changed name at authorization stops the ${kind} tip · ${theme}`, async ({ page }) => {
+      await open(page, "pay", theme);
+      await page.getByTestId("send-tip").click();
+      const address = kind === "routed" ? "shielded" : kind;
+      await page.getByTestId("tip-" + address).getByRole("button", { name: /Tip to/ }).click();
+      await expect(page.getByTestId("pay-from-" + address).getByRole("radio")).toBeChecked();
+      if (kind === "routed") {
+        const core = page.getByTestId("pay-from-core").getByRole("radio");
+        await core.check();
+        await expect(core).toBeChecked();
+      }
+      await page.getByTestId("pay-amount").fill("0.01");
+      await page.getByTestId("pay-continue").click();
+      await page.getByTestId(kind === "platform" ? "platform-send-go" : kind === "shielded" ? "shielded-go" : "pay-route-go").click();
+      await page.evaluate(id => {
+        window.__dwFixture!.world.dashpay.directory.find(u => u.username === "mallory")!.identity = id;
+      }, IDENTITY.bob);
+      await authorize(page);
+      await expect(page.getByText(/Could not verify this tip address again/)).toBeVisible();
+      await shot(page, theme, "stale-" + kind);
+      const calls = await page.evaluate(() => window.__dwFixture!.calls);
+      expect(calls).toContain("revoke_grant");
+      expect(calls.filter(c => ["platform_send", "shielded_send", "shield_payment", "send_route_start"].includes(c))).toEqual([]);
+    });
+  }
+
+  test(`a conflicting profile edit refreshes the addresses · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).click();
+    await page.getByTestId("tip-confirm").click();
+    await page.evaluate(ids => {
+      const tips = window.__dwFixture!.world.dashpay.tips!;
+      tips[ids.alice] = { ...tips[ids.bob], revision: "2", core: null, shielded: null };
+    }, IDENTITY);
+    await authorize(page);
+    await expect(page.getByText(/Your profile changed/)).toBeVisible();
+    await expect(page.getByTestId("tip-platform").getByRole("button", { name: "Remove" })).toBeVisible();
+    await shot(page, theme, "conflict");
+  });
+
+  test(`an empty or unverified profile has no payment actions · ${theme}`, async ({ page }) => {
+    await open(page, "contacts", theme);
+    await page.evaluate(id => { delete window.__dwFixture!.world.dashpay.tips![id]; }, IDENTITY.bob);
+    await page.getByTestId("send-tip").click();
+    await expect(page.getByText(/hasn’t published/)).toBeVisible();
+    await shot(page, theme, "empty");
+    await page.evaluate(() => { window.__dwFixture!.world.dashpay.searchOffline = true; });
+    await page.getByTestId("tip-sheet").getByRole("button", { name: "Refresh" }).click();
+    await expect(page.getByText(/Could not verify this profile/)).toBeVisible();
+    await expect(page.getByTestId("tip-core")).toHaveCount(0);
+    await shot(page, theme, "offline");
+  });
+
+  test(`shielded publishing waits for a usable account · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.spendsAvailable = false; });
+    await page.getByTestId("profile-tips").click();
+    await expect(page.getByTestId("tip-shielded").getByRole("button", { name: "Publish" })).toBeDisabled();
+    await expect(page.getByTestId("tip-balance")).toContainText("finish syncing");
+    await expect(page.getByTestId("tip-platform").getByRole("button", { name: "Publish" })).toBeEnabled();
+    await shot(page, theme, "unavailable");
+  });
+
+  test(`a pending collection stays visible · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.evaluate(id => { window.__dwFixture!.world.dashpay.pendingTips = [id]; }, IDENTITY.alice);
+    await page.getByTestId("profile-tips").click();
+    const balance = page.getByTestId("tip-balance");
+    await expect(balance).toContainText("Transfer pending");
+    await expect(balance.getByRole("button")).toHaveCount(0);
+    await shot(page, theme, "pending");
+  });
+}
+
+test("editing the address clears the tip recipient", async ({ page }) => {
+  await open(page, "contacts", "light");
+  await page.getByTestId("send-tip").click();
+  await page.getByTestId("tip-core").getByRole("button", { name: "Tip to Core" }).click();
+  await expect(page.getByTestId("tip-payee")).toContainText("@bob");
+  await page.getByTestId("pay-address").fill("y" + "c".repeat(33));
+  await expect(page.getByTestId("tip-payee")).toHaveCount(0);
+});

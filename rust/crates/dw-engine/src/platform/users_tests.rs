@@ -1464,3 +1464,18 @@ fn request_username_opt_in_is_per_request() {
         vec![named, plain]
     );
 }
+
+#[test]
+fn a_tip_requires_a_proved_name_still_owned_by_the_selected_identity() {
+    for lookup in [Some(true), Some(false), None] {
+        let f = Fixture::with(FakeNet {
+            names: vec![("Bob".into(), id(BOB))],
+            names_lookup: lookup,
+            ..Default::default()
+        });
+        let verify = |name: &str, owner| f.engine.block_on(f.s.verify_tip_name(name, id(owner)));
+        assert_eq!(verify("BOB.dash", BOB).is_ok(), lookup == Some(true));
+        assert!(verify("Bob", CAROL).is_err());
+        assert!(verify("missing", BOB).is_err());
+    }
+}
