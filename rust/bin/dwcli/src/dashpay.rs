@@ -243,7 +243,9 @@ pub struct Common {
     #[arg(long, global = true)]
     wallet: Option<String>,
     /// Start SPV, and with it the DashPay bring-up, before the command, and
-    /// stop it after.
+    /// stop it after. A command that reads Platform needs it: proofs verify
+    /// only with quorum keys SPV verified (`platform.context_unavailable`
+    /// without it).
     #[arg(long, global = true)]
     spv: bool,
 }
@@ -1942,6 +1944,7 @@ fn register(
     funding: RegistrationFunding,
 ) -> Result<Value, CliError> {
     let req = RegistrationRequest {
+        identity_only: false,
         initial_profile: initial_profile(ctx, dp, &reg)?,
         label: reg.label,
         temporary_label: reg.temporary_label,
@@ -3007,8 +3010,8 @@ mod tests {
     const NOT_A_CODE: &str = r#"{"ok":false,"error":{"code":"invalid_argument","message":"invalid argument: not a DashPay contact code","params":{"detail":"not a DashPay contact code"}}}"#;
 
     /// A fresh wallet before `start_spv`: nothing ran, and quorum keys come
-    /// from the trusted service (DEC-168's degraded mode, E0-10b).
-    const SYNC_STATUS: &str = r#"{"ok":true,"result":{"startup":"not_run","last_pass":null,"pending_contact_crypto":0,"loops":[{"sync_loop":"identity_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dash_pay_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dpns_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"platform_address_sync","running":false,"last_run_at":null,"next_run_at":null}],"quorum_source":"trusted","platform_enabled":true,"addresses":"pending"}}"#;
+    /// from SPV only (strict mode, E0-10b).
+    const SYNC_STATUS: &str = r#"{"ok":true,"result":{"startup":"not_run","last_pass":null,"pending_contact_crypto":0,"loops":[{"sync_loop":"identity_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dash_pay_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"dpns_sync","running":false,"last_run_at":null,"next_run_at":null},{"sync_loop":"platform_address_sync","running":false,"last_run_at":null,"next_run_at":null}],"quorum_source":"spv","platform_enabled":true,"addresses":"pending"}}"#;
 
     /// `I` and `C` are not identity ids.
     const NOT_BASE58: &str = r#"{"ok":false,"error":{"code":"invalid_argument","message":"invalid argument: not a Base58 identity id","params":{"detail":"not a Base58 identity id"}}}"#;

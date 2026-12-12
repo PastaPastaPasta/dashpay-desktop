@@ -27,7 +27,8 @@ import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
-import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, RegularOnly, type Choice } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, RegularOnly, type Choice, PhoneRowIcon } from "../../components/adaptive";
+import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -238,6 +239,21 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
           <PhoneRowIcon name="giftCard" tone="orange" />
           {t("giftCards.bitrefillEnable")}
         </label>
+        {CARDSRELAY_NETWORKS.includes(network.kind) && (
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              data-testid="settings-gift-cards-cardsrelay"
+              checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
+              onChange={(e) => void save({
+                cardsrelayGiftCardsNetworks: e.target.checked
+                  ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
+                  : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
+              })}
+            />
+            {t("giftCards.cardsrelayEnable")}
+          </label>
+        )}
       </SettingsCard>
       <RegularOnly>
         <WalletCard />

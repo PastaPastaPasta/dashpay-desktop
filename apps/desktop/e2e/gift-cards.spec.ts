@@ -444,10 +444,11 @@ for (const network of ["testnet", "regtest"]) {
     await page.getByTestId("sidebar-settings").click();
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
-    // PiggyCards works on mainnet only: Stores lists no gift cards and offers no My gift cards.
+    // PiggyCards works on mainnet only: Stores lists its gift cards nowhere else. Testnet has CardsRelay's
+    // test cards on by default, so My gift cards shows there; regtest has none.
     await toStores(page);
     await expect(page.getByTestId("explore-merchants")).toBeVisible();
-    await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
+    await expect(page.getByTestId("explore-my-cards")).toHaveCount(network === "testnet" ? 1 : 0);
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("sidebar-settings").click();
     await piggyToggle(page).uncheck();

@@ -81,6 +81,8 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
       return `Username @${purpose.username.replace(/^@/, "")}`;
     case "shield":
       return TxTitle.shield;
+    case "shieldPayment":
+      return t("pay.route.sentToShielded");
     case "platformTopUp":
       return TxTitle.platformTopUp;
     case "identityRegistration":
