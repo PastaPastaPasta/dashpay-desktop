@@ -58,10 +58,26 @@ test("keys reach a value below the list's fold, bring it into view and pick it",
   await expect(trigger).toBeFocused();
 });
 
-test("a scroll that takes the trigger out of view closes the list", async ({ page }) => {
+/** How far `body` must scroll for `part` of the trigger's height (more than 1: all of it, and that
+ * many px more) to pass under its top edge; null when the sheet cannot scroll that far. */
+const cutBy = (body: import("@playwright/test").Locator, part: number) =>
+  body.evaluate((el, part) => {
+    const trigger = document.querySelector('[data-testid="create-count"]')!.getBoundingClientRect();
+    const by = part <= 1 ? trigger.height * part : trigger.height + part;
+    const need = Math.ceil(trigger.top - el.getBoundingClientRect().top + by);
+    return need <= el.scrollHeight - el.clientHeight - el.scrollTop ? need : null;
+  }, part);
+
+test("a scroll that cuts the trigger off closes the list, half or whole", async ({ page }) => {
   const body = await openCount(page);
-  await page.getByTestId("create-count").click();
-  await expect(page.getByRole("listbox")).toBeVisible();
-  await scrollBy(body, 400);
-  await expect(page.getByRole("listbox")).toHaveCount(0);
+  const list = page.getByRole("listbox");
+  for (const part of [0.5, 2]) {
+    await body.evaluate((el) => (el.scrollTop = 0));
+    await page.getByTestId("create-count").click();
+    await expect(list).toBeVisible();
+    const need = await cutBy(body, part);
+    expect(need, "the sheet scrolls far enough to cut the trigger off").not.toBeNull();
+    await scrollBy(body, need!);
+    await expect(list).toHaveCount(0);
+  }
 });

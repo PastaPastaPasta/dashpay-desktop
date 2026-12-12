@@ -43,7 +43,7 @@ const PER_SCREEN = 70;
 async function overlays(page: Page, before: Set<string>) {
   return page.evaluate(
     ({ sel, seen }) => {
-      const out: { key: string; label: string; sheet: boolean; whole: boolean }[] = [];
+      const out: { key: string; label: string; sheet: boolean; whole: boolean; toast: boolean }[] = [];
       document.querySelectorAll<HTMLElement>(sel).forEach((el, i) => {
         const r = el.getBoundingClientRect();
         if (r.width < 2 || r.height < 2 || getComputedStyle(el).visibility === "hidden") return;
@@ -56,7 +56,7 @@ async function overlays(page: Page, before: Set<string>) {
         el.dataset.gateOverlay ??= `o${i}-${Math.random().toString(36).slice(2, 7)}`;
         const key = el.dataset.gateOverlay;
         if (seen.includes(key)) return;
-        out.push({ key, label: el.dataset.testid ?? el.getAttribute("aria-label") ?? el.className, sheet: el.matches('.sheet, [role="dialog"]:not(.bell-popover)'), whole });
+        out.push({ key, label: el.dataset.testid ?? el.getAttribute("aria-label") ?? el.className, sheet: el.matches('.sheet, [role="dialog"]:not(.bell-popover)'), whole, toast: el.matches(".toast") });
       });
       return out;
     },
@@ -87,10 +87,11 @@ async function markControls(page: Page, root: string, attr = "gate"): Promise<st
 
 /** What is wrong with an open overlay's place, if anything. A whole-screen cover is judged by what
  * it holds: its headings, text and controls between the insets. */
-async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: boolean }): Promise<string[]> {
+async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: boolean; toast: boolean }): Promise<string[]> {
   const el = page.locator(`[data-gate-overlay="${o.key}"]`);
-  // An overlay that went by itself since the listing (a toast) is not waited for: it has no place.
-  const GONE = { timeout: 2_000 };
+  // A toast that went by itself since the listing is not waited for: it has no place. Anything else
+  // that vanished is waited for, so the test fails where it went.
+  const GONE = { timeout: o.toast ? 2_000 : undefined };
   if (o.whole) {
     const inner = await el
       .evaluate((root) => {
@@ -193,7 +194,7 @@ for (const size of SIZES)
               if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${inner[j]} › ${o.label}: ${bad.join(", ")}`);
             }
             // A toast goes by itself; anything else closes before the next press.
-            if (next.some((o) => o.label !== "toast")) await page.keyboard.press("Escape");
+            if (next.some((o) => !o.toast)) await page.keyboard.press("Escape");
             await page.waitForTimeout(200);
             // The sheet gone (a step moved on, a page opened): stop here for this sheet.
             if (!(await page.locator(`[data-gate-overlay="${sheet.key}"]`).isVisible().catch(() => false))) break;
