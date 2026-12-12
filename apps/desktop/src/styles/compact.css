@@ -589,9 +589,12 @@
   flex: none;
 }
 
-/* Under the band, room for the card's lower half, then the notices or the page's cards. */
+/* The action card laps `--ph-card-overlap` over the band's foot, which keeps that much clear under
+   the hero; after the card, one gap to the notices or the page's cards. Neither depends on the
+   card's height, which grows with the text size. */
 [data-layout="compact"] .page-overview {
-  --compact-under-card: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-space-xl));
+  --ph-card-overlap: 40px;
+  --compact-under-card: var(--dw-space-l);
 }
 
 [data-layout="compact"] .page-overview .home-notices {
@@ -623,7 +626,7 @@
 [data-layout="compact"] .hero-band,
 [data-layout="compact"] .hero-band:has(.hero-fiat) {
   height: auto;
-  padding: 0 var(--compact-gutter-end) calc(var(--dw-layout-shortcut-icon-size) + var(--dw-space-l)) var(--compact-gutter-start);
+  padding: 0 var(--compact-gutter-end) calc(var(--ph-card-overlap, 0px) + var(--dw-space-l)) var(--compact-gutter-start);
 }
 
 [data-layout="compact"] .hero-amount {
@@ -667,16 +670,15 @@
   display: none;
 }
 
-/* The action card straddles the band's lower edge, as on the phone wallets: centred on a line of no
-   height at that edge, not moved by a transform, which iOS's accessibility frames do not follow. */
-[data-layout="compact"] .shortcut-anchor {
-  position: absolute;
-  inset-inline: var(--compact-gutter-start) var(--compact-gutter-end);
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 0;
+/* The action card follows the band in the page's flow and laps over its foot, as on the phone
+   wallets; not moved by a transform, which iOS's accessibility frames do not follow. */
+[data-layout="compact"] .page-overview .shortcut-anchor {
+  position: relative;
+  z-index: var(--z-raised);
+  order: 1;
+  flex: none;
+  display: block;
+  margin: calc(-1 * var(--ph-card-overlap)) var(--compact-gutter-end) 0 var(--compact-gutter-start);
 }
 
 [data-layout="compact"] .shortcut-card {

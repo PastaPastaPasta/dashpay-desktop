@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, type World } from "../../src/fixture/scenarios";
 import { trackPageErrors } from "../helpers";
-import { fromMore, horizontalOverflow, openActivity, openPhone, settle, tapPin } from "./phone";
+import { fromMore, horizontalOverflow, longPress, openActivity, openPhone, settle, tapPin } from "./phone";
 
 // Everyday use on a phone: Home's shortcuts (long press and the visible Edit button), the tax
 // category row and filter, the export sheet, and Scan to pay from the lock screen.
@@ -56,26 +56,6 @@ async function stubCamera(page: Page) {
 }
 
 /** Holds a touch on `testId` long enough to be a long press. */
-async function longPress(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const cdp = page.context().browser()?.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
-  if (cdp) {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
-    await page.waitForTimeout(700);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    return;
-  }
-  // WebKit: pointer events with a touch pointer type, as a held finger sends them.
-  await page.getByTestId(testId).evaluate(async (el, p) => {
-    const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 7, clientX: p.x, clientY: p.y };
-    el.dispatchEvent(new PointerEvent("pointerdown", init));
-    await new Promise((r) => setTimeout(r, 700));
-    el.dispatchEvent(new PointerEvent("pointerup", init));
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y }));
-  }, at);
-}
-
 /** Locks from More, as a user does: the lock screen keeps the wallet it locked (for Quick Receive and
  * Scan to pay). A passphrase wallet by default; `extra` picks another (a cancelled prompt keeps a
  * device wallet's lock screen up). */
@@ -88,14 +68,15 @@ async function lockFromMore(page: Page, extra = "&unlock=passphrase") {
 const tapSize = (page: Page, testId: string) => page.getByTestId(testId).evaluate((el) => el.getBoundingClientRect()).then((r) => Math.min(r.width, r.height));
 
 test.describe("Home shortcuts on a phone", () => {
-  test("the bar starts as before; Edit is a visible, finger-sized button and a long press opens the same editor", async ({ page }) => {
+  test("the bar starts as before; a long press opens the editor, and Edit is a named button for VoiceOver and the keyboard", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openPhone(page);
     const ids = () => page.getByTestId("shortcut-card").locator(".shortcut-item").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
     // Home draws once its chunk is in (app/lazyScreens.ts).
     await expect.poll(ids).toEqual(["shortcut-receive", "shortcut-send", "shortcut-scan", "shortcut-transfer"]);
-    await expect(page.getByTestId("shortcut-edit")).toBeVisible();
-    expect(await tapSize(page, "shortcut-edit")).toBeGreaterThanOrEqual(44);
+    // No badge on the card: Edit is there for assistive tech, out of sight until a keyboard focuses it.
+    await expect(page.getByTestId("shortcut-card").getByRole("button", { name: "Edit shortcuts" })).toHaveCount(1);
+    expect((await page.getByTestId("shortcut-edit").boundingBox())!.width).toBeLessThanOrEqual(1);
 
     await longPress(page, "shortcut-scan");
     const editor = page.getByTestId("shortcut-editor");
@@ -110,7 +91,8 @@ test.describe("Home shortcuts on a phone", () => {
     expect(await world(page, (w) => w.settings.ui.homeShortcuts)).toEqual({ [FIXTURE_WALLET_ID]: ["receive", "send", "activity", "transfer"] });
     await page.getByTestId("shortcut-editor-done").tap();
 
-    await page.getByTestId("shortcut-edit").tap();
+    await page.getByTestId("shortcut-edit").focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("shortcut-slot-0")).toHaveAttribute("aria-checked", "true");
     await settle(page);
     for (const id of ["shortcut-move-left", "shortcut-move-right", "shortcut-editor-done", "shortcut-choice-receive"]) expect(await tapSize(page, id), id).toBeGreaterThanOrEqual(44);

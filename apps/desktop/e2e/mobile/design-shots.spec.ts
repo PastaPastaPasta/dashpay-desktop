@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, type Theme } from "../helpers";
-import { backUpNow, fromMore, protectWallet, settle, tab } from "./phone";
+import { backUpNow, fromMore, openShortcutEditor, protectWallet, settle, tab } from "./phone";
 
 // The phone shell, Home, Activity and the shared primitives in every state they show, written as
 // PNGs for design review: DW_DESIGN_SHOTS=<dir> writes <dir>/<variant>/NN-name.png. `inset` and
@@ -173,7 +173,7 @@ const SHOTS: Shot[] = [
     scenario: "fiat",
     go: async (p) => {
       await home(p);
-      await p.getByTestId("shortcut-edit").tap();
+      await openShortcutEditor(p);
       await p.getByTestId("shortcut-editor").waitFor();
     },
   },
@@ -224,7 +224,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet&giftCards=on",
     go: async (p) => {
       await home(p);
-      await p.getByTestId("shortcut-edit").tap();
+      await openShortcutEditor(p);
       await p.getByTestId("shortcut-editor").waitFor();
       await p.getByTestId("shortcut-editor").evaluate((sheet) => sheet.querySelectorAll<HTMLElement>("*").forEach((e) => e.scrollHeight > e.clientHeight + 4 && (e.scrollTop = e.scrollHeight)));
       await p.waitForTimeout(300);
