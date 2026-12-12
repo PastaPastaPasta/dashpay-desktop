@@ -1003,44 +1003,33 @@
   background: var(--ph-success-solid);
 }
 
-/* Four shortcuts and no fifth column: Edit is a small pencil on the card's corner (a long press
-   on a shortcut opens the editor too). */
+/* Four shortcuts and nothing else on the card: a long press on a shortcut opens the editor, as the
+   phone wallets do. Edit stays a button for VoiceOver, TalkBack and Switch Control, out of sight
+   until a keyboard focuses it. */
 [data-layout="compact"] .shortcut-card.is-editable {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-[data-layout="compact"] .shortcut-card .shortcut-edit {
+[data-layout="compact"] .shortcut-card .shortcut-edit:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .shortcut-card .shortcut-edit:focus-visible {
   position: absolute;
   top: calc(-1 * var(--dw-space-l));
   inset-inline-end: calc(-1 * var(--dw-space-m));
   width: var(--compact-tap);
   height: var(--compact-tap);
-  margin: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--dw-role-text-secondary);
-}
-
-/* The visible pencil is a 28 pt circle in the middle of the 44 pt button. */
-[data-layout="compact"] .shortcut-card .shortcut-edit::before {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  width: auto;
-  height: auto;
   border-radius: 50%;
   background: var(--dw-role-card);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), inset 0 0 0 var(--ph-hairline) var(--ph-bar-border);
-}
-
-[data-layout="compact"] .shortcut-card .shortcut-edit:active {
-  background: transparent;
   color: var(--dw-role-accent);
-  transform: scale(0.92);
-}
-
-[data-layout="compact"] .shortcut-edit-pencil {
-  position: relative;
 }
 
 /* ------------------------------------------------------------------ the history rows */
@@ -1471,7 +1460,7 @@
 }
 
 [data-layout="compact"] .page-overview .page-column {
-  padding-top: calc(var(--compact-under-card) - var(--dw-space-s));
+  padding-top: var(--compact-under-card);
 }
 
 /* ------------------------------------------------------------------ pushed pages' top bars, one per OS */
@@ -1722,7 +1711,7 @@
   }
 
   [data-layout="compact"] .page-overview .page-column {
-    padding-top: calc(var(--compact-under-card) - var(--dw-space-l));
+    padding-top: var(--dw-space-m);
   }
 
   [data-layout="compact"] .page-overview .shortcut-item {
