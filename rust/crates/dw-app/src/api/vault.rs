@@ -120,6 +120,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: superseded by `lock` (`lock_vault`, async, awaits the lease drain); dw-ffi's synchronous `Vault::lock` maps to it for the frozen Swift shells, and the console and the relock timer use it",
     ),
     (
+        "NetworkSession::lock_vault_unadmitted",
+        "internal: the phone shell's fail-closed Auto-Lock (`shell::vault_lock`) when the engine's auto-lock fails or is held up",
+    ),
+    (
         "Vault::with_revealed_seed",
         "internal: a closure over the seed for the engine's own key derivations (masternode keys, MG), never a host call",
     ),
@@ -2645,20 +2649,13 @@ commands! {
     }
 }
 
-/// `auto_lock`, for the shell too: a phone in the background locks on the
-/// renderer's Auto-Lock deadline even while its web view is paused
-/// (`shell::mobile`).
-/// The auto-lock: the vault locks first, then what follows a lock.
+/// The auto-lock: the vault locks first, then what follows a lock. A phone's
+/// shell locks through `shell::vault_lock` instead.
 pub(crate) async fn auto_lock_now(state: &crate::state::AppState) -> Result<LockOutcome, AppError> {
-    let result = lock_vault_now(state).await;
+    let result: Result<LockOutcome, AppError> =
+        async { Ok(state.session().await?.auto_lock_vault().await?.into()) }.await;
     after_lock(state).await;
     result
-}
-
-/// The vault's auto-lock alone, with nothing slow ahead of it: a phone's
-/// return waits for this before it says `front`.
-pub(crate) async fn lock_vault_now(state: &crate::state::AppState) -> Result<LockOutcome, AppError> {
-    Ok(state.session().await?.auto_lock_vault().await?.into())
 }
 
 /// What follows a lock: WalletConnect's relay and the gift-card sign-ins

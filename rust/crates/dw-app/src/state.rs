@@ -120,6 +120,9 @@ pub struct AppState {
     /// The network the window shows (D-row "one active session"). Session
     /// commands act on it; `open_network` and `close_network` change it.
     session: Mutex<Option<Arc<NetworkSession>>>,
+    /// `session` as of its last change, read without waiting for a command
+    /// that holds the slot ([`Self::session_for_lock`]).
+    session_seen: StdMutex<Option<Arc<NetworkSession>>>,
     /// Recovery redirects that committed before their restart preference.
     pub(crate) recovery_choice_pending: Mutex<HashMap<DashNetwork, PathBuf>>,
     /// Ends the app (`AppHandle::exit`); `selftest_report` and `quit_app`
@@ -560,6 +563,35 @@ impl Drop for FinishEngine {
     }
 }
 
+/// The session slot while a command holds it. What it holds as it is let go
+/// is what [`AppState::session_for_lock`] reads from then on.
+pub(crate) struct SessionSlot<'a> {
+    seen: &'a StdMutex<Option<Arc<NetworkSession>>>,
+    slot: tokio::sync::MutexGuard<'a, Option<Arc<NetworkSession>>>,
+}
+
+impl std::ops::Deref for SessionSlot<'_> {
+    type Target = Option<Arc<NetworkSession>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.slot
+    }
+}
+
+impl std::ops::DerefMut for SessionSlot<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.slot
+    }
+}
+
+impl Drop for SessionSlot<'_> {
+    fn drop(&mut self) {
+        // Before the slot itself is let go: no command sees a session the
+        // locks cannot.
+        *self.seen.lock().unwrap_or_else(|p| p.into_inner()) = self.slot.clone();
+    }
+}
+
 impl AppState {
     /// `vault` is the production `VaultConfig::default()` except in tests
     /// (an in-memory OS store, cheap KDF parameters). Builds the engine
@@ -732,6 +764,7 @@ impl AppState {
             #[cfg(test)]
             broadcasts_taken: AtomicUsize::new(0),
             session: Mutex::new(None),
+            session_seen: StdMutex::new(None),
             recovery_choice_pending: Mutex::new(HashMap::new()),
             exit: Box::new(move |code| handle.exit(code)),
             restart: Box::new(move || restarting.request_restart()),
@@ -904,6 +937,18 @@ impl AppState {
         self.session.try_lock().ok().and_then(|slot| slot.clone())
     }
 
+    /// The active session for a lock or a signing window's end: never waits
+    /// for a command that holds the slot (an open, a close, a switch), so
+    /// neither waits on one nor gives up while one runs. While an open or a
+    /// close holds the slot it is the session from before; the new one opens
+    /// locked, and no command reaches it before the slot is let go.
+    pub(crate) fn session_for_lock(&self) -> Option<Arc<NetworkSession>> {
+        self.session_seen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
     /// The active session for work an engine event starts: waits out a
     /// command that holds the slot instead of dropping the work; `None`
     /// with no session open.
@@ -932,10 +977,11 @@ impl AppState {
 
     /// The slot `open_network` and `close_network` hold while they change
     /// the active session, so two of them never interleave.
-    pub(crate) async fn session_slot(
-        &self,
-    ) -> tokio::sync::MutexGuard<'_, Option<Arc<NetworkSession>>> {
-        self.session.lock().await
+    pub(crate) async fn session_slot(&self) -> SessionSlot<'_> {
+        SessionSlot {
+            seen: &self.session_seen,
+            slot: self.session.lock().await,
+        }
     }
 
     /// The DashPay facade of one wallet of the active session.

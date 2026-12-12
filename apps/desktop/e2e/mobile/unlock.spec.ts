@@ -64,6 +64,37 @@ test("a cancelled prompt leaves the wallet locked, says nothing and is not asked
   await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
 });
 
+test("a timed-out prompt's line goes after a few seconds and nothing moves", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=device&prompt=timeout");
+  await lock(page);
+  const line = page.getByTestId("lock-error");
+  await expect(line).toHaveText("The unlock prompt timed out. Try again.");
+  await expect(line).toBeVisible();
+  const unlock = page.getByTestId("lock-device");
+  const before = await unlock.boundingBox();
+  // The line hides after FLEETING_MS (6 s), keeping its room.
+  await expect(line).toBeHidden({ timeout: 10_000 });
+  expect(await unlock.boundingBox()).toEqual(before);
+  // A cancelled next try says nothing, and still nothing moves.
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["cancel"]));
+  await unlock.tap();
+  await expect(unlock).toBeEnabled();
+  await expect(line).toBeHidden();
+  expect(await unlock.boundingBox()).toEqual(before);
+  // A second timeout is news again, for its own few seconds.
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["timeout"]));
+  await unlock.tap();
+  await expect(line).toBeVisible();
+  await expect(line).toHaveText("The unlock prompt timed out. Try again.");
+  await expect(line).toBeHidden({ timeout: 10_000 });
+  // Another failure is said, over the faded line.
+  await page.evaluate(() => window.__dwFixture!.setPromptAnswers(["lockedOut"]));
+  await unlock.tap();
+  await expect(line).toBeVisible();
+  await expect(line).toHaveText("Too many attempts. Wait, then try again, or unlock another way.");
+  expect(await lockState(page)).toBe("locked");
+});
+
 test("Android names its fingerprint, and a phone with only a passcode names that", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel", "android");
   await lock(page);

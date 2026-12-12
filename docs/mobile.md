@@ -477,7 +477,17 @@ size by itself. It is read at start.
   `covered` | `away`; `front` after `away` carries `awayMs`), so the renderer
   reads a locked vault before it shows anything. A return waits only until the
   vault reads locked: the engine's drain of in-flight work and shielded passes,
-  WalletConnect's relay and gift-card sign-ins finish after `front`.
+  WalletConnect's relay and gift-card sign-ins finish after `front`. The lock
+  fails closed (`shell/vault_lock.rs`): it reads the session without waiting
+  for a command that holds the session slot (an open, a close, a switch); if
+  the engine's lock fails or the vault does not read locked within 1 s, the
+  session locks without the engine's admission (`lock_vault_unadmitted`: a
+  full lock, so mixing stops; it still revokes leases and emits the lock the
+  renderer closes its screens on); and an owed lock that still leaves the
+  vault unlocked runs again every 250 ms, with no `front` meanwhile. The
+  native covers keep their own bounds without a `front` (Android 32 s, iOS
+  1.5 s after the app is active). The signing window ends at `Suspended` the
+  same way, never skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.

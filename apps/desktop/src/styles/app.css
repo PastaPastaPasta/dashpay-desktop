@@ -5336,6 +5336,12 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* A line that is no longer news (a timed-out prompt): gone from sight and from assistive tech, its
+   room kept so nothing below it moves. */
+.lock-error[data-faded] {
+  visibility: hidden;
+}
+
 /* What the last lock did to running flows (E0-13 D3); hero text colours as .lock-prompt. */
 .lock-report {
   display: flex;
