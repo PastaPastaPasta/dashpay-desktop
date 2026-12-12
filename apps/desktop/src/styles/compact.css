@@ -531,8 +531,19 @@
   position: sticky;
   bottom: 0;
   z-index: var(--z-raised);
-  box-shadow: 0 calc(-1 * var(--dw-space-s)) 0 var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet-body .sheet-actions {
+  box-shadow:
+    0 calc(-1 * var(--dw-space-s)) 0 var(--dw-role-card),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--dw-role-card);
   background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet-body form > .dash-button[type="submit"] {
+  box-shadow:
+    0 0 0 var(--dw-space-s) var(--dw-role-card),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--dw-space-s) var(--dw-role-card);
 }
 
 [data-layout="compact"] .sheet-body:has(.sheet-actions, form > .dash-button[type="submit"]) {
