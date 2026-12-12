@@ -98,11 +98,31 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   }
 
   /** The return, decided: `front` always, then the browser and screen flags start over. */
-  private val settled = Runnable {
-    settling = false
-    reset()
-    state = FRONT
-    send(FRONT)
+  private val settled: Runnable = object : Runnable {
+    override fun run() {
+      if (frontHeldForTest()) {
+        main.postDelayed(this, 500)
+        return
+      }
+      settling = false
+      reset()
+      state = FRONT
+      send(FRONT)
+    }
+  }
+
+  /**
+   * TEST ONLY: a debuggable build on the emulator holds a return's `front` back while
+   * `debug.dw.presence.hold_front` is `1` (only adb sets it), as the shell does while it locks, to
+   * prove the cover stays up until `front`. A release build is never debuggable.
+   */
+  private fun frontHeldForTest(): Boolean {
+    if (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+    fun prop(name: String) = runCatching {
+      ProcessBuilder("getprop", name).start().inputStream.bufferedReader().use { it.readText().trim() }
+    }.getOrDefault("")
+    val emulator = prop("ro.kernel.qemu") == "1" || prop("ro.boot.qemu") == "1"
+    return emulator && prop("debug.dw.presence.hold_front") == "1"
   }
 
   private fun reset() {
