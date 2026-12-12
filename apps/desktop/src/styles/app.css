@@ -6940,10 +6940,15 @@ button.bell-row-open:focus-visible {
 }
 
 .transfer-ends {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--dw-space-xs);
+}
+
+.transfer-end-anchor {
+  display: contents;
 }
 
 .transfer-end,
@@ -6968,9 +6973,26 @@ button.bell-row-open:focus-visible {
 }
 
 .transfer-end-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-caption2-size);
   line-height: var(--dw-type-caption2-line);
+}
+
+.transfer-end-label::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.transfer-end[aria-expanded="true"] .transfer-end-label::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .transfer-end-pool {
@@ -7009,17 +7031,38 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
+/* Keep room for choices when an unavailable route has only a hint below the buttons. */
+.transfer-ends + .field-hint:last-child {
+  min-block-size: 6rem;
+}
+
 .transfer-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
+  position: absolute;
+  inset-block-start: calc(100% + var(--dw-space-xs));
+  inset-inline: 0;
+  z-index: var(--z-popover);
+  max-height: calc(var(--room) - var(--dw-space-s));
+  overflow: auto;
+  overscroll-behavior: contain;
   margin: 0;
-  padding: 0;
+  padding: var(--dw-space-xs);
   list-style: none;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card-raised);
+  box-shadow: var(--dw-shadow-floating);
 }
 
 .transfer-picker-item {
   width: 100%;
+  gap: var(--dw-space-xxxs);
+  padding-block: var(--dw-space-xxs);
+  border-color: transparent;
+  background: transparent;
+}
+
+.transfer-picker-item[aria-pressed="true"] {
+  background: var(--dw-role-accent-tint);
 }
 
 .transfer-amount-row {
