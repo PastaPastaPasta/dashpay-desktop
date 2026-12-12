@@ -10,7 +10,7 @@ use crate::{Error, Interaction, Prompt, Reply, Result, proto, unlock::Unlock};
 pub(crate) trait Link {
     fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()>;
     fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]>;
-    fn begin_cancel(&mut self) {}
+    fn begin_cleanup(&mut self) {}
     fn prompt(&mut self, _: Prompt, _: Instant) -> Result<Reply> {
         Err(Error::Protocol)
     }
@@ -46,7 +46,7 @@ impl<'scope> Usb<'scope> {
 }
 
 impl Link for Usb<'_> {
-    fn begin_cancel(&mut self) {
+    fn begin_cleanup(&mut self) {
         self.interaction.cancelled = &|| false;
     }
 
@@ -245,9 +245,13 @@ impl<LinkType: Link> Wire<LinkType> {
         self.write(kind, ack)
     }
 
-    pub fn cancel(&mut self) {
-        self.link.begin_cancel();
+    fn begin_cleanup(&mut self) {
+        self.link.begin_cleanup();
         self.deadline = Instant::now() + Duration::from_secs(1);
+    }
+
+    pub fn cancel(&mut self) {
+        self.begin_cleanup();
         if self.write(20, proto::Empty {}).is_ok() {
             loop {
                 match self.read() {
@@ -260,7 +264,7 @@ impl<LinkType: Link> Wire<LinkType> {
     }
 
     pub fn end_session(&mut self) -> Result<()> {
-        self.deadline = Instant::now() + Duration::from_secs(1);
+        self.begin_cleanup();
         self.write(83, proto::Empty {})?;
         match self.reply()? {
             (2, _) => Ok(()),
@@ -528,6 +532,33 @@ mod tests {
             assert_eq!(wire.read().unwrap(), (kind, vec![]));
         }
         assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn a_late_lock_still_allows_end_session() {
+        struct Locked(bool);
+        impl Link for Locked {
+            fn begin_cleanup(&mut self) {
+                self.0 = false;
+            }
+
+            fn send(&mut self, packet: &[u8; 64], _: Duration) -> Result<()> {
+                if self.0 {
+                    return Err(Error::Cancelled);
+                }
+                assert_eq!(&packet[..5], b"?##\x00\x53");
+                Ok(())
+            }
+
+            fn receive(&mut self, _: Duration) -> Result<[u8; 64]> {
+                let mut packet = [0; 64];
+                packet[..5].copy_from_slice(b"?##\x00\x02");
+                Ok(packet)
+            }
+        }
+        let mut wire = Wire::new(Locked(true));
+        assert_eq!(wire.write(11, proto::Empty {}), Err(Error::Cancelled));
+        wire.end_session().unwrap();
     }
 
     #[test]

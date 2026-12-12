@@ -80,7 +80,7 @@ describe("PSBT (QT-076…079)", () => {
     await m.sign(true);
     expect(m.psbt).toBe(UNSIGNED);
     expect(m.canBroadcast).toBe(false);
-    expect(m.error).toContain("Cancelled on the Trezor");
+    expect(m.error).toContain("Trezor request cancelled");
     await m.sign(true);
     expect(api.trezorSignPsbt).toHaveBeenLastCalledWith(WALLET_A, UNSIGNED, "grant-2");
     expect(api.signPsbt).not.toHaveBeenCalled();

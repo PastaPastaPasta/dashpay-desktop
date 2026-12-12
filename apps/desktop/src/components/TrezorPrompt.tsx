@@ -57,7 +57,7 @@ function PinPad({ prompt, onCancel }: { prompt: ShownTrezorPrompt; onCancel: () 
       <p className="sheet-text">{t("onboarding.hardware.prompt.pinText")}</p>
       <div className="trezor-pin-entered">
         <p className="trezor-pin-dots" data-testid="trezor-pin-entered" data-count={count} aria-live="polite">
-          <span aria-hidden="true">{"•".repeat(count)}</span>
+          {Array.from({ length: count }, (_, index) => <span aria-hidden="true" key={index} />)}
           <VisuallyHidden>{count ? t("onboarding.hardware.prompt.pinEntered", { count }) : t("onboarding.hardware.prompt.pinNone")}</VisuallyHidden>
         </p>
         <DashButton variant="tintedGray" size="small" data-testid="trezor-pin-backspace" disabled={count === 0} onClick={backspace}>

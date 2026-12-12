@@ -51,7 +51,7 @@ pub enum Error {
     InvalidInput,
     #[error("The Trezor declined the request. Check the device and Dash support.")]
     Refused,
-    #[error("Cancelled on the Trezor.")]
+    #[error("Trezor request cancelled.")]
     Cancelled,
     #[error("The Trezor response could not be verified.")]
     Protocol,

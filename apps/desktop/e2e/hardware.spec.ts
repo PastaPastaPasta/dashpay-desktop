@@ -118,7 +118,10 @@ for (const theme of THEMES) {
     await page.keyboard.type("73");
     await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
     expect(await seriousAxeViolations(page)).toEqual([]);
+    const firstCell = page.getByTestId("trezor-pin-1-1");
+    const initialBox = await firstCell.boundingBox();
     await pressPin(page, [[1, 1], [1, 1]]);
+    expect(await firstCell.boundingBox()).toEqual(initialBox);
     await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "2");
     await expect(page.getByTestId("trezor-pin-entered")).toContainText("2 digits entered");
     await page.getByTestId("trezor-pin-submit").click();
@@ -169,7 +172,7 @@ for (const theme of THEMES) {
     await pressPin(page, [[1, 1]]);
     await page.getByTestId("trezor-prompt-cancel").click();
     await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
-    await expect(page.getByRole("alert").filter({ hasText: "Cancelled on the Trezor." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Trezor request cancelled." })).toBeVisible();
     await expect(page.getByTestId("receive-verify")).toHaveText("Verify on Trezor");
 
     await page.getByTestId("receive-verify").click();
@@ -177,7 +180,7 @@ for (const theme of THEMES) {
     await pressPin(page, [[3, 3]]);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
-    await expect(page.getByRole("alert").filter({ hasText: "Cancelled on the Trezor." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Trezor request cancelled." })).toBeVisible();
 
     await page.getByTestId("receive-verify").click();
     await pressPin(page, [[1, 1]]);
