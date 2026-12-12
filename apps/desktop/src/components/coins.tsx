@@ -156,7 +156,8 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
           phone: "subtitle",
         },
         { ...conf, sortable: false },
-        statusColumn,
+        // On a phone the status ("Not locked yet") has the row's right side to itself: never cut off by the address.
+        { ...statusColumn, phone: "trailingSub" },
       ];
   return (
     <DataList

@@ -103,3 +103,12 @@ describe("a phone's hidden amount", () => {
     expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).masked()).toBe("#.##");
   });
 });
+
+describe("withUnit on a phone", () => {
+  it("keeps every duff without padding zeros; a window keeps dash-qt's eight decimals", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    expect(phone.withUnit(20_000_000)).toBe("0.20 tDASH");
+    expect(phone.withUnit(20_000_123)).toBe("0.20000123 tDASH");
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).withUnit(20_000_000)).toContain("0.20000000");
+  });
+});

@@ -83,7 +83,8 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     compact: short,
     // A phone hides an amount as the OS wallets do, with dots; a window keeps dash-qt's "#.##".
     masked: () => (phone ? PHONE_MASK : masked(undefined, unit)),
-    withUnit: (amount) => formatWithUnit(unit, amount, false, "standard", chain),
+    // A phone keeps every duff but no padding zeros ("0.20 tDASH", never "0.20000000 tDASH"); a window, dash-qt's.
+    withUnit: phone ? (amount) => `${compact(amount, false, unit, 2)} ${unitName(unit, chain)}` : (amount) => formatWithUnit(unit, amount, false, "standard", chain),
     placeholder: duffs ? "0" : "0.00",
     get invalidAmount() {
       return t("common.invalidAmount", { unit: UNIT_LABEL[prefs.unit], example: duffs ? "25000" : "0.25" });
