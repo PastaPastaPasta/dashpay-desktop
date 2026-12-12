@@ -239,8 +239,8 @@ export function ConfirmSheet({
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   const utxos = useUtxos(walletId, coins.coins === "selected");
   const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data);
-  // A normal payment whose automatic selection takes fully mixed coins (the engine's estimate says so) links them
-  // to the others: said instead of the unmixed note. Hand-picked coins are the user's own choice.
+  // A normal payment whose automatic selection takes fully mixed coins (the engine's estimate says so): said
+  // beside the unmixed note, which keeps its advice. Hand-picked coins are the user's own choice.
   const fullyMixed = coins.coins === "any" && (estimate as typeof estimate & { spendsFullyMixed?: boolean }).spendsFullyMixed === true;
 
   // A failed read of the policy counts as "on" (U-03 D3). With the signing window, an unread
@@ -708,11 +708,12 @@ export function ConfirmSheet({
           </>
         )}
         {changeAddress !== null && <p className="placeholder-note">{t("pay.confirm.changeNote")}</p>}
-        {fullyMixed ? (
+        {fullyMixed && (
           <p className="placeholder-note" data-testid="pay-confirm-fully-mixed">
             {t("pay.confirm.fullyMixed")}
           </p>
-        ) : unmixed && (
+        )}
+        {unmixed && (
           <p className="placeholder-note" data-testid="pay-confirm-unmixed">
             {t("pay.confirm.unmixed")}
           </p>

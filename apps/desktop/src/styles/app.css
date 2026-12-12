@@ -11940,3 +11940,12 @@ html:not([data-layout="compact"]) .compact-only {
     animation-name: contact-arrive-fade;
   }
 }
+
+/* Send's recipient list while DashPay starts: one quiet line with the shared spinner. */
+.pay-picker-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+}

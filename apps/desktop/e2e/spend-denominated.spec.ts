@@ -97,6 +97,5 @@ test("stopped mixing: a review that spends fully mixed coins says so; one that s
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount")).not.toHaveValue("0.01");
   await page.getByTestId("pay-continue").click();
-  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins, which links them to your other coins.");
-  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
 });

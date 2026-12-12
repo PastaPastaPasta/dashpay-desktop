@@ -294,7 +294,7 @@ export const pay = {
     },
     unmixed: "These coins aren't mixed, so this payment can be traced. To pay privately, choose Fully mixed funds only.",
     /** A normal payment that also spends fully mixed coins (funds review P1). */
-    fullyMixed: "This payment also spends fully mixed coins, which links them to your other coins.",
+    fullyMixed: "This payment also spends fully mixed coins.",
     checkingPolicy: "Checking the payment settings",
     passphrase: "Passphrase",
     wait: "Too many attempts. Try again in {secs} s.",
