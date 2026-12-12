@@ -109,8 +109,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const reading = useSettled(walletId, received.map((p) => p.txid));
   // A payment that can no longer land (double-spent, abandoned) holds nothing and is not said.
   const done = (txid: string) => reading.settled.has(txid) || reading.dead.has(txid);
-  const { shown, paid: paidAll } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, received, useLookupPending(walletId), done);
-  const paid = paidAll.filter((p) => !reading.dead.has(p.txid));
+  const live = received.filter((p) => !reading.dead.has(p.txid));
+  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, live, useLookupPending(walletId), done);
+  const paidAll = shown ? received.filter((p) => p.address === shown.address) : [];
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   // The QR carries the wallet's DashPay username as `user=` (DP3-03). The engine reads none
@@ -163,11 +164,12 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const newest = paid.reduce((at, p) => Math.max(at, p.at), 0);
   // The success tap comes with the check: at once for a payment that came locked, else when the lock lands.
   const wasSeen = useRef(false);
+  const allRead = paid.every((p) => reading.read.has(p.txid));
   useEffect(() => {
     if (compact && settled && (wasSeen.current || Date.now() - newest < RECEIVED_HOLD_MS)) device.haptic("success");
     // Seen means read and not settled: a payment whose details are still loading is not "seen" yet.
-    wasSeen.current = paid.length > 0 && !settled && paid.every((p) => reading.read.has(p.txid));
-  }, [compact, newest, settled, paid.length]);
+    wasSeen.current = paid.length > 0 && !settled && allRead;
+  }, [compact, newest, settled, paid.length, allRead]);
   // The engine still names the paid address once the payment has been said: a phone asks for the next
   // one, so the code on show is never one already used.
   const stuck = compact && paidAll.length > 0 && paidAll.every((p) => done(p.txid)) && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;

@@ -63,9 +63,12 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
         if (!live || !waiting.includes(batch)) continue;
         // A payment that can no longer land is never announced; one that can no longer be read is given up
         // after two minutes of failed reads: Activity has it.
+        // A payment in it that can no longer land leaves the batch; the rest is still waited for.
         if (details.some((d) => d !== null && isDead(d.status))) {
-          waiting = waiting.filter((w) => w !== batch);
+          const rest = batch.filter((_, i) => !(details[i] !== null && isDead(details[i]!.status)));
+          waiting = waiting.flatMap((w) => (w !== batch ? [w] : rest.length > 0 ? [rest] : []));
           unread.delete(batch);
+          if (rest.length > 0) void check();
           continue;
         }
         if (details.some((d) => d === null)) {
