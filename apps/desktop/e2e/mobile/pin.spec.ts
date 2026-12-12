@@ -239,7 +239,8 @@ test.describe("lock screen", () => {
     await enterPin(page, "lock-new-pin", "246810");
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
     expect(await lockState(page)).toBe("unlocked");
-    // The old PIN is gone; the new one opens it.
+    // The old PIN is gone; the new one opens it (the lock screen's own Face ID prompt is cancelled).
+    await answer(page, "cancel");
     await lock(page);
     await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
     await enterPin(page, "lock-pin", PIN);

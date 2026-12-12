@@ -362,7 +362,9 @@ export function PinStatus({
   return (
     <>
       {shown ? (
-        <p className="pin-status" role="timer" data-testid={testId}>
+        // The ticking line is for the eye; assistive tech hears the same words once, at coarse steps
+        // (the status below), so it is not read or listed twice.
+        <p className="pin-status" role="timer" aria-hidden="true" data-testid={testId}>
           {shown}
         </p>
       ) : (

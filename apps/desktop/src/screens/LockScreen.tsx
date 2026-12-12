@@ -45,11 +45,19 @@ export function useLockTimer(model: LockModel) {
   }, [model, retryAt]);
 }
 
-/** A `LockModel` that reads the vault's count and wait when it appears. */
+/** A `LockModel` that reads the vault's count and wait when it appears, and again whenever the page
+ * shows again: a wait this page timed may have frozen while the phone slept, dw-app's has not. */
 function useLockModel(backend: Backend): LockModel {
   const [model] = useState(() => new LockModel(backend));
   useLockTimer(model);
-  useEffect(() => void model.load(), [model]);
+  useEffect(() => {
+    void model.load();
+    const shown = () => {
+      if (document.visibilityState === "visible") void model.load();
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [model]);
   return model;
 }
 
