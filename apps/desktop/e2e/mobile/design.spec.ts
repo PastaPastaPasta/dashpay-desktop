@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl } from "../helpers";
-import { settle, tab } from "./phone";
+import { openShortcutEditor, settle, tab } from "./phone";
 
 // The phone shell's design rules: the bottom inset each OS gets, the one vector icon set, Home's
 // one sync line, the wallet sheet, hidden amounts and focus rings on touch.
@@ -44,7 +44,7 @@ test("an iPhone's pages end clear of the floating bar, and pinned bars reach the
 
 test("the shortcut editor reorders by dragging a slot", async ({ page }) => {
   await open(page, "fiat", "&device=ios");
-  await page.getByTestId("shortcut-edit").tap();
+  await openShortcutEditor(page);
   const slots = page.getByTestId("shortcut-slots");
   await slots.waitFor();
   const from = await box(page, "shortcut-slot-0");
@@ -236,7 +236,7 @@ test("a product in the money sheet opens its own tab of Spend & buy in one tap",
 
 test("Home's shortcut editor offers the spend and buy products", async ({ page }) => {
   await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
-  await page.getByTestId("shortcut-edit").tap();
+  await openShortcutEditor(page);
   const editor = page.getByTestId("shortcut-editor");
   for (const name of ["Stores", "ATMs", "Buy Dash"]) await expect(editor.getByText(name, { exact: true })).toHaveCount(1);
   // Gift cards are merchants in Stores: no entry of their own.

@@ -727,6 +727,16 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     if (!balance.isPending && !recent.isPending) mark("first-paint");
   }, [balance.isPending, recent.isPending]);
 
+  const compact = useCompact();
+  const shortcuts = (
+    <ShortcutCard
+      walletId={walletId}
+      network={network}
+      shieldedActive={transferPools.shielded?.active === true}
+      actions={{ transfer: () => transfer.start(defaultRoute(transferPools)), shielded: () => transfer.start("coreToShielded") }}
+    />
+  );
+
   return (
     <main className="page page-overview" data-testid="page-home">
       <h1 className="sr-only">{tr("home.title")}</h1>
@@ -747,13 +757,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             hero={hero}
             percent={syncing ? percent : null}
           />
-          <ShortcutCard
-            walletId={walletId}
-            network={network}
-            shieldedActive={transferPools.shielded?.active === true}
-            actions={{ transfer: () => transfer.start(defaultRoute(transferPools)), shielded: () => transfer.start("coreToShielded") }}
-          />
+          {!compact && shortcuts}
         </div>
+        {/* A phone's card follows the band and laps over its foot by a set amount: the band keeps that
+            much clear, so nothing in the hero is ever under the card, whatever the card's height. */}
+        {compact && shortcuts}
         <div className="page-column">
           <HomeDashPayCard walletId={walletId} network={network} />
           <TransferSheet walletId={walletId} network={network} />
