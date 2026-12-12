@@ -253,10 +253,10 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   await expect(input).toHaveAttribute("autocapitalize", "off");
   await expect(input).toHaveAttribute("autocorrect", "off");
   await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuenow", "1");
-  const before = (await page.getByTestId("restore-continue").boundingBox())!;
+  const before = (await page.getByTestId("restore-finish").boundingBox())!;
   await input.fill("abandon ab");
   await expect(page.getByTestId("restore-suggestion").first()).toBeVisible();
-  expect((await page.getByTestId("restore-continue").boundingBox())!.y).toBe(before.y);
+  expect((await page.getByTestId("restore-finish").boundingBox())!.y).toBe(before.y);
   await page.getByTestId("restore-suggestion").filter({ hasText: /^ability$/ }).tap();
   await expect(input).toHaveValue(/^abandon ability ?$/);
   await page.getByTestId("restore-paste").tap();
@@ -264,7 +264,7 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   // The pasted phrase leaves the clipboard.
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("");
   await expect(page.getByTestId("restore-valid")).toBeVisible();
-  await expect(page.getByTestId("restore-continue")).toBeEnabled();
+  await expect(page.getByTestId("restore-finish")).toBeEnabled();
 });
 
 test("restore: Paste with an empty clipboard says so", async ({ page }) => {

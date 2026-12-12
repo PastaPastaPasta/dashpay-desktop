@@ -341,7 +341,7 @@ function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayNa
   const partial = [shielded, platform].some((r) => r === "loading" || r === "failed");
   // As Home counts it: what the engine reports on its way from Platform or Shielded included.
   const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
-  const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, incoming).total : 0;
+  const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
   if (total <= 0) return null;
   const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
   return (

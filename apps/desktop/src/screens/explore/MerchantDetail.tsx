@@ -3,7 +3,7 @@
 // and a call. The actions pay in Dash and buy a gift card, which starts here.
 
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
-import { navigate } from "../../app/ui";
+import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { discountText, liveSellers, sellerId } from "../../explore/model";
@@ -87,7 +87,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
       {(dash || offer || gift.loading || piggySignIn) && (
         <ActionBar className="explore-detail-cta">
           {dash && (
-            <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => navigate("pay")}>
+            <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => openPayForm()}>
               {t("explore.merchant.payNow")}
             </DashButton>
           )}
@@ -214,5 +214,5 @@ function SellerMark({ provider }: { provider: string }) {
   const t = useT();
   const id = sellerId(provider);
   if (id === "ctx") return <img src={ctxLogo} className="explore-seller-logo is-wordmark" alt={t("giftCards.ctxName")} />;
-  return <span className="explore-seller-mark">{id === "piggy" ? t("giftCards.piggyName") : id === "bitrefill" ? t("giftCards.bitrefillName") : provider}</span>;
+  return <span className="explore-seller-mark">{id === "piggy" ? t("giftCards.piggyName") : id === "bitrefill" ? t("giftCards.bitrefillName") : id === "cardsrelay" ? t("giftCards.cardsrelayName") : provider}</span>;
 }
