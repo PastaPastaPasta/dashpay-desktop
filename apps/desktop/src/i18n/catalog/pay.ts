@@ -293,6 +293,8 @@ export const pay = {
       largeLeftOver: "The {amount} left over goes to the network fee. Raise the amount to lose less.",
     },
     unmixed: "These coins aren't mixed, so this payment can be traced. To pay privately, choose Fully mixed funds only.",
+    /** A normal payment that also spends fully mixed coins (funds review P1). */
+    fullyMixed: "This payment also spends fully mixed coins, which links them to your other coins.",
     checkingPolicy: "Checking the payment settings",
     passphrase: "Passphrase",
     wait: "Too many attempts. Try again in {secs} s.",

@@ -843,8 +843,10 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     draft_estimate: ({ draft }, { world }) => {
       const d = draftOf(world, draft);
       if (d.contact) checkContact(world, d.walletId, d.contact, "draft");
-      const { inputs: _, amounts: __, ...estimate } = build(world, wallet(world, d.walletId), d);
-      return estimate;
+      const { inputs, amounts: __, ...estimate } = build(world, wallet(world, d.walletId), d);
+      // As the engine's estimate (fix/spend-received-unconfirmed-2): whether its selection takes fully mixed coins.
+      const spendsFullyMixed = inputs.some(isFullyMixed);
+      return { ...estimate, spendsFullyMixed };
     },
     // dash-qt "Create Unsigned" (QT-077): the draft's plan as a PSBT the PSBT tab can analyze,
     // sign and broadcast (tools.ts); nothing is signed or reserved.

@@ -82,3 +82,21 @@ test("stopping with a session still winding down: the CoinJoin coins stay apart 
   await expect(page.locator(".field-error")).toContainText("Fully mixed funds only");
   expect(digits(await page.getByTestId("pay-from-core-balance").innerText())).toBeLessThanOrEqual(ordinary);
 });
+
+test("stopped mixing: a review that spends fully mixed coins says so; one that spends plain coins does not", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await stopMixing(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.01");
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveCount(0);
+  await page.getByTestId("pay-confirm-cancel").click();
+  await page.getByTestId("pay-max").click();
+  await expect(page.getByTestId("pay-amount")).not.toHaveValue("0.01");
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins, which links them to your other coins.");
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
+});
