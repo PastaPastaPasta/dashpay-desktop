@@ -11,6 +11,7 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.security.keystore.UserNotAuthenticatedException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -80,7 +81,7 @@ private class Refused(val code: String, message: String) : Exception(message)
  *   and refused);
  * - is usable for one operation per authentication (timeout 0), and only while the device is
  *   unlocked;
- * - is invalidated by Android when the screen lock is removed.
+ * - is invalidated by Android when the screen lock is removed (except `dw-pin`, below).
  *
  * The label's prefix sets who releases it:
  * - `dw-unlock-` (a device-protected wallet): a strong biometric or the screen lock. It survives a
@@ -92,7 +93,14 @@ private class Refused(val code: String, message: String) : Exception(message)
  * - `dw-pin` (a PIN wallet's sealed secret `dw-pin-` and its attempt record `dw-pinstate-`):
  *   bound to this device, with no user authentication: what it holds is already sealed by the PIN
  *   (src/pin_unlock.rs in dw-app), or is the attempt record, which must be readable before any
- *   attempt. Usable only while the device is unlocked; the same key is kept across rewrites.
+ *   attempt. It needs no screen lock, and adding, changing or removing one leaves it working.
+ *   Usable only while the device is unlocked from [UNLOCKED_BOUND_SINCE] on; below that, Keystore
+ *   refuses such a key without a screen lock and deletes it when the lock is removed, so it is
+ *   made without the condition. The same key is kept across rewrites.
+ *
+ * Only a key or entry that is verifiably gone reads as `keyLost` (the key deleted or invalidated,
+ * the entry unreadable or not authenticating); a locked device is `deviceLocked`, a missing
+ * authentication `notAuthenticated`, and anything else `failed`, which may pass.
  *
  * Every refusal leaves the store as it was. Nothing falls back to a weaker key or to plaintext.
  */
@@ -366,14 +374,46 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun reject(invoke: Invoke, e: Exception) {
-    when (e) {
-      is Refused -> invoke.reject(e.message, e.code)
-      is KeyPermanentlyInvalidatedException -> invoke.reject("invalidated", "keyLost")
-      else -> {
-        Log.w(TAG, "secure store failed", e)
-        invoke.reject(e.toString(), "failed")
-      }
+    if (e is Refused) {
+      if (e.code != "cancelled") Log.i(TAG, "refused ${e.code}: ${e.message}")
+      invoke.reject(e.message, e.code)
+      return
     }
+    val code = keystoreRefusal(e)
+    Log.w(TAG, "secure store failed ($code): ${causes(e)}", e)
+    invoke.reject(e.toString(), code)
+  }
+
+  /**
+   * What a Keystore failure means for the caller: `keyLost` only when the key is permanently
+   * invalidated; a locked device or a missing authentication is said as such; the rest may pass.
+   */
+  private fun keystoreRefusal(e: Throwable): String {
+    val chain = generateSequence(e) { it.cause }.take(8).toList()
+    if (chain.any { it is KeyPermanentlyInvalidatedException }) return "keyLost"
+    if (chain.any { it is UserNotAuthenticatedException }) return "notAuthenticated"
+    val keystore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      chain.filterIsInstance<android.security.KeyStoreException>().firstOrNull()
+    } else {
+      null
+    }
+    if (keystore != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (keystore.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST) return "keyLost"
+      if (keystore.requiresUserAuthentication()) return if (deviceLocked()) "deviceLocked" else "notAuthenticated"
+    }
+    return if (deviceLocked()) "deviceLocked" else "failed"
+  }
+
+  private fun deviceLocked(): Boolean = activity.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+
+  /** The exception chain's classes and Keystore codes, for the log: never a secret. */
+  private fun causes(e: Throwable): String = generateSequence(e) { it.cause }.take(8).joinToString(" <- ") {
+    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && it is android.security.KeyStoreException) {
+      " (code ${it.numericErrorCode}, transient ${it.isTransientFailure})"
+    } else {
+      ""
+    }
+    it.javaClass.name + code
   }
 
   private fun unavailableReason(biometricOnly: Boolean): String? {
@@ -419,7 +459,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setKeySize(256)
-        .setUnlockedDeviceRequired(true)
+        .setUnlockedDeviceRequired(!bound || Build.VERSION.SDK_INT >= UNLOCKED_BOUND_SINCE)
         .setIsStrongBoxBacked(strongBox)
       if (!bound) {
         builder
@@ -557,5 +597,13 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     val LABEL = Regex("^[A-Za-z0-9._-]{1,64}$")
     const val BIOMETRIC_PREFIX = "dw-biounlock-"
     const val BOUND_PREFIX = "dw-pin"
+
+    /**
+     * From this API level a bound key may be usable only while the device is unlocked: Keystore
+     * makes one without a screen lock and keeps it when the lock is added, changed or removed.
+     * On Android 12 to 14 it refuses to make one without a lock, and one made with a lock reads
+     * as gone once the lock is removed (emulators, API 33 and 34); Android 11 keeps it.
+     */
+    const val UNLOCKED_BOUND_SINCE = Build.VERSION_CODES.VANILLA_ICE_CREAM
   }
 }
