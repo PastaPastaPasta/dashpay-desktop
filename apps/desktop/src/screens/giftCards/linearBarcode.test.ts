@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeLinear, isLinearFormat } from "./barcode";
+import { encodeLinear, isLinearFormat } from "./linearBarcode";
 
 const bits = (modules: boolean[] | null) => modules?.map((m) => (m ? "1" : "0")).join("") ?? null;
 
