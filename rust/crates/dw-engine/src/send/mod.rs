@@ -1214,14 +1214,24 @@ impl NetworkSession {
                     rounds.iter().flatten().map(|c| c.outpoint).collect();
                 let denomination = (snapshot.coins.iter())
                     .any(|c| c.counted_denomination && offered.contains(&c.utxo.outpoint));
-                if denomination {
-                    let view = self.mix_view(fence).await?;
-                    (view.coins.iter())
+                // Only what the review says rides on it: a payment the
+                // estimate did not name as fully mixed is refused after
+                // signing if it then is (the renderer's `keepsPromise`).
+                let read = if denomination {
+                    Some(self.mix_view(fence).await)
+                } else {
+                    None
+                };
+                match read {
+                    Some(Ok(view)) => (view.coins.iter())
                         .filter(|m| m.denominated() && m.fully_mixed)
                         .map(|m| m.coin.utxo.outpoint)
-                        .collect()
-                } else {
-                    HashSet::new()
+                        .collect(),
+                    None => HashSet::new(),
+                    Some(Err(e)) => {
+                        tracing::warn!(wallet_id = %wallet_id, error = %e, "the mixing rounds could not be read: no chosen coin is named fully mixed");
+                        HashSet::new()
+                    }
                 }
             }
         };

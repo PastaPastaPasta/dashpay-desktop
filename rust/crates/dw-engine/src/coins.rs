@@ -1060,17 +1060,21 @@ pub(crate) fn trust_on_unlock(txs: &HashMap<Txid, crate::history::TxEntry>) -> H
     if out.is_empty() {
         return out;
     }
-    let unsettled = |e: &crate::history::TxEntry| {
-        !e.is_abandoned() && e.context.block_info().is_none() && !crate::history::instant_locked(e)
-    };
+    let pending: Vec<(&Txid, &crate::history::TxEntry)> = (txs.iter())
+        .filter(|(t, e)| {
+            !out.contains(*t)
+                && !e.is_abandoned()
+                && e.context.block_info().is_none()
+                && !crate::history::instant_locked(e)
+        })
+        .collect();
     loop {
         let before = out.len();
-        for (t, e) in txs {
-            if !out.contains(t)
-                && unsettled(e)
+        for (t, e) in &pending {
+            if !out.contains(*t)
                 && (e.tx.input.iter()).any(|i| out.contains(&i.previous_output.txid))
             {
-                out.insert(*t);
+                out.insert(**t);
             }
         }
         if out.len() == before {
