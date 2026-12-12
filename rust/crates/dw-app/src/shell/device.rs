@@ -248,6 +248,11 @@ pub struct PastePlace {
     pub foreground: Option<String>,
     #[ts(optional)]
     pub mode: Option<PasteMode>,
+    /// After a paste, empty the clipboard unless something was copied since (a
+    /// recovery phrase): the web view refuses its own clear without a tap in the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub clear: Option<bool>,
 }
 
 /// What `device_paste_hint` knows without reading the pasteboard.

@@ -60,12 +60,14 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var savedBrightness: CGFloat?
   var pasteControl: UIView?
   var pasteTarget: PasteTarget?
+  /// The look the current Paste control was made with.
+  var pasteLook: String?
   var locating: LocateOnce?
   weak var hostWebView: WKWebView?
   /// Cover.swift: the switcher cover, a count that ignores stale lifts, and when the app left.
   var snapshotCover: UIView?
   var coverGeneration = 0
-  var backgroundSince: Date?
+  var backgroundSince: AwayClock?
   var returning = false
   var lockSeen = false
   var promptsAtReturn = 0
@@ -95,6 +97,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     coverLaunch()
     followPresence()
     followSnapshots()
+    DispatchQueue.main.async { self.checkKeyboardRefusal() }
     followKeyboard(webview)
     installBackSwipe(webview)
   }

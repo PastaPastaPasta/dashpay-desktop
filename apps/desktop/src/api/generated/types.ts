@@ -3186,7 +3186,12 @@ export type PastePlace = { x: number, y: number, width: number, height: number,
 /**
  * `#rrggbb` or `#rrggbbaa`; the system's tint when absent.
  */
-background?: string, foreground?: string, mode?: PasteMode, };
+background?: string, foreground?: string, mode?: PasteMode,
+/**
+ * After a paste, empty the clipboard unless something was copied since (a
+ * recovery phrase): the web view refuses its own clear without a tap in the page.
+ */
+clear?: boolean, };
 
 /**
  * How a merchant takes Dash.

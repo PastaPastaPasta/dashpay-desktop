@@ -728,6 +728,17 @@ release, and the PR that ships them says so:
 - **Third-party keyboards.** `application(_:shouldAllowExtensionPointIdentifier:)`
   refuses them app-wide; a simulator has none installed to prove it.
 
+### After a tao or Tauri upgrade (iOS)
+
+The plugin adds methods to tao's Objective-C classes at start, by name; a rename upstream turns
+them off. After any tao, wry or Tauri upgrade, launch a debug build on a simulator and check the
+log (a debug build stops at an assertion instead):
+
+- `dw-device: keyboard extensions refused by AppDelegate` (Cover.swift: third-party keyboards
+  refused); a release build logs `KEYBOARD EXTENSIONS NOT REFUSED: …` on every start if not;
+- quick actions from the Home screen still open Send, Receive and Scan (DevicePlugin.swift
+  `installQuickActions`, on `AppDelegate` and `TaoSceneDelegate`).
+
 ### App PIN items (iOS)
 
 Built and run on iOS 27.0 Simulators (December 2026): create with a PIN and

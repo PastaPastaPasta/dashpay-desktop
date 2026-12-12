@@ -5,6 +5,20 @@ import WebKit
 /// The app's own system prompts in flight (a biometric prompt, the location permission alert):
 /// iOS resigns the app for them, but the user has not left it, so no switcher cover goes up.
 /// Any thread: the counts are behind a lock, so a prompt never waits on the main thread.
+/// One reading of the two clocks dw-app's `shell::away` uses: the boot clock (Darwin
+/// `CLOCK_MONOTONIC`, which counts sleep and cannot be set) and the wall clock.
+struct AwayClock {
+  static let wallBackToleranceMs: Double = 5_000
+  let bootMs: UInt64?
+  let wallMs: Double
+
+  static func now() -> AwayClock {
+    let ns = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+    return AwayClock(
+      bootMs: ns == 0 ? nil : ns / 1_000_000, wallMs: Date().timeIntervalSince1970 * 1000)
+  }
+}
+
 enum OwnPrompts {
   private static let lock = NSLock()
   private static var open = 0
@@ -73,7 +87,7 @@ extension DevicePlugin {
   }
 
   @objc func snapshotBackground() {
-    backgroundSince = Date()
+    backgroundSince = AwayClock.now()
     // Nothing typed stays on show in the keyboard's own window, which the cover does not reach.
     hostWebView?.window?.endEditing(true)
     showSnapshotCover()
@@ -82,9 +96,9 @@ extension DevicePlugin {
   /// The time away ends here, as the shell's does (`presence` front): the lock it does now is drawn
   /// before the app becomes active, or the lock screen's biometric prompt comes first and unlocks.
   @objc func snapshotReturning() {
-    let away = backgroundSince.map { Date().timeIntervalSince($0) }
+    let left = backgroundSince
     backgroundSince = nil
-    returning = away.map { Self.lockDue(after: $0) } ?? false
+    returning = left.map { Self.lockDue(left: $0, now: AwayClock.now()) } ?? false
     lockSeen = false
     promptsAtReturn = OwnPrompts.started
     guard returning else { return }
@@ -100,7 +114,7 @@ extension DevicePlugin {
     if !lockExpected || lockSeen || OwnPrompts.started != promptsAtReturn {
       hideSnapshotCover(generation: generation)
     } else {
-      waitForLockScreen(generation: generation, deadline: Date().addingTimeInterval(1.5))
+      waitForLockScreen(generation: generation, deadline: DispatchTime.now() + 2.5)
     }
   }
 
@@ -147,11 +161,11 @@ extension DevicePlugin {
 
   /// Polls the page until the lock screen is in the DOM (the shell locks the vault as the app comes
   /// back; the renderer draws the lock screen a moment later), then lifts the cover one frame on.
-  private func waitForLockScreen(generation: Int, deadline: Date) {
+  private func waitForLockScreen(generation: Int, deadline: DispatchTime) {
     guard generation == coverGeneration, let webview = hostWebView else { return }
     webview.evaluateJavaScript(Self.lockScreenShown) { [weak self] value, _ in
       guard let self else { return }
-      if (value as? Bool) == true || Date() >= deadline {
+      if (value as? Bool) == true || DispatchTime.now() >= deadline {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
           self.hideSnapshotCover(generation: generation)
         }
@@ -163,25 +177,34 @@ extension DevicePlugin {
     }
   }
 
-  /// Whether `away` seconds pass the Auto-Lock the user set (`<data root>/settings.json`
-  /// `autoLockSecs`, written by dw-app; a phone's default is 60, `null` is never). Read as dw-app's
-  /// `settings::read` does: a value outside 1...86400, or not a number, is the default.
-  static func lockDue(after away: TimeInterval) -> Bool {
+  /// Whether the shell locks on this return, by its own rules (dw-app `shell::away::locks`):
+  /// time away on the boot clock reaches the Auto-Lock the user set (`<data root>/settings.json`
+  /// `autoLockSecs`, read as dw-app's `settings::read` reads it: a value outside 1...86400, or not
+  /// a number, is the phone's default 60; `null` is never), the boot clock ran back or could not
+  /// be read, or the wall clock went back more than 5 s. The wall clock alone never decides.
+  static func lockDue(left: AwayClock, now: AwayClock) -> Bool {
+    guard let limit = autoLockSecs() else { return false }
+    if now.wallMs + AwayClock.wallBackToleranceMs < left.wallMs { return true }
+    guard let then = left.bootMs, let at = now.bootMs, at >= then else { return true }
+    return Double(at - then) >= limit * 1000
+  }
+
+  private static func autoLockSecs() -> Double? {
     guard
       let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
         .first,
       let bundle = Bundle.main.bundleIdentifier
-    else { return away >= 60 }
+    else { return 60 }
     let file = support.appendingPathComponent(bundle).appendingPathComponent("settings.json")
     guard let data = try? Data(contentsOf: file),
       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return away >= 60 }
-    guard let value = json["autoLockSecs"] else { return away >= 60 }
-    if value is NSNull { return false }
+    else { return 60 }
+    guard let value = json["autoLockSecs"] else { return 60 }
+    if value is NSNull { return nil }
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
       (1...86400).contains(number.doubleValue)
-    else { return away >= 60 }
-    return away >= number.doubleValue
+    else { return 60 }
+    return number.doubleValue
   }
 
   /// Third-party keyboards never see what is typed in the app (a recovery phrase, a passphrase,
@@ -191,7 +214,7 @@ extension DevicePlugin {
   /// `tauri ios init` cannot drop it.
   func refuseKeyboardExtensions() {
     guard let appDelegate: AnyClass = NSClassFromString("AppDelegate") else {
-      NSLog("dw-device: no AppDelegate class; keyboard extensions not refused")
+      Self.keyboardRefusalBroken("tao's AppDelegate class is gone")
       return
     }
     let refuse: @convention(block) (AnyObject, UIApplication, UIApplication.ExtensionPointIdentifier)
@@ -200,8 +223,32 @@ extension DevicePlugin {
       appDelegate,
       #selector(UIApplicationDelegate.application(_:shouldAllowExtensionPointIdentifier:)),
       imp_implementationWithBlock(refuse), "B@:@@")
-    NSLog(
-      "dw-device: keyboard extensions refused: %@",
-      added ? "yes" : "no (the delegate already has its own answer)")
+    if added {
+      NSLog("dw-device: keyboard extensions refused: yes")
+    } else {
+      Self.keyboardRefusalBroken("tao's AppDelegate already answers shouldAllowExtensionPointIdentifier")
+    }
+  }
+
+  /// Once the app is running: the delegate UIKit asks is the class the refusal was added to.
+  func checkKeyboardRefusal() {
+    let ask = #selector(UIApplicationDelegate.application(_:shouldAllowExtensionPointIdentifier:))
+    guard let delegate = UIApplication.shared.delegate else {
+      return Self.keyboardRefusalBroken("no app delegate")
+    }
+    guard delegate.responds(to: ask),
+      delegate.application?(UIApplication.shared, shouldAllowExtensionPointIdentifier: .keyboard)
+        == false
+    else {
+      return Self.keyboardRefusalBroken("the app delegate \(type(of: delegate)) allows keyboards")
+    }
+    NSLog("dw-device: keyboard extensions refused by %@", "\(type(of: delegate))")
+  }
+
+  /// Third-party keyboards would be allowed: a debug build stops here; a release build says so
+  /// in the log on every start (docs/design/MOBILE-UNLOCK.md, "After a tao or Tauri upgrade").
+  static func keyboardRefusalBroken(_ why: String) {
+    NSLog("dw-device: KEYBOARD EXTENSIONS NOT REFUSED: %@", why)
+    assertionFailure("keyboard extensions not refused: \(why)")
   }
 }

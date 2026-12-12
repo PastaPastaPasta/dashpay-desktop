@@ -148,6 +148,8 @@ pub struct PasteButton {
     pub foreground: Option<String>,
     /// `label`, `icon` or `iconAndLabel` (the default).
     pub mode: Option<&'static str>,
+    /// Empty the pasteboard after a paste unless something was copied since.
+    pub clear: Option<bool>,
 }
 
 /// What [`DwDevice::locate`] found.
