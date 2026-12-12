@@ -270,14 +270,14 @@ fn view(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, txid: &Txi
 const NOT_FINAL_COIN: Coin = Coin {
     listed_locked: false,
     selectable: Some(true),
-    round: Some(crate::coins::AutoRound::ReceivedUnconfirmed),
+    round: None,
 };
 
 /// The payment is in the engine and not final: its detail not locked, one
 /// unconfirmed row without a lock, its amount unconfirmed and none confirmed,
 /// one coin that is not InstantSend-locked and is held back for nothing else,
-/// which a send without coin control reaches only as funds received
-/// unconfirmed, never as trusted (owner ruling 2026-12-12).
+/// which only coin control reaches: a send without it never spends a coin
+/// someone else sent before it is final, as in Dash Core.
 fn not_final_violation(v: &View) -> Option<String> {
     let amount = i64::try_from(PAID).unwrap();
     let ok = !v.detail_locked
@@ -285,12 +285,12 @@ fn not_final_violation(v: &View) -> Option<String> {
         && v.confirmed == 0
         && v.unconfirmed == PAID
         && v.coins == [NOT_FINAL_COIN]
-        && v.auto_spendable == PAID;
+        && v.auto_spendable == 0;
     (!ok).then(|| {
         format!(
             "want a detail and one Unconfirmed row without a lock for {PAID}, confirmed 0, \
-             unconfirmed {PAID}, one selectable coin not locked, in the received-unconfirmed \
-             round, and {PAID} spendable without coin control; got {v:?}"
+             unconfirmed {PAID}, one selectable coin not locked, in no automatic round, \
+             and nothing spendable without coin control; got {v:?}"
         )
     })
 }

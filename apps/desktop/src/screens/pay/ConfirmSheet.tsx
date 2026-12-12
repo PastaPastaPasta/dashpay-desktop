@@ -497,7 +497,7 @@ export function ConfirmSheet({
       return;
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
-    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee, ...(accepted && { note: accepted }) };
+    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee, ...(accepted && { note: accepted }), ...(prepared.summary.waitsForIncoming && { waits: true }) };
     attempt.broadcasting(sent);
     try {
       const { txid } = await draft.broadcast(d, prepared.handle);

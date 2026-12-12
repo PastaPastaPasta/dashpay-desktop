@@ -316,27 +316,28 @@ test("an amount typed from 0 (0, 0., 0.0) is on its way to 0.01, not refused", a
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
 });
 
-// Owner ruling 2026-12-12 ("let the user spend unconfirmed"): Dash still confirming pays, unless
-// Settings ▸ Spend unconfirmed funds is off.
+// Owner ruling 2026-12-12 ("let the user spend unconfirmed"): the wallet's own Dash still confirming
+// pays, unless Settings ▸ Spend unconfirmed funds is off. Someone else's payment is still confirming
+// until it is locked or mined, as in Dash Core.
 
-/** Leaves the wallet only `duffs` of Dash still confirming (neither mined nor InstantSend-locked),
- * as an unshield a minute old. */
-async function allConfirming(page: Page, duffs: number) {
-  await page.evaluate((duffs) => {
+/** Leaves the wallet only `duffs` of Dash still confirming (neither mined nor InstantSend-locked):
+ * the wallet's own change with `own`, else a payment someone sent it a minute ago. */
+async function allConfirming(page: Page, duffs: number, own: boolean) {
+  await page.evaluate(({ duffs, own }) => {
     const fixture = window.__dwFixture!;
     const wallet = fixture.world.wallets[0];
     const coin = wallet.coins[0]!;
-    wallet.coins = [{ ...coin, outpoint: { ...coin.outpoint, vout: 7 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false }];
+    wallet.coins = [{ ...coin, outpoint: { ...coin.outpoint, vout: 7 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false, isChange: own }];
     const balances = { ...wallet.summary.balances!, confirmed: 0, unconfirmed: duffs, total: duffs, coinjoin: 0 };
     wallet.summary = { ...wallet.summary, balances };
     fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
-  }, duffs);
+  }, { duffs, own });
 }
 
-async function sendAllConfirming(page: Page, spendUnconfirmed: boolean) {
+async function sendAllConfirming(page: Page, spendUnconfirmed: boolean, own = true) {
   await phoneApis(page);
   await openPhone(page, "funded", "light", spendUnconfirmed ? "" : "&spendUnconfirmed=off");
-  await allConfirming(page, 28_196_545);
+  await allConfirming(page, 28_196_545, own);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
@@ -344,7 +345,7 @@ async function sendAllConfirming(page: Page, spendUnconfirmed: boolean) {
   await key(page, "0.02");
 }
 
-test("Send pays from Dash that is all still confirming", async ({ page }) => {
+test("Send pays from the wallet's own Dash that is all still confirming", async ({ page }) => {
   const errors = trackPageErrors(page);
   await sendAllConfirming(page, true);
   await expect(page.getByTestId("pay-from-fold")).toContainText("0.28");
@@ -360,6 +361,12 @@ test("Send pays from Dash that is all still confirming", async ({ page }) => {
 
 test("Send with Spend unconfirmed funds off says the Dash is still confirming", async ({ page }) => {
   await sendAllConfirming(page, false);
+  await expect(page.getByText(/0\.28196545 tDASH is still confirming/).first()).toBeVisible();
+  await expect(page.getByTestId("pay-continue")).toBeDisabled();
+});
+
+test("Send says a payment someone sent is still confirming, with Spend unconfirmed funds on", async ({ page }) => {
+  await sendAllConfirming(page, true, false);
   await expect(page.getByText(/0\.28196545 tDASH is still confirming/).first()).toBeVisible();
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
 });
