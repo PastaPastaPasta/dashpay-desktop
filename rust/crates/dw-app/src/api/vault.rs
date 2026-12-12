@@ -2369,10 +2369,14 @@ commands! {
 
     /// A new PIN for a wallet whose PIN can no longer open it (the store
     /// invalidated the seal's key, or, on a wallet whose phrase was never
-    /// backed up, lost the seal), confirmed with the PIN's biometric item:
-    /// it already releases the secret the new PIN seals, so it gains nothing
-    /// it lacked. Any other PIN wallet is refused (`app.pin_required`: Change
-    /// PIN takes the current PIN). The secret goes into a new PIN slot that
+    /// backed up, lost the seal), confirmed with the PIN's biometric item,
+    /// which already releases the secret the new PIN seals. The new PIN then
+    /// carries every PIN-only grant (the phrase, Wipe, credential changes):
+    /// that is sound only because no one holding the biometric alone can
+    /// make the seal dead while its biometric item lives (the store keeps the
+    /// two keys so; a store change that splits them must be reviewed against
+    /// this). Any other PIN wallet is refused (`app.pin_required`: Change PIN
+    /// takes the current PIN). The secret goes into a new PIN slot that
     /// replaces the dead one; the vault does not change.
     #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
     fn reset_pin_with_biometric(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {

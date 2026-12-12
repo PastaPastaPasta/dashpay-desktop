@@ -16,6 +16,7 @@ import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
 import { PinPadView, usePinEntry } from "../../components/PinPad";
+import { monotonicMs } from "../../app/monotonic";
 
 export interface Credential {
   /** The policy and the vault's wait are read: the confirming button may act. */
@@ -85,7 +86,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const [, tick] = useState(0);
   useEffect(() => {
     if (retryAt === null) return;
-    const t = window.setInterval(() => (Date.now() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
+    const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
     return () => window.clearInterval(t);
   }, [retryAt]);
   // A wait left by earlier attempts holds the button from the start (Pay's rule).
@@ -105,7 +106,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     b.lockStatus().then(
       ({ retryAfterSecs: secs }) => {
         if (!live) return;
-        if (secs) setRetryAt((at) => at ?? Date.now() + secs * 1000);
+        if (secs) setRetryAt((at) => at ?? monotonicMs() + secs * 1000);
         setWaitKnown(true);
       },
       () => live && setWaitKnown(true),
@@ -130,7 +131,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       setRetryAt(null);
     }
   }, [pin, active, pinWaitUntil]);
-  const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - monotonicMs()) / 1000));
 
   const padShown = pin && (padAsked || !pinBiometric);
   const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
@@ -163,7 +164,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
         setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
         if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
           reportedWait.current = false;
-          setRetryAt(Date.now() + refusal.waitSecs * 1000);
+          setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
         }
         return null;
       }
@@ -174,7 +175,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       }
       if (refusal.kind === "wrongPassphrase") {
         setError(refusal.text);
-        if (refusal.waitSecs > 0) setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
         return null;
       }
       throw e;

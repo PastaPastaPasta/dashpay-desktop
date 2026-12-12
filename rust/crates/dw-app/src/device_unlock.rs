@@ -1245,12 +1245,14 @@ fn pin_store_error(e: DeviceStoreError) -> AppError {
 /// why not, and the wait before the next attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct PinState {
-    /// The seal is gone (the last attempt under [`Cap::Destroys`], or its
-    /// entry is missing): the biometric item goes too, and only the recovery
-    /// phrase helps.
+    /// On a backed-up wallet ([`Cap::Destroys`]) the PIN is gone: its last
+    /// attempt failed, or the store says the seal's entry is missing. The
+    /// biometric item goes too, and only the recovery phrase helps.
     pub destroyed: bool,
-    /// The store invalidated the seal's key: the PIN can't open the wallet,
-    /// but a biometric item may.
+    /// No PIN can open the seal again, and nothing was deleted: the store
+    /// invalidated the seal's key, or, while a phrase was never backed up
+    /// ([`Cap::Waits`]), the seal's entry is missing. A biometric item may
+    /// still open the wallet and set a new PIN.
     pub invalidated: bool,
     pub wait_secs: Option<u64>,
     /// See [`DeviceUnlockStatus::pin_attempts_left`].

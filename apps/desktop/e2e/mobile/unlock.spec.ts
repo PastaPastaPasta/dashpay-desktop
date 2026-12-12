@@ -117,6 +117,27 @@ test("a passphrase wallet: the field with Unlock right under it, and a wrong pas
   expect(await prompts(page)).toBe(0);
 });
 
+test("back in the app the lock screen reads the vault's wait again, never one it timed before a sleep", async ({ page }) => {
+  await controllableVisibility(page);
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await lock(page);
+  await expect(page.getByTestId("lock-error")).toHaveText("");
+  // While the page was away the vault's count and wait changed (another window, a sleep).
+  const vaultWait = (secs: number | null) =>
+    page.evaluate((s) => {
+      const w = window.__dwFixture!.world;
+      w.lock = { ...w.lock, failedAttempts: s ? 6 : 0, retryAfterSecs: s };
+    }, secs);
+  await setHidden(page, true);
+  await vaultWait(300);
+  await setHidden(page, false);
+  await expect(page.getByTestId("lock-error")).toContainText("Try again in 5 minutes");
+  await setHidden(page, true);
+  await vaultWait(null);
+  await setHidden(page, false);
+  await expect(page.getByTestId("lock-error")).not.toContainText("Try again");
+});
+
 test("biometric unlock of a passphrase wallet: asked by itself; its own Use passphrase button shows the field", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=biometric&prompt=cancel");
   await lock(page);

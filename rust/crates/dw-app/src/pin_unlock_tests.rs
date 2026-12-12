@@ -518,6 +518,37 @@ fn a_store_that_says_lost_while_it_holds_the_seal_is_a_store_failure_not_a_destr
 }
 
 #[test]
+fn a_seal_no_pin_can_open_says_so_even_during_a_wait() {
+    for (cap, gone) in [
+        (Cap::Destroys, false),
+        (Cap::Waits, false),
+        (Cap::Waits, true),
+    ] {
+        let items = MemItems::sealed(PIN);
+        let clock = FakeClock::new();
+        for _ in 0..4 {
+            clock.advance_secs(86_400);
+            pin_unlock::attempt(&items, &*clock, OTHER, LABEL, cap).unwrap_err();
+        }
+        assert!(matches!(
+            pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap),
+            Err(PinRefusal::Wait { .. })
+        ));
+        if gone {
+            *items.seal.borrow_mut() = None;
+        } else {
+            *items.seal_key.borrow_mut() = Some(DeviceKeyState::Invalidated);
+        }
+        assert_eq!(
+            pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap).err(),
+            Some(PinRefusal::Invalidated),
+            "{cap:?} gone={gone}"
+        );
+        assert_eq!(items.record().failures, 4);
+    }
+}
+
+#[test]
 fn an_invalidated_seal_key_says_so_and_deletes_nothing() {
     let items = MemItems::sealed(PIN);
     let clock = FakeClock::new();
@@ -1285,7 +1316,16 @@ fn an_invalidated_pin_is_set_again_with_the_biometric_and_only_then() {
     );
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
     demo.ok("lock", json!({}));
-    // The store invalidated the seal's key: the biometric sets a new PIN, in a new slot.
+    // Wrong PINs start a wait; then the store invalidates the seal's key: the PIN says so at once,
+    // and the biometric sets a new PIN, in a new slot.
+    for _ in 0..3 {
+        clock.advance_secs(86_400);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong"
+        );
+    }
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
     store.invalidated.lock().unwrap().push(seal.clone());
     assert_eq!(
         code(&unlock_pin(&demo, PIN).unwrap_err()),
