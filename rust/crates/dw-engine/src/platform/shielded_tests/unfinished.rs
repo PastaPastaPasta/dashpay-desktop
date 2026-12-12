@@ -2114,7 +2114,9 @@ fn shield_now(fx: &Fixture, lib: &Arc<FakeShielded>) -> Result<(), ShieldedError
     let (wallet, grant) = (fx.wallet, shield_grant(fx, 2_000_000));
     run(fx, lib, move |s, lib| async move {
         let amount = FundAmount::Duffs { duffs: 1_000_000 };
-        pool::shield(&s, wallet, &*lib, amount, &grant).await.map(drop)
+        pool::shield(&s, wallet, &*lib, amount, &grant)
+            .await
+            .map(drop)
     })
 }
 
@@ -2158,12 +2160,16 @@ fn a_restored_lock_platform_proved_used_does_not_hold_a_new_shield() {
     assert_eq!(code(shield_now(&fx, &lib)), "platform.will_be_sent");
     assert!(lib.funded.lock().unwrap().is_empty(), "nothing funded");
 
-    lib.spent_reads.lock().unwrap().insert(at, SpentRead::Consumed);
+    lib.spent_reads
+        .lock()
+        .unwrap()
+        .insert(at, SpentRead::Consumed);
     assert_eq!(check_all(&fx, &lib), [(at, SpentRead::Consumed)]);
     assert!(shield_gate_opens(&fx, &lib), "{:?}", shield_gate(&fx));
 
     assert!(fx.engine.block_on(fx.s.leases.refresh_funding(fx.wallet)));
     assert_eq!(shield_gate(&fx), None);
+    answer(&lib, Ok(Applied::Done));
     shield_now(&fx, &lib).unwrap();
     assert_eq!(lib.funded.lock().unwrap().len(), 1, "the new shield's lock");
 }
@@ -2175,12 +2181,21 @@ fn a_restored_lock_platform_proved_used_does_not_hold_a_new_shield() {
 fn a_restored_lock_with_no_proved_answer_still_holds_a_new_shield() {
     let fx = Fixture::new(0);
     let lib = real_rows(&fx);
-    let (used, open) = (reconstructed_row(6).out_point, reconstructed_row(7).out_point);
+    let (used, open) = (
+        reconstructed_row(6).out_point,
+        reconstructed_row(7).out_point,
+    );
     for n in [6, 7] {
         fx.engine.block_on(lib.track(reconstructed_row(n), true));
     }
-    lib.spent_reads.lock().unwrap().insert(used, SpentRead::Consumed);
-    lib.spent_reads.lock().unwrap().insert(open, SpentRead::Unread);
+    lib.spent_reads
+        .lock()
+        .unwrap()
+        .insert(used, SpentRead::Consumed);
+    lib.spent_reads
+        .lock()
+        .unwrap()
+        .insert(open, SpentRead::Unread);
     let mut read = check_all(&fx, &lib);
     read.sort_by_key(|(at, _)| *at);
     let mut expected = vec![(used, SpentRead::Consumed), (open, SpentRead::Unread)];
@@ -2197,6 +2212,7 @@ fn a_restored_lock_with_no_proved_answer_still_holds_a_new_shield() {
 
     fx.s.leases.note_resumed(fx.wallet, open.txid);
     assert_eq!(shield_gate(&fx), None);
+    answer(&lib, Ok(Applied::Done));
     shield_now(&fx, &lib).unwrap();
     assert_eq!(lib.funded.lock().unwrap().len(), 1);
 }
@@ -2220,6 +2236,7 @@ fn a_restored_lock_proved_used_by_the_address_check_does_not_hold_a_shield() {
         locks::record(&s, wallet, LockKindId::PlatformAddress, Mark::Used, at).await;
     });
     assert!(shield_gate_opens(&fx, &lib), "{:?}", shield_gate(&fx));
+    answer(&lib, Ok(Applied::Done));
     shield_now(&fx, &lib).unwrap();
     assert_eq!(lib.funded.lock().unwrap().len(), 1);
 }
