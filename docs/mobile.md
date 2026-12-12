@@ -468,8 +468,9 @@ size by itself. It is read at start.
   decides on the stamp: time away against `autoLockSecs`; a cover alone
   against its allowance, `max(limit, 180 s)` for a system surface or a
   screen of the app's own, `max(limit, 10 min)` for the in-app browser (a
-  purchase takes minutes with the screen on); a `front` with no stamp after
-  the window was paused (events lost) locks. "Immediately" (stored as 1 s)
+  purchase takes minutes with the screen on; 180 s under "Immediately"); a
+  `front` with no stamp after the window was paused (events lost) locks.
+  "Immediately" (stored as 1 s)
   locks after any time away at all. A timer may lock earlier while the phone
   is awake; it is never the only bound. One gate runs every lock and every
   return: a return waits for a lock already under way, locks when due, and
