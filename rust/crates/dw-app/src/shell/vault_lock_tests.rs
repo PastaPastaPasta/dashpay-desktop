@@ -1,0 +1,152 @@
+//! K3-1: the shell's lock and the window's end never give up for, or wait on, a command holding
+//! the session slot, and a lock the engine cannot make still locks the vault.
+
+use std::time::Duration;
+
+use serde_json::json;
+use tauri::Manager;
+
+use super::*;
+use crate::ipc_tests::Demo;
+
+fn unlocked_demo() -> (Demo, serde_json::Value) {
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": "pw" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    let spend = json!({
+        "purpose": { "kind": "spend", "maxDuffs": 1000 },
+        "walletId": wallet,
+        "credential": { "kind": "unencrypted" },
+    });
+    // The signing window is open: a payment needs no credential.
+    demo.ok("authorize", spend.clone());
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    (demo, spend)
+}
+
+/// The return arrives while a long command (an open, a close, a switch) holds the session slot:
+/// the lock neither waits for it nor gives up.
+#[test]
+fn a_return_locks_the_vault_while_a_command_holds_the_session() {
+    let (demo, _) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    tauri::async_runtime::block_on(async {
+        let held = state.session_slot().await;
+        let locked = tokio::time::timeout(
+            Duration::from_secs(10),
+            lock_fail_closed(demo.handle(), "test"),
+        )
+        .await
+        .expect("the lock does not wait for the slot");
+        assert!(locked);
+        let vault = held.as_ref().unwrap().vault().status();
+        assert_eq!(vault.state, dw_vault::LockState::Locked);
+    });
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
+}
+
+/// The engine's lock fails (as it does while its session closes): the vault locks itself, and an
+/// unlock afterwards works as after any lock.
+#[test]
+fn a_lock_the_engine_fails_still_locks_the_vault() {
+    let (demo, spend) = unlocked_demo();
+    let locked = tauri::async_runtime::block_on(lock_using(
+        demo.handle(),
+        "test",
+        away::ENGINE_LOCK_WITHIN,
+        |_| async {
+            Err(AppError::from(dw_engine::EngineError::NetworkNotOpen(
+                "test".into(),
+            )))
+        },
+    ));
+    assert!(locked);
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
+    demo.err("authorize", spend.clone(), "vault.locked");
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    demo.ok("authorize", spend);
+}
+
+/// The engine's lock is held up before its gate: the vault locks itself once the bound passes.
+#[test]
+fn a_lock_the_engine_holds_up_still_locks_the_vault_within_its_bound() {
+    let (demo, _) = unlocked_demo();
+    let within = Duration::from_millis(100);
+    let started = std::time::Instant::now();
+    let locked = tauri::async_runtime::block_on(lock_using(demo.handle(), "test", within, |_| {
+        std::future::pending::<Result<(), AppError>>()
+    }));
+    assert!(locked);
+    assert!(started.elapsed() >= within);
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
+}
+
+/// The app leaves (`suspended`) while a command holds the session slot: the signing window still
+/// ends, and the vault stays unlocked.
+#[test]
+fn the_signing_window_ends_while_a_command_holds_the_session() {
+    let (demo, spend) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    tauri::async_runtime::block_on(async {
+        let _held = state.session_slot().await;
+        end_signing_window(&state);
+    });
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    demo.err("authorize", spend, "vault.credential_required");
+}
+
+/// The machine goes to sleep while a command holds the session slot: the window ends at once.
+#[test]
+fn prepare_for_sleep_ends_the_window_while_a_command_holds_the_session() {
+    let (demo, spend) = unlocked_demo();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = {
+        let app = demo.handle().clone();
+        std::thread::spawn(move || {
+            let state = app.state::<AppState>();
+            tauri::async_runtime::block_on(async {
+                let _held = state.session_slot().await;
+                held_tx.send(()).unwrap();
+                let _ = release_rx.recv_timeout(Duration::from_secs(30));
+            });
+        })
+    };
+    held_rx.recv().unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let sleeper = {
+        let app = demo.handle().clone();
+        std::thread::spawn(move || {
+            crate::shell::sleep::apply_prepare_for_sleep(true, &app);
+            done_tx.send(()).unwrap();
+        })
+    };
+    let ended = done_rx.recv_timeout(Duration::from_secs(10));
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+    sleeper.join().unwrap();
+    ended.expect("the window's end does not wait for the slot");
+    demo.err("authorize", spend, "vault.credential_required");
+}
+
+/// What the locks read follows the slot: the session from before while a command holds it, and
+/// none once a close let it go.
+#[test]
+fn the_locks_read_the_session_the_slot_held_last() {
+    let demo = Demo::new();
+    let state = demo.handle().state::<AppState>();
+    assert!(state.session_for_lock().is_none());
+    demo.open();
+    let open = state.session_for_lock().expect("the open session");
+    tauri::async_runtime::block_on(async {
+        let held = state.session_slot().await;
+        assert!(std::sync::Arc::ptr_eq(
+            held.as_ref().unwrap(),
+            &state.session_for_lock().unwrap()
+        ));
+    });
+    assert_eq!(demo.ok("close_network", json!({})), true);
+    assert!(state.session_for_lock().is_none());
+    drop(open);
+}

@@ -108,10 +108,8 @@ fn end_window<R: Runtime>(app: &AppHandle<R>) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    let Ok(session) = tauri::async_runtime::block_on(state.session()) else {
-        return;
-    };
-    session.vault().end_signing_window();
+    // Not behind a command holding the session slot: the machine may sleep first.
+    super::vault_lock::end_signing_window(&state);
 }
 
 /// logind's `PrepareForSleep`: `start` is true as the machine goes to sleep.

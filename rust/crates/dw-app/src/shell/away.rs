@@ -179,6 +179,13 @@ impl Absence {
     }
 }
 
+/// How long a return gives the engine's lock to make the vault read locked before it locks the
+/// vault itself ([`lock_closed`]). On devices the engine's gate took 6-31 ms.
+pub const ENGINE_LOCK_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long a return that still found the vault unlocked waits before it locks again.
+pub const RELOCK_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// One lock at a time, and no `front` while one runs: a return waits for a lock already in flight
 /// (a timer's), then locks when one is owed, and only then does the renderer hear `front`. A
 /// return decides as its event arrives ([`LockGate::owe`]), so a later return that wins the gate
@@ -201,44 +208,68 @@ impl LockGate {
         self.owed.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Runs `lock` while no other lock or return does.
-    pub async fn lock(&self, lock: impl std::future::Future<Output = ()>) {
+    /// Runs `lock` while no other lock or return does; whether the vault reads locked after it.
+    pub async fn lock(&self, lock: impl std::future::Future<Output = bool>) -> bool {
         let _one = self.one.lock().await;
-        lock.await;
+        lock.await
     }
 
-    /// A return's order: a lock in flight ends, then `lock` when one is owed, then `front`.
-    pub async fn settle_return(
-        &self,
-        lock: impl std::future::Future<Output = ()>,
-        front: impl FnOnce(),
-    ) {
+    /// A return's order: a lock in flight ends, then `lock` when one is owed, then `front`. An
+    /// owed lock that leaves the vault reading unlocked runs again until it reads locked: `front`
+    /// never goes out over an unlocked vault past the limit, and the renderer stays covered.
+    pub async fn settle_return<F>(&self, mut lock: impl FnMut() -> F, front: impl FnOnce())
+    where
+        F: std::future::Future<Output = bool>,
+    {
         let _one = self.one.lock().await;
         if self.owed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            lock.await;
+            while !lock().await {
+                tokio::time::sleep(RELOCK_EVERY).await;
+            }
         }
         front();
     }
 }
 
-/// Runs `lock` to its end in the background and returns as soon as `locked()` holds, or `lock` ended
-/// without it (it failed): only the vault's own lock holds up a return. What the engine does after
-/// the vault reads locked (draining in-flight work and shielded passes, clearing WalletConnect)
-/// goes on after `front`.
-pub async fn until_locked<F>(lock: F, locked: impl Fn() -> bool)
+/// Locks fail-closed: `engine` (the engine's lock, which revokes leases, emits the lock and then
+/// drains) runs to its end in the background, and this returns as soon as `locked()` holds. When
+/// `engine` ends without it (it failed) or `within` passes first (it is held up), `lock_here`
+/// locks the vault itself, which needs nothing but the vault. Whether the vault reads locked.
+///
+/// Only the vault's own lock holds up a return: what the engine does after the vault reads
+/// locked (draining in-flight work and shielded passes, clearing WalletConnect) goes on after
+/// `front`.
+pub async fn lock_closed<F>(
+    engine: F,
+    locked: impl Fn() -> bool,
+    lock_here: impl FnOnce() + Send + 'static,
+    within: std::time::Duration,
+) -> bool
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    let mut task = tokio::spawn(lock);
+    let mut task = tokio::spawn(engine);
+    let deadline = tokio::time::Instant::now() + within;
     loop {
         if locked() {
-            return;
+            return true;
         }
+        let tick = tokio::time::Instant::now() + std::time::Duration::from_millis(5);
         tokio::select! {
-            _ = &mut task => return,
-            _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
+            _ = &mut task => break,
+            () = tokio::time::sleep_until(tick.min(deadline)) => {
+                if tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+            }
         }
     }
+    if locked() {
+        return true;
+    }
+    // The vault's lock waits for its gated operations in flight (a signature, a file write).
+    let _ = tokio::task::spawn_blocking(lock_here).await;
+    locked()
 }
 
 impl Default for LockGate {
@@ -554,19 +585,28 @@ mod tests {
         use std::sync::atomic::{AtomicU8, Ordering};
         let gate = LockGate::new();
         let step = AtomicU8::new(0);
-        let lock = async {
-            // The lock takes its time: `front` must still wait for it.
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            assert_eq!(step.swap(1, Ordering::SeqCst), 0);
-        };
         gate.owe();
-        gate.settle_return(lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1))
-            .await;
+        gate.settle_return(
+            || async {
+                // The lock takes its time: `front` must still wait for it.
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                assert_eq!(step.swap(1, Ordering::SeqCst), 0);
+                true
+            },
+            || assert_eq!(step.swap(2, Ordering::SeqCst), 1),
+        )
+        .await;
         assert_eq!(step.load(Ordering::SeqCst), 2);
         // Not owed: no lock runs, `front` at once.
         let ran = AtomicU8::new(0);
-        gate.settle_return(async { ran.store(1, Ordering::SeqCst) }, || {})
-            .await;
+        gate.settle_return(
+            || async {
+                ran.store(1, Ordering::SeqCst);
+                true
+            },
+            || {},
+        )
+        .await;
         assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
 
@@ -586,18 +626,20 @@ mod tests {
                     started.send(()).unwrap();
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                     locked.store(true, Ordering::SeqCst);
+                    true
                 })
-                .await;
+                .await
             }
         });
         has_started.await.unwrap();
         let front_saw_locked = AtomicBool::new(false);
-        gate.settle_return(async {}, || {
-            front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst)
-        })
+        gate.settle_return(
+            || async { true },
+            || front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst),
+        )
         .await;
         assert!(front_saw_locked.load(Ordering::SeqCst));
-        timer.await.unwrap();
+        assert!(timer.await.unwrap());
     }
 
     #[tokio::test]
@@ -609,16 +651,75 @@ mod tests {
         let locked = AtomicBool::new(false);
         gate.owe(); // A
         let front_saw_locked = AtomicBool::new(false);
-        gate.settle_return(async { locked.store(true, Ordering::SeqCst) }, || {
-            front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst)
-        })
+        gate.settle_return(
+            || async {
+                locked.store(true, Ordering::SeqCst);
+                true
+            },
+            || front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst),
+        )
         .await; // C
         assert!(front_saw_locked.load(Ordering::SeqCst));
         // A's own turn then finds nothing owed.
         let again = AtomicBool::new(false);
-        gate.settle_return(async { again.store(true, Ordering::SeqCst) }, || {})
-            .await;
+        gate.settle_return(
+            || async {
+                again.store(true, Ordering::SeqCst);
+                true
+            },
+            || {},
+        )
+        .await;
         assert!(!again.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_return_never_says_front_while_an_owed_lock_leaves_the_vault_unlocked() {
+        // K3-1: a lock that leaves the vault unlocked used to let `front` through. The return
+        // locks again until the vault reads locked; only then does the renderer hear `front`.
+        use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+        let gate = LockGate::new();
+        let tries = AtomicU8::new(0);
+        let front = AtomicBool::new(false);
+        gate.owe();
+        gate.settle_return(
+            || async {
+                assert!(!front.load(Ordering::SeqCst));
+                tries.fetch_add(1, Ordering::SeqCst) >= 2
+            },
+            || front.store(true, Ordering::SeqCst),
+        )
+        .await;
+        assert_eq!(tries.load(Ordering::SeqCst), 3);
+        assert!(front.load(Ordering::SeqCst));
+        // A vault that never reads locked: no `front`, however long.
+        gate.owe();
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            gate.settle_return(
+                || async { false },
+                || panic!("front over an unlocked vault"),
+            ),
+        )
+        .await;
+        assert!(waited.is_err());
+    }
+
+    /// [`lock_closed`] with a vault the test reads and locks.
+    struct TestVault(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl TestVault {
+        fn new() -> Self {
+            Self(std::sync::Arc::default())
+        }
+        fn locked(&self) -> impl Fn() -> bool + use<> {
+            let v = std::sync::Arc::clone(&self.0);
+            move || v.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn lock_from(&self) -> impl FnOnce() + Send + 'static + use<> {
+            let v = std::sync::Arc::clone(&self.0);
+            move || v.store(true, std::sync::atomic::Ordering::SeqCst)
+        }
     }
 
     #[tokio::test]
@@ -627,34 +728,68 @@ mod tests {
         // in-flight signers, WalletConnect): the return goes on once the vault reads locked.
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        let locked = Arc::new(AtomicBool::new(false));
+        let vault = TestVault::new();
         let drained = Arc::new(AtomicBool::new(false));
+        let locked_here = Arc::new(AtomicBool::new(false));
         let started = std::time::Instant::now();
-        until_locked(
-            {
-                let (locked, drained) = (Arc::clone(&locked), Arc::clone(&drained));
-                async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                    locked.store(true, Ordering::SeqCst);
-                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                    drained.store(true, Ordering::SeqCst);
-                }
-            },
-            {
-                let locked = Arc::clone(&locked);
-                move || locked.load(Ordering::SeqCst)
-            },
-        )
-        .await;
-        assert!(locked.load(Ordering::SeqCst));
+        let engine = {
+            let (lock, drained) = (vault.lock_from(), Arc::clone(&drained));
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                lock();
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                drained.store(true, Ordering::SeqCst);
+            }
+        };
+        let here = {
+            let locked_here = Arc::clone(&locked_here);
+            move || locked_here.store(true, Ordering::SeqCst)
+        };
+        assert!(lock_closed(engine, vault.locked(), here, ENGINE_LOCK_WITHIN).await);
         assert!(!drained.load(Ordering::SeqCst));
+        assert!(
+            !locked_here.load(Ordering::SeqCst),
+            "the engine's lock was enough"
+        );
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[tokio::test]
-    async fn a_lock_that_fails_before_the_vault_locks_still_lets_the_return_go_on() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let never = AtomicBool::new(false);
-        until_locked(async {}, || never.load(Ordering::SeqCst)).await;
+    async fn a_lock_that_fails_before_the_vault_locks_locks_the_vault_itself() {
+        // K3-1: the engine's lock fails (its session closing) and ends with the vault unlocked.
+        let vault = TestVault::new();
+        let started = std::time::Instant::now();
+        assert!(
+            lock_closed(
+                async {},
+                vault.locked(),
+                vault.lock_from(),
+                ENGINE_LOCK_WITHIN
+            )
+            .await
+        );
+        assert!(vault.locked()());
+        // At once: it did not wait out the bound.
+        assert!(started.elapsed() < ENGINE_LOCK_WITHIN);
+    }
+
+    #[tokio::test]
+    async fn a_lock_held_up_before_the_vault_locks_locks_the_vault_itself_within_its_bound() {
+        // K3-1: the engine's lock waits on something slow (a long engine call) before its gate.
+        let vault = TestVault::new();
+        let started = std::time::Instant::now();
+        let within = std::time::Duration::from_millis(100);
+        let engine = std::future::pending::<()>();
+        assert!(lock_closed(engine, vault.locked(), vault.lock_from(), within).await);
+        assert!(vault.locked()());
+        assert!(started.elapsed() >= within);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn a_vault_that_cannot_lock_reads_as_unlocked() {
+        let vault = TestVault::new();
+        let within = std::time::Duration::from_millis(10);
+        assert!(!lock_closed(async {}, vault.locked(), || {}, within).await);
     }
 }

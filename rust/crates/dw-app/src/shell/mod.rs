@@ -33,6 +33,8 @@ pub mod quit;
 pub mod sleep;
 #[cfg(desktop)]
 pub mod tray;
+#[cfg_attr(desktop, allow(dead_code))]
+pub mod vault_lock;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod webview_health;
 
