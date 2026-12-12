@@ -226,9 +226,12 @@ export class LockModel extends Model {
     this.canRecover = status.encrypted && status.walletsWithSecrets.length > 0;
     this.disabled = this.#pinGone || this.#verdict(this.failedAttempts).kind === "disabled";
     // The vault's wait counts from its last failure, so it is the one to trust here.
+    const waited = this.retryAt !== null;
     this.#wait(status.retryAfterSecs ?? 0);
     if (this.disabled) this.message = LockText.disabled;
     else if (this.retryAt !== null) this.message = tryAgainIn(this.retryAfterSecs ?? 0);
+    // A wait the vault no longer has goes with its words, as `refresh` does when one runs out.
+    else if (waited) this.message = null;
     this.changed();
   }
 
