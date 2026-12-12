@@ -237,7 +237,7 @@ export function PhraseInput({
               {t("components.phrase.count", { count: String(count), total: String(target) })}
             </span>
           )}
-          <PasteButton className="compact-only phrase-paste" data-testid={`${testId}-paste`} onText={paste}>
+          <PasteButton className="compact-only phrase-paste" data-testid={`${testId}-paste`} onText={paste} clearAfter>
             {t("components.phrase.paste")}
           </PasteButton>
         </span>

@@ -3694,14 +3694,22 @@ pub(crate) fn spend_depth(txid: &Txid, history: &HashMap<Txid, TxEntry>) -> u32 
 
 /// The asset unlock outputs paying the wallet in `view`'s history.
 pub(crate) fn unlocks_of(view: &ChainView<'_>) -> Vec<crate::platform::shielded_kept::Unlock> {
+    unlocks_paying(view.history, |s| view.owned.contains_key(s))
+}
+
+/// The asset unlock outputs of `history` paying a script `owned` accepts.
+pub(crate) fn unlocks_paying(
+    history: &HashMap<Txid, TxEntry>,
+    owned: impl Fn(&ScriptBuf) -> bool,
+) -> Vec<crate::platform::shielded_kept::Unlock> {
     let mut unlocks = Vec::new();
-    for (txid, e) in view.history {
+    for (txid, e) in history {
         let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &e.tx.special_transaction_payload
         else {
             continue;
         };
         for (vout, o) in e.tx.output.iter().enumerate() {
-            if view.owned.contains_key(&o.script_pubkey) {
+            if owned(&o.script_pubkey) {
                 unlocks.push(crate::platform::shielded_kept::Unlock {
                     outpoint: OutPoint::new(*txid, vout as u32),
                     index: p.base.index,

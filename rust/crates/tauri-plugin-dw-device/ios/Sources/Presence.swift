@@ -35,6 +35,8 @@ struct PasteButtonArgs: Decodable {
   var foreground: String?
   /// "label", "icon" or "iconAndLabel" (default).
   var mode: String?
+  /// Clear the pasteboard after a paste, unless something else was copied since (a recovery phrase).
+  var clear: Bool?
 }
 
 extension DevicePlugin {
@@ -80,6 +82,7 @@ extension DevicePlugin {
   /// prompt may keep it from becoming active for a while after that, and the user's unlock there
   /// must not be followed by a lock for the time away.
   @objc func presenceFront() {
+    frontGeneration = coverGeneration
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
     send("front")
@@ -165,15 +168,17 @@ extension DevicePlugin {
   @objc public func pasteButton(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PasteButtonArgs.self)
     DispatchQueue.main.async {
-      self.pasteControl?.removeFromSuperview()
-      self.pasteControl = nil
       guard #available(iOS 16.0, *), let x = args.x, let y = args.y, let width = args.width,
         let height = args.height, width > 0, height > 0, let host = self.hostWebView
       else {
+        self.pasteControl?.removeFromSuperview()
+        self.pasteControl = nil
+        self.pasteLook = nil
         invoke.resolve(["shown": false])
         return
       }
       let target = self.pasteTarget ?? PasteTarget()
+      target.clearAfter = args.clear == true
       target.pasted = { [weak self] text in
         try? self?.trigger("pasted", data: PastedEvent(text: text))
       }
@@ -182,22 +187,50 @@ extension DevicePlugin {
         host.addSubview(target)
       }
       self.pasteTarget = target
-      var conf = UIPasteControl.Configuration()
-      conf.cornerStyle = .capsule
-      switch args.mode {
-      case "label": conf.displayMode = .labelOnly
-      case "icon": conf.displayMode = .iconOnly
-      default: conf.displayMode = .iconAndLabel
+      // One control, moved as the renderer's button moves: the system draws a new control a frame
+      // or more after it appears, and one replaced before that is never drawn and never pastes.
+      let look = [
+        args.mode ?? "", args.background ?? "", args.foreground ?? "",
+        String(host.traitCollection.userInterfaceStyle.rawValue),
+      ].joined(separator: "|")
+      let control: UIView
+      if let kept = self.pasteControl, kept.superview === host, self.pasteLook == look {
+        control = kept
+      } else {
+        self.pasteControl?.removeFromSuperview()
+        var conf = UIPasteControl.Configuration()
+        conf.cornerStyle = .capsule
+        switch args.mode {
+        case "label": conf.displayMode = .labelOnly
+        case "icon": conf.displayMode = .iconOnly
+        default: conf.displayMode = .iconAndLabel
+        }
+        // A see-through colour (a 10 % tint) is laid over the page's background first.
+        let page = UIColor.systemBackground.resolvedColor(with: host.traitCollection)
+        if let c = args.background.flatMap(Self.color) { conf.baseBackgroundColor = Self.opaque(c, over: page) }
+        if let c = args.foreground.flatMap(Self.color) { conf.baseForegroundColor = Self.opaque(c, over: page) }
+        let made = UIPasteControl(configuration: conf)
+        made.target = target
+        host.addSubview(made)
+        self.pasteControl = made
+        self.pasteLook = look
+        control = made
       }
-      if let c = args.background.flatMap(Self.color) { conf.baseBackgroundColor = c }
-      if let c = args.foreground.flatMap(Self.color) { conf.baseForegroundColor = c }
-      let control = UIPasteControl(configuration: conf)
-      control.target = target
-      control.frame = CGRect(x: x, y: y, width: width, height: height)
-      host.addSubview(control)
-      self.pasteControl = control
+      let frame = CGRect(x: x, y: y, width: width, height: height)
+      if control.frame != frame { control.frame = frame }
       invoke.resolve(["shown": true])
     }
+  }
+
+  /// `color` laid over `under` when it is not fully opaque.
+  static func opaque(_ color: UIColor, over under: UIColor) -> UIColor {
+    var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    var (r0, g0, b0, a0): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    guard color.getRed(&r, green: &g, blue: &b, alpha: &a), a < 1,
+      under.getRed(&r0, green: &g0, blue: &b0, alpha: &a0)
+    else { return color }
+    return UIColor(
+      red: r * a + r0 * (1 - a), green: g * a + g0 * (1 - a), blue: b * a + b0 * (1 - a), alpha: 1)
   }
 
   static func color(_ hex: String) -> UIColor? {
@@ -233,6 +266,8 @@ extension DevicePlugin {
 /// What a `UIPasteControl` pastes into: hidden, it takes plain text and hands it on.
 final class PasteTarget: UIView {
   var pasted: (String) -> Void = { _ in }
+  /// After a paste, the pasteboard is emptied if nothing was copied since.
+  var clearAfter = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -248,9 +283,20 @@ final class PasteTarget: UIView {
   override func paste(itemProviders: [NSItemProvider]) {
     guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) })
     else { return }
+    let clear = clearAfter
+    let copied = UIPasteboard.general.changeCount
     _ = provider.loadObject(ofClass: NSString.self) { [weak self] value, _ in
       guard let text = value as? String else { return }
-      DispatchQueue.main.async { self?.pasted(text) }
+      DispatchQueue.main.async {
+        self?.pasted(text)
+        // Changing it needs no read: no prompt. The web view's own clear needs a tap in the page.
+        if clear && UIPasteboard.general.changeCount == copied
+          && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          UIPasteboard.general.items = []
+          NSLog("dw-device: pasteboard cleared after a paste")
+        }
+      }
     }
   }
 }

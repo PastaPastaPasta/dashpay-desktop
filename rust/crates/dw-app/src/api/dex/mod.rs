@@ -2365,6 +2365,7 @@ mod tests {
             total_sent: 150_000_000,
             external_sent: 150_000_000,
             total_debit: 150_000_000 + fee,
+            waits_for_incoming: false,
         }
     }
 

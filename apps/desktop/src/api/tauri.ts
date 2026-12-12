@@ -144,6 +144,12 @@ export class IpcBackend implements Backend {
       },
       () => cmd.setPinBiometric(pinOf(pin), on, devicePrompt("pinEnroll")),
     );
+  dropPhraseCheck = cmd.dropPhraseCheck;
+  resetPinWithBiometric = (newPin: string) =>
+    this.#pin(
+      () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
+      () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
+    );
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;

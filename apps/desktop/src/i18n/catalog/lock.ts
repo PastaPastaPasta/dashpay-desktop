@@ -83,6 +83,8 @@ export const lock = {
       other: "{count} attempts left, then only your recovery phrase opens this wallet",
     },
     forgot: "Forgot PIN?",
+    /** After the phone dropped the PIN's key: its Face ID or fingerprint sets a new one. */
+    setNew: "Set a new PIN",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
     /** Under "Use Face ID?": the question names it, the button does not again. */

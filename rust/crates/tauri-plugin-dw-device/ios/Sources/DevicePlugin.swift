@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SafariServices
 import SwiftRs
 import Tauri
@@ -60,15 +61,16 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var savedBrightness: CGFloat?
   var pasteControl: UIView?
   var pasteTarget: PasteTarget?
+  /// The look the current Paste control was made with.
+  var pasteLook: String?
   var locating: LocateOnce?
   weak var hostWebView: WKWebView?
-  /// Cover.swift: the switcher cover, a count that ignores stale lifts, and when the app left.
+  /// Cover.swift: the switcher cover, a count that ignores stale lifts, the cover the last `front`
+  /// came back to, and a lift asked for while the app was still coming back from the background.
   var snapshotCover: UIView?
   var coverGeneration = 0
-  var backgroundSince: Date?
-  var returning = false
-  var lockSeen = false
-  var promptsAtReturn = 0
+  var frontGeneration = 0
+  var uncoverWhenActive = false
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.
@@ -95,6 +97,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     coverLaunch()
     followPresence()
     followSnapshots()
+    DispatchQueue.main.async { self.checkKeyboardRefusal() }
     followKeyboard(webview)
     installBackSwipe(webview)
   }
@@ -470,10 +473,24 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
     // Dynamic Type against the default body size (17 pt).
     let textScale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17) / 17
-    invoke.resolve([
+    var info: [String: Any] = [
       "haptics": UIDevice.current.userInterfaceIdiom == .phone, "camera": camera,
       "textScale": textScale,
-    ])
+    ]
+    if let kind = Self.biometricKind() { info["biometricKind"] = kind }
+    invoke.resolve(info)
+  }
+
+  /// What the biometric reads, enrolled or not (`biometryType` is set by `canEvaluatePolicy`
+  /// whatever it answers; no prompt shows). A Touch ID phone says Touch ID, never Face ID.
+  static func biometricKind() -> String? {
+    let context = LAContext()
+    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    switch context.biometryType {
+    case .faceID: return "face"
+    case .touchID: return "fingerprint"
+    default: return nil
+    }
   }
 
   /// The status bar's style itself (Info.ios.plist sets UIViewControllerBasedStatusBarAppearance

@@ -205,12 +205,14 @@ describe("the backup (Home's or Security's Back up your wallet)", () => {
     expect(w.backups.get(WALLET_A)).toBe("pending");
   });
 
-  it("closing during the check keeps the wallet pending and drops the words", async () => {
+  it("closing during the check keeps the wallet pending, drops the words, and dw-app forgets the check", async () => {
     const w = world();
     const model = await shown(w);
     model.confirmWrittenDown();
     model.select(right(model).id);
+    expect(w.phraseTickets.size).toBe(1);
     model.dispose();
+    expect(w.phraseTickets.size).toBe(0);
     expect(w.backups.get(WALLET_A)).toBe("pending");
     expect(model.verifyChips).toEqual([]);
     expect(model.verifiedWords).toEqual([]);

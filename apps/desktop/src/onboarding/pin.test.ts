@@ -64,6 +64,19 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(model.message).toBe("2 attempts left, then only your recovery phrase opens this wallet");
   });
 
+  it("reading the vault again takes its wait, and drops one it no longer has", async () => {
+    const world = new FakeWorld();
+    world.status = status({ state: "locked", walletsWithSecrets: [WALLET_A], failedAttempts: 4 });
+    world.lastFailureAt = world.clock;
+    const model = await lockModel(world);
+    expect(model.message).toBe("Too many attempts. Try again in 6 minutes.");
+    world.status = status({ state: "locked", walletsWithSecrets: [WALLET_A], failedAttempts: 0 });
+    world.lastFailureAt = null;
+    await model.load();
+    expect(model.retryAt).toBeNull();
+    expect(model.message).toBeNull();
+  });
+
   it("a wait is no sentence: the screen counts it down", async () => {
     const world = lockedWorld();
     const model = await lockModel(world);
@@ -81,6 +94,9 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
     expect(model.disabled).toBe(true);
     expect(model.message).toBeNull();
+    // Reading the vault again (the page shown again) keeps it so.
+    await model.load();
+    expect(model.disabled).toBe(true);
   });
 
   it("a PIN the phone dropped for good says so: not a wrong PIN, nothing counted", async () => {
