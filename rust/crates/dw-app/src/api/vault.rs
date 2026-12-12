@@ -120,6 +120,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: superseded by `lock` (`lock_vault`, async, awaits the lease drain); dw-ffi's synchronous `Vault::lock` maps to it for the frozen Swift shells, and the console and the relock timer use it",
     ),
     (
+        "NetworkSession::lock_vault_unadmitted",
+        "internal: the phone shell's fail-closed Auto-Lock (`shell::vault_lock`) when the engine's auto-lock fails or is held up",
+    ),
+    (
         "Vault::with_revealed_seed",
         "internal: a closure over the seed for the engine's own key derivations (masternode keys, MG), never a host call",
     ),

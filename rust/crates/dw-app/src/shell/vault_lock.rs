@@ -31,7 +31,9 @@ fn reads_unlocked(vault: &dw_vault::Vault) -> bool {
 /// Locks the active session's vault for Auto-Lock; whether it reads locked after (`true` with no
 /// vault to lock). The engine's auto-lock runs first: it keeps the key for mixing toward a target,
 /// revokes the leases and emits the lock. If it fails, or the vault does not read locked within
-/// [`away::ENGINE_LOCK_WITHIN`], the vault locks itself (fully, mixing included). The engine's
+/// [`away::ENGINE_LOCK_WITHIN`], the session locks without admission
+/// ([`NetworkSession::lock_vault_unadmitted`]: a full lock, mixing included, that still revokes
+/// the leases and emits the lock, so the renderer hears it). The engine's
 /// drain finishes in the background; what follows a lock (WalletConnect's relay, gift-card
 /// sign-ins) starts once the vault reads locked, not after that drain.
 pub(crate) async fn lock_fail_closed<R: Runtime>(app: &AppHandle<R>, why: &str) -> bool {
@@ -64,24 +66,31 @@ where
     }
     let started = std::time::Instant::now();
     let why = why.to_owned();
+    let fallback = Arc::clone(&session);
+    // The engine's end is logged after the vault's: a fast lock ends first, but its line would
+    // read as if it ended before the vault read locked.
+    let (said, heard) = tokio::sync::oneshot::channel::<()>();
     let engine = {
         let why = why.clone();
         let locking = engine_lock(session);
         async move {
-            match locking.await {
-                Ok(()) => eprintln!(
-                    "dw-lifecycle: lock finished in {} ms ({why})",
-                    started.elapsed().as_millis()
+            let result = locking.await;
+            let ms = started.elapsed().as_millis();
+            let _ = heard.await;
+            match result {
+                Ok(()) => eprintln!("dw-lifecycle: lock finished in {ms} ms ({why})"),
+                Err(e) => eprintln!(
+                    "dw-lifecycle: lock failed after {ms} ms ({why}): {:?}",
+                    e.code
                 ),
-                Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
             }
         }
     };
     let here = {
-        let (vault, why) = (vault.clone(), why.clone());
+        let why = why.clone();
         move || {
-            eprintln!("dw-lifecycle: the vault locks itself ({why})");
-            vault.lock();
+            eprintln!("dw-lifecycle: the vault locks without the engine's admission ({why})");
+            fallback.lock_vault_unadmitted();
         }
     };
     let locked = away::lock_closed(engine, move || !reads_unlocked(&vault), here, within).await;
@@ -100,6 +109,7 @@ where
     } else {
         eprintln!("dw-lifecycle: vault still reads unlocked ({why})");
     }
+    let _ = said.send(());
     locked
 }
 

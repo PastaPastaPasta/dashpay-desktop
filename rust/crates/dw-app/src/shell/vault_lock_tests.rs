@@ -46,11 +46,31 @@ fn a_return_locks_the_vault_while_a_command_holds_the_session() {
     assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
 }
 
-/// The engine's lock fails (as it does while its session closes): the vault locks itself, and an
-/// unlock afterwards works as after any lock.
+/// The lock emitted for the renderer (it closes the wallet's screens on it).
+fn heard_locked(events: &std::sync::Mutex<Vec<String>>) -> bool {
+    let heard = || {
+        events.lock().unwrap().iter().any(|e| {
+            let e: serde_json::Value = serde_json::from_str(e).unwrap_or_default();
+            e["kind"] == "vaultLockState" && e["state"] == "locked"
+        })
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !heard() {
+        if std::time::Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The engine's lock fails (as it does once a close sealed its session): the session locks
+/// without admission, the renderer hears the lock, and an unlock afterwards works
+/// as after any lock.
 #[test]
 fn a_lock_the_engine_fails_still_locks_the_vault() {
     let (demo, spend) = unlocked_demo();
+    let events = demo.events();
     let locked = tauri::async_runtime::block_on(lock_using(
         demo.handle(),
         "test",
@@ -63,6 +83,7 @@ fn a_lock_the_engine_fails_still_locks_the_vault() {
     ));
     assert!(locked);
     assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
+    assert!(heard_locked(&events), "{:?}", events.lock().unwrap());
     demo.err("authorize", spend.clone(), "vault.locked");
     demo.ok("unlock", json!({ "passphrase": "pw" }));
     demo.ok("authorize", spend);
@@ -72,6 +93,7 @@ fn a_lock_the_engine_fails_still_locks_the_vault() {
 #[test]
 fn a_lock_the_engine_holds_up_still_locks_the_vault_within_its_bound() {
     let (demo, _) = unlocked_demo();
+    let events = demo.events();
     let within = Duration::from_millis(100);
     let started = std::time::Instant::now();
     let locked = tauri::async_runtime::block_on(lock_using(demo.handle(), "test", within, |_| {
@@ -80,6 +102,7 @@ fn a_lock_the_engine_holds_up_still_locks_the_vault_within_its_bound() {
     assert!(locked);
     assert!(started.elapsed() >= within);
     assert_eq!(demo.ok("lock_status", json!({}))["state"], "locked");
+    assert!(heard_locked(&events), "{:?}", events.lock().unwrap());
 }
 
 /// The app leaves (`suspended`) while a command holds the session slot: the signing window still

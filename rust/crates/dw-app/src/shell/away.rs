@@ -216,7 +216,7 @@ impl LockGate {
 
     /// A return's order: a lock in flight ends, then `lock` when one is owed, then `front`. An
     /// owed lock that leaves the vault reading unlocked runs again until it reads locked: `front`
-    /// never goes out over an unlocked vault past the limit, and the renderer stays covered.
+    /// never goes out over an unlocked vault past the limit.
     pub async fn settle_return<F>(&self, mut lock: impl FnMut() -> F, front: impl FnOnce())
     where
         F: std::future::Future<Output = bool>,
