@@ -12,6 +12,7 @@ import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { isPinCredential } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
+import { monotonicMs } from "../app/monotonic";
 
 export type LockVerdict = { kind: "allowed" } | { kind: "wait"; secs: number } | { kind: "disabled" };
 
@@ -56,6 +57,7 @@ export class LockModel extends Model {
   retryAt: number | null = null;
   /** Eight failures: only Forgot passphrase is offered. */
   disabled = false;
+  #pinGone = false;
   message: string | null = null;
   /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
   code: string | null = null;
@@ -70,7 +72,7 @@ export class LockModel extends Model {
 
   constructor(
     private readonly api: Api,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = monotonicMs,
   ) {
     super();
   }
@@ -196,7 +198,9 @@ export class LockModel extends Model {
         this.#wait(retryAfterSecs(e));
         this.message = null;
       } else if (hasCode(e, "app.pin_destroyed")) {
-        // The PIN and its biometric are gone: only the recovery phrase opens the wallet now.
+        // The PIN and its biometric are gone: only the recovery phrase opens the wallet now, and a
+        // later read of the vault (its own count says nothing of the PIN) does not undo that.
+        this.#pinGone = true;
         this.disabled = true;
         this.retryAt = null;
         this.message = null;
@@ -220,7 +224,7 @@ export class LockModel extends Model {
     this.lockState = status.state;
     this.failedAttempts = status.failedAttempts;
     this.canRecover = status.encrypted && status.walletsWithSecrets.length > 0;
-    this.disabled = this.#verdict(this.failedAttempts).kind === "disabled";
+    this.disabled = this.#pinGone || this.#verdict(this.failedAttempts).kind === "disabled";
     // The vault's wait counts from its last failure, so it is the one to trust here.
     this.#wait(status.retryAfterSecs ?? 0);
     if (this.disabled) this.message = LockText.disabled;

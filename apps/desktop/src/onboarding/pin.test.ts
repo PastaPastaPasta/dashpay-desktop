@@ -81,6 +81,9 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
     expect(model.disabled).toBe(true);
     expect(model.message).toBeNull();
+    // Reading the vault again (the page shown again) keeps it so.
+    await model.load();
+    expect(model.disabled).toBe(true);
   });
 
   it("a PIN the phone dropped for good says so: not a wrong PIN, nothing counted", async () => {

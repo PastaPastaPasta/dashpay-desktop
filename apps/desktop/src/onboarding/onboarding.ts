@@ -66,7 +66,7 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
@@ -823,6 +823,8 @@ export class OnboardingModel extends Model {
     this.restoredSkipped = null;
     this.file?.reset();
     this.#phrase = null;
+    // The check goes from dw-app's memory too, unanswered.
+    if (this.#check) void this.api.dropPhraseCheck?.(this.#check.ticket).catch(() => null);
     this.#check = null;
     this.#bip39 = null;
     this.#dropVaultChoice();
