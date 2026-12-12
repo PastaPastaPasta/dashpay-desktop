@@ -1,3 +1,6 @@
+import { useCallback, useSyncExternalStore } from "react";
+import { giftFavoritesKey, readGiftFavorites, writeGiftFavorites } from "../../app/walletLocalState";
+import { useGiftCountry } from "./country";
 import { findMerchantForOrder, type UnifiedMerchant, type UnifiedOrder } from "./model";
 
 export function merchantSections(
@@ -20,4 +23,42 @@ export function merchantSections(
   }
   const rest = merchants.filter((merchant) => !pinnedKeys.has(merchant.key));
   return { pinned, hasFavorites, rest };
+}
+
+const watchers = new Set<() => void>();
+const read = new Map<string, ReadonlySet<string>>();
+
+function stored(key: string): ReadonlySet<string> {
+  let favorites = read.get(key);
+  if (!favorites) {
+    favorites = readGiftFavorites(key);
+    read.set(key, favorites);
+  }
+  return favorites;
+}
+
+/** The wallet's favorite gift card merchants for the country chosen, the same set wherever a star
+ * shows (a Stores row, a merchant's purchase). */
+export function useGiftFavorites(walletId: string, network: string) {
+  const key = giftFavoritesKey(walletId, network, useGiftCountry());
+  const favorites = useSyncExternalStore(
+    (w) => {
+      watchers.add(w);
+      return () => void watchers.delete(w);
+    },
+    () => stored(key),
+    () => stored(key),
+  );
+  const toggle = useCallback(
+    (merchant: string) => {
+      const next = new Set(stored(key));
+      if (next.has(merchant)) next.delete(merchant);
+      else next.add(merchant);
+      read.set(key, next);
+      writeGiftFavorites(key, next);
+      for (const w of watchers) w();
+    },
+    [key],
+  );
+  return { favorites, toggle };
 }
