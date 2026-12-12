@@ -436,14 +436,27 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
       BiometricManager.from(activity).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
+  /**
+   * `present`: the entry and its key are there and usable now or once the device is unlocked;
+   * `missing`: no entry or no key; `invalidated`: Keystore invalidated the key for good. A failure
+   * that says none of these is thrown, and the caller takes it as a store failure.
+   */
   private fun stateOf(label: String): String {
     val stored = read(label) ?: return "missing"
     val key = loadKey(aliasOf(label)) ?: return "missing"
     return try {
       Cipher.getInstance(TRANSFORMATION).init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, stored.first))
       "present"
-    } catch (e: KeyPermanentlyInvalidatedException) {
-      "invalidated"
+    } catch (e: java.security.InvalidKeyException) {
+      val chain = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+      when {
+        chain.any { it is KeyPermanentlyInvalidatedException } -> "invalidated"
+        else -> when (keystoreRefusal(e)) {
+          "keyLost" -> "missing"
+          "deviceLocked", "notAuthenticated" -> "present"
+          else -> throw e
+        }
+      }
     }
   }
 
