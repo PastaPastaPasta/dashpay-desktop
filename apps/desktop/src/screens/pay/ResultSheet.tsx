@@ -37,6 +37,7 @@ export function ResultSheet({
   to = null,
   onRetry,
   onDone,
+  onReview,
 }: {
   /** Who was paid, as the review named them (the phone's sent state says it under the amount). */
   to?: string | null;
@@ -51,6 +52,8 @@ export function ResultSheet({
   onRetry: () => ((o: Outcome) => void) | null;
   /** `show`: open the transaction in Activity. */
   onDone: (show: boolean) => void;
+  /** Opens the review again with a new estimate, for a payment that changed before it was signed. */
+  onReview?: () => void;
 }) {
   const t = useT();
   const [running, setRunning] = useState(false);
@@ -119,7 +122,7 @@ export function ResultSheet({
         {succeeded && <SuccessMark />}
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
-            {outcome.text}
+            {outcome.review && !onReview ? `${outcome.text} ${t("pay.result.changedHint")}` : outcome.text}
           </p>
         ) : (
           <>
@@ -186,11 +189,16 @@ export function ResultSheet({
             )}
           </>
         )}
-        {outcome.kind === "failed" && (
-          <DashButton variant="filledBlue" size="large" data-testid="pay-result-back" data-autofocus onClick={() => onDone(false)}>
-            {t("pay.result.back")}
-          </DashButton>
-        )}
+        {outcome.kind === "failed" &&
+          (outcome.review && onReview ? (
+            <DashButton variant="filledBlue" size="large" data-testid="pay-result-review" data-autofocus onClick={() => { onDone(false); onReview(); }}>
+              {t("pay.result.reviewAgain")}
+            </DashButton>
+          ) : (
+            <DashButton variant="filledBlue" size="large" data-testid="pay-result-back" data-autofocus onClick={() => onDone(false)}>
+              {t("pay.result.back")}
+            </DashButton>
+          ))}
       </div>
       {busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
     </Sheet>

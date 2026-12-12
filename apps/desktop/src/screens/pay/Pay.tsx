@@ -193,7 +193,7 @@ export function Pay({
   const [acceptedContact, setAcceptedContact] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
   const [lostFound, setLostFound] = useState<{ text: string; resolved: boolean } | null>(null);
-  const [reopen, setReopen] = useState<{ spec: string; at: number } | null>(null);
+  const [reopen, setReopen] = useState<{ spec: string; at: number; from?: "review" | "psbt" } | null>(null);
   const resolve = useResolveLock(walletId, identity, contact);
   const resetRecipient = (text: string) => {
     updateEntry(editRecipient(entryNow.current, text));
@@ -541,6 +541,12 @@ export function Pay({
     if (again) setReopen({ spec: specKey, at: Date.now() });
     void estimate.refetch();
   };
+  // A payment that changed before it was signed: its review opens again once a new estimate is in.
+  const reviewAgain = () => {
+    if (!specKey || hold) return;
+    setReopen({ spec: specKey, at: Date.now(), from: openedBy.current });
+    void estimate.refetch();
+  };
   const max = useMax(
     walletId,
     advanced,
@@ -603,7 +609,7 @@ export function Pay({
     if (reopen.spec !== specKey || estimate.isError || hold) setReopen(null);
     else if (ready && estimate.dataUpdatedAt >= reopen.at) {
       setReopen(null);
-      review("review");
+      review(reopen.from ?? "review");
     }
   });
 
@@ -1111,7 +1117,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
+        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} onReview={reviewAgain} />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet

@@ -632,7 +632,8 @@ export type Outcome =
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
-  | { kind: "failed"; text: string };
+  /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate. */
+  | { kind: "failed"; text: string; review?: true };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
   Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });

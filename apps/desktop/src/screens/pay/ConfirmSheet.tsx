@@ -497,7 +497,8 @@ export function ConfirmSheet({
     if (!keepsPromise(confirmed, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      notSent(t("pay.error.changed"));
+      const changed = t("pay.result.changed");
+      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true });
       return;
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
@@ -555,7 +556,7 @@ export function ConfirmSheet({
     const analysis = await b.analyzePsbt(walletId, psbt).catch(() => null);
     if (!mounted.current) return;
     if (analysis === null || !unsignedKeepsPromise(confirmed, analysis)) {
-      onOutcome({ kind: "failed", text: t("pay.error.changed") });
+      onOutcome({ kind: "failed", text: t("pay.result.changed"), review: true });
       return;
     }
     const copied = await navigator.clipboard.writeText(psbt).then(

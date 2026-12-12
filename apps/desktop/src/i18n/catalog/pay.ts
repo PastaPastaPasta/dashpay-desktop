@@ -402,6 +402,11 @@ export const pay = {
     sending: "Sending…",
     retry: "Try again",
     back: "Back to payment",
+    /** The signed plan said more than the review: nothing was sent, and Review again shows the new one. */
+    changed: "The payment changed.",
+    /** Where the result has no Review again (a gift card's or a request's own review). */
+    changedHint: "Review it again.",
+    reviewAgain: "Review again",
     sendingTitle: "Sending payment",
     sendingText: "The payment is being sent. Its result shows here.",
   },
