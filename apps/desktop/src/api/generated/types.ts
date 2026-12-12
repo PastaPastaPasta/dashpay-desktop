@@ -3793,7 +3793,11 @@ externalSent: number,
  * confirmed (picked in coin control): it waits for that payment to
  * confirm, and never confirms if its sender replaces it.
  */
-waitsForIncoming: boolean, };
+waitsForIncoming: boolean,
+/**
+ * It spends a fully mixed CoinJoin denomination.
+ */
+spendsFullyMixed: boolean, };
 
 /**
  * Whether the user is in the app, on a phone.
@@ -5674,7 +5678,11 @@ leftOver: number,
  * confirmed (picked in coin control): the review says it waits for
  * that payment to confirm.
  */
-waitsForIncoming: boolean, };
+waitsForIncoming: boolean,
+/**
+ * It would spend a fully mixed CoinJoin denomination.
+ */
+spendsFullyMixed: boolean, };
 
 /**
  * The price a transaction was first seen at (rates-engine §6).

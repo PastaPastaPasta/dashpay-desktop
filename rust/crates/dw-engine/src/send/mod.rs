@@ -352,6 +352,8 @@ pub struct TxEstimate {
     /// As [`PreparedSummary::waits_for_incoming`], for the review before
     /// the user authorises the payment.
     pub waits_for_incoming: bool,
+    /// As [`PreparedSummary::spends_fully_mixed`], for the review.
+    pub spends_fully_mixed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,6 +403,9 @@ pub struct PreparedSummary {
     /// confirmed (coin control's choice): it waits for that payment to
     /// confirm, and may never confirm if its sender replaces it.
     pub waits_for_incoming: bool,
+    /// It spends a fully mixed CoinJoin denomination (the rounds walk of
+    /// [`crate::coinjoin`]).
+    pub spends_fully_mixed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -830,6 +835,8 @@ struct Resolved {
     /// confirmed, or descends from one (coin control's choice alone): the
     /// payment can be neither InstantSend-locked nor mined before it.
     waits_for_incoming: bool,
+    /// An input is a fully mixed CoinJoin denomination.
+    spends_fully_mixed: bool,
     fully_mixed_only: bool,
     /// A contact payment's pair (DP3-01): `recipients[0]` pays it.
     contact: Option<Pair>,
@@ -1135,12 +1142,15 @@ impl NetworkSession {
     ) -> Result<Offered, EngineError> {
         if *source == CoinSource::FullyMixedOnly {
             let view = self.mix_view(fence).await?;
+            let round = crate::coinjoin::fully_mixed_candidates(&view);
+            let fully_mixed = round.iter().map(|c| c.outpoint).collect();
             return Ok(Offered {
-                rounds: vec![crate::coinjoin::fully_mixed_candidates(&view)],
+                rounds: vec![round],
                 too_long: Vec::new(),
                 height: view.height,
                 coinjoin_coins: HashSet::new(),
                 received: HashSet::new(),
+                fully_mixed,
             });
         }
         let wallet_id = fence.wallet_id();
@@ -1195,6 +1205,26 @@ impl NetworkSession {
             .filter(|c| c.received_unconfirmed())
             .map(|c| c.utxo.outpoint)
             .collect();
+        // Coin control may pick a denomination too: the rounds walk runs
+        // only when an offered coin is one.
+        let fully_mixed = match denominations {
+            Some(d) => d.fully_mixed,
+            None => {
+                let offered: HashSet<OutPoint> =
+                    rounds.iter().flatten().map(|c| c.outpoint).collect();
+                let denomination = (snapshot.coins.iter())
+                    .any(|c| c.counted_denomination && offered.contains(&c.utxo.outpoint));
+                if denomination {
+                    let view = self.mix_view(fence).await?;
+                    (view.coins.iter())
+                        .filter(|m| m.denominated() && m.fully_mixed)
+                        .map(|m| m.coin.utxo.outpoint)
+                        .collect()
+                } else {
+                    HashSet::new()
+                }
+            }
+        };
         let coinjoin_coins: HashSet<OutPoint> = (snapshot.coins.iter())
             .filter(|c| c.coinjoin_account)
             .map(|c| c.utxo.outpoint)
@@ -1233,6 +1263,7 @@ impl NetworkSession {
             height,
             coinjoin_coins,
             received,
+            fully_mixed,
         })
     }
 
@@ -1306,6 +1337,9 @@ pub(crate) struct Offered {
     /// or descend from one ([`crate::coins::WalletCoin::received_unconfirmed`]):
     /// only coin control offers them.
     pub received: HashSet<OutPoint>,
+    /// The offered coins that are fully mixed CoinJoin denominations (the
+    /// rounds walk of [`crate::coinjoin`]).
+    pub fully_mixed: HashSet<OutPoint>,
 }
 
 /// What an ordinary payment may spend of the wallet's CoinJoin
@@ -1563,6 +1597,7 @@ impl TxDraft {
             height,
             coinjoin_coins,
             received,
+            fully_mixed,
         } = self
             .session
             .payment_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
@@ -1671,9 +1706,11 @@ impl TxDraft {
         if waits_for_incoming && (state.swap_memo.is_some() || state.instant_send) {
             return Err(EngineError::InvalidArgument(WAITS_FOR_INCOMING.into()));
         }
+        let spends_fully_mixed = (plan.inputs.iter()).any(|u| fully_mixed.contains(&u.outpoint));
         let resolved = Resolved {
             pooled,
             waits_for_incoming,
+            spends_fully_mixed,
             plan,
             recipients: state.recipients,
             change: state.change,
@@ -1707,6 +1744,7 @@ impl TxDraft {
                     total_sent: r.plan.total_sent(),
                     left_over: r.plan.left_over(r.fee_rate),
                     waits_for_incoming: r.waits_for_incoming,
+                    spends_fully_mixed: r.spends_fully_mixed,
                 })
             })
             .await
@@ -3054,6 +3092,7 @@ fn summarize(
         external_sent,
         total_debit: r.plan.total_in().saturating_sub(owned_out),
         waits_for_incoming: r.waits_for_incoming,
+        spends_fully_mixed: r.spends_fully_mixed,
     }
 }
 
