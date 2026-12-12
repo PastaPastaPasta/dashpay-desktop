@@ -448,24 +448,35 @@ size by itself. It is read at start.
   background) and `front` (`willEnterForeground`, before a lock screen's
   biometric prompt, or `didBecomeActive` after a cover). A share sheet, photo
   picker or the camera are the app's own views and send nothing (the page
-  gets a `blur` for the photo picker, so `blur` is not leaving). Covered time
-  is not away up to 180 s or the Auto-Lock setting if longer; past that the
-  shell locks (Control Center held open). Android's plugin (`Presence.kt`)
-  sends the same events: `away` at `onStop`, `front` at `onStart` (before
-  the first frame) or when the window has focus again, `covered` when the
-  window loses focus (the fingerprint prompt, a permission dialog, the
-  notification shade) and for a screen the app opened for a result (the
-  share chooser, the photo picker). The in-app browser (a Custom Tab with a
-  session) is `front` while it says it shows and `away` once it is hidden,
-  700 ms after, unless the app starts again (the tab closed); a tab that
-  never says it shows is `covered`.
+  gets a `blur` for the photo picker, so `blur` is not leaving). Android's
+  plugin (`Presence.kt`) keeps no clock: at `onStop` it sends `browsing` for
+  the in-app browser (a Custom Tab with a session), `covered` for a screen the
+  app opened for a result (the share chooser, the photo picker) and `away`
+  for anything else (home, another app, power, a tab without a session);
+  while stopped under a cover, `away` as soon as the user left (the screen
+  went off, the tab was hidden with no start of the app within 700 ms); a
+  focus loss with no stop (the fingerprint prompt, a permission dialog, the
+  notification shade) is `covered`; every `onStart` after a stop sends
+  `front`, never deduped, and the browser's callbacks never send `front`.
   Either platform falls back to `Suspended`/`Resumed` if the listener fails.
-- On `away`, if Auto-Lock is set (`settings.json` `autoLockSecs`), the shell
-  locks the vault itself at the deadline (the web view's timers may be
-  paused) and, at the latest, on `front` if the wall clock says it passed
-  (deep sleep stops the monotonic clock). The renderer hears each change as
-  the shell event `presence` (`state`: `front` | `covered` | `away`; `front`
-  after `away` carries `awayMs`), after any such lock.
+- The shell keeps Auto-Lock's clock (`shell/away.rs`, `Absence`), on the
+  boot clock only (`CLOCK_BOOTTIME` / `CLOCK_MONOTONIC`: they count sleep;
+  the wall clock is a witness that locks when set back more than 5 s).
+  `covered` and `browsing` stamp it, and a repeated cover never moves the
+  stamp; `away` stamps it, or, while covered, keeps the cover's stamp at the
+  plain limit (a frozen process delivers a late `away`). Every `front`
+  decides on the stamp: time away against `autoLockSecs`; a cover alone
+  against its allowance, `max(limit, 180 s)` for a system surface or a
+  screen of the app's own, `max(limit, 10 min)` for the in-app browser (a
+  purchase takes minutes with the screen on); a `front` with no stamp after
+  the window was paused (events lost) locks. "Immediately" (stored as 1 s)
+  locks after any time away at all. A timer may lock earlier while the phone
+  is awake; it is never the only bound. One gate runs every lock and every
+  return: a return waits for a lock already under way, locks when due, and
+  only then sends the renderer `presence` `front` (`state`: `front` |
+  `covered` | `away`; `front` after `away` carries `awayMs`), so the renderer
+  reads a locked vault before it shows anything. WalletConnect's relay and
+  gift-card sign-ins are cleared after the lock, off that path.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
