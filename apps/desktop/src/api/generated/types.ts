@@ -3793,7 +3793,11 @@ externalSent: number,
  * confirmed (picked in coin control): it waits for that payment to
  * confirm, and never confirms if its sender replaces it.
  */
-waitsForIncoming: boolean, };
+waitsForIncoming: boolean,
+/**
+ * It spends a fully mixed CoinJoin denomination.
+ */
+spendsFullyMixed: boolean, };
 
 /**
  * Whether the user is in the app, on a phone.
@@ -5668,7 +5672,17 @@ totalSent: number,
  * The part of `fee` beyond the draft's rate for `sizeBytes`: a
  * CoinJoin payment's change and a dust remainder (U-06b).
  */
-leftOver: number, };
+leftOver: number,
+/**
+ * It would spend a coin someone else sent that is neither locked nor
+ * confirmed (picked in coin control): the review says it waits for
+ * that payment to confirm.
+ */
+waitsForIncoming: boolean,
+/**
+ * It would spend a fully mixed CoinJoin denomination.
+ */
+spendsFullyMixed: boolean, };
 
 /**
  * The price a transaction was first seen at (rates-engine §6).

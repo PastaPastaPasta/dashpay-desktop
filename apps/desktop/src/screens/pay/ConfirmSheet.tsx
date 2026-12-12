@@ -241,7 +241,7 @@ export function ConfirmSheet({
   const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data);
   // A normal payment whose automatic selection takes fully mixed coins (the engine's estimate says so): said
   // beside the unmixed note, which keeps its advice. Hand-picked coins are the user's own choice.
-  const fullyMixed = coins.coins === "any" && (estimate as typeof estimate & { spendsFullyMixed?: boolean }).spendsFullyMixed === true;
+  const fullyMixed = coins.coins === "any" && estimate.spendsFullyMixed;
 
   // A failed read of the policy counts as "on" (U-03 D3). With the signing window, an unread
   // window also asks: the prompt waits until that read settles. A sheet that sends nothing
@@ -664,6 +664,17 @@ export function ConfirmSheet({
             {feeWarningText(feeWarn)}
           </p>
         )}
+        {/* Known when the review opens: said before the user authorises it, as the result says after. */}
+        {estimate.waitsForIncoming && (
+          <p className="fee-warning" data-testid="pay-confirm-waits">
+            {t("pay.result.waits")}
+          </p>
+        )}
+        {fullyMixed && (
+          <p className="fee-warning" data-testid="pay-confirm-fully-mixed">
+            {t("pay.confirm.fullyMixed")}
+          </p>
+        )}
         {compact && (
           // A phone keeps the confirm to To, the fee and the total: how the fee was set and which
           // coins pay open as their own sheet, Details, moving nothing on the confirm.
@@ -708,11 +719,6 @@ export function ConfirmSheet({
           </>
         )}
         {changeAddress !== null && <p className="placeholder-note">{t("pay.confirm.changeNote")}</p>}
-        {fullyMixed && (
-          <p className="placeholder-note" data-testid="pay-confirm-fully-mixed">
-            {t("pay.confirm.fullyMixed")}
-          </p>
-        )}
         {unmixed && (
           <p className="placeholder-note" data-testid="pay-confirm-unmixed">
             {t("pay.confirm.unmixed")}

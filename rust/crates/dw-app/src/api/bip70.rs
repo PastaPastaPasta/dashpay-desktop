@@ -537,7 +537,11 @@ crate::ipc::commands! {
     /// the request expired or its order already has a payment. The draft is
     /// prepared with `draftPrepare` (which writes the request's outputs
     /// into it before signing) and sent with `bip70Broadcast`.
-    #[facade("NetworkSession::new_tx_draft", "NetworkSession::invoice_payment")]
+    #[facade(
+        "NetworkSession::new_tx_draft",
+        "NetworkSession::invoice_payment",
+        "TxDraft::require_instant_send"
+    )]
     fn bip70_draft(state, wallet_id: String, request_id: String) -> u64 {
         let id = parse_wallet_id(&wallet_id)?;
         let open = state.bip70.get(&request_id)?;
@@ -551,6 +555,9 @@ crate::ipc::commands! {
         }
         let draft = session.new_tx_draft(id)?;
         draft.keep_out_of_address_book();
+        // The merchant expects it InstantSend-locked: no coin that waits for
+        // an incoming payment (as a gift card or a swap deposit).
+        draft.require_instant_send();
         draft.set_recipients(open.recipients())?;
         let handle = state.sends.insert_send_draft(epoch, draft, Some(open.key))?;
         state.bip70.bind_draft(handle, &open.id);

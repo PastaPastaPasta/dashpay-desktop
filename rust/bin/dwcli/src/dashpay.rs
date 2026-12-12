@@ -3352,6 +3352,7 @@ mod tests {
             external_sent: 7,
             total_debit: 10,
             waits_for_incoming: false,
+            spends_fully_mixed: false,
         };
         let r = cancelled(&s);
         assert_eq!(
