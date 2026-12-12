@@ -114,8 +114,15 @@ function markedWords(text: string, unknown: ReadonlySet<number>) {
   });
 }
 
-/** Copies the phrase after a warning that clipboard managers keep what is copied. */
+/** Copies the phrase after a warning that clipboard managers keep what is copied. Not on a phone:
+ * its clipboard is shared further (keyboards' history and sync, other devices, apps reading on
+ * paste), and nothing marks the words local-only or sensitive there. */
 export function PhraseCopy({ words }: { words: string[] }) {
+  if (device.info.mobile) return null;
+  return <PhraseCopyAction words={words} />;
+}
+
+function PhraseCopyAction({ words }: { words: string[] }) {
   const t = useT();
   const warning = useId();
   const trigger = useRef<HTMLButtonElement>(null);
