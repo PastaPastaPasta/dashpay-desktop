@@ -109,7 +109,7 @@ export function SpendTab({
   }, [rows, query, catalog.orders, favorites]);
   const changed = filtersChanged(filters, scope);
   const split = !compact;
-  const selected = chosen ?? (split ? (rows[0]?.key ?? null) : null);
+  const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
   const selectedRow = rows.find((r) => r.key === selected) ?? null;
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
   const logos = useCachedLogos(

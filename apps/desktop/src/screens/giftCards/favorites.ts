@@ -26,14 +26,22 @@ export function merchantSections(
 }
 
 const watchers = new Set<() => void>();
-const read = new Map<string, ReadonlySet<string>>();
+const read = new Map<string, { raw: string | null; favorites: ReadonlySet<string> }>();
 
-function stored(key: string): ReadonlySet<string> {
-  let favorites = read.get(key);
-  if (!favorites) {
-    favorites = readGiftFavorites(key);
-    read.set(key, favorites);
+function rawOf(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
+}
+
+export function storedGiftFavorites(key: string): ReadonlySet<string> {
+  const raw = rawOf(key);
+  const hit = read.get(key);
+  if (hit && hit.raw === raw) return hit.favorites;
+  const favorites = readGiftFavorites(key);
+  read.set(key, { raw, favorites });
   return favorites;
 }
 
@@ -46,19 +54,18 @@ export function useGiftFavorites(walletId: string, network: string) {
       watchers.add(w);
       return () => void watchers.delete(w);
     },
-    () => stored(key),
-    () => stored(key),
+    () => storedGiftFavorites(key),
+    () => storedGiftFavorites(key),
   );
-  const toggle = useCallback(
-    (merchant: string) => {
-      const next = new Set(stored(key));
-      if (next.has(merchant)) next.delete(merchant);
-      else next.add(merchant);
-      read.set(key, next);
-      writeGiftFavorites(key, next);
-      for (const w of watchers) w();
-    },
-    [key],
-  );
+  const toggle = useCallback((merchant: string) => toggleGiftFavorite(key, merchant), [key]);
   return { favorites, toggle };
+}
+
+export function toggleGiftFavorite(key: string, merchant: string): void {
+  const next = new Set(storedGiftFavorites(key));
+  if (next.has(merchant)) next.delete(merchant);
+  else next.add(merchant);
+  writeGiftFavorites(key, next);
+  read.set(key, { raw: rawOf(key), favorites: next });
+  for (const w of watchers) w();
 }
