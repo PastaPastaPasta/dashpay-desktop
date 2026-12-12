@@ -64,9 +64,11 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var pasteLook: String?
   var locating: LocateOnce?
   weak var hostWebView: WKWebView?
-  /// Cover.swift: the switcher cover, and a count that ignores stale lifts.
+  /// Cover.swift: the switcher cover, a count that ignores stale lifts, and a lift asked for
+  /// while the app was still coming back from the background.
   var snapshotCover: UIView?
   var coverGeneration = 0
+  var uncoverWhenActive = false
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.

@@ -80,27 +80,41 @@ extension DevicePlugin {
   @objc func snapshotActive() {
     guard snapshotCover != nil else { return }
     let generation = coverGeneration
+    if uncoverWhenActive {
+      uncoverWhenActive = false
+      uncoverAfterFrame()
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + ReturnWait.revealWait) {
       self.revealLate(generation: generation, waited: ReturnWait.revealWait)
     }
   }
 
-  /// The renderer drew the app's return: the cover goes once a frame after it is on screen. Not
-  /// while the app is in the background, and not for a cover laid since the call was made.
+  /// The renderer drew the app's return: the cover goes once a frame after it is on screen. Only
+  /// while the app is in front (`presence`, set before a resign lays a new cover), so a call that
+  /// crossed a new resign leaves that cover up; the next `front` asks again. A call that comes
+  /// while the app is still on its way back from the background waits for it to be active.
   @objc public func uncover(_ invoke: Invoke) {
     invoke.resolve()
     DispatchQueue.main.async {
-      guard UIApplication.shared.applicationState != .background, self.snapshotCover != nil,
-        let webview = self.hostWebView
-      else { return }
-      let generation = self.coverGeneration
-      webview.callAsyncJavaScript(
-        "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
-        arguments: [:], in: nil, in: .defaultClient
-      ) { _ in
-        guard UIApplication.shared.applicationState != .background else { return }
-        self.hideSnapshotCover(generation: generation)
+      guard self.presence == "front", self.snapshotCover != nil else { return }
+      if UIApplication.shared.applicationState == .background {
+        self.uncoverWhenActive = true
+        return
       }
+      self.uncoverAfterFrame()
+    }
+  }
+
+  private func uncoverAfterFrame() {
+    guard let webview = hostWebView else { return }
+    let generation = coverGeneration
+    webview.callAsyncJavaScript(
+      "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      arguments: [:], in: nil, in: .defaultClient
+    ) { _ in
+      guard self.presence == "front", UIApplication.shared.applicationState != .background
+      else { return }
+      self.hideSnapshotCover(generation: generation)
     }
   }
 
@@ -137,8 +151,11 @@ extension DevicePlugin {
   /// shell's events reach it after this, in order.
   private func showSnapshotCover() {
     coverGeneration += 1
+    uncoverWhenActive = false
     hostWebView?.evaluateJavaScript("document.documentElement.dataset.dwReturn = 'away'")
     guard snapshotCover == nil, let window = hostWebView?.window else { return }
+    // VoiceOver reads only the cover, never the page under it.
+    hostWebView?.accessibilityElementsHidden = true
     let cover =
       UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
       ?? UIView()
@@ -147,6 +164,7 @@ extension DevicePlugin {
     }
     cover.frame = window.bounds
     cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    cover.accessibilityViewIsModal = true
     window.addSubview(cover)
     snapshotCover = cover
   }
@@ -154,6 +172,7 @@ extension DevicePlugin {
   private func hideSnapshotCover(generation: Int) {
     guard generation == coverGeneration, let cover = snapshotCover else { return }
     snapshotCover = nil
+    hostWebView?.accessibilityElementsHidden = false
     UIView.animate(
       withDuration: 0.12, delay: 0, options: .curveEaseOut, animations: { cover.alpha = 0 },
       completion: { _ in cover.removeFromSuperview() })
