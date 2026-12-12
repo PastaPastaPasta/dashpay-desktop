@@ -136,7 +136,7 @@ test("scanning past CoinJoin rounds does not offer Resume mixing until the walle
     fixture.world.wallets[0].scanHeight = 1;
     fixture.emit({ kind: "sync", network: fixture.world.launch.network.dirName, status: fixture.world.sync });
   });
-  await expect(page.getByTestId("hero-sync-line")).toContainText("Still syncing");
+  await expect(page.getByTestId("hero-sync-line")).toContainText("Syncing, balance may change");
   await expect(sheet(page).getByTestId("balance-info-resume")).toHaveCount(0);
   await page.keyboard.press("Escape");
   for (const confirmed of [false, true]) {

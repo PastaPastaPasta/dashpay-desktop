@@ -103,7 +103,9 @@ test("a redemption page opens on its own host and shows the code to enter", asyn
   await page.getByTestId("gift-quote-submit").click();
   await pay(page);
   await expect(page.getByText("9034", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Redeem at redeem.fixture.invalid" }).click();
+  const redeem = page.getByTestId("gift-redeem-online");
+  await expect(redeem).toHaveAttribute("title", "redeem.fixture.invalid");
+  await redeem.click();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.giftClaimOpened)).toBe("redeem.fixture.invalid");
 });
 
@@ -129,7 +131,11 @@ test("CardsRelay is offered on mainnet only once it is turned on", async ({ page
   await page.getByTestId("sidebar-settings").click();
   await expect(cardsrelayToggle(page)).toBeVisible();
   await expect(cardsrelayToggle(page)).not.toBeChecked();
-  await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
+  // Spend & buy lists stores on every network; CardsRelay's join it only once it is on.
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-scope-all").click();
+  await expect(page.getByTestId("explore-merchants")).toBeVisible();
+  await expect(giftRow(page, "fixture barcode")).toHaveCount(0);
 });
 
 test("devnet and regtest offer no CardsRelay setting", async ({ page }) => {

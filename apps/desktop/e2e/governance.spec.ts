@@ -311,9 +311,8 @@ for (const theme of THEMES) {
     await expect(field).toBeInViewport({ ratio: 1 });
     await page.setViewportSize({ width: 920, height: 600 });
     await expect(footer).toBeInViewport({ ratio: 1 });
-    await sheet.locator("summary").click();
-    await expect(page.getByTestId("create-json")).toBeVisible();
-    await expect(footer).toBeInViewport({ ratio: 1 });
+    // The review shows no raw JSON (bcedaeef8): its footer and credential stay reachable without it.
+    await expect(page.getByTestId("create-json")).toHaveCount(0);
     await page.keyboard.press("Tab");
     await expect(field).toBeFocused();
     await expect(field).toBeInViewport({ ratio: 1 });

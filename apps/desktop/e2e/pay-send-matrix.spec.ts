@@ -244,7 +244,7 @@ for (const theme of THEMES) {
     const sheet = page.getByTestId("route-sheet");
     await sheet.getByTestId("route-sheet-finish").click();
     await authorize(page);
-    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Sent. The recipient was paid from your Dash wallet.");
+    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(page.getByTestId("pay-route-lines")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "send_route_finish").length)).toBe(1);
@@ -263,7 +263,7 @@ for (const theme of THEMES) {
     await sheet.getByTestId("route-sheet-finish").click();
     await authorize(page);
     await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-state", "sent");
-    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Sent. The recipient was paid from your Dash wallet.");
+    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sent.png`), fullPage: true });
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "send_route_finish").length)).toBe(1);

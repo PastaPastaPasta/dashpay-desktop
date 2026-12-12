@@ -32,14 +32,14 @@ export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;
 }
 
-/** Explore is the experimental gift cards: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
- * shows it once Settings turns it on. Turns it on, opens it and waits for its first panel. */
+/** Spend & buy with a gift card provider on: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
+ * with PiggyCards turned on in Settings, open at Stores' controls. */
 export const EXPLORE_NETWORK = "&network=mainnet";
 export async function openExplore(page: Page) {
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("sidebar-explore").click();
-  await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
+  await expect(page.getByTestId("page-explore").getByTestId("explore-scope")).toBeVisible();
 }
 
 /** Fills a search field and waits until the field holds the text, refilling if a remount of the

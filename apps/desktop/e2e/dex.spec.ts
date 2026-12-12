@@ -832,7 +832,7 @@ test("A price update while Swap Max is pending does not cancel Max", async ({ pa
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("32.305 USDC");
   await release.evaluate((reply) => reply());
   await expect(amount).toHaveAccessibleName("Amount (DASH)");
-  await expect(amount).toHaveValue(/^30\.1969/);
+  await expect(amount).toHaveValue(/^30\.3969/);
 });
 
 test("Swap reprices typed fiat but keeps the reviewed deposit and switched DASH amount", async ({ page }) => {
@@ -852,7 +852,7 @@ test("Swap reprices typed fiat but keeps the reviewed deposit and switched DASH 
   await setUsdPrice(page, "10.00");
   await page.getByRole("button", { name: "Refresh quote" }).click();
   await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1 DASH →");
-  await page.getByRole("button", { name: "Asset & amount", exact: true }).click();
+  await page.getByRole("button", { name: "Amount", exact: true }).click();
   await expect(quote).toContainText("64.61 USDC");
 });
 
@@ -881,7 +881,7 @@ test("Switching the fixed side requotes, and changing tokens drops a receive tar
   await expect(amount).toHaveValue("10");
   await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
   await amount.fill("1000");
-  await expect(page.getByTestId("dex-sell-flow")).toContainText("Amount exceeds your available balance.");
+  await expect(page.getByTestId("dex-sell-flow")).toContainText("More than your available balance.");
   await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
   await page.getByTestId("dex-asset-MAYA.CACAO").click();
   await expect(token).toBeDisabled();

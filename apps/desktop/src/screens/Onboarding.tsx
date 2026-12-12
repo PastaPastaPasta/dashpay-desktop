@@ -1013,11 +1013,13 @@ function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   const t = useT();
   const compact = useCompact();
   const [open, setOpen] = useState(model.customRestoreOptions);
+  // Outlives the options' closing, so a date already left keeps its error when they reopen.
+  const touched = useState(false);
   const summary = t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced");
   if (compact)
     return (
       <AdvancedDisclosure testId="restore-advanced" summary={summary}>
-        <RestoreOptionsFields model={model} />
+        <RestoreOptionsFields model={model} touched={touched} />
       </AdvancedDisclosure>
     );
   return (
@@ -1026,7 +1028,7 @@ function RestoreAdvanced({ model }: { model: OnboardingModel }) {
         <summary data-testid="restore-advanced">{summary}</summary>
         {open && (
           <div className="onboarding-body" data-testid="restore-options">
-            <RestoreOptionsFields model={model} />
+            <RestoreOptionsFields model={model} touched={touched} />
           </div>
         )}
       </details>
@@ -1042,12 +1044,12 @@ function localToday(): string {
 }
 
 /** The restore's options: the BIP39 passphrase, Dash Core compatibility and where the scan starts. */
-function RestoreOptionsFields({ model }: { model: OnboardingModel }) {
+function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touched: [boolean, (on: boolean) => void] }) {
   const t = useT();
   const id = useId();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
-  const [dateTouched, setDateTouched] = useState(false);
+  const [dateTouched, setDateTouched] = touched;
   const compact = useCompact();
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
