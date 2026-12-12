@@ -6,7 +6,7 @@ import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
 import { fileDialogAnswers, WIDE_PNG } from "./editProfile";
-import { authorize, fixtureUrl, fontsReady, openTransfer, SCREENS, SHELL_WIDTHS, show, THEMES, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, lockEnrolled, openTransfer, SCREENS, SHELL_WIDTHS, show, THEMES, type Theme } from "./helpers";
 import { openIdentities } from "./identities";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { showSettingsView, type SettingsView } from "./settings";
@@ -214,6 +214,13 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await openTransfer(page, "coreToShielded");
       await page.getByTestId("transfer-to").click();
       await expect(page.getByTestId("transfer-picker")).toBeVisible();
+    },
+  },
+  "lock-device": {
+    scenario: "funded",
+    go: async (page) => {
+      await lockEnrolled(page);
+      await page.getByTestId("lock-device").waitFor();
     },
   },
   "lock-wait": { scenario: "locked-throttled", go: (page) => page.getByTestId("lock-error").getByText("try again").waitFor() },
