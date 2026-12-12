@@ -454,7 +454,7 @@ export function RecipientField({
               </DashButton>
             )}
             {identity === null ? (
-              owner.kind === "starting" ? <p role="status">{t("pay.contact.starting")}</p> : (
+              owner.kind === "starting" ? <p role="status" className="pay-contact-starting" data-testid="pay-contact-starting"><span className="spinner" aria-hidden="true" />{t("pay.contact.starting")}</p> : (
                 <div data-testid="pay-contact-none">
                   <p>{ownerNote?.next === "join" ? t("pay.contact.joinLine") : ownerNote?.message ?? ownerNote?.title}</p>
                   {owner.kind === "error" && <DashButton variant="tintedBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}

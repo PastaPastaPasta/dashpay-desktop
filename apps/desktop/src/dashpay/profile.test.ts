@@ -65,6 +65,7 @@ describe("the page (IOS-069)", () => {
     expect(pageModel(statusInputs({ main: undefined })).kind).toBe("loading");
     expect(pageModel(statusInputs({ statusError: true }))).toMatchObject({ kind: "card", noProfile: false, card: { state: "error" } });
     expect(pageModel(statusInputs({ status: { kind: "noIdentity", reason: null }, main: undefined }))).toMatchObject({ kind: "card", noProfile: true, card: { state: "join" } });
+    expect(pageModel(statusInputs({ status: { kind: "startupIncomplete", startup: "starting" }, main: undefined }))).toMatchObject({ kind: "card", noProfile: false });
     expect(pageModel(statusInputs({}))).toMatchObject({ kind: "ready", contest: null });
     expect(pageModel(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 9, votePollMs: null } }))).toMatchObject({ kind: "ready", contest: { label: "al", endsAt: 9 } });
   });

@@ -190,7 +190,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
           <VectorIcon name="payments" size={26} stroke={2.1} />
         </button>
       </span>
-      {tab(contacts, "contacts", joined ? t("routes.contacts") : t("shell.mobile.tabs.dashpay"), requests)}
+      {tab(contacts, "contacts", t("shell.mobile.tabs.dashpay"), requests)}
       {tab("more", "more", t("shell.mobile.tabs.more"), moreBadge)}
     </nav>
     </>
