@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, Slot, SlotKind,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, Slot, SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
@@ -795,12 +795,15 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six digits"));
     }
-    match state.device.pin_attempt(&slot, pin, pin_cap(session)).await {
+    let cap = pin_cap(session);
+    match state.device.pin_attempt(&slot, pin, cap).await {
         Ok(secret) => Ok((secret, slot)),
         Err(e) => {
-            // The seal is gone: its biometric item goes with it. An invalidated key
-            // (`app.pin_invalidated`) leaves the biometric item to open the wallet.
+            // The seal is gone: its biometric item goes with it, but only on a
+            // backed-up wallet. While a phrase was never backed up it may be the
+            // last way in. An invalidated key (`app.pin_invalidated`) leaves it too.
             if e.code_str() == AppCode::PinDestroyed.as_str()
+                && cap == crate::pin_unlock::Cap::Destroys
                 && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
             {
                 tracing::warn!(error = %f, "the PIN's biometric item was not removed");
@@ -810,18 +813,32 @@ async fn pin_secret(
     }
 }
 
-/// The PIN wallet's passphrase behind the system biometric prompt. A key
-/// the OS invalidated (a new fingerprint or face) goes, and the answer is
-/// `app.pin_biometric_changed`; a cancelled prompt counts no PIN attempt.
+/// The PIN wallet's passphrase behind the system biometric prompt (see
+/// [`pin_biometric_secret`]).
 async fn pin_biometric_passphrase(
     state: &AppState,
     session: &NetworkSession,
     prompt: DevicePrompt,
 ) -> Result<(Zeroizing<Vec<u8>>, Slot), AppError> {
+    let (secret, slot) = pin_biometric_secret(state, session, prompt).await?;
+    Ok((secret.passphrase(), slot))
+}
+
+/// The PIN wallet's secret behind the system biometric prompt, with the
+/// biometric item's slot. A key the OS invalidated (a new fingerprint or
+/// face) goes, and the answer is `app.pin_biometric_changed`; a cancelled
+/// prompt counts no PIN attempt.
+async fn pin_biometric_secret(
+    state: &AppState,
+    session: &NetworkSession,
+    prompt: DevicePrompt,
+) -> Result<(DeviceSecret, Slot), AppError> {
     let pin = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
-    // A seal that is gone takes the biometric item with it; one whose key
-    // the store invalidated leaves it to open the wallet.
-    if state.device.pin_state(&pin, pin_cap(session)).await?.destroyed {
+    // A seal that is gone takes the biometric item with it on a backed-up
+    // wallet; while a phrase was never backed up, or the store invalidated
+    // the seal's key, the item still opens the wallet.
+    let cap = pin_cap(session);
+    if cap == crate::pin_unlock::Cap::Destroys && state.device.pin_state(&pin, cap).await?.destroyed {
         if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
             tracing::warn!(error = %f, "the PIN's biometric item was not removed");
         }
@@ -837,8 +854,19 @@ async fn pin_biometric_passphrase(
         .await?
         .ok_or_else(|| AppError::app(AppCode::PinBiometricUnavailable, "no biometric item"))?;
     match state.device.read_pin_biometric(&slot, prompt).await {
-        Ok(secret) => Ok((secret.passphrase(), slot)),
+        Ok(secret) => Ok((secret, slot)),
         Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
+            // Believed only when the store's state agrees the item is gone.
+            match state.device.key_state(&slot).await {
+                Ok(DeviceKeyState::Missing | DeviceKeyState::Invalidated) => {}
+                Ok(DeviceKeyState::Present) => {
+                    return Err(AppError::app(
+                        AppCode::DeviceUnlockFailed,
+                        "the store refused a biometric item it holds",
+                    ));
+                }
+                Err(f) => return Err(f),
+            }
             if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
                 tracing::warn!(error = %f, "an invalidated PIN biometric item was not removed");
             }
@@ -1747,6 +1775,14 @@ commands! {
         crate::phrase_backup::confirm(&ticket, &words)
     }
 
+    /// The check `ticket` is no longer asked (its sheet closed): it goes
+    /// from memory. Unknown tickets change nothing.
+    #[facade()]
+    fn drop_phrase_check(state, ticket: String) -> () {
+        crate::phrase_backup::drop_check(&ticket);
+        Ok(())
+    }
+
     /// The renderer's earlier "Later" list (`later`, wallet ids), taken once
     /// for the vault's wallets made before dw-app kept the fact: pending when
     /// named, backed up otherwise. Taken once only: afterwards it changes
@@ -2331,6 +2367,38 @@ commands! {
         device_unlock_status_of(&state, &session).await
     }
 
+    /// A new PIN for a wallet whose PIN can no longer open it (the store
+    /// invalidated the seal's key, or, on a wallet whose phrase was never
+    /// backed up, lost the seal), confirmed with the PIN's biometric item,
+    /// which already releases the secret the new PIN seals. The new PIN then
+    /// carries every PIN-only grant (the phrase, Wipe, credential changes):
+    /// that is sound only because no one holding the biometric alone can
+    /// make the seal dead while its biometric item lives (the store keeps the
+    /// two keys so; a store change that splits them must be reviewed against
+    /// this). Any other PIN wallet is refused (`app.pin_required`: Change PIN
+    /// takes the current PIN). The secret goes into a new PIN slot that
+    /// replaces the dead one; the vault does not change.
+    #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
+    fn reset_pin_with_biometric(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
+        let pin = Zeroizing::new(new_pin);
+        check_new_pin(&pin)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        state.device.settled(&session)?;
+        let slot = pin_slot(&state, &session).await?.ok_or_else(pin_not_protected)?;
+        if !state.device.pin_state(&slot, pin_cap(&session)).await?.invalidated {
+            return Err(pin_required());
+        }
+        let (secret, _) = pin_biometric_secret(&state, &session, prompt).await?;
+        check_opens(&session, secret.passphrase()).await?;
+        let dir = session.data_dir().to_owned();
+        let vault_id = slot.vault_id.clone();
+        let label = state.device.create_pin(&dir, Some(slot), None, &secret, &pin, false).await?;
+        drop((pin, secret));
+        state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+        device_unlock_status_of(&state, &session).await
+    }
+
     /// "Use a passphrase" on a PIN wallet: the PIN (counted), then the
     /// vault's passphrase changes from the secret to `newPassphrase` (as
     /// `changePassphrase` does, revoking every lease), and the PIN and
@@ -2580,14 +2648,24 @@ commands! {
 /// `auto_lock`, for the shell too: a phone in the background locks on the
 /// renderer's Auto-Lock deadline even while its web view is paused
 /// (`shell::mobile`).
+/// The auto-lock: the vault locks first, then what follows a lock.
 pub(crate) async fn auto_lock_now(state: &crate::state::AppState) -> Result<LockOutcome, AppError> {
+    let result = lock_vault_now(state).await;
+    after_lock(state).await;
+    result
+}
+
+/// The vault's auto-lock alone, with nothing slow ahead of it: a phone's
+/// return waits for this before it says `front`.
+pub(crate) async fn lock_vault_now(state: &crate::state::AppState) -> Result<LockOutcome, AppError> {
+    Ok(state.session().await?.auto_lock_vault().await?.into())
+}
+
+/// What follows a lock: WalletConnect's relay and the gift-card sign-ins
+/// end. A lock's own events clear WalletConnect's keys as well.
+pub(crate) async fn after_lock(state: &crate::state::AppState) {
     state.walletconnect.on_vault_locked().await;
-    let result: Result<_, AppError> = async {
-        Ok(state.session().await?.auto_lock_vault().await?)
-    }
-    .await;
     state.gift_cards.cancel_all_bitrefill_sign_ins().await;
-    Ok(result?.into())
 }
 
 #[cfg(test)]

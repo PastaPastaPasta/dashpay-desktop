@@ -92,12 +92,15 @@ impl PinItems for MemItems {
     }
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
         *self.record.borrow_mut() = Some(record.to_vec());
+        // The write is durable; the process ends before the PIN is tried.
+        if AttemptRecord::decode(record).is_some_and(|r| r.failures > 0)
+            && self.crash_on_seal.replace(false)
+        {
+            return Err(DeviceStoreError::Failed("the process ended".into()));
+        }
         Ok(())
     }
     fn read_seal(&self) -> Result<Zeroizing<Vec<u8>>, DeviceStoreError> {
-        if self.crash_on_seal.replace(false) {
-            return Err(DeviceStoreError::Failed("the process ended".into()));
-        }
         if *self.seal_reads_lost.borrow() || self.seal_key.borrow().is_some() {
             return Err(DeviceStoreError::KeyLost("the store said so".into()));
         }
@@ -454,32 +457,44 @@ fn a_removed_record_leaves_three_attempts() {
 }
 
 #[test]
-fn a_damaged_seal_is_destroyed_not_only_reported() {
-    let items = MemItems::sealed(PIN);
+fn a_seal_this_build_cannot_read_is_kept_and_counts_nothing_under_either_cap() {
     let clock = FakeClock::new();
-    items
-        .seal
-        .borrow_mut()
-        .as_mut()
-        .unwrap()
-        .truncate(SEALED_LEN - 1);
-    assert_eq!(
-        attempt(&items, &clock, PIN).err(),
-        Some(PinRefusal::Destroyed)
-    );
-    assert!(*items.destroyed.borrow());
+    for damage in [
+        |seal: &mut Vec<u8>| seal.truncate(SEALED_LEN - 1),
+        // A seal a newer build wrote: a later version byte.
+        |seal: &mut Vec<u8>| seal[0] += 1,
+    ] {
+        for cap in [Cap::Destroys, Cap::Waits] {
+            let items = MemItems::sealed(PIN);
+            damage(items.seal.borrow_mut().as_mut().unwrap());
+            let before = items.seal.borrow().clone();
+            assert!(matches!(
+                pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap),
+                Err(PinRefusal::Store(DeviceStoreError::Failed(_)))
+            ));
+            assert!(!*items.destroyed.borrow(), "{cap:?}");
+            assert_eq!(*items.seal.borrow(), before);
+            assert_eq!(items.record().failures, 0);
+        }
+    }
 }
 
 #[test]
-fn a_missing_seal_is_counted_and_reads_as_destroyed() {
-    let items = MemItems::sealed(PIN);
-    let clock = FakeClock::new();
-    *items.seal.borrow_mut() = None;
-    assert_eq!(
-        attempt(&items, &clock, PIN).err(),
-        Some(PinRefusal::Destroyed)
-    );
-    assert_eq!(items.record().failures, 1);
+fn a_missing_seal_deletes_nothing_counts_nothing_and_is_destroyed_only_when_backed_up() {
+    for (cap, refusal) in [
+        (Cap::Destroys, PinRefusal::Destroyed),
+        (Cap::Waits, PinRefusal::Invalidated),
+    ] {
+        let items = MemItems::sealed(PIN);
+        let clock = FakeClock::new();
+        *items.seal.borrow_mut() = None;
+        assert_eq!(
+            pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap).err(),
+            Some(refusal)
+        );
+        assert!(!*items.destroyed.borrow());
+        assert_eq!(items.record().failures, 0);
+    }
 }
 
 #[test]
@@ -500,6 +515,37 @@ fn a_store_that_says_lost_while_it_holds_the_seal_is_a_store_failure_not_a_destr
             .ok(),
         Some(secret().bytes().to_vec())
     );
+}
+
+#[test]
+fn a_seal_no_pin_can_open_says_so_even_during_a_wait() {
+    for (cap, gone) in [
+        (Cap::Destroys, false),
+        (Cap::Waits, false),
+        (Cap::Waits, true),
+    ] {
+        let items = MemItems::sealed(PIN);
+        let clock = FakeClock::new();
+        for _ in 0..4 {
+            clock.advance_secs(86_400);
+            pin_unlock::attempt(&items, &*clock, OTHER, LABEL, cap).unwrap_err();
+        }
+        assert!(matches!(
+            pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap),
+            Err(PinRefusal::Wait { .. })
+        ));
+        if gone {
+            *items.seal.borrow_mut() = None;
+        } else {
+            *items.seal_key.borrow_mut() = Some(DeviceKeyState::Invalidated);
+        }
+        assert_eq!(
+            pin_unlock::attempt(&items, &*clock, PIN, LABEL, cap).err(),
+            Some(PinRefusal::Invalidated),
+            "{cap:?} gone={gone}"
+        );
+        assert_eq!(items.record().failures, 4);
+    }
 }
 
 #[test]
@@ -854,24 +900,25 @@ fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
 }
 
 #[test]
-fn an_attempt_cut_short_after_its_count_stays_counted() {
+fn a_seal_that_cannot_be_read_counts_nothing_and_wrong_pins_count() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    // The seal is read before the attempt counts: a failed read tried no PIN.
     store.bound_failures.lock().unwrap().push_back((
         "dw-pin-".into(),
-        DeviceStoreError::Failed("the process ended".into()),
+        DeviceStoreError::Failed("the store is busy".into()),
     ));
     assert_eq!(
         code(&unlock_pin(&demo, PIN).unwrap_err()),
         "app.device_unlock_failed"
     );
-    for _ in 0..2 {
+    for _ in 0..3 {
         assert_eq!(
             code(&unlock_pin(&demo, OTHER).unwrap_err()),
             "app.pin_wrong"
         );
     }
-    // Three counted (one cut short, two wrong): the wait runs.
+    // Three counted (the failed read none): the wait runs.
     assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
 }
 
@@ -1227,6 +1274,135 @@ fn a_store_failure_is_never_a_destroyed_pin_and_an_invalidated_key_says_so() {
         )["state"],
         "unlocked"
     );
+}
+
+/// A PIN wallet with the PIN's biometric item on, locked; its seal's label.
+fn pin_wallet_with_biometric(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+    backed_up: bool,
+) -> (Demo, String) {
+    let (demo, ..) = pin_wallet_backed_up(store, clock, backed_up);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    demo.ok("lock", json!({}));
+    let seal = pin_entries(store)
+        .into_iter()
+        .find(|l| l.starts_with("dw-pin-"))
+        .unwrap();
+    (demo, seal)
+}
+
+fn has_biometric_item(store: &FakeStore) -> bool {
+    pin_entries(store)
+        .iter()
+        .any(|l| l.starts_with("dw-biounlock-pin-"))
+}
+
+const NEW_PIN: &str = "135790";
+
+#[test]
+fn an_invalidated_pin_is_set_again_with_the_biometric_and_only_then() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, seal) = pin_wallet_with_biometric(&store, &clock, true);
+    // A PIN that works is never replaced by the biometric: Change PIN takes the PIN.
+    demo.err(
+        "reset_pin_with_biometric",
+        json!({ "newPin": NEW_PIN, "prompt": prompt() }),
+        "app.pin_required",
+    );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    demo.ok("lock", json!({}));
+    // Wrong PINs start a wait; then the store invalidates the seal's key: the PIN says so at once,
+    // and the biometric sets a new PIN, in a new slot.
+    for _ in 0..3 {
+        clock.advance_secs(86_400);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong"
+        );
+    }
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wait");
+    store.invalidated.lock().unwrap().push(seal.clone());
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.pin_invalidated"
+    );
+    let status = demo.ok(
+        "reset_pin_with_biometric",
+        json!({ "newPin": NEW_PIN, "prompt": prompt() }),
+    );
+    assert_eq!(status["keyLost"], false, "{status}");
+    assert!(!pin_entries(&store).contains(&seal));
+    assert!(has_biometric_item(&store));
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wrong");
+    assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+    demo.ok("lock", json!({}));
+    // And once more it works, the biometric can't set it again.
+    demo.err(
+        "reset_pin_with_biometric",
+        json!({ "newPin": PIN, "prompt": prompt() }),
+        "app.pin_required",
+    );
+}
+
+#[test]
+fn a_gone_seal_deletes_the_biometric_item_only_on_a_backed_up_wallet() {
+    // Never backed up: the PIN can't open it, nothing goes, the biometric opens it and can set
+    // a new PIN.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, seal) = pin_wallet_with_biometric(&store, &clock, false);
+    store.entries.lock().unwrap().remove(&seal);
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.pin_invalidated"
+    );
+    assert!(has_biometric_item(&store));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (status["keyLost"].clone(), status["biometricUnlock"].clone()),
+        (json!(false), json!(true)),
+        "{status}"
+    );
+    assert_eq!(
+        demo.ok(
+            "unlock_with_biometrics",
+            json!({ "mixingOnly": false, "prompt": prompt() })
+        )["state"],
+        "unlocked"
+    );
+    demo.ok("lock", json!({}));
+    demo.ok(
+        "reset_pin_with_biometric",
+        json!({ "newPin": NEW_PIN, "prompt": prompt() }),
+    );
+    assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+    // Backed up: a gone seal is a destroyed PIN, and its biometric item goes with it.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, seal) = pin_wallet_with_biometric(&store, &clock, true);
+    store.entries.lock().unwrap().remove(&seal);
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    assert!(!has_biometric_item(&store));
+    assert_eq!(demo.ok("device_unlock_status", json!({}))["keyLost"], true);
+}
+
+#[test]
+fn a_seal_from_a_newer_build_is_kept_and_its_biometric_item_too() {
+    for backed_up in [true, false] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, seal) = pin_wallet_with_biometric(&store, &clock, backed_up);
+        store.entries.lock().unwrap().get_mut(&seal).unwrap()[0] += 1;
+        let e = unlock_pin(&demo, PIN).unwrap_err();
+        assert_ne!(code(&e), "app.pin_destroyed", "{e}");
+        assert!(pin_entries(&store).contains(&seal));
+        assert!(has_biometric_item(&store));
+    }
 }
 
 #[test]

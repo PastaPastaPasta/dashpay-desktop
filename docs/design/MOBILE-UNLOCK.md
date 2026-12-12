@@ -340,11 +340,13 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   PIN (`null` otherwise, and always while a wallet's phrase is not backed up): the lock screen and
   every PIN pad say it in their status line before any attempt ("2 attempts left, then only your
   recovery phrase opens this wallet"), as `pinWrong.attemptsLeft` says it after one.
-- A destroyed PIN (the last attempt failed, or its seal is gone) reads `pin: true, keyLost: true,
-  biometricUnlock: false`: only the recovery phrase restores the wallet. A PIN wallet whose index
-  can't be read reads the same. A PIN whose store key the phone invalidated for good reads
-  `keyLost: true` only while no biometric item opens the wallet; the PIN itself answers
-  `app.pin_invalidated`.
+- A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
+  `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
+  A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
+  but was not destroyed (the phone invalidated its store key for good; or, while a phrase was never
+  backed up, the store lost the seal) answers `app.pin_invalidated` and reads `keyLost: true` only
+  while no biometric item opens the wallet. While one does, `resetPinWithBiometric(newPin, prompt)`
+  sets a new PIN behind the biometric prompt (see "Flows").
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
@@ -378,7 +380,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 | `app.pin_wrong` | `pinWrong.attemptsLeft` (only when ≤ 3, else `null`; `pinAttemptsLeft(e)`) | the attempt was counted |
 | `app.pin_wait` | `retryAfter.secs` (`retryAfterSecs(e)`) | no attempt taken until the wait ends |
 | `app.pin_destroyed` | | the last attempt failed: PIN and biometric items are gone; restore with the recovery phrase |
-| `app.pin_invalidated` | | the phone invalidated the PIN's store key for good (a security change): no attempt counted, nothing deleted; the biometric item may still open the wallet, else restore with the recovery phrase. Never a wrong PIN |
+| `app.pin_invalidated` | | the PIN can never open the seal again and nothing was deleted: the phone invalidated its store key for good (a security change), or, while a phrase was never backed up, the store lost the seal. No attempt counted. The biometric item may still open the wallet and set a new PIN (`resetPinWithBiometric`), else restore with the recovery phrase. Never a wrong PIN |
 | `app.pin_biometric_changed` | | a new fingerprint or face invalidated the biometric item; it is gone, use the PIN |
 | `app.pin_biometric_unavailable` | | no biometric item or none enrolled; use the PIN |
 | `app.device_unlock_cancelled` | | the biometric prompt was closed; no PIN attempt counted |
@@ -432,14 +434,24 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
    destroyed, so a forgotten PIN on a wallet whose phrase was never written down is not lost funds.
 3. During a wait: `app.pin_wait` (`retryAfter.secs`); nothing is counted, not even the right PIN is
    tried.
-4. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
+4. Read the seal (nothing tried yet). A seal this build can't read (truncated, damaged, or a
+   newer build's version) is a store failure (`app.device_unlock_failed`): nothing counted,
+   nothing deleted, under either cap. A seal the store reports gone is `app.pin_destroyed` on a
+   backed-up wallet and `app.pin_invalidated` otherwise; nothing is deleted here either.
+5. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
    Android, `SecItemUpdate` on iOS). Only then:
-5. Read the seal and open it. Right: reset the record, return S. Wrong: `app.pin_wrong`
-   (`attemptsLeft` once ≤ 3 under `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth
-   under `Cap::Destroys`, destroy everything and `app.pin_destroyed`. A seal that is not a seal
-   (truncated, another version) is destroyed too.
+6. Open the seal. Right: reset the record, return S. Wrong: `app.pin_wrong` (`attemptsLeft` once
+   ≤ 3 under `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth under `Cap::Destroys`,
+   destroy the seal and record (`app.pin_destroyed`; dw-app then removes the biometric item).
 
-A process killed between 4 and 5 leaves the attempt counted. Waits follow the vault throttle's
+While a phrase was never backed up (`Cap::Waits`) nothing deletes the seal, the record or the
+biometric item: the cap never fires, a gone seal is `app.pin_invalidated`, and a biometric item
+goes only when the store itself says it is gone (a new enrollment). The deletes that remain are
+the user's own credential changes (Change PIN, PIN to passphrase and back, biometric off, Wipe,
+recovery onto a new vault), a slot superseded by a change the vault already made, and, on a
+backed-up wallet, the tenth wrong PIN.
+
+A process killed between 5 and 6 leaves the attempt counted. Waits follow the vault throttle's
 schedule (`dw_vault::throttle_wait_secs`: free for three, then 60 s × 6^(n−3)) on the **boot clock**
 (Android/Linux `CLOCK_BOOTTIME`, Darwin `CLOCK_MONOTONIC`: both count sleep and neither can be set).
 There is no boot id: iOS 18 refuses `kern.bootsessionuuid` to apps (Apple DTS: it "was never
@@ -468,8 +480,10 @@ stays open and the phone awake (the process clock stops in sleep).
 - `get` / `get_bound`: `KeyLost` only for a permanent loss. Anything passing (the phone locked
   under `setUnlockedDeviceRequired`, a busy Keystore, I/O) is `Failed`.
 - Rust believes a `KeyLost` only once `key_state` agrees: `Missing` is a destroyed PIN
-  (`app.pin_destroyed`), `Invalidated` is `app.pin_invalidated` (the biometric item is kept), and
-  `Present` is a store failure (`app.device_unlock_failed`), which counts and deletes nothing.
+  (`app.pin_destroyed`) on a backed-up wallet and `app.pin_invalidated` otherwise, `Invalidated` is
+  `app.pin_invalidated` (the biometric item is kept), and `Present` is a store failure
+  (`app.device_unlock_failed`), which counts and deletes nothing. The same holds for the PIN's
+  biometric item: it is removed only when its `key_state` is `Missing` or `Invalidated`.
 - A wrong PIN never comes from the store: the AES-GCM check is Rust's.
 
 ### Phrase backed up
@@ -509,6 +523,7 @@ have none.
 | `unlock_with_biometrics` on a PIN wallet | the biometric item (prompt), then `Vault::unlock`; invalidated → the item goes, `app.pin_biometric_changed` |
 | `CredentialSpec::Pin` / `::Biometric` | grants, `destroy_vault`; the biometric one is refused before any prompt for `revealSecret`, `changeCredential` and `wipe` (`app.pin_required`) |
 | `change_pin(old, new)` | one attempt with the old PIN, then S re-sealed under the new one in place; the vault does not change |
+| `reset_pin_with_biometric(newPin, prompt)` | only for a PIN that can no longer open the wallet (`app.pin_invalidated`; any other PIN wallet gets `app.pin_required`): the PIN's biometric item releases S behind its prompt, S is checked against the vault, then sealed under `newPin` in a new PIN slot that replaces the dead one. The biometric already releases S (the vault's passphrase), but the new PIN carries every PIN-only grant (the phrase, Wipe, credential changes) and resets the count. That is sound only on this premise: no one holding the biometric alone can make the seal dead while its biometric item lives (Android: the seal's key has no user authentication and outlives lock-screen changes from API 35, and below that removing the lock also invalidates the biometric key; iOS: the seal is `WhenUnlockedThisDeviceOnly`, the item `biometryCurrentSet` + `WhenPasscodeSet`). A store change that splits them must be reviewed against it |
 | `pin_to_passphrase(pin, new)` | attempt, mark the PIN slot superseding, change the vault passphrase hex(S) → new, forget every device, PIN and biometric item (and slot B) |
 | `passphrase_to_pin(passphrase, pin)` | the typed passphrase checked first (one vault attempt; a wrong one writes nothing), then a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), slot B off, commit. Cut short before its seal: a marked slot without a seal is no PIN slot, and the wallet takes its passphrase. Cut short after the seal, before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
 | `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot, then the device slot goes; the vault does not change. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
@@ -528,7 +543,7 @@ have none.
 | Biometric lockout (5 wrong tries) | The prompt offers the screen lock | That is `BiometricPrompt` with `DEVICE_CREDENTIAL`. Permanent lockout also falls back to the screen lock |
 | Prompt cancelled | The wallet stays locked, and no attempt is counted | Cancelling is not a failed credential |
 | No secure lock screen at onboarding | Onboarding offers only a passphrase and says why | The phone's prompt would protect nothing |
-| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's shell sends the `presence` event (iOS from its plugin, telling a system prompt from leaving; Android from the window's Suspended/Resumed), keeps that clock and locks before it says `front`. It measures time away on the boot clock, never the wall clock (`shell/away.rs`; no boot id: a reboot ends the process that holds the reading): it locks when the boot-clock gap reached the choice, the boot clock ran back or can't be read, or the wall clock was set back more than 5 s; Android's timer checks the same before it lets a covered window go. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s: the shell locks one second into the background (without a shell, the renderer when the page is hidden) | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
+| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's plugin sends `presence` events (`Presence.swift`, `Presence.kt`: `away`, `covered`, Android's `browsing` for the in-app browser, `front`; docs/mobile.md lists when), and the shell keeps the clock (`shell/away.rs` `Absence`), on the boot clock, never the wall clock (no boot id: a reboot ends the process that holds the reading). Every event stamps it: a cover keeps its first stamp; an `away` during a cover keeps the cover's stamp at the plain limit. Every `front` decides on the stamp, so no timer has to have run (deep sleep, a frozen process): time away locks at the choice; a cover alone at its allowance, `max(choice, 180 s)` for a system surface or the app's own screen, `max(choice, 10 min)` for the in-app browser; a `front` with no stamp after the window paused locks (events lost); so do a boot clock that ran back or can't be read and a wall clock set back more than 5 s. One gate runs every lock and every return: the return waits for a lock already under way, locks when due, and only then says `front`. It waits only until the vault reads locked (`until_locked`); the engine's drain of in-flight work and shielded passes and the follow-ups (WalletConnect, gift-card sign-ins) finish after. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s (0 is refused) and locks after any time away at all; the shell's timer locks one second into the background (without a shell, the renderer when the page is hidden) | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
 
 ### Recovery phrase
 
@@ -727,6 +742,17 @@ release, and the PR that ships them says so:
   asleep"; `CLOCK_UPTIME_RAW`, like `mach_absolute_time`, does not).
 - **Third-party keyboards.** `application(_:shouldAllowExtensionPointIdentifier:)`
   refuses them app-wide; a simulator has none installed to prove it.
+
+### After a tao or Tauri upgrade (iOS)
+
+The plugin adds methods to tao's Objective-C classes at start, by name; a rename upstream turns
+them off. After any tao, wry or Tauri upgrade, launch a debug build on a simulator and check the
+log (a debug build stops at an assertion instead):
+
+- `dw-device: keyboard extensions refused by AppDelegate` (Cover.swift: third-party keyboards
+  refused); a release build logs `KEYBOARD EXTENSIONS NOT REFUSED: …` on every start if not;
+- quick actions from the Home screen still open Send, Receive and Scan (DevicePlugin.swift
+  `installQuickActions`, on `AppDelegate` and `TaoSceneDelegate`).
 
 ### App PIN items (iOS)
 

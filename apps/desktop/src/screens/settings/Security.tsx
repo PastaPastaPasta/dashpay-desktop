@@ -131,7 +131,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
             void lock.load();
           }}
         />
-        <PhoneRowIcon name={device.info.os === "android" ? "fingerprint" : "faceId"} />
+        <PhoneRowIcon name={device.info.os === "android" || device.info.biometricKind === "fingerprint" ? "fingerprint" : "faceId"} />
         {title}
       </label>
       <Problem text={asking ? null : problem} testId="settings-biometric-failed" />
@@ -192,7 +192,8 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const encrypted = status?.encrypted === true;
   const canForget = encrypted && (status?.walletsWithSecrets.length ?? 0) > 0;
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
-  const pinWallet = isPinWallet(useDeviceUnlock());
+  const deviceUnlock = useDeviceUnlock();
+  const pinWallet = isPinWallet(deviceUnlock);
   // Moving to a PIN needs a build that makes PIN wallets (the native lane's commands).
   const pinSupported = useBackend().pinSupported === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
@@ -349,7 +350,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
             setNotice(
               deviceLock
                 ? t("settings.security.passphraseAdded")
-                : status?.quickUnlockEnrolled
+                : (mobile ? deviceUnlock?.biometricUnlock : status?.quickUnlockEnrolled)
                   ? `${SecurityText.passphraseChanged} ${mobile ? t("settings.security.biometric.off", { method: biometricLabel(t) }) : t("settings.security.deviceDisabled")}`
                   : SecurityText.passphraseChanged,
             );

@@ -200,14 +200,13 @@
   position: relative;
 }
 
+/* A merchant's star: a Stores row's last control, beside the purchase's close. */
 .gift-star {
-  position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 4px;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;

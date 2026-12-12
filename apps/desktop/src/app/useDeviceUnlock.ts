@@ -1,11 +1,12 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
+import { monotonicMs } from "./monotonic";
 
 /** The device-unlock status query. Read again whenever the vault's state changes; nothing is read
  * while `enabled` is false (a held sheet). */
@@ -16,6 +17,8 @@ export function useDeviceUnlockQuery(enabled = true) {
     queryKey: [keys.deviceUnlock[0], lock?.state ?? null, lock?.encrypted ?? null, lock?.walletsWithSecrets?.length ?? 0],
     queryFn: async (): Promise<DeviceUnlockStatus | null> => (backend.deviceUnlockStatus ? await backend.deviceUnlockStatus() : null),
     staleTime: 0,
+    // Back in the app the PIN's wait is read again: the time away counted there, not here.
+    refetchOnWindowFocus: "always",
     enabled,
   });
 }
@@ -32,14 +35,16 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
   return useDeviceUnlockQuery(enabled).data ?? null;
 }
 
-/** When a PIN wallet's wait (`pinWaitSecs`) ends, in ms since the epoch, timed from the status read
- * that reported it: every read (each refusal re-reads it) starts it afresh. `null`: no wait, or
- * one an older read reported that is over by now. */
+/** When a PIN wallet's wait (`pinWaitSecs`) ends, on [`monotonicMs`] (never the wall clock), timed
+ * from the status read that reported it: every read (each refusal, each return to the app) starts
+ * it afresh. `null`: no wait, or one an older read reported that is over by now. */
 export function usePinWaitUntil(enabled = true): number | null {
   const query = useDeviceUnlockQuery(enabled);
   const secs = query.data?.pin ? (query.data.pinWaitSecs ?? 0) : 0;
-  const end = secs > 0 ? query.dataUpdatedAt + secs * 1000 : null;
-  return end !== null && end > Date.now() ? end : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the reading's own moment
+  const readAt = useMemo(() => monotonicMs(), [query.dataUpdatedAt]);
+  const end = secs > 0 ? readAt + secs * 1000 : null;
+  return end !== null && end > monotonicMs() ? end : null;
 }
 
 /** After a refused PIN: reads the status again (a wait it may have started, or the PIN gone);

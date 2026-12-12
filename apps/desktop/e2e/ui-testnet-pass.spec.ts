@@ -109,14 +109,15 @@ for (const theme of ["light", "dark"] as const) {
     await platform.press("Enter");
     await expect(page.getByTestId("platform-receive-loading")).toBeVisible();
     await expect(platform).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(shielded).toBeFocused();
+    // Dash, Shielded, Platform: Shielded is the pool before Platform.
     await page.keyboard.press("Shift+Tab");
+    await expect(shielded).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(platform).toBeFocused();
     await pending.evaluate((release) => release());
     await expect(page.getByTestId("platform-receive-qr")).toBeVisible();
     await expect(platform).toBeFocused();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
     await expect(shielded).toBeFocused();
     await page.evaluate(() => {
       const f = window.__dwFixture!;
@@ -135,13 +136,15 @@ for (const theme of ["light", "dark"] as const) {
     await expect(shielded).toBeFocused();
     expect(await group!.evaluate((el) => el.isConnected)).toBe(true);
     await page.keyboard.press("Tab");
+    await expect(platform).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByTestId("shielded-receive-address").getByRole("button")).toBeFocused();
     await page.getByTestId("receive-select-dash").focus();
     await page.keyboard.press("Space");
     await expect(page.getByTestId("receive-qr")).toBeVisible();
     await expect(page.getByTestId("receive-select-dash")).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(platform).toBeFocused();
+    await expect(shielded).toBeFocused();
   });
 
   test(`Receive selects one QR and requests opt in individually, ${theme}`, async ({ page }) => {

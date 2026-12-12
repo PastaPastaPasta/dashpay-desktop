@@ -61,6 +61,8 @@ export interface Backend {
   checkNewPhrase(phrase: string): Promise<PhraseCheck>;
   /** The words at the check's positions; right, the phrase counts as backed up. Used once. */
   confirmPhraseBackup(ticket: string, words: string[]): Promise<null>;
+  /** The check is no longer asked (its sheet closed): dw-app forgets it now. */
+  dropPhraseCheck?(ticket: string): Promise<null>;
   /** The renderer's earlier "Later" list, taken once by dw-app; the facts in force come back. */
   adoptPhraseBackups(later: string[]): Promise<PhraseBackupEntry[]>;
   /** Forgot passphrase (IOS-014): replaces the vault with one holding only `walletId`'s secrets. */
@@ -324,6 +326,9 @@ export interface Backend {
   /** A PIN wallet's biometric item on or off; `pin` is `pinCredential(pin)` (app/deviceUnlock.ts).
    * On shows the system biometric prompt. Phones only. */
   setPinBiometric?(pin: string, on: boolean): Promise<DeviceUnlockStatus>;
+  /** A new PIN (its digits) for a PIN wallet whose PIN can no longer open it (`app.pin_invalidated`),
+   * behind the PIN's biometric prompt; any other PIN wallet is refused `app.pin_required`. */
+  resetPinWithBiometric?(newPin: string): Promise<DeviceUnlockStatus>;
   /** This build can make and open a PIN wallet; until the native PIN commands land only the fixture
    * build can, and the screens offer the phone's lock instead (docs/design/MOBILE-UNLOCK.md). */
   readonly pinSupported?: boolean;

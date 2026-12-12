@@ -62,6 +62,21 @@ pub struct NativeInfo {
     /// Dynamic Type); 0 when the native side did not say.
     #[serde(default)]
     pub text_scale: f32,
+    /// What the biometric reads (iOS: `LAContext.biometryType`), enrolled or
+    /// not; absent where the native side does not say.
+    #[serde(default)]
+    pub biometric_kind: Option<NativeBiometric>,
+}
+
+/// [`NativeInfo::biometric_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeBiometric {
+    Face,
+    Fingerprint,
+    /// A kind this build does not know: named generically, never a failed `info`.
+    #[serde(other)]
+    Other,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).
@@ -127,11 +142,15 @@ pub enum Presence {
     Front,
     /// Still in the app, under a system surface of its own: a Face ID
     /// prompt, a permission alert, Control Center (iOS `willResignActive`
-    /// with no background after it).
+    /// with no background after it); on Android a screen of the app's own
+    /// launched over it, or a system window.
     Covered,
     /// The user left: home, another app, the lock screen (iOS
     /// `didEnterBackground`).
     Away,
+    /// The user is in the app's in-app browser (an Android Custom Tab with a
+    /// session): a cover with its own, longer allowance, never `Front`.
+    Browsing,
 }
 
 /// Where [`DwDevice::paste_button`] puts the system Paste button, in the
@@ -148,6 +167,8 @@ pub struct PasteButton {
     pub foreground: Option<String>,
     /// `label`, `icon` or `iconAndLabel` (the default).
     pub mode: Option<&'static str>,
+    /// Empty the pasteboard after a paste unless something was copied since.
+    pub clear: Option<bool>,
 }
 
 /// What [`DwDevice::locate`] found.
@@ -385,6 +406,12 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// The cover laid over the app when it stopped (Android) or left (iOS) goes
+    /// once the web view has drawn what the renderer has now; answers at once.
+    pub fn uncover(&self) -> Result<()> {
+        self.call::<serde_json::Value>("uncover", ()).map(drop)
+    }
+
     /// Keeps the window out of screenshots and recordings (Android:
     /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
     /// switcher's snapshot) and while the screen is captured (iOS, which
@@ -476,4 +503,37 @@ fn native<R: Runtime>(
     _api: PluginApi<R, ()>,
 ) -> std::result::Result<DwDevice<R>, Box<dyn std::error::Error>> {
     Ok(DwDevice { _app: app.clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {
+        let read = |json: &str| serde_json::from_str::<NativeInfo>(json).unwrap();
+        let touch =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.0,"biometricKind":"fingerprint"}"#);
+        assert_eq!(touch.biometric_kind, Some(NativeBiometric::Fingerprint));
+        let later =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.3,"biometricKind":"optic"}"#);
+        assert_eq!(later.biometric_kind, Some(NativeBiometric::Other));
+        assert!(later.haptics && later.text_scale > 1.0);
+        assert_eq!(
+            read(r#"{"haptics":false,"camera":false}"#).biometric_kind,
+            None
+        );
+    }
+
+    use super::Presence;
+
+    #[test]
+    fn every_presence_the_platforms_send_reads_as_its_own_state() {
+        let read = |s: &str| serde_json::from_str::<Presence>(s).unwrap();
+        assert_eq!(read("\"front\""), Presence::Front);
+        assert_eq!(read("\"covered\""), Presence::Covered);
+        assert_eq!(read("\"browsing\""), Presence::Browsing);
+        assert_eq!(read("\"away\""), Presence::Away);
+        assert!(serde_json::from_str::<Presence>("\"browser\"").is_err());
+    }
 }

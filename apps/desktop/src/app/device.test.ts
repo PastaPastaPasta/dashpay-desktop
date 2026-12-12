@@ -124,6 +124,11 @@ describe("fromNative text size", () => {
   it("leaves it out where the shell does not know it", () => {
     expect(fromNative({ os: "android", mobile: true, capabilities }).textScale).toBeUndefined();
   });
+  it("names a Touch ID phone's biometric by the kind the shell reports", () => {
+    expect(fromNative({ os: "ios", mobile: true, capabilities, biometricKind: "fingerprint" }).biometricKind).toBe("fingerprint");
+    expect(fromNative({ os: "ios", mobile: true, capabilities, biometricKind: "face" }).biometricKind).toBe("face");
+    expect(fromNative({ os: "android", mobile: true, capabilities }).biometricKind).toBeUndefined();
+  });
 });
 
 describe("nativeBridge", () => {

@@ -1383,7 +1383,8 @@ impl Vault {
     /// [`PASSPHRASE_MAX_AGE_SECS`] (`PassphraseStale`), and
     /// `QuickUnlockUnavailable` when the key opens no slot B; `Throttled`
     /// while a typed attempt would be, and `CredentialRequired` after eight
-    /// failed attempts, as for a desktop device unlock. The passphrase
+    /// failed attempts, as for a desktop device unlock; a desktop device
+    /// enrollment is `QuickUnlockUnavailable` here. The passphrase
     /// is not known, so purposes that require it still ask for it and no
     /// backup key is derived: backup files wait for a passphrase unlock.
     pub fn unlock_quick(
@@ -1396,6 +1397,11 @@ impl Vault {
             let ops = self.epoch_guard();
             let mut inner = self.inner();
             let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
+            // A desktop device enrollment opens only through `unlock_device`, which marks the
+            // session device-unlocked and opens no signing window.
+            if f.slot_b.as_ref().is_some_and(|slot| slot.device.is_some()) {
+                return Err(VaultError::QuickUnlockUnavailable);
+            }
             device::check_throttle(f, self.now())?;
             let dek = self.open_quick_key(&mut inner, wrap_key, None, 0)?;
             let link_dek = Zeroizing::new(*dek);

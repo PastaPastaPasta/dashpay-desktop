@@ -22,9 +22,9 @@ use tauri_plugin_dw_device::DwDeviceExt as _;
 
 use super::away;
 use super::device::{
-    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, GeoPoint,
-    HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode, PastePlace,
-    ShareContent, ShareOutcome,
+    BarStyle, BiometricKind, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult,
+    GeoPoint, HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode,
+    PastePlace, ShareContent, ShareOutcome,
 };
 use super::links::LinkSource;
 use super::{Route, ShellCommand};
@@ -185,24 +185,18 @@ fn shortcut(url: &str) -> Option<ShellCommand> {
     })
 }
 
-/// When the user left, on the boot clock and the wall clock
-/// ([`super::away`]), with the leave's number; `None`: in front.
-static LEFT: Mutex<Option<(u64, away::Left)>> = Mutex::new(None);
-/// Numbers each leave, so a timer from an earlier one does nothing.
-static LEAVES: AtomicU64 = AtomicU64::new(0);
+/// The app's absence since it was last in front ([`away::Absence`]), with a
+/// number that changes at every presence event, so a timer started by an
+/// earlier one does nothing.
+static ABSENCE: Mutex<(u64, away::Absence)> = Mutex::new((0, away::Absence::IN_FRONT));
+
+fn absence() -> std::sync::MutexGuard<'static, (u64, away::Absence)> {
+    ABSENCE.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// Whether the app is in the background now (`shell::notices`).
 pub(crate) fn in_background() -> bool {
-    left_now().is_some()
-}
-
-fn left_now() -> Option<(u64, away::Left)> {
-    *LEFT.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// The leave numbered `leave`, while it is still the current one.
-fn left_of(leave: u64) -> Option<away::Left> {
-    left_now().and_then(|(n, left)| (n == leave).then_some(left))
+    absence().1.away.is_some()
 }
 
 fn wall_ms() -> u64 {
@@ -226,6 +220,14 @@ fn clocks() -> away::Now {
     }
 }
 
+fn reading() -> away::Left {
+    let now = clocks();
+    away::Left {
+        boot_ms: now.boot_ms,
+        wall_ms: now.wall_ms,
+    }
+}
+
 /// The app left the screen (Android `onPause`; iOS `willResignActive`,
 /// which Control Center or a system alert also send, with no `Resumed`
 /// after them). The signing window ends, as on a desktop sleep, and
@@ -240,6 +242,9 @@ fn suspended(app: &AppHandle<Wry>) {
     {
         session.vault().end_signing_window();
     }
+    // A `front` with nothing stamped after this pause means lost events: it
+    // locks ([`away::Absence::returned`]).
+    absence().1.paused();
     // iOS sends `Suspended` for a Face ID prompt or a system alert as well:
     // there the plugin's presence events tell leaving apart ([`presence`]).
     if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
@@ -247,96 +252,74 @@ fn suspended(app: &AppHandle<Wry>) {
     }
 }
 
-/// The user left the app: Auto-Lock's clock starts. The clock changes where
-/// the lifecycle event arrives (the main thread), so the events' order holds;
-/// the rest runs off that thread.
+/// The user left the app: Auto-Lock's clock starts from this reading. The
+/// absence changes where the lifecycle event arrives (the main thread), so
+/// the events' order holds; the rest runs off that thread.
 fn went_away(app: &AppHandle<Wry>) {
-    let now = clocks();
-    let leave = LEAVES.fetch_add(1, Ordering::SeqCst) + 1;
-    *LEFT.lock().unwrap_or_else(|p| p.into_inner()) = Some((
-        leave,
-        away::Left {
-            boot_ms: now.boot_ms,
-            wall_ms: now.wall_ms,
-        },
-    ));
-    COVERED_SINCE.store(0, Ordering::SeqCst);
-    send_presence(app, super::Presence::Away, None);
+    let at = reading();
+    let event = note(|a| a.away(at));
+    send_absent(app, super::Presence::Away);
+    keep_time(app, event);
+}
+
+/// Something covers the app: a system surface (iOS `covered`; Android a
+/// window over it) or the in-app browser. Not time away up to its
+/// allowance ([`away::Cover`]), timed from this reading and checked at every
+/// return, so a timer that never ran (deep sleep, a frozen process) never
+/// leaves it unbounded.
+fn covered(app: &AppHandle<Wry>, cover: away::Cover) {
+    let at = reading();
+    let event = note(|a| a.covered(at, cover));
+    send_absent(app, super::Presence::Covered);
+    keep_time(app, event);
+}
+
+/// Records a presence event; its number.
+fn note(change: impl FnOnce(&mut away::Absence)) -> u64 {
+    let mut absence = absence();
+    change(&mut absence.1);
+    absence.0 += 1;
+    absence.0
+}
+
+/// While nothing newer happened and the app is still not in front, locks
+/// once a bound is reached. The timer may not run in deep sleep or in a
+/// frozen or suspended process: every return decides anyway ([`returned`]);
+/// this only locks earlier while the phone is awake.
+fn keep_time(app: &AppHandle<Wry>, event: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(secs) = auto_lock_secs(&app) else {
-            return;
-        };
-        // The timer may not run in deep sleep, or at all once iOS suspends
-        // the app: `came_back` decides then. When it runs, it decides on the
-        // same clocks, never on its own sleep.
-        let mut wait = secs;
         loop {
-            tokio::time::sleep(Duration::from_secs(wait)).await;
-            let Some(left) = left_of(leave) else {
+            let limit = auto_lock_secs(&app);
+            let Some(wait) = current(event).and_then(|a| a.next_check_secs(&clocks(), limit))
+            else {
                 return;
             };
-            // Android: in front again without a `Resumed` is a window over
-            // the app (a system dialog): a cover, with its allowance, not a
-            // way past the lock. iOS sends `away` only from the background.
-            let covered = cfg!(not(target_os = "ios")) && {
-                let device = app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    device.dw_device().foreground().unwrap_or(false)
-                })
-                .await
-                .unwrap_or(false)
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let Some(absence) = current(event) else {
+                return;
             };
-            let now = clocks();
-            if away::locks(&left, &now, Some(secs), covered) {
-                lock(&app, "auto-lock deadline while away").await;
+            if absence.due(&clocks(), auto_lock_secs(&app)) {
+                lock(&app, "auto-lock deadline while not in front").await;
                 return;
             }
-            let limit = if covered {
-                secs.max(away::COVERED_LIMIT_SECS)
-            } else {
-                secs
-            };
-            let gone = away::away_ms(&left, &now).unwrap_or(0) / 1000;
-            wait = limit.saturating_sub(gone).max(1);
         }
     });
+}
+
+/// The absence as of `event`, while no newer event came.
+fn current(event: u64) -> Option<away::Absence> {
+    let absence = absence();
+    (absence.0 == event && !absence.1.in_front()).then_some(absence.1)
 }
 
 /// The plugin's presence events drive Auto-Lock (iOS, once their listener
 /// is in place); otherwise `Suspended` and `Resumed` do.
 static PRESENCE_EVENTS: AtomicBool = AtomicBool::new(false);
 
-/// When a system surface began to cover the app (iOS `covered`), as a
-/// number for this cover; 0: not covered. A system surface over the app is
-/// not leaving it, up to [`away::COVERED_LIMIT_SECS`] (or the Auto-Lock
-/// setting, if longer): Control Center or Notification Center held open, or
-/// a call screen, still lock in the end, also with "Immediately". The app's
-/// own biometric prompts give up after 120 s.
-static COVERED_SINCE: AtomicU64 = AtomicU64::new(0);
-
-/// A system surface covers the app (iOS): not time away, up to
-/// [`away::COVERED_LIMIT_SECS`]. The timer runs (the app is not suspended
-/// under a cover) and only ever locks.
-fn covered(app: &AppHandle<Wry>) {
-    let since = LEAVES.fetch_add(1, Ordering::SeqCst) + 1;
-    COVERED_SINCE.store(since, Ordering::SeqCst);
-    send_presence(app, super::Presence::Covered, None);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let Some(secs) = auto_lock_secs(&app) else {
-            return;
-        };
-        tokio::time::sleep(Duration::from_secs(secs.max(away::COVERED_LIMIT_SECS))).await;
-        if COVERED_SINCE.load(Ordering::SeqCst) == since && !in_background() {
-            lock(&app, "covered past its limit").await;
-        }
-    });
-}
-
-/// Back on screen: an Auto-Lock deadline that passed while the timer could
-/// not run (deep sleep) locks now, off the event loop. SPV reconnects its
-/// peers by itself.
+/// Back on screen (the window's `Resumed`). Without the plugin's events it
+/// is the return. With them it is a second check: a missing `front` never
+/// leaves a bound unchecked, and the plugin's `front` still decides.
 fn resumed(app: &AppHandle<Wry>) {
     eprintln!("dw-lifecycle: resumed");
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -344,31 +327,71 @@ fn resumed(app: &AppHandle<Wry>) {
     // the file.
     forget_shared_if_staying(app);
     if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
-        came_back(app);
+        returned(app);
+        return;
     }
-}
-
-/// The user is back in front: a deadline that passed while away (the
-/// timer could not run in deep sleep) locks first, then the renderer hears
-/// it, with how long the user was away.
-fn came_back(app: &AppHandle<Wry>) {
-    let left = LEFT
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .take()
-        .map(|(_, left)| left);
-    COVERED_SINCE.store(0, Ordering::SeqCst);
-    let away = left.map(|left| (left, clocks()));
+    let (event, absence) = *absence();
+    if absence.in_front() {
+        return;
+    }
+    let now = clocks();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some((left, now)) = &away
-            && away::locks(left, now, auto_lock_secs(&app), false)
-        {
-            lock(&app, "auto-lock deadline passed while away").await;
+        if current(event).is_some() && absence.due(&now, auto_lock_secs(&app)) {
+            lock(&app, "auto-lock deadline passed while not in front").await;
         }
-        let away_ms = away.map(|(left, now)| away::away_ms(&left, &now).unwrap_or(0));
-        send_presence(&app, super::Presence::Front, away_ms);
     });
+}
+
+/// The user is back in front: the one way to `front`. Every bound that
+/// began, away or covered, is decided on the clocks now ([`away::Absence::returned`]);
+/// a vault due to lock locks before the renderer hears `front`, so it never
+/// shows a screen of an unlocked wallet past the limit.
+fn returned(app: &AppHandle<Wry>) {
+    let now = clocks();
+    let limit = auto_lock_secs(app);
+    // Decided here, as the event arrives: a later return that reaches the gate first still locks
+    // for this one ([`away::LockGate::owe`]).
+    let (event, back) = {
+        let mut held = absence();
+        let back = held.1.returned(&now, limit);
+        held.0 += 1;
+        (held.0, back)
+    };
+    if back.lock {
+        locks().owe();
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        locks()
+            .settle_return(
+                lock_vault(&app, "auto-lock deadline passed while not in front"),
+                || {
+                    // Sent under the absence's lock: an event after this return (left again
+                    // meanwhile) says what holds now, and none slips between.
+                    let held = absence();
+                    if held.0 == event {
+                        send_front(&app, Decided(()), back.away_ms);
+                    }
+                },
+            )
+            .await;
+    });
+}
+
+/// Proof that a return was decided: only [`returned`] makes one, and only
+/// [`send_front`] takes one, so nothing reaches `front` past the check.
+struct Decided(());
+
+/// Tells the renderer the app is not in front.
+fn send_absent(app: &AppHandle<Wry>, state: super::Presence) {
+    debug_assert!(state != super::Presence::Front);
+    send_presence(app, state, None);
+}
+
+/// Tells the renderer the app is in front, once the return was decided.
+fn send_front(app: &AppHandle<Wry>, _decided: Decided, away_ms: Option<u64>) {
+    send_presence(app, super::Presence::Front, away_ms);
 }
 
 fn send_presence(app: &AppHandle<Wry>, state: super::Presence, away_ms: Option<u64>) {
@@ -395,8 +418,9 @@ fn presence(app: &AppHandle<Wry>) {
         use tauri_plugin_dw_device::Presence as Native;
         match state {
             Native::Away => went_away(&handle),
-            Native::Front => came_back(&handle),
-            Native::Covered => covered(&handle),
+            Native::Front => returned(&handle),
+            Native::Covered => covered(&handle, away::Cover::System),
+            Native::Browsing => covered(&handle, away::Cover::Browsing),
         }
     });
     match heard {
@@ -600,7 +624,20 @@ fn auto_lock_secs(app: &AppHandle<Wry>) -> Option<u64> {
         .map(u64::from)
 }
 
+/// Every lock the shell makes, and every return, one at a time ([`away::LockGate`]).
+fn locks() -> &'static away::LockGate {
+    static GATE: OnceLock<away::LockGate> = OnceLock::new();
+    GATE.get_or_init(away::LockGate::new)
+}
+
+/// Locks the vault, unless a lock or return is under way: it waits for it.
 async fn lock(app: &AppHandle<Wry>, why: &str) {
+    locks().lock(lock_vault(app, why)).await;
+}
+
+/// The vault locks; what follows a lock (WalletConnect's relay, gift-card
+/// sign-ins) runs after, off the return's path.
+async fn lock_vault(app: &AppHandle<Wry>, why: &str) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -616,10 +653,39 @@ async fn lock(app: &AppHandle<Wry>, why: &str) {
     {
         return;
     }
-    match crate::api::vault::auto_lock_now(&state).await {
-        Ok(_) => eprintln!("dw-lifecycle: locked ({why})"),
-        Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
-    }
+    // The return waits for the vault to read locked, never for what the engine does after
+    // (draining in-flight work and shielded passes) or the follow-ups: those finish in the
+    // background, after `front`.
+    let started = std::time::Instant::now();
+    let why = why.to_owned();
+    let lock = {
+        let app = app.clone();
+        let why = why.clone();
+        async move {
+            let Some(state) = app.try_state::<AppState>() else {
+                return;
+            };
+            match crate::api::vault::lock_vault_now(&state).await {
+                Ok(_) => eprintln!(
+                    "dw-lifecycle: lock finished in {} ms ({why})",
+                    started.elapsed().as_millis()
+                ),
+                Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
+            }
+            crate::api::vault::after_lock(&state).await;
+        }
+    };
+    let reads_locked = move || {
+        !matches!(
+            session.vault().status().state,
+            dw_vault::LockState::Unlocked | dw_vault::LockState::UnlockedMixingOnly
+        )
+    };
+    away::until_locked(lock, reads_locked).await;
+    eprintln!(
+        "dw-lifecycle: vault reads locked after {} ms ({why})",
+        started.elapsed().as_millis()
+    );
 }
 
 /// [`super::protect_secrets`] on a phone: Android's `FLAG_SECURE`. iOS
@@ -686,6 +752,13 @@ impl NativeDevice for Phone {
             text_scale: (self.native.text_scale > 0.0
                 && (self.native.text_scale - 1.0).abs() > 0.01)
                 .then_some(self.native.text_scale),
+            biometric_kind: self.native.biometric_kind.and_then(|kind| match kind {
+                tauri_plugin_dw_device::NativeBiometric::Face => Some(BiometricKind::Face),
+                tauri_plugin_dw_device::NativeBiometric::Fingerprint => {
+                    Some(BiometricKind::Fingerprint)
+                }
+                tauri_plugin_dw_device::NativeBiometric::Other => None,
+            }),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
@@ -795,6 +868,7 @@ impl NativeDevice for Phone {
                 PasteMode::Icon => "icon",
                 PasteMode::IconAndLabel => "iconAndLabel",
             }),
+            clear: p.clear,
         });
         self.app
             .dw_device()

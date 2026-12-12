@@ -4,7 +4,7 @@
 // before. A balance that is not read yet, or failed, is never left out: it may not be zero.
 
 import { useQuery } from "@tanstack/react-query";
-import { keys, useBackend, usePoolBalances } from "../api/queries";
+import { keys, readShieldedHistory, useBackend, usePoolBalances } from "../api/queries";
 import { device } from "../app/device";
 import type { PoolReading } from "./homeBalance";
 
@@ -39,7 +39,7 @@ export function useQuietPools(walletId: string): QuietPools {
   // The identities page's read; a window never asks.
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: phone });
   // Shielded history, the read Home and Activity make; a window never asks here.
-  const history = useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: () => b.shieldedHistory(walletId, 0, 200), retry: false, enabled: phone });
+  const history = useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false, enabled: phone });
   const shieldedUsed = (history.data?.length ?? 0) > 0 || BigInt(pools.shieldedPendingCredits) > 0n || pools.shieldedHold !== null ? true : history.isSuccess ? false : undefined;
   const shielded = pools.shieldedDisplay ?? pools.shielded;
   const read = (r: PoolReading) => r !== "loading";

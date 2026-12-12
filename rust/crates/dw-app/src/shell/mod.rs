@@ -189,6 +189,7 @@ pub struct ShellSync {
 }
 
 type SyncFn = Box<dyn Fn(ShellSync) + Send + Sync>;
+type UncoverFn = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
 
 /// Applies `secret_shown` to the main window's content protection and
 /// answers once the platform has it, or with why it could not (U-02 D27).
@@ -212,6 +213,9 @@ pub struct Shell {
     choosing: AtomicBool,
     /// The phone's native calls (`shell::mobile`); none on the desktop.
     native: std::sync::OnceLock<Arc<dyn device::NativeDevice>>,
+    /// Takes away the cover a phone lays over the app when it stops
+    /// ([`cover_on_return`]); none where there is none.
+    uncover: std::sync::OnceLock<UncoverFn>,
     /// Sends a command to the renderer ([`Shell::command`]); set by the shell that has one.
     emitter: std::sync::OnceLock<Box<dyn Fn(ShellEvent) + Send + Sync>>,
     /// Commands that came before the renderer took its first links.
@@ -230,6 +234,7 @@ impl Shell {
             choose: Mutex::default(),
             choosing: AtomicBool::new(false),
             native: std::sync::OnceLock::new(),
+            uncover: std::sync::OnceLock::new(),
             emitter: std::sync::OnceLock::new(),
             deferred: Mutex::new(Some(Vec::new())),
             trace: trace.map(Mutex::new),
@@ -269,6 +274,12 @@ impl Shell {
                 .await
                 .unwrap_or_else(|_| Err("the main thread did not run the change".to_owned())),
         }
+    }
+
+    /// The renderer drew the app's return: the phone's cover goes once that
+    /// frame is on screen. A native call, so not on the main thread.
+    pub fn uncover(&self) -> Result<(), String> {
+        self.uncover.get().map_or(Ok(()), |f| f())
     }
 
     /// Installs the phone's native calls, once.
@@ -486,6 +497,7 @@ pub fn emit<R: Runtime>(app: &AppHandle<R>, event: ShellEvent) {
 /// protection (D15): nothing to apply, the answer is immediate. A phone
 /// applies it through tauri-plugin-dw-device (`shell::mobile::protect`).
 pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
+    cover_on_return(app);
     let Some(shell) = shell(app) else { return };
     let app = app.clone();
     shell.on_protect(Box::new(move |on| {
@@ -521,6 +533,24 @@ pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
         }
         rx
     }));
+}
+
+/// A phone: the app is covered from the moment it stops (iOS: resigns or
+/// leaves) until the renderer says it drew the return (`device_uncover`), so
+/// the wallet frame from before leaving never shows again, nor before the lock
+/// screen when Auto-Lock locked. Set up with the content protection
+/// ([`protect_secrets`]).
+fn cover_on_return<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(mobile)]
+    if let Some(shell) = shell(app) {
+        use tauri_plugin_dw_device::DwDeviceExt as _;
+        let app = app.clone();
+        let _ = shell.uncover.set(Box::new(move || {
+            app.dw_device().uncover().map_err(|e| e.to_string())
+        }));
+    }
+    #[cfg(not(mobile))]
+    let _ = app;
 }
 
 /// Shows, restores and focuses the main window.

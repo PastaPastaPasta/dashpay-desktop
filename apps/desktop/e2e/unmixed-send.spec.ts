@@ -52,9 +52,8 @@ for (const theme of THEMES) {
   test(`UNMIXED a normal payment while mixing says it is not private, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await setUp(page, theme, "mixing", 2);
-    // The Dash wallet shows nothing available while the mixer runs here, so the form starts on the
-    // funded Mixed source; a normal payment is the user's own choice.
-    await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Mixed/ })).toBeChecked();
+    // A normal payment while the mixer runs is the user's own choice of the Dash wallet.
+    await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Mixed/ })).toBeVisible();
     await page.getByTestId("pay-from-core").getByRole("radio").check();
     await page.getByTestId("pay-amount").fill("0.2");
     await review(page);

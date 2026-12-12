@@ -1,5 +1,6 @@
 import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
+import { useReturnCover } from "./returnCover";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
@@ -762,6 +763,8 @@ export function App() {
     preloadScreens();
   }, []);
   const backend = useBackend();
+  // Every screen the app can return to (Shell, first run, the splash, a refusal) draws its return.
+  useReturnCover(backend);
   useAutomaticUpdateCheck(backend);
   const restartRequired = useModel(updatesModel(backend)).view.kind === "restartRequired";
   // A network switch that failed booted this page again; it says what happened (row 74).
