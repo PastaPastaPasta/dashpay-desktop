@@ -8,6 +8,9 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::{Error, Interaction, Prompt, Reply, Result, proto, unlock::Unlock};
 
 pub(crate) trait Link {
+    fn cancelled(&self) -> bool {
+        false
+    }
     fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()>;
     fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]>;
     fn begin_cleanup(&mut self) {}
@@ -46,6 +49,10 @@ impl<'scope> Usb<'scope> {
 }
 
 impl Link for Usb<'_> {
+    fn cancelled(&self) -> bool {
+        (self.interaction.cancelled)()
+    }
+
     fn begin_cleanup(&mut self) {
         self.interaction.cancelled = &|| false;
     }
@@ -55,9 +62,6 @@ impl Link for Usb<'_> {
     }
 
     fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()> {
-        if (self.interaction.cancelled)() {
-            return Err(Error::Cancelled);
-        }
         let mut transfer = self
             .writer
             .transfer_blocking(packet.to_vec().into(), timeout);
@@ -80,7 +84,7 @@ impl Link for Usb<'_> {
             let reply = self
                 .reader
                 .wait_next_complete(remaining.min(Duration::from_millis(200)));
-            if (self.interaction.cancelled)() {
+            if self.cancelled() {
                 return Err(Error::Cancelled);
             }
             if let Some(reply) = reply {
@@ -124,6 +128,9 @@ impl<LinkType: Link> Wire<LinkType> {
         frame.extend_from_slice(&kind.to_be_bytes());
         frame.extend_from_slice(&(len as u32).to_be_bytes());
         message.encode(&mut *frame).map_err(|_| Error::Protocol)?;
+        if self.link.cancelled() {
+            return Err(Error::Cancelled);
+        }
         for chunk in frame.chunks(63) {
             let mut packet = Zeroizing::new([0; 64]);
             packet[0] = b'?';
@@ -535,18 +542,24 @@ mod tests {
     }
 
     #[test]
-    fn a_late_lock_still_allows_end_session() {
-        struct Locked(bool);
-        impl Link for Locked {
+    fn lock_finishes_the_current_frame_and_only_allows_cleanup() {
+        #[derive(Default)]
+        struct LockAfterFirstPacket {
+            locked: bool,
+            sent: Vec<[u8; 64]>,
+        }
+        impl Link for LockAfterFirstPacket {
+            fn cancelled(&self) -> bool {
+                self.locked
+            }
+
             fn begin_cleanup(&mut self) {
-                self.0 = false;
+                self.locked = false;
             }
 
             fn send(&mut self, packet: &[u8; 64], _: Duration) -> Result<()> {
-                if self.0 {
-                    return Err(Error::Cancelled);
-                }
-                assert_eq!(&packet[..5], b"?##\x00\x53");
+                self.sent.push(*packet);
+                self.locked = true;
                 Ok(())
             }
 
@@ -556,9 +569,26 @@ mod tests {
                 Ok(packet)
             }
         }
-        let mut wire = Wire::new(Locked(true));
-        assert_eq!(wire.write(11, proto::Empty {}), Err(Error::Cancelled));
-        wire.end_session().unwrap();
+        for cancel in [true, false] {
+            let mut wire = Wire::new(LockAfterFirstPacket::default());
+            let message = proto::SignMessage {
+                message: vec![1; 512],
+                ..Default::default()
+            };
+            let count = (message.encoded_len() + 8).div_ceil(63);
+            wire.write(38, message).unwrap();
+            assert_eq!(wire.link.sent.len(), count);
+            assert_eq!(wire.write(19, proto::Empty {}), Err(Error::Cancelled));
+            if cancel {
+                wire.cancel();
+            }
+            wire.end_session().unwrap();
+            let cleanup: Vec<_> = wire.link.sent[count..]
+                .iter()
+                .map(|packet| packet[4])
+                .collect();
+            assert_eq!(cleanup, if cancel { vec![20, 83] } else { vec![83] });
+        }
     }
 
     #[test]

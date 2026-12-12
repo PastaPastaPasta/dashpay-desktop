@@ -256,6 +256,29 @@ mod tests {
     }
 
     #[test]
+    fn model_t_version_and_unlock_boundaries() {
+        for minor_version in [8, 9, 13, 14] {
+            let mut state = proto::Features {
+                model: Some("T".into()),
+                internal_model: Some("T2T1".into()),
+                major_version: 2,
+                minor_version,
+                fw_vendor: None,
+                ..one()
+            };
+            if matches!(minor_version, 8 | 14) {
+                assert_eq!(Model::check(&state, false), Err(Error::Version));
+                continue;
+            }
+            assert_eq!(Model::check(&state, true), Ok(Model::Touch));
+            state.unlocked = Some(false);
+            state.safety_checks = None;
+            assert_eq!(Model::check(&state, false), Ok(Model::Touch));
+            assert_eq!(Model::check(&state, true), Err(Error::Cancelled));
+        }
+    }
+
+    #[test]
     fn a_locked_one_needs_pin_protection_to_defer_the_passphrase_check() {
         let mut state = one();
         state.unlocked = Some(false);
