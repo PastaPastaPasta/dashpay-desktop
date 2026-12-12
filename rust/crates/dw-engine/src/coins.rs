@@ -1045,22 +1045,64 @@ pub(crate) fn unlock_standing(
     }
 }
 
-/// What key-wallet counts as confirmed of `core`'s coins that it trusted
-/// only for want of inputs ([`trusted_without_inputs`]): pending, not
-/// confirmed, in every balance the app shows. `excluded` coins count in
-/// no balance and are left out.
-pub(crate) fn trusted_without_inputs_value(
+/// The unmined transactions of the history whose outputs key-wallet may
+/// trust only on the strength of a transaction with no inputs that is
+/// neither mined, locked nor abandoned ([`trusted_without_inputs`]): that
+/// transaction and every unmined one spending an output of one of them
+/// (key-wallet trusts change whose parent it trusts). The wallet's own
+/// unlocks pay receive addresses, which key-wallet never trusts, so this
+/// takes trust only from what a peer forged.
+pub(crate) fn trust_on_unlock(txs: &HashMap<Txid, crate::history::TxEntry>) -> HashSet<Txid> {
+    let mut out: HashSet<Txid> = (txs.iter())
+        .filter(|(_, e)| unsettled_without_inputs(e))
+        .map(|(t, _)| *t)
+        .collect();
+    if out.is_empty() {
+        return out;
+    }
+    let unsettled = |e: &crate::history::TxEntry| {
+        !e.is_abandoned() && e.context.block_info().is_none() && !crate::history::instant_locked(e)
+    };
+    loop {
+        let before = out.len();
+        for (t, e) in txs {
+            if !out.contains(t)
+                && unsettled(e)
+                && (e.tx.input.iter()).any(|i| out.contains(&i.previous_output.txid))
+            {
+                out.insert(*t);
+            }
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// What key-wallet counts as confirmed of `core`'s coins that it trusts
+/// only on the strength of an unmined transaction with no inputs
+/// (`tainted`, [`trust_on_unlock`]): pending, not confirmed, in every
+/// balance the app shows. `excluded` coins count in no balance and are
+/// left out.
+pub(crate) fn unproven_trust_value(
     core: &ManagedWalletInfo,
     excluded: &BTreeMap<OutPoint, impl Sized>,
+    tainted: &HashSet<Txid>,
 ) -> u64 {
+    if tainted.is_empty() {
+        return 0;
+    }
     let height = core.last_processed_height();
     let mut value = 0u64;
     for account in core.accounts.all_funding_accounts() {
         for u in account.utxos.values() {
-            if !u.is_locked
+            if u.is_trusted
+                && !u.is_confirmed
+                && !u.is_instantlocked
+                && !u.is_locked
                 && u.is_mature(height)
                 && !excluded.contains_key(&u.outpoint)
-                && trusted_without_inputs(account, u)
+                && tainted.contains(&u.outpoint.txid)
             {
                 value = value.saturating_add(u.txout.value);
             }
@@ -1661,8 +1703,13 @@ impl NetworkSession {
         }
         // An unlock already spent still decides whether the payments built
         // on it are the wallet's own.
-        let unlock_pending = (self.hub.history)
-            .read_wallet(&wallet_id, |h| h.txs.values().any(unsettled_without_inputs));
+        let tainted = (self.hub.history).read_wallet(&wallet_id, |h| trust_on_unlock(&h.txs));
+        for coin in &mut snapshot.coins {
+            if unsettled(coin) && tainted.contains(&coin.utxo.outpoint.txid) {
+                coin.utxo.is_trusted = false;
+            }
+        }
+        let unlock_pending = !tainted.is_empty();
         let own_unlocks: HashSet<Txid> = if unlock_pending {
             let awaited: Vec<_> = crate::platform::shielded_kept::own_payouts(self, wallet_id)
                 .await
@@ -1696,19 +1743,22 @@ impl NetworkSession {
             HashSet::new()
         };
         let scope = wallet_id.to_string();
-        let sent: HashSet<Txid> = self
+        let sent: HashSet<Txid> = match self
             .appdb_op(move |db| {
                 db.settings_with_prefix_lossy(&scope, crate::tx_actions::SENT_PREFIX)
             })
             .await
-            .map(|rows| {
-                (rows.into_iter())
-                    .filter_map(|(key, _)| {
-                        Txid::from_str(&key[crate::tx_actions::SENT_PREFIX.len()..]).ok()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        {
+            Ok(rows) => (rows.into_iter())
+                .filter_map(|(key, _)| {
+                    Txid::from_str(&key[crate::tx_actions::SENT_PREFIX.len()..]).ok()
+                })
+                .collect(),
+            Err(e) => {
+                tracing::warn!(wallet_id = %wallet_id, error = %e, "the sent marks could not be read: no payment counts as the wallet's own");
+                HashSet::new()
+            }
+        };
         let own = (self.hub.history)
             .read_wallet(&wallet_id, |h| own_unmined(&h.txs, &own_unlocks, &sent));
         for coin in &mut snapshot.coins {

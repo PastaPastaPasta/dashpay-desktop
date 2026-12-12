@@ -99,11 +99,10 @@ pub(crate) struct Excluded {
     /// spending but count in the displayed balance until the round's
     /// transaction replaces them with its outputs (#1682).
     pub in_round: WalletCoreBalance,
-    /// Of the confirmed bucket, the coins key-wallet trusted only because
-    /// their transaction has no inputs
-    /// ([`crate::coins::trusted_without_inputs`]): pending until mined or
-    /// locked, as every unlock the wallet did not see settle.
-    pub trusted_without_inputs: u64,
+    /// Of the confirmed bucket, the coins key-wallet trusts only on the
+    /// strength of an unmined transaction with no inputs
+    /// ([`crate::coins::trust_on_unlock`]): pending until mined or locked.
+    pub unproven_trust: u64,
 }
 
 impl Excluded {
@@ -401,8 +400,10 @@ impl SessionHub {
                 excluded.in_round += *share;
             }
         }
-        excluded.trusted_without_inputs =
-            crate::coins::trusted_without_inputs_value(core, &excluded.coins);
+        let tainted =
+            (self.history).read_wallet(&wallet, |h| crate::coins::trust_on_unlock(&h.txs));
+        excluded.unproven_trust =
+            crate::coins::unproven_trust_value(core, &excluded.coins, &tainted);
         excluded
     }
 
@@ -415,7 +416,8 @@ impl SessionHub {
     /// balance is then read again with the excluded coins, not applied (an
     /// event's snapshot comes without them).
     pub(crate) fn may_withhold(&self, id: &WalletId) -> bool {
-        let excluded = (self.wallet_state(id)).is_some_and(|s| s.excluded.total() > 0);
+        let excluded = (self.wallet_state(id))
+            .is_some_and(|s| s.excluded.total() > 0 || s.excluded.unproven_trust > 0);
         excluded
             || (self.history).read_wallet(id, |h| {
                 h.txs.values().any(crate::coins::unsettled_without_inputs)

@@ -584,9 +584,10 @@ impl crate::events::SessionHub {
             return RestoreHeld::default();
         }
         let height = core.last_processed_height();
+        let tainted = (self.history).read_wallet(&id, |h| crate::coins::trust_on_unlock(&h.txs));
         let mut out = RestoreHeld::default();
-        for (a, o, u) in (core.accounts.all_funding_accounts().into_iter())
-            .flat_map(|a| a.utxos.iter().map(move |(o, u)| (a, o, u)))
+        for (o, u) in
+            (core.accounts.all_funding_accounts().into_iter()).flat_map(|a| a.utxos.iter())
         {
             if !(txids.contains(&o.txid) || inputs.contains(o))
                 || excluded.coins.contains_key(o)
@@ -595,7 +596,7 @@ impl crate::events::SessionHub {
             {
                 continue;
             }
-            let trusted = u.is_trusted && !crate::coins::trusted_without_inputs(a, u);
+            let trusted = u.is_trusted && !tainted.contains(&o.txid);
             if u.is_confirmed || u.is_instantlocked || trusted {
                 out.confirmed = out.confirmed.saturating_add(u.txout.value);
             } else {

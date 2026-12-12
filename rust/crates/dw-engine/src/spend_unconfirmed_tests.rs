@@ -915,6 +915,64 @@ fn a_forged_unlock_paying_a_change_address_is_neither_confirmed_nor_offered() {
     ));
 }
 
+/// The same forged unlock, spent by hand in coin control: key-wallet trusts
+/// the payment's change because it trusts its parent. That change is
+/// pending too and in no automatic round: its trust rests on the unlock.
+/// Once the unlock is mined (were it real), what it pays counts as
+/// confirmed at once: the correction does not outlive it.
+#[test]
+fn what_a_forged_change_address_unlock_pays_for_stays_pending_until_it_settles() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let funded = funding(11, &[fresh_address(&engine, &session, id)], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![funded]);
+    let sent = send_relayed(&engine, &session, id, CoinSource::Any, PAY);
+    mined(&engine, &session, id, FUNDED_AT + 1, vec![sent.clone()]);
+    let own = super::own_spend_disk_tests::own_scripts(&engine, &session, id);
+    let to = Address::from_script(
+        &sent.output[super::own_spend_disk_tests::change_of(&sent, &own).vout as usize]
+            .script_pubkey,
+        dashcore::Network::Regtest,
+    )
+    .unwrap();
+    let before = balances(&session, id);
+    let spendable = max(&engine, &session, id);
+
+    let forged = stable_unlock(&to, UNLOCKED, 77);
+    mempool(&engine, &session, id, &forged);
+    let paid = send_relayed(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![OutPoint::new(forged.txid(), 0)]),
+        PAY,
+    );
+    let change = super::own_spend_disk_tests::change_of(&paid, &own);
+    assert!(
+        super::own_spend_disk_tests::utxo(&engine, &session, id, change).is_trusted,
+        "key-wallet trusts the change"
+    );
+    let b = balances(&session, id);
+    assert_eq!(b.confirmed, before.confirmed, "nothing confirmed: {b:?}");
+    assert_eq!(max(&engine, &session, id), spendable, "not in Max");
+    let refused = auto_inputs(&engine, &session, id, spendable + PAY);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
+
+    mined(
+        &engine,
+        &session,
+        id,
+        FUNDED_AT + 2,
+        vec![forged, paid.clone()],
+    );
+    let b = balances(&session, id);
+    let change_value = paid.output[change.vout as usize].value;
+    assert_eq!(
+        (b.confirmed, b.unconfirmed),
+        (before.confirmed + change_value, before.unconfirmed),
+        "mined, it is confirmed: {b:?}"
+    );
+}
+
 /// Review F2 PE1: a peer that knows one of the wallet's coins may relay a
 /// spend of it whose script no node accepts (key-wallet verifies only a
 /// push-only scriptSig). This app never sent it: what it pays the wallet

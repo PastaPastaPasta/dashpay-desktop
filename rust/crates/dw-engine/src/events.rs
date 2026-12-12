@@ -497,7 +497,7 @@ impl WalletState {
     pub fn balances(&self) -> WalletBalances {
         use crate::withhold::Excluded;
         let b = Excluded::subtract(&self.balance, Some(&self.excluded.shown_out()));
-        let unproven = self.excluded.trusted_without_inputs.min(b.confirmed());
+        let unproven = self.excluded.unproven_trust.min(b.confirmed());
         let b = WalletCoreBalance::new(
             b.confirmed() - unproven,
             b.unconfirmed().saturating_add(unproven),
@@ -4353,7 +4353,7 @@ mod tests {
                     ),
                 ]),
                 in_round: WalletCoreBalance::default(),
-                trusted_without_inputs: 0,
+                unproven_trust: 0,
             };
         });
         assert_eq!(hub.wallet_state(&W).unwrap().balances().confirmed, COIN);
