@@ -37,6 +37,7 @@ export function usePinEntry({
   active = true,
   hold = false,
   onClear,
+  onInput,
 }: {
   onComplete: PinSubmit;
   disabled?: boolean;
@@ -45,6 +46,8 @@ export function usePinEntry({
   hold?: boolean;
   /** Delete on a held PIN: the caller drops it. */
   onClear?: () => void;
+  /** A digit or Delete the pad took. */
+  onInput?: () => void;
 }): PinEntry {
   const digits = useRef("");
   const [count, setCount] = useState(0);
@@ -64,6 +67,8 @@ export function usePinEntry({
   complete.current = onComplete;
   const cleared = useRef(onClear);
   cleared.current = onClear;
+  const input = useRef(onInput);
+  input.current = onInput;
   const held = useRef(false);
   const blocked = disabled || busy;
 
@@ -88,6 +93,7 @@ export function usePinEntry({
   const press = useCallback(
     (digit: string) => {
       if (blocked || held.current || !/^\d$/.test(digit) || digits.current.length >= PIN_LENGTH) return;
+      input.current?.();
       setQuiet(false);
       digits.current += digit;
       device.haptic("selection");
@@ -116,6 +122,7 @@ export function usePinEntry({
 
   const remove = useCallback(() => {
     if (blocked) return;
+    input.current?.();
     if (held.current) {
       reset();
       cleared.current?.();

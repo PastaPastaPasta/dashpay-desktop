@@ -237,10 +237,9 @@ fn reading() -> away::Left {
 fn suspended(app: &AppHandle<Wry>) {
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
     eprintln!("dw-lifecycle: suspended");
-    if let Some(state) = app.try_state::<AppState>()
-        && let Some(session) = state.session_now()
-    {
-        session.vault().end_signing_window();
+    // Never skipped for a command holding the session slot.
+    if let Some(state) = app.try_state::<AppState>() {
+        super::vault_lock::end_signing_window(&state);
     }
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).
@@ -345,8 +344,9 @@ fn resumed(app: &AppHandle<Wry>) {
 
 /// The user is back in front: the one way to `front`. Every bound that
 /// began, away or covered, is decided on the clocks now ([`away::Absence::returned`]);
-/// a vault due to lock locks before the renderer hears `front`, so it never
-/// shows a screen of an unlocked wallet past the limit.
+/// a vault due to lock locks before the renderer hears `front`, and `front`
+/// waits while it still reads unlocked, so the renderer never shows a screen
+/// of an unlocked wallet past the limit.
 fn returned(app: &AppHandle<Wry>) {
     let now = clocks();
     let limit = auto_lock_secs(app);
@@ -365,7 +365,12 @@ fn returned(app: &AppHandle<Wry>) {
     tauri::async_runtime::spawn(async move {
         locks()
             .settle_return(
-                lock_vault(&app, "auto-lock deadline passed while not in front"),
+                || {
+                    super::vault_lock::lock_fail_closed(
+                        &app,
+                        "auto-lock deadline passed while not in front",
+                    )
+                },
                 || {
                     // Sent under the absence's lock: an event after this return (left again
                     // meanwhile) says what holds now, and none slips between.
@@ -630,62 +635,12 @@ fn locks() -> &'static away::LockGate {
     GATE.get_or_init(away::LockGate::new)
 }
 
-/// Locks the vault, unless a lock or return is under way: it waits for it.
+/// Locks the vault, unless a lock or return is under way: it waits for it. A lock that leaves the
+/// vault unlocked is decided again at the return, which never says `front` over it.
 async fn lock(app: &AppHandle<Wry>, why: &str) {
-    locks().lock(lock_vault(app, why)).await;
-}
-
-/// The vault locks; what follows a lock (WalletConnect's relay, gift-card
-/// sign-ins) runs after, off the return's path.
-async fn lock_vault(app: &AppHandle<Wry>, why: &str) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let Some(session) = state.session_now() else {
-        return;
-    };
-    let status = session.vault().status();
-    if !status.encrypted
-        || !matches!(
-            status.state,
-            dw_vault::LockState::Unlocked | dw_vault::LockState::UnlockedMixingOnly
-        )
-    {
-        return;
-    }
-    // The return waits for the vault to read locked, never for what the engine does after
-    // (draining in-flight work and shielded passes) or the follow-ups: those finish in the
-    // background, after `front`.
-    let started = std::time::Instant::now();
-    let why = why.to_owned();
-    let lock = {
-        let app = app.clone();
-        let why = why.clone();
-        async move {
-            let Some(state) = app.try_state::<AppState>() else {
-                return;
-            };
-            match crate::api::vault::lock_vault_now(&state).await {
-                Ok(_) => eprintln!(
-                    "dw-lifecycle: lock finished in {} ms ({why})",
-                    started.elapsed().as_millis()
-                ),
-                Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
-            }
-            crate::api::vault::after_lock(&state).await;
-        }
-    };
-    let reads_locked = move || {
-        !matches!(
-            session.vault().status().state,
-            dw_vault::LockState::Unlocked | dw_vault::LockState::UnlockedMixingOnly
-        )
-    };
-    away::until_locked(lock, reads_locked).await;
-    eprintln!(
-        "dw-lifecycle: vault reads locked after {} ms ({why})",
-        started.elapsed().as_millis()
-    );
+    locks()
+        .lock(super::vault_lock::lock_fail_closed(app, why))
+        .await;
 }
 
 /// [`super::protect_secrets`] on a phone: Android's `FLAG_SECURE`. iOS

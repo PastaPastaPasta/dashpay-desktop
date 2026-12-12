@@ -201,9 +201,29 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     field.current?.focus();
   };
 
+  // A timed-out prompt's line is news only for a while: it goes after FLEETING_MS, at a touch of
+  // the pad, or as the next attempt begins. Its words stay as hidden room (`faded`), so nothing
+  // below moves, until another line takes their place.
+  const [faded, setFaded] = useState<string | null>(null);
+  // The words the last attempt's timeout set: only they fade, never a line a later read put there.
+  const [timedOut, setTimedOut] = useState<string | null>(null);
+  const fresh = timedOut !== null && model.message === timedOut && faded === null ? timedOut : null;
+  const fade = () => {
+    if (timedOut !== null && model.message === timedOut) setFaded(timedOut);
+  };
+  useEffect(() => {
+    if (fresh === null) return;
+    const id = window.setTimeout(() => setFaded(fresh), FLEETING_MS);
+    return () => window.clearTimeout(id);
+  }, [fresh]);
+
   /** One attempt. */
   const unlockWith = async (secret: string): Promise<boolean> => {
+    fade();
     const ok = await model.unlock(secret, mixingOnly);
+    setTimedOut(model.code === TIMED_OUT ? model.message : null);
+    // A new line is news: it takes the faded one's place.
+    if (model.message !== null) setFaded(null);
     // A cancelled prompt is the user's choice, not a failure.
     if (ok || model.code !== CANCELLED) device.haptic(ok ? "success" : "error");
     if (!ok && secret === BIOMETRIC_CREDENTIAL) {
@@ -289,6 +309,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     },
     disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
     active: pinWallet && !covered,
+    // A touch of the pad is the user moving on: a line that only said "try again" goes.
+    onInput: fade,
   });
   const biometricKey = useBiometricKey(() => void promptUnlock());
   // A scan's answer is the news now: a plain Wrong PIN before it no longer is. The attempts left
@@ -312,6 +334,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 
   // A cancelled prompt says nothing: the lock screen still showing is the answer.
   const message = model.code === CANCELLED ? null : model.message;
+  // A faded line: hidden, its room kept.
+  const hidden = faded !== null && (message === null || message === faded);
+  const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
   // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
@@ -327,7 +352,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
     const gone = model.disabled || deviceUnlock?.keyLost === true;
     // A wrong PIN says so, and a wait counts down; either with the attempts left once few remain.
-    const lineError = model.code === CANCELLED ? null : model.message;
+    // `.pin-status` keeps one line's room by itself.
+    const lineError = hidden ? null : message;
     return (
       <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
         <div className="pin-lock">
@@ -437,8 +463,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || keyLost} onChange={(e) => setMixingOnly(e.target.checked)} />
               {t("lock.mixingOnly")}
             </label>
-            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
-              {keyLost ? t("lock.device.keyLost") : message}
+            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={(!keyLost && hidden) || undefined}>
+              {keyLost ? t("lock.device.keyLost") : line}
             </p>
             {!keyLost && (
               <DashButton variant="filledWhiteBlue" size="large" fill disabled={blocked} aria-busy={model.working || undefined} data-testid="lock-device" onClick={() => void promptUnlock()}>
@@ -463,8 +489,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 autoFocus={!keyboardWaits}
                 value={passphrase}
                 disabled={blocked || model.working}
-                aria-invalid={model.message !== null}
-                aria-describedby={model.message ? "lock-error" : undefined}
+                aria-invalid={model.message !== null && !hidden}
+                aria-describedby={model.message && !hidden ? "lock-error" : undefined}
                 onChange={(e) => setPassphrase(e.target.value)}
                 {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
               />
@@ -485,8 +511,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
             {t("lock.mixingOnly")}
           </label>
-          <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
-            {message}
+          <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={hidden || undefined}>
+            {line}
           </p>
           {fieldShown && (
             <DashButton
@@ -547,6 +573,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 }
 
 const CANCELLED = "app.device_unlock_cancelled";
+const TIMED_OUT = "app.device_unlock_timeout";
+/** How long a timed-out prompt's line stays said. */
+const FLEETING_MS = 6_000;
 
 /** The lock screen's emblem for how the phone opens the wallet. */
 export function MethodGlyph({ method }: { method: UnlockMethod }) {
