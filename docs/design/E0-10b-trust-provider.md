@@ -74,7 +74,8 @@ verified.
    the same quorum) do not each wait another 2 minutes. Each waiting lookup polls on its own; a poll is a local
    storage read. A wait ends early when SPV stops, or when SPV's run loop has ended on its own
    (`SpvRuntime::is_running` false at two polls in a row; one reading can fall on a start or stop holding the
-   client).
+   client), or, as unavailable, when SPV's synced list has reached the proof's height and still lacks the quorum
+   (what a lookup made then is told at once, below).
 3. Anything else while SPV does not run: fail at once. The DashPay bring-up runs before SPV starts (DASHPAY §3.2), so
    its reads fail there; the supervisor runs it again at masternode sync for each wallet it left unanswered
    (`bringup.rs` `supervise`), and until then `dashpay_startup` reports an unanswered outcome as `Starting`, so the
