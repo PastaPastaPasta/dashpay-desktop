@@ -17,6 +17,10 @@ pub const COVERED_LIMIT_SECS: u64 = 180;
 /// screen off, the tab hidden) is `away`, timed from the same start.
 pub const BROWSING_LIMIT_SECS: u64 = 10 * 60;
 
+/// "Immediately", as the setting stores it (the renderer's `LOCK_ON_LEAVE_SECS`; 0 is refused):
+/// any time away at all locks.
+pub const IMMEDIATELY_SECS: u64 = 1;
+
 /// A wall clock this little behind is a network time correction, not a clock set back.
 pub const WALL_BACK_TOLERANCE_MS: u64 = 5_000;
 
@@ -48,12 +52,16 @@ pub fn locks(left: &Left, now: &Now, limit_secs: Option<u64>, allowance_secs: u6
     let Some(limit) = limit_secs else {
         return false;
     };
-    let limit = limit.max(allowance_secs);
+    let limit_ms = if allowance_secs == 0 && limit <= IMMEDIATELY_SECS {
+        0
+    } else {
+        limit.max(allowance_secs).saturating_mul(1000)
+    };
     if now.wall_ms.saturating_add(WALL_BACK_TOLERANCE_MS) < left.wall_ms {
         return true;
     }
     match away_ms(left, now) {
-        Some(ms) => ms >= limit.saturating_mul(1000),
+        Some(ms) => ms >= limit_ms,
         None => true,
     }
 }
@@ -171,16 +179,40 @@ impl Absence {
     }
 }
 
-/// A return's order: the lock, when due, ends first; only then does the renderer hear `front`.
-pub async fn settle_return(
-    lock_due: bool,
-    lock: impl std::future::Future<Output = ()>,
-    front: impl FnOnce(),
-) {
-    if lock_due {
+/// One lock at a time, and no `front` while one runs: a return waits for a lock already in flight
+/// (a timer's), then locks itself when due, and only then does the renderer hear `front`.
+pub struct LockGate(tokio::sync::Mutex<()>);
+
+impl LockGate {
+    pub fn new() -> Self {
+        Self(tokio::sync::Mutex::new(()))
+    }
+
+    /// Runs `lock` while no other lock or return does.
+    pub async fn lock(&self, lock: impl std::future::Future<Output = ()>) {
+        let _one = self.0.lock().await;
         lock.await;
     }
-    front();
+
+    /// A return's order: a lock in flight ends, then `lock` when due, then `front`.
+    pub async fn settle_return(
+        &self,
+        lock_due: bool,
+        lock: impl std::future::Future<Output = ()>,
+        front: impl FnOnce(),
+    ) {
+        let _one = self.0.lock().await;
+        if lock_due {
+            lock.await;
+        }
+        front();
+    }
+}
+
+impl Default for LockGate {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]
@@ -275,7 +307,9 @@ mod tests {
     #[test]
     fn immediately_locks_after_a_second_away() {
         let l = left(10_000, 50 * DAY);
-        assert!(!locks(&l, &now(10_400, 50 * DAY + 400), IMMEDIATELY, 0));
+        // Any time away at all: the setting stores Immediately as one second.
+        assert!(locks(&l, &now(10_400, 50 * DAY + 400), IMMEDIATELY, 0));
+        assert!(locks(&l, &now(10_000, 50 * DAY), IMMEDIATELY, 0));
         assert!(locks(&l, &now(11_000, 50 * DAY + 1_000), IMMEDIATELY, 0));
     }
 
@@ -486,18 +520,50 @@ mod tests {
     #[tokio::test]
     async fn a_return_past_the_limit_says_front_only_after_the_lock_ended() {
         use std::sync::atomic::{AtomicU8, Ordering};
+        let gate = LockGate::new();
         let step = AtomicU8::new(0);
         let lock = async {
-            // The lock takes its time (a drain): `front` must still wait for it.
-            tokio::task::yield_now().await;
+            // The lock takes its time: `front` must still wait for it.
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             assert_eq!(step.swap(1, Ordering::SeqCst), 0);
         };
-        settle_return(true, lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1)).await;
+        gate.settle_return(true, lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1))
+            .await;
         assert_eq!(step.load(Ordering::SeqCst), 2);
         // Not due: no lock runs, `front` at once.
         let ran = AtomicU8::new(0);
-        settle_return(false, async { ran.store(1, Ordering::SeqCst) }, || {}).await;
+        gate.settle_return(false, async { ran.store(1, Ordering::SeqCst) }, || {})
+            .await;
         assert_eq!(ran.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_return_waits_for_a_lock_already_in_flight_even_when_its_own_is_not_due() {
+        // The device trace: the timer's lock was still running when the return's check passed,
+        // and `front` went out 11 s before the vault was locked.
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let gate = Arc::new(LockGate::new());
+        let locked = Arc::new(AtomicBool::new(false));
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let timer = tokio::spawn({
+            let (gate, locked) = (Arc::clone(&gate), Arc::clone(&locked));
+            async move {
+                gate.lock(async {
+                    started.send(()).unwrap();
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    locked.store(true, Ordering::SeqCst);
+                })
+                .await;
+            }
+        });
+        has_started.await.unwrap();
+        let front_saw_locked = AtomicBool::new(false);
+        gate.settle_return(false, async {}, || {
+            front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst)
+        })
+        .await;
+        assert!(front_saw_locked.load(Ordering::SeqCst));
+        timer.await.unwrap();
     }
 }

@@ -360,17 +360,18 @@ fn returned(app: &AppHandle<Wry>) {
     tauri::async_runtime::spawn(async move {
         let mut absence = absence;
         let back = absence.returned(&now, auto_lock_secs(&app));
-        away::settle_return(
-            back.lock,
-            lock(&app, "auto-lock deadline passed while not in front"),
-            || {
-                // An event after this return (left again meanwhile) says what holds now.
-                if absence_event() == event {
-                    send_front(&app, Decided(()), back.away_ms);
-                }
-            },
-        )
-        .await;
+        locks()
+            .settle_return(
+                back.lock,
+                lock_vault(&app, "auto-lock deadline passed while not in front"),
+                || {
+                    // An event after this return (left again meanwhile) says what holds now.
+                    if absence_event() == event {
+                        send_front(&app, Decided(()), back.away_ms);
+                    }
+                },
+            )
+            .await;
     });
 }
 
@@ -623,7 +624,20 @@ fn auto_lock_secs(app: &AppHandle<Wry>) -> Option<u64> {
         .map(u64::from)
 }
 
+/// Every lock the shell makes, and every return, one at a time ([`away::LockGate`]).
+fn locks() -> &'static away::LockGate {
+    static GATE: OnceLock<away::LockGate> = OnceLock::new();
+    GATE.get_or_init(away::LockGate::new)
+}
+
+/// Locks the vault, unless a lock or return is under way: it waits for it.
 async fn lock(app: &AppHandle<Wry>, why: &str) {
+    locks().lock(lock_vault(app, why)).await;
+}
+
+/// The vault locks; what follows a lock (WalletConnect's relay, gift-card
+/// sign-ins) runs after, off the return's path.
+async fn lock_vault(app: &AppHandle<Wry>, why: &str) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -639,10 +653,16 @@ async fn lock(app: &AppHandle<Wry>, why: &str) {
     {
         return;
     }
-    match crate::api::vault::auto_lock_now(&state).await {
+    match crate::api::vault::lock_vault_now(&state).await {
         Ok(_) => eprintln!("dw-lifecycle: locked ({why})"),
         Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
     }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(state) = app.try_state::<AppState>() {
+            crate::api::vault::after_lock(&state).await;
+        }
+    });
 }
 
 /// [`super::protect_secrets`] on a phone: Android's `FLAG_SECURE`. iOS
