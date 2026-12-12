@@ -142,7 +142,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (covered || working) return;
+    if (covered || working || root.current?.querySelector('[aria-modal="true"]')) return;
     if (!blocked) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
   }, [blocked, covered, disabled, working]);

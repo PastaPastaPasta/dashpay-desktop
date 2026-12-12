@@ -4429,6 +4429,10 @@ select.verbatim,
   color: var(--dw-role-text-primary);
 }
 
+.lock-screen .sheet :focus-visible {
+  outline-color: var(--dw-role-text-link);
+}
+
 .lock-header {
   z-index: var(--z-sticky);
   display: flex;
