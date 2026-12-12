@@ -475,8 +475,9 @@ size by itself. It is read at start.
   return: a return waits for a lock already under way, locks when due, and
   only then sends the renderer `presence` `front` (`state`: `front` |
   `covered` | `away`; `front` after `away` carries `awayMs`), so the renderer
-  reads a locked vault before it shows anything. WalletConnect's relay and
-  gift-card sign-ins are cleared after the lock, off that path.
+  reads a locked vault before it shows anything. A return waits only until the
+  vault reads locked: the engine's drain of in-flight work and shielded passes,
+  WalletConnect's relay and gift-card sign-ins finish after `front`.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
