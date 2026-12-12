@@ -535,12 +535,13 @@ pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
     }));
 }
 
-/// Android: the app is covered from the moment it stops until the renderer
-/// says it drew the return (`device_uncover`), so the wallet frame from before
-/// leaving never shows again, nor before the lock screen when Auto-Lock locked.
-/// Set up with the content protection ([`protect_secrets`]).
+/// A phone: the app is covered from the moment it stops (iOS: resigns or
+/// leaves) until the renderer says it drew the return (`device_uncover`), so
+/// the wallet frame from before leaving never shows again, nor before the lock
+/// screen when Auto-Lock locked. Set up with the content protection
+/// ([`protect_secrets`]).
 fn cover_on_return<R: Runtime>(app: &AppHandle<R>) {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     if let Some(shell) = shell(app) {
         use tauri_plugin_dw_device::DwDeviceExt as _;
         let app = app.clone();
@@ -548,7 +549,7 @@ fn cover_on_return<R: Runtime>(app: &AppHandle<R>) {
             app.dw_device().uncover().map_err(|e| e.to_string())
         }));
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     let _ = app;
 }
 

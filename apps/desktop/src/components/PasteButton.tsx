@@ -11,6 +11,9 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste"
   onText(text: string | null): void;
   /** What the system button shows: its word, its icon, or both. */
   mode?: PasteMode;
+  /** The system button empties the clipboard after its paste (a recovery phrase): the web view
+   * refuses `writeText` without a tap in the page. */
+  clearAfter?: boolean;
 };
 
 /** The one renderer button the system Paste button covers now: its `pasted` is this button's. */
@@ -52,7 +55,7 @@ export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" |
   return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
-export function PasteButton({ onText, mode = "label", disabled, children, ...rest }: Props) {
+export function PasteButton({ onText, mode = "label", clearAfter, disabled, children, ...rest }: Props) {
   const ref = useRef<HTMLButtonElement>(null);
   const b = useBackend();
   const latest = useRef(onText);
@@ -112,7 +115,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
         return;
       }
       const style = getComputedStyle(el!);
-      const at: PastePlace = { ...box, background: cssHex(style.backgroundColor), foreground: cssHex(style.color), mode };
+      const at: PastePlace = { ...box, background: cssHex(style.backgroundColor), foreground: cssHex(style.color), mode, ...(clearAfter ? { clear: true } : {}) };
       const key = JSON.stringify(at);
       if (owner === me && key === placed) return;
       owner = me;
@@ -172,7 +175,7 @@ export function PasteButton({ onText, mode = "label", disabled, children, ...res
         if (placed !== "") void device.placePaste(null);
       }
     };
-  }, [system, mode, off, b]);
+  }, [system, mode, clearAfter, off, b]);
 
   return (
     <button {...rest} ref={ref} type="button" disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
