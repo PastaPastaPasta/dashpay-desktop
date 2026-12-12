@@ -3658,7 +3658,13 @@ totalDebit: number,
  * Paid to scripts the wallet does not own (recipients and a foreign
  * change address), fee excluded.
  */
-externalSent: number, };
+externalSent: number,
+/**
+ * It spends a coin someone else sent that is neither locked nor
+ * confirmed (picked in coin control): it waits for that payment to
+ * confirm, and never confirms if its sender replaces it.
+ */
+waitsForIncoming: boolean, };
 
 /**
  * Whether the user is in the app, on a phone.
@@ -6010,7 +6016,13 @@ excluded: CoinExclusion | null,
  * spends it is unproven: not offered or counted as spendable until it
  * is mined, dropped or abandoned (`coins.pendingUnproven`).
  */
-pendingUnproven: boolean, };
+pendingUnproven: boolean,
+/**
+ * Someone else sent it (or it descends from such a payment) and it is
+ * neither InstantSend-locked nor confirmed: a normal payment does not
+ * spend it, coin control can, and Pay counts it as still confirming.
+ */
+receivedUnconfirmed: boolean, };
 
 /**
  * Which coins `utxos` lists.

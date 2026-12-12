@@ -91,8 +91,10 @@ pub const DUST_PROTECTION_MAX: u64 = 1_000_000;
 /// Settings key of "Spend unconfirmed funds" (QT-065, owner ruling
 /// 2026-12-12), stored under the name of Dash Core's
 /// `-spendzeroconfchange` it began as. Absent or `"1"` = on (default):
-/// an ordinary payment's automatic selection may spend unconfirmed coins
-/// once the trusted ones fall short ([`WalletCoin::auto_round`]). `"0"` =
+/// an ordinary payment's automatic selection may spend the wallet's own
+/// unconfirmed coins once the trusted ones fall short
+/// ([`WalletCoin::auto_round`]), never a coin someone else sent before it
+/// is InstantSend-locked or confirmed (Core's `CachedTxIsTrusted`). `"0"` =
 /// off: it spends confirmed or InstantSend-locked coins only, as Core with
 /// `-spendzeroconfchange=0`.
 pub const SPEND_UNCONFIRMED_CHANGE_KEY: &str = "spend_unconfirmed_change";
@@ -200,10 +202,17 @@ pub(crate) struct WalletCoin {
     /// The funding transaction spent none of the wallet's coins (or, when
     /// key-wallet no longer has the record, the coin is not change).
     pub foreign_incoming: bool,
-    /// An output of an asset unlock: Dash moved out of Platform (an
-    /// unshield, a Platform address's or an identity's withdrawal). It has
-    /// no inputs, so no one can take it back with a double spend.
+    /// An output of a transaction of the asset unlock type. A peer can relay
+    /// a forged one: dash-spv checks no quorum signature before the wallet
+    /// sees it. Only [`Self::own_unconfirmed`] says the wallet made it.
     pub asset_unlock: bool,
+    /// Unconfirmed, and the wallet's own by Dash Core's rule
+    /// (`CachedTxIsTrusted`): its transaction spends only the wallet's
+    /// coins, each from a confirmed or InstantSend-locked transaction or
+    /// another such own one, or it is an asset unlock paying one of the
+    /// wallet's own moves to Core (its journal). Set by
+    /// [`NetworkSession::coin_snapshot`] ([`own_unmined`]).
+    pub own_unconfirmed: bool,
     /// Locked by the user or by dust protection (`dust_locked` says which).
     pub user_locked: bool,
     /// The lock is dust protection's (QT-075), not the user's.
@@ -252,24 +261,33 @@ impl WalletCoin {
     }
 
     /// The round in which an ordinary payment's automatic selection may
-    /// spend the coin, or `None` (owner ruling 2026-12-12). Every hold of
-    /// [`Self::chosen_selectable`] and the denomination rule of
-    /// [`Self::auto_selectable`] apply to every round; only whether the
-    /// coin is trusted moves it between rounds. With `spend_unconfirmed`
-    /// off (QT-065) only trusted coins are offered, and the snapshot has
+    /// spend the coin, or `None` (owner ruling 2026-12-12, as Dash Core
+    /// does it). Every hold of [`Self::chosen_selectable`] and the
+    /// denomination rule of [`Self::auto_selectable`] apply to every round.
+    /// An unconfirmed coin is offered only as the wallet's own
+    /// ([`Self::own_unconfirmed`]); one someone else sent that is neither
+    /// locked nor confirmed, or that descends from one, is coin control's
+    /// alone (Core's `include_unsafe`). With `spend_unconfirmed` off
+    /// (QT-065) only trusted coins are offered, and the snapshot has
     /// already cleared unconfirmed change's trust.
     pub(crate) fn auto_round(&self, height: u32, spend_unconfirmed: bool) -> Option<AutoRound> {
         if !self.chosen_selectable(height) || self.counted_denomination {
             None
         } else if self.trusted() {
             Some(AutoRound::Trusted)
-        } else if !spend_unconfirmed {
-            None
-        } else if self.asset_unlock || !self.foreign_incoming {
+        } else if spend_unconfirmed && self.own_unconfirmed {
             Some(AutoRound::OwnUnconfirmed)
         } else {
-            Some(AutoRound::ReceivedUnconfirmed)
+            None
         }
+    }
+
+    /// Unconfirmed, not InstantSend-locked, and not the wallet's own: a
+    /// coin someone else sent (or one that descends from one) that its
+    /// sender could still replace. Automatic selection leaves it to coin
+    /// control.
+    pub(crate) fn received_unconfirmed(&self) -> bool {
+        !self.trusted() && !self.own_unconfirmed
     }
 
     /// The round in which an ordinary payment's automatic selection may
@@ -287,7 +305,7 @@ impl WalletCoin {
         fully_mixed: bool,
     ) -> Option<AutoRound> {
         let account = self.send_account || (self.coinjoin_account && mixing_idle);
-        let trust = self.trusted() || spend_unconfirmed;
+        let trust = self.trusted() || (spend_unconfirmed && self.own_unconfirmed);
         (self.counted_denomination && account && trust && self.chosen_selectable(height)).then_some(
             if fully_mixed {
                 AutoRound::FullyMixed
@@ -327,12 +345,10 @@ pub(crate) enum AutoRound {
     /// Confirmed, InstantSend-locked, or the wallet's own unconfirmed
     /// change of final coins (Core's `CachedTxIsTrusted`).
     Trusted,
-    /// Unconfirmed, and the wallet's own: an asset unlock (its unshield or
-    /// withdrawal), or an output of a transaction that spent its coins.
+    /// Unconfirmed, and the wallet's own ([`WalletCoin::own_unconfirmed`]):
+    /// an unshield or a move from Platform its journal names, or an output
+    /// of its own payment on final or own coins.
     OwnUnconfirmed,
-    /// Unconfirmed and received from someone else: its sender could still
-    /// replace it.
-    ReceivedUnconfirmed,
     /// A CoinJoin denomination not fully mixed: created or partly mixed on
     /// the CoinJoin account while no session of the wallet runs, or on a
     /// BIP44 address, which this wallet never mixes (Dash Core's knapsack
@@ -852,6 +868,10 @@ pub struct CoinInfo {
     /// unproven (`restore_gate`, H1): neither offered nor counted as
     /// spendable until it is mined, dropped or abandoned.
     pub pending_unproven: bool,
+    /// Someone else sent it, or it descends from such a payment, and it is
+    /// neither locked nor confirmed ([`WalletCoin::received_unconfirmed`]):
+    /// only coin control spends it, and Pay counts it as still confirming.
+    pub received_unconfirmed: bool,
 }
 
 /// `(txid display hex, vout)`, the dw-appdb key of an outpoint.
@@ -902,6 +922,7 @@ fn collect(
             foreign_incoming: record.map_or(!is_change, |r| {
                 r.direction == TransactionDirection::Incoming
             }),
+            own_unconfirmed: false,
             asset_unlock: record.is_some_and(|r| {
                 r.transaction.tx_type() == dashcore::blockdata::transaction::special_transaction::TransactionType::AssetUnlock
             }),
@@ -984,6 +1005,50 @@ pub(crate) fn tx_chain_locked(info: &ManagedWalletInfo, txid: &Txid) -> bool {
             || a.transaction_is_finalized(txid)
     };
     funding_accounts(accounts).any(locked) || accounts.coinjoin_accounts.values().any(locked)
+}
+
+/// The wallet's transactions in no block, not abandoned and not
+/// InstantSend-locked that are its own by Dash Core's `CachedTxIsTrusted`
+/// (wallet/receive.cpp:257-286): every input is the wallet's and spends an
+/// output of a confirmed or InstantSend-locked transaction or of another
+/// such own one. A transaction with no inputs is own only when it is one
+/// of `own_unlocks`, the asset unlocks paying the wallet's own moves to
+/// Core. A parent the history does not hold denies it.
+pub(crate) fn own_unmined(
+    txs: &HashMap<Txid, crate::history::TxEntry>,
+    own_unlocks: &HashSet<Txid>,
+) -> HashSet<Txid> {
+    let settled = |e: &crate::history::TxEntry| {
+        e.context.block_info().is_some() || crate::history::instant_locked(e)
+    };
+    let pending: Vec<(&Txid, &crate::history::TxEntry)> = (txs.iter())
+        .filter(|(_, e)| !settled(e) && !e.is_abandoned())
+        .collect();
+    let mut own = HashSet::new();
+    loop {
+        let before = own.len();
+        for (t, e) in &pending {
+            if own.contains(*t) {
+                continue;
+            }
+            let mine = if e.tx.input.is_empty() {
+                own_unlocks.contains(*t)
+            } else {
+                e.own_inputs.len() == e.tx.input.len()
+                    && e.tx.input.iter().all(|i| {
+                        let parent = i.previous_output.txid;
+                        txs.get(&parent)
+                            .is_some_and(|p| settled(p) || own.contains(&parent))
+                    })
+            };
+            if mine {
+                own.insert(**t);
+            }
+        }
+        if own.len() == before {
+            return own;
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1419,6 +1484,7 @@ impl NetworkSession {
         // is confirmed or InstantSend-locked, and automatic selection takes
         // no unconfirmed coin.
         snapshot.spend_unconfirmed = spend_unconfirmed_change;
+        self.mark_own_unconfirmed(wallet_id, &mut snapshot).await;
         if !spend_unconfirmed_change {
             for coin in &mut snapshot.coins {
                 if coin.is_change
@@ -1511,6 +1577,60 @@ impl NetworkSession {
         Ok(snapshot)
     }
 
+    /// Marks the snapshot's unconfirmed coins that are the wallet's own
+    /// ([`WalletCoin::own_unconfirmed`], [`own_unmined`]). An asset unlock
+    /// is own only when it pays one of the wallet's own moves to Core, by
+    /// the pairing the history labels them with
+    /// ([`crate::platform::shielded_kept::pairs`]): dash-spv checks no
+    /// quorum signature, so a peer can relay a forged one paying any
+    /// address. A journal that does not read names no unlock.
+    async fn mark_own_unconfirmed(&self, wallet_id: WalletId, snapshot: &mut CoinSnapshot) {
+        let unsettled = |c: &WalletCoin| !c.utxo.is_confirmed && !c.utxo.is_instantlocked;
+        if !snapshot.coins.iter().any(unsettled) {
+            return;
+        }
+        // An unlock already spent still decides whether the payments built
+        // on it are the wallet's own.
+        let unlock_pending = (self.hub.history).read_wallet(&wallet_id, |h| {
+            h.txs.values().any(|e| {
+                e.tx.input.is_empty()
+                    && !e.is_abandoned()
+                    && e.context.block_info().is_none()
+                    && !crate::history::instant_locked(e)
+            })
+        });
+        let own_unlocks: HashSet<Txid> = if unlock_pending {
+            let awaited: Vec<_> = crate::platform::shielded_kept::own_payouts(self, wallet_id)
+                .await
+                .into_iter()
+                .map(|(a, _)| a)
+                .collect();
+            let owned: HashSet<dashcore::ScriptBuf> = match self.wallet(&wallet_id).await {
+                Ok(wallet) => match crate::wallet_read::info_of(&wallet).await {
+                    Ok(state) => crate::history_ops::owned_scripts(&state)
+                        .into_keys()
+                        .collect(),
+                    Err(_) => HashSet::new(),
+                },
+                Err(_) => HashSet::new(),
+            };
+            let unlocks = (self.hub.history).read_wallet(&wallet_id, |h| {
+                crate::history::unlocks_paying(&h.txs, |s| owned.contains(s))
+            });
+            crate::platform::shielded_kept::pairs(&awaited, unlocks)
+                .into_iter()
+                .flat_map(|(_, outpoints)| outpoints)
+                .map(|o| o.txid)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let own = (self.hub.history).read_wallet(&wallet_id, |h| own_unmined(&h.txs, &own_unlocks));
+        for coin in &mut snapshot.coins {
+            coin.own_unconfirmed = unsettled(coin) && own.contains(&coin.utxo.outpoint.txid);
+        }
+    }
+
     /// Coin control list of `wallet_id`, largest first (dash-qt's default
     /// sort), with each CoinJoin denomination's mixing rounds (dash-qt's
     /// "Mixing Rounds" column, the input-chain walk; `None` shows "n/a").
@@ -1565,6 +1685,7 @@ impl NetworkSession {
                         excluded: c.excluded,
                         pending_unproven: restore_outputs.contains(&u.outpoint.txid)
                             || restore_inputs.contains(&u.outpoint),
+                        received_unconfirmed: c.received_unconfirmed(),
                     }
                 })
                 .filter(|row| {
@@ -1720,8 +1841,9 @@ impl NetworkSession {
     }
 
     /// "Spend unconfirmed funds" (QT-065, owner ruling 2026-12-12): whether
-    /// an ordinary payment's automatic selection may spend unconfirmed
-    /// coins once the trusted ones fall short. Default `true`. Off, it
+    /// an ordinary payment's automatic selection may spend the wallet's own
+    /// unconfirmed coins once the trusted ones fall short; never a coin
+    /// someone else sent before it is final. Default `true`. Off, it
     /// spends confirmed or InstantSend-locked coins only (Dash Core's
     /// `-spendzeroconfchange=0`).
     pub async fn spend_unconfirmed_change(self: &Arc<Self>) -> Result<bool, EngineError> {
@@ -2321,6 +2443,7 @@ mod tests {
             chain_locked: false,
             foreign_incoming: false,
             asset_unlock: false,
+            own_unconfirmed: false,
             user_locked: false,
             dust_locked: false,
             reserved: false,
@@ -2449,14 +2572,20 @@ mod tests {
     /// selection (`auto_round`) or coin control (`chosen_selectable`).
     #[test]
     fn auto_round_truth_table() {
-        use AutoRound::{OwnUnconfirmed as Own, ReceivedUnconfirmed as Received, Trusted};
+        use AutoRound::{OwnUnconfirmed as Own, Trusted};
         #[derive(Clone, Copy, Debug)]
         enum Origin {
             Confirmed,
             InstantLocked,
             TrustedChange,
-            UntrustedChange,
+            /// Change of the wallet's own payment on own unconfirmed coins.
+            OwnChain,
+            /// Change of the wallet's payment that spent a coin someone else
+            /// sent, not yet locked: not own by Core's rule.
+            TaintedChange,
             OwnUnlock,
+            /// An asset unlock no own move names: maybe forged by a peer.
+            UnknownUnlock,
             Received,
         }
         let make = |origin: Origin| {
@@ -2468,8 +2597,17 @@ mod tests {
                     c.is_change = true;
                     c.utxo.is_trusted = true;
                 }
-                Origin::UntrustedChange => c.is_change = true,
+                Origin::OwnChain => {
+                    c.is_change = true;
+                    c.own_unconfirmed = true;
+                }
+                Origin::TaintedChange => c.is_change = true,
                 Origin::OwnUnlock => {
+                    c.foreign_incoming = true;
+                    c.asset_unlock = true;
+                    c.own_unconfirmed = true;
+                }
+                Origin::UnknownUnlock => {
                     c.foreign_incoming = true;
                     c.asset_unlock = true;
                 }
@@ -2488,9 +2626,11 @@ mod tests {
             (Origin::Confirmed, Some(Trusted), Some(Trusted)),
             (Origin::InstantLocked, Some(Trusted), Some(Trusted)),
             (Origin::TrustedChange, Some(Trusted), None),
-            (Origin::UntrustedChange, Some(Own), None),
+            (Origin::OwnChain, Some(Own), None),
+            (Origin::TaintedChange, None, None),
             (Origin::OwnUnlock, Some(Own), None),
-            (Origin::Received, Some(Received), None),
+            (Origin::UnknownUnlock, None, None),
+            (Origin::Received, None, None),
         ];
         for (origin, on, off) in rows {
             let free = make(origin);
@@ -2568,6 +2708,87 @@ mod tests {
         }
     }
 
+    /// Dash Core's `CachedTxIsTrusted` over the wallet's unmined history
+    /// (`own_unmined`): an unlock is own only when its journal names it; a
+    /// payment is own only when every input is the wallet's and each parent
+    /// is final or own; a coin someone else sent taints what spends it.
+    #[test]
+    fn own_unmined_follows_dash_cores_trust_rule() {
+        use crate::history::TxEntry;
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        let address = coin(1, true).utxo.address;
+        let tx = |seed: u8, parents: &[OutPoint]| dashcore::Transaction {
+            version: 2,
+            lock_time: u32::from(seed),
+            input: (parents.iter())
+                .map(|p| dashcore::TxIn {
+                    previous_output: *p,
+                    ..Default::default()
+                })
+                .collect(),
+            output: vec![dashcore::TxOut {
+                value: 1_000,
+                script_pubkey: address.script_pubkey(),
+            }],
+            special_transaction_payload: None,
+        };
+        let entry = |tx: dashcore::Transaction, ours: usize, context| TxEntry {
+            own_inputs: (0..ours as u32)
+                .map(|i| (i, (1_000, address.clone())))
+                .collect(),
+            tx,
+            context,
+            instant_locked: false,
+            first_seen: None,
+            abandoned: false,
+        };
+        let mined = TransactionContext::InBlock(BlockInfo::new(
+            10,
+            dashcore::BlockHash::from_byte_array([3; 32]),
+            0,
+        ));
+        let mempool = TransactionContext::Mempool;
+        let out = |t: &dashcore::Transaction| OutPoint::new(t.txid(), 0);
+        let settled = tx(1, &[OutPoint::new(Txid::from_byte_array([1; 32]), 0)]);
+        let unlock = tx(2, &[]);
+        let forged = tx(3, &[]);
+        let received = tx(4, &[OutPoint::new(Txid::from_byte_array([4; 32]), 0)]);
+        let on_unlock = tx(5, &[out(&unlock)]);
+        let on_forged = tx(6, &[out(&forged)]);
+        let on_received = tx(7, &[out(&received), out(&settled)]);
+        let after_received = tx(8, &[out(&on_received)]);
+        let own_chain = tx(9, &[out(&on_unlock), out(&settled)]);
+        let half_ours = tx(
+            10,
+            &[
+                out(&settled),
+                OutPoint::new(Txid::from_byte_array([9; 32]), 0),
+            ],
+        );
+        let txs: HashMap<Txid, TxEntry> = [
+            entry(settled.clone(), 0, mined),
+            entry(unlock.clone(), 0, mempool.clone()),
+            entry(forged.clone(), 0, mempool.clone()),
+            entry(received.clone(), 0, mempool.clone()),
+            entry(on_unlock.clone(), 1, mempool.clone()),
+            entry(on_forged.clone(), 1, mempool.clone()),
+            entry(on_received.clone(), 2, mempool.clone()),
+            entry(after_received.clone(), 1, mempool.clone()),
+            entry(own_chain.clone(), 2, mempool.clone()),
+            entry(half_ours.clone(), 1, mempool.clone()),
+        ]
+        .into_iter()
+        .map(|e| (e.tx.txid(), e))
+        .collect();
+        let own = own_unmined(&txs, &HashSet::from([unlock.txid()]));
+        let want: HashSet<Txid> = [unlock.txid(), on_unlock.txid(), own_chain.txid()].into();
+        assert_eq!(own, want);
+        assert!(
+            own_unmined(&txs, &HashSet::new()).is_empty(),
+            "no journal, no own unlock"
+        );
+    }
+
     /// CoinJoin denominations in an ordinary payment: account × mixing ×
     /// mixed × trust × hold (`denomination_round`), and no denomination in
     /// `auto_round`.
@@ -2607,8 +2828,18 @@ mod tests {
                 );
                 assert_eq!(
                     unconfirmed.denomination_round(100, true, idle, false),
+                    None,
+                    "unconfirmed and not the wallet's own (a round's others could replace it)"
+                );
+                let own = WalletCoin {
+                    own_unconfirmed: true,
+                    ..unconfirmed.clone()
+                };
+                assert_eq!(
+                    own.denomination_round(100, true, idle, false),
                     want(Denominated)
                 );
+                assert_eq!(own.denomination_round(100, false, idle, false), None);
                 for held in [
                     WalletCoin {
                         reserved: true,

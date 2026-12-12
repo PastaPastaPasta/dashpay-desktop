@@ -274,6 +274,10 @@ pub struct PreparedTxSummary {
     /// Paid to scripts the wallet does not own (recipients and a foreign
     /// change address), fee excluded.
     pub external_sent: u64,
+    /// It spends a coin someone else sent that is neither locked nor
+    /// confirmed (picked in coin control): it waits for that payment to
+    /// confirm, and never confirms if its sender replaces it.
+    pub waits_for_incoming: bool,
 }
 
 impl From<PreparedSummary> for PreparedTxSummary {
@@ -288,6 +292,7 @@ impl From<PreparedSummary> for PreparedTxSummary {
             total_sent,
             external_sent,
             total_debit,
+            waits_for_incoming,
         } = s;
         PreparedTxSummary {
             txid,
@@ -299,6 +304,7 @@ impl From<PreparedSummary> for PreparedTxSummary {
             total_sent,
             total_debit,
             external_sent,
+            waits_for_incoming,
         }
     }
 }

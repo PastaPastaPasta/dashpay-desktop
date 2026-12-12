@@ -536,6 +536,7 @@ fn core_max_leaves_other_accounts() {
             chain_locked: false,
             foreign_incoming: true,
             asset_unlock: false,
+            own_unconfirmed: false,
             user_locked: false,
             dust_locked: false,
             reserved: false,
