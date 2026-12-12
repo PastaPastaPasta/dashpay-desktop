@@ -68,6 +68,7 @@ type Api = Pick<
   | "phraseBackups"
   | "checkNewPhrase"
   | "confirmPhraseBackup"
+  | "dropPhraseCheck"
 >;
 
 export class FakeWorld implements Api {
@@ -124,6 +125,11 @@ export class FakeWorld implements Api {
   checkNewPhrase = async (phrase: string) => {
     if (!this.generatedPhrases.has(phrase)) throw appError("invalid_argument");
     return this.#issue(phrase, null);
+  };
+
+  dropPhraseCheck = async (ticket: string) => {
+    this.phraseTickets.delete(ticket);
+    return null;
   };
 
   confirmPhraseBackup = async (ticket: string, words: string[]) => {

@@ -12,6 +12,7 @@ import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { isPinCredential } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
+import { monotonicMs } from "../app/monotonic";
 
 export type LockVerdict = { kind: "allowed" } | { kind: "wait"; secs: number } | { kind: "disabled" };
 
@@ -70,7 +71,7 @@ export class LockModel extends Model {
 
   constructor(
     private readonly api: Api,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = monotonicMs,
   ) {
     super();
   }

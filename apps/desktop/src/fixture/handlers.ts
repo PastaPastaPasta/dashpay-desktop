@@ -16,7 +16,7 @@
 // (`World.cut`), not derived from the leases.
 
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts } from "./phone";
-import { isPinCredential, isWellFormedPin, pinOf } from "../app/deviceUnlock";
+import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
@@ -970,6 +970,19 @@ export const HANDLERS: Handlers = {
   // the fixture keeps slot B as `quickUnlockEnrolled`; fixture/index.ts shows the system prompt
   // before these run and ends the call there when the prompt fails.
   device_unlock_status: (_, { world }) => deviceUnlockStatus(world),
+  // dw-app `reset_pin_with_biometric`: only for a PIN the phone dropped, behind the biometric prompt.
+  reset_pin_with_biometric: ({ newPin }, { world }) => {
+    const phone = world.phone;
+    if (!phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
+    if (!phone.pinInvalidated) throw fail("app.pin_required", "fixture: the PIN still opens this wallet");
+    if (!world.lock.quickUnlockEnrolled) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
+    if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is 6 digits");
+    world.passphrase = pinCredential(newPin);
+    phone.pinInvalidated = false;
+    phone.pinFailed = 0;
+    phone.pinWaitUntil = null;
+    return deviceUnlockStatus(world);
+  },
   unlock_with_device: ({ mixingOnly }, ctx) => {
     const phone = ctx.world.phone;
     if (!phone?.protected) throw notDeviceProtected();
@@ -1050,6 +1063,10 @@ export const HANDLERS: Handlers = {
     return phrase;
   },
   phrase_backups: (_, { world }) => Object.entries(phraseBackupFacts(world)).map(([walletId, state]) => ({ walletId, state })),
+  drop_phrase_check: ({ ticket }, { world }) => {
+    delete phraseChecks(world).tickets[ticket];
+    return null;
+  },
   check_new_phrase: ({ phrase }, { world }) => {
     const normalized = normalizePhrase(phrase);
     if (!(normalized in phraseChecks(world).generated)) throw fail("invalid_argument", "not a phrase this app generated");

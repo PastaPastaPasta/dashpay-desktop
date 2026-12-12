@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { device } from "../app/device";
 import { PIN_LENGTH } from "../app/pin";
 import { useT, type Translate } from "../i18n";
+import { monotonicMs } from "../app/monotonic";
 
 /** `false`: the PIN was wrong (the dots shake). */
 export type PinSubmit = (pin: string) => boolean | void | Promise<boolean | void>;
@@ -376,13 +377,14 @@ export function PinStatus({
   );
 }
 
-/** Seconds left until `retryAt` (ms since the epoch), ticking each second; `null` once it is over. */
+/** Seconds left until `retryAt` (on [`monotonicMs`], never the wall clock), ticking each second;
+ * `null` once it is over. */
 export function useCountdown(retryAt: number | null): number | null {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => monotonicMs());
   useEffect(() => {
     if (retryAt === null) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    setNow(monotonicMs());
+    const id = window.setInterval(() => setNow(monotonicMs()), 1000);
     return () => window.clearInterval(id);
   }, [retryAt]);
   if (retryAt === null) return null;

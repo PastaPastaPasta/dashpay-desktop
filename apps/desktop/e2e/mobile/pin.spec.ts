@@ -227,6 +227,27 @@ test.describe("lock screen", () => {
     await expect(page.getByTestId("lock-forgot")).toHaveText("Restore with recovery phrase");
   });
 
+  test("a PIN the phone dropped is set again with Face ID, and the new PIN opens the wallet", async ({ page }) => {
+    // The lock screen's own Face ID prompt is cancelled; the one for the new PIN is answered.
+    await lockToPad(page, "&pinInvalidated=1&prompt=ok");
+    await expect(page.getByTestId("lock-set-new-pin")).toHaveCount(0);
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).toHaveText("This phone's security changed, so the PIN no longer opens this wallet.");
+    await page.getByTestId("lock-set-new-pin").tap();
+    await expect(page.getByTestId("lock-pin-keys")).toHaveCount(0);
+    await enterPin(page, "lock-new-pin", "246810");
+    await enterPin(page, "lock-new-pin", "246810");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    expect(await lockState(page)).toBe("unlocked");
+    // The old PIN is gone; the new one opens it.
+    await lock(page);
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    await enterPin(page, "lock-pin", PIN);
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await enterPin(page, "lock-pin", "246810");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  });
+
   test("Forgot PIN: the recovery phrase, then a new PIN twice; the new PIN opens the wallet", async ({ page }) => {
     await lockToPad(page, "&unlock=pin-nobio");
     await page.getByTestId("lock-forgot").tap();
