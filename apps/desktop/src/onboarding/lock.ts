@@ -50,6 +50,9 @@ export const LockText = {
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly">;
 
+/** How long a line that only says "try again" (a phone prompt that timed out) stays said. */
+export const FLEETING_MS = 6_000;
+
 export class LockModel extends Model {
   lockState: LockStateName | null = null;
   failedAttempts = 0;
@@ -59,6 +62,13 @@ export class LockModel extends Model {
   disabled = false;
   #pinGone = false;
   message: string | null = null;
+  /** The message is no longer news (`fade`): the screen hides its words and keeps their room. */
+  get messageFaded(): boolean {
+    return this.message !== null && this.message === this.#fleeting && this.#faded;
+  }
+  #fleeting: string | null = null;
+  #faded = false;
+  #fadeTimer: ReturnType<typeof setTimeout> | null = null;
   /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
   code: string | null = null;
   /** The last attempt was an app PIN: its refusals read as the pad's (no sentence, a countdown). */
@@ -120,6 +130,29 @@ export class LockModel extends Model {
     }
   }
 
+  /** Hides a line that only said "try again": its time is up, the user touched the pad, or the
+   * next attempt began. */
+  fade() {
+    if (this.#fadeTimer !== null) clearTimeout(this.#fadeTimer);
+    this.#fadeTimer = null;
+    if (this.message === null || this.message !== this.#fleeting || this.#faded) return;
+    this.#faded = true;
+    this.changed();
+  }
+
+  /** The message just set says only "try again": it fades on its own after `FLEETING_MS`. */
+  #fleet() {
+    if (this.#fadeTimer !== null) clearTimeout(this.#fadeTimer);
+    this.#fleeting = this.message;
+    this.#faded = false;
+    this.#fadeTimer = setTimeout(() => this.fade(), FLEETING_MS);
+  }
+
+  /** Clears the message, unless it is a faded one: its room stays until another line takes it. */
+  #quiet() {
+    if (!this.messageFaded) this.message = null;
+  }
+
   /** Clears a wait that has run out; the screen calls it on a timer. */
   refresh() {
     if (this.retryAt === null || this.retryAfterSecs !== null) return;
@@ -163,6 +196,7 @@ export class LockModel extends Model {
     if (this.working) return false;
     this.refresh();
     this.code = null;
+    this.fade();
     if (this.disabled) return this.#say(LockText.disabled);
     const wait = this.retryAfterSecs;
     if (wait !== null) return this.#say(tryAgainIn(wait));
@@ -193,10 +227,11 @@ export class LockModel extends Model {
       } else if (hasCode(e, "app.pin_wrong")) {
         // The dots shake; words only for the last few attempts (docs/design/MOBILE-UNLOCK.md "App PIN").
         const left = pinAttemptsLeft(e);
-        this.message = left === null ? null : t("lock.pin.attemptsLeft", { count: left });
+        if (left === null) this.#quiet();
+        else this.message = t("lock.pin.attemptsLeft", { count: left });
       } else if (hasCode(e, "app.pin_wait")) {
         this.#wait(retryAfterSecs(e));
-        this.message = null;
+        this.#quiet();
       } else if (hasCode(e, "app.pin_destroyed")) {
         // The PIN and its biometric are gone: only the recovery phrase opens the wallet now, and a
         // later read of the vault (its own count says nothing of the PIN) does not undo that.
@@ -205,12 +240,14 @@ export class LockModel extends Model {
         this.retryAt = null;
         this.message = null;
       } else if (hasCode(e, "app.pin_biometric_changed") || hasCode(e, "app.pin_biometric_unavailable")) {
-        this.message = null;
+        this.#quiet();
       } else if (hasCode(e, "app.device_unlock_cancelled") || (isBiometricCredential(passphrase) && hasCode(e, "app.device_unlock_timeout"))) {
         // The user chose not to answer the phone's prompt ("Use passphrase", Cancel): nothing to say.
-        this.message = null;
+        this.#quiet();
       } else {
         this.message = failureText(e);
+        // Nothing to do but try again, which the button and the pad say already.
+        if (hasCode(e, "app.device_unlock_timeout")) this.#fleet();
       }
       return false;
     } finally {

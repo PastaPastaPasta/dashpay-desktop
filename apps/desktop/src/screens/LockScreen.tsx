@@ -289,6 +289,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     },
     disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
     active: pinWallet && !covered,
+    // A touch of the pad is the user moving on: a line that only said "try again" goes.
+    onInput: () => model.fade(),
   });
   const biometricKey = useBiometricKey(() => void promptUnlock());
   // A scan's answer is the news now: a plain Wrong PIN before it no longer is. The attempts left
@@ -310,8 +312,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   // this screen cannot open.
   const scanToPay = walletId && !keyLost && !disabled ? <ScanToPay network={network} state={scan} setState={setScan} tile={compact} /> : null;
 
-  // A cancelled prompt says nothing: the lock screen still showing is the answer.
-  const message = model.code === CANCELLED ? null : model.message;
+  // A cancelled prompt says nothing: the lock screen still showing is the answer. A faded line keeps
+  // its room, hidden, so nothing moves when it goes.
+  const faded = model.messageFaded;
+  const message = model.code === CANCELLED && !faded ? null : model.message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
   // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
@@ -327,7 +331,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     // After the last attempt the PIN and biometric are gone: only the recovery phrase opens it.
     const gone = model.disabled || deviceUnlock?.keyLost === true;
     // A wrong PIN says so, and a wait counts down; either with the attempts left once few remain.
-    const lineError = model.code === CANCELLED ? null : model.message;
+    const lineError = model.code === CANCELLED && !faded ? null : model.message;
     return (
       <div ref={root} className="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" data-testid="lock-screen" data-unlock="pin" inert={covered}>
         <div className="pin-lock">
@@ -364,7 +368,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                       {t(scanned.key)}
                     </p>
                   ) : (
-                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} />
+                    <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} faded={faded} />
                   )}
                   {canSetNewPin && (
                     <button type="button" className="pin-lock-link" data-testid="lock-set-new-pin" onClick={() => setNewPin(true)}>
@@ -437,7 +441,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || keyLost} onChange={(e) => setMixingOnly(e.target.checked)} />
               {t("lock.mixingOnly")}
             </label>
-            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
+            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={(!keyLost && faded) || undefined}>
               {keyLost ? t("lock.device.keyLost") : message}
             </p>
             {!keyLost && (
@@ -463,8 +467,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 autoFocus={!keyboardWaits}
                 value={passphrase}
                 disabled={blocked || model.working}
-                aria-invalid={model.message !== null}
-                aria-describedby={model.message ? "lock-error" : undefined}
+                aria-invalid={model.message !== null && !faded}
+                aria-describedby={model.message && !faded ? "lock-error" : undefined}
                 onChange={(e) => setPassphrase(e.target.value)}
                 {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
               />
@@ -485,7 +489,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
             <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
             {t("lock.mixingOnly")}
           </label>
-          <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error">
+          <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={faded || undefined}>
             {message}
           </p>
           {fieldShown && (

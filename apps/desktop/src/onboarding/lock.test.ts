@@ -1,8 +1,8 @@
 // The lock screen and the iOS lockout policy (QT-111, QT-112, IOS-012, IOS-013): the Swift
 // `LockViewModelTests`, ported by parity ID, over a fake vault that throttles as dw-vault does.
 
-import { describe, expect, it } from "vitest";
-import { LockModel, LockoutPolicy, LockText } from "./lock";
+import { describe, expect, it, vi } from "vitest";
+import { FLEETING_MS, LockModel, LockoutPolicy, LockText } from "./lock";
 import { tryAgainIn, waitText, WRONG_PASSPHRASE } from "./model";
 import { appError, FakeWorld, status, WALLET_A } from "./testWorld";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
@@ -235,6 +235,54 @@ describe("lock view model", () => {
     expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
     expect(model.message).not.toBeNull();
     expect(model.failedAttempts).toBe(0);
+  });
+
+  it("aTimedOutPromptsLineFadesOnItsOwnAndKeepsItsRoom", async () => {
+    vi.useFakeTimers();
+    try {
+      const world = lockedWorld();
+      const model = await loaded(world);
+      world.unlockErrors.push(appError("app.device_unlock_timeout"));
+      expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+      const said = model.message;
+      expect(said).not.toBeNull();
+      expect(model.messageFaded).toBe(false);
+      vi.advanceTimersByTime(FLEETING_MS - 1);
+      expect(model.messageFaded).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(model.messageFaded).toBe(true);
+      // Hidden, not removed: the screen keeps its room.
+      expect(model.message).toBe(said);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aTimedOutPromptsLineFadesAtATouchOrTheNextAttempt", async () => {
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    model.fade();
+    expect(model.messageFaded).toBe(true);
+    // The next attempt, cancelled: the faded line keeps its room.
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    expect(model.messageFaded).toBe(false);
+    world.unlockErrors.push(appError("app.device_unlock_cancelled"));
+    const attempt = model.unlock(DEVICE_CREDENTIAL, false);
+    expect(model.messageFaded).toBe(true);
+    expect(await attempt).toBe(false);
+    expect(model.messageFaded).toBe(true);
+    expect(model.message).not.toBeNull();
+    // Another failure takes the line: it is news.
+    world.unlockErrors.push(appError("app.device_unlock_locked_out"));
+    expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
+    expect(model.messageFaded).toBe(false);
+    expect(model.message).not.toBeNull();
+    // Only a "try again" fades.
+    model.fade();
+    expect(model.messageFaded).toBe(false);
   });
 
   it("durationText", () => {

@@ -79,6 +79,10 @@
   color: var(--dw-role-danger);
 }
 
+.pin-status[data-faded] {
+  visibility: hidden;
+}
+
 /* On the lock screen's blue the hero's own white reads; red would not. */
 .pin-lock-hero .pin-status.is-problem {
   color: inherit;
