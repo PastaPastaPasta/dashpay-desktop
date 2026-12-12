@@ -201,6 +201,8 @@ export const home = {
     seeAll: "See all transactions",
     /** The History header's link to Activity on a phone. */
     seeAllShort: "See all",
+    /** A phone's History before the first payment: one line, no card. */
+    none: "No payments yet",
     bip39Restored: "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   },
   /** The pending transfers sheet: a lock's transaction ID, copied. */

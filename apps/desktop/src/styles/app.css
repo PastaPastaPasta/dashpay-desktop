@@ -4064,6 +4064,10 @@ select.verbatim,
   stroke-linecap: round;
 }
 
+.hero-sub {
+  display: contents;
+}
+
 .hero-pending {
   border: 0;
   background: transparent;

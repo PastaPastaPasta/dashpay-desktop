@@ -306,12 +306,16 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
           <span className="hero-unknown-caption">{tr("home.hero.unavailable")}</span>
         </div>
       )}
-      {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} settling={settling} />}
-      {singlePending && (
-        <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
-          {singlePending}
-        </button>
-      )}
+      {/* The price and what is pending share one line a phone keeps whether or not they show, so
+          the first payment moves nothing under the balance. */}
+      <div className="hero-sub" data-testid="hero-sub">
+        {home && <HeroFiat fiat={fiat} duffs={home.total} hidden={discreet} settling={settling} />}
+        {singlePending && (
+          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
+            {singlePending}
+          </button>
+        )}
+      </div>
       {home && balances && !single && rows.length > 0 && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {rows.map((row, i) => {
@@ -594,7 +598,21 @@ function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: st
 /** Recent history with nothing in it yet. Only a caught-up wallet offers Receive. */
 function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListArrival; recheck: () => void; bip39Hint?: boolean }) {
   const tr = useT();
+  const compact = useCompact();
   const copy = historyEmptyCopy({ arrival, home: true });
+  // A phone says it in one quiet line: Receive is on the card just above.
+  if (compact)
+    return (
+      <div className="history-empty-line" data-testid={arrival === "settled" ? "history-empty" : "history-syncing"}>
+        <p>{arrival === "settled" ? tr("home.history.none") : copy.title}</p>
+        {bip39Hint && <p data-testid="history-empty-bip39">{tr("home.history.bip39Restored")}</p>}
+        {arrival === "unreadable" && copy.action && (
+          <DashButton variant="tintedBlue" size="small" data-testid={copy.action.testId} onClick={recheck}>
+            {copy.action.label}
+          </DashButton>
+        )}
+      </div>
+    );
   return (
     <EmptyState
       testId={arrival === "settled" ? "history-empty" : "history-syncing"}
@@ -774,9 +792,9 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
               <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => openActivity()}>
                 {tr("home.history.filter")}
               </DashButton>
-              <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => openActivity()}>
+              {historyList.kind !== "empty" && historyList.kind !== "arriving" && <button type="button" className="compact-only history-see-all" data-testid="history-see-all" aria-label={tr("home.history.seeAll")} onClick={() => openActivity()}>
                 {tr("home.history.seeAllShort")}
-              </button>
+              </button>}
             </span>
           </div>
           {discreet ? (
