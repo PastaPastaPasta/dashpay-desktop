@@ -23,6 +23,7 @@ import { receivedText } from "./notifications/Received";
 import { shortAddress } from "../format/tx";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
+import { FundraisingSheet } from "./FundraisingSheet";
 
 const QR_SIDE = 200;
 
@@ -518,6 +519,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<ReceivePool>("dash");
+  const [fundraising, setFundraising] = useState(false);
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
   const selector = (
@@ -550,6 +552,14 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
     after: <>
       {shieldedContent.after}
       {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+      {shieldedContent.ready && (
+        <div className="fundraising-entry">
+          <p className="field-hint">{t("receive.fundraising.entry")}</p>
+          <DashButton variant="tintedBlue" size="small" data-testid="fundraising-open" onClick={() => setFundraising(true)}>
+            {t("receive.fundraising.open")}
+          </DashButton>
+        </div>
+      )}
     </>,
   };
   return (
@@ -566,6 +576,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
       </div>
       <RequestList walletId={walletId} network={network} onShow={setShown} />
       {shown && <RequestSheet walletId={walletId} request={shown} network={network} onClose={() => setShown(null)} />}
+      {fundraising && <FundraisingSheet walletId={walletId} network={network} onClose={() => setFundraising(false)} />}
     </Page>
   );
 }
