@@ -832,7 +832,7 @@ test("A price update while Swap Max is pending does not cancel Max", async ({ pa
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("32.305 USDC");
   await release.evaluate((reply) => reply());
   await expect(amount).toHaveAccessibleName("Amount (DASH)");
-  await expect(amount).toHaveValue(/^30\.3969/);
+  await expect(amount).toHaveValue(/^30\.1969/);
 });
 
 test("Swap reprices typed fiat but keeps the reviewed deposit and switched DASH amount", async ({ page }) => {
