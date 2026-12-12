@@ -46,7 +46,7 @@ test("both menus list each balance with its amount", async ({ page }) => {
   }
 });
 
-test("From and To are dropdowns over the sheet: nothing moves; keys, a click outside and a scroll close them", async ({ page }) => {
+test("From and To are dropdowns over the sheet: nothing moves; keys and a click outside close them, a scroll that leaves them in view does not", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");
   await fontsReady(page);
@@ -100,9 +100,13 @@ test("From and To are dropdowns over the sheet: nothing moves; keys, a click out
   await page.getByTestId("transfer-sheet-header").click();
   await expect(menu).toHaveCount(0);
 
+  // The list moves with its trigger: a scroll of the sheet that leaves To in view keeps it open
+  // (dropdown.spec.ts: one that cuts the trigger off closes it).
   await page.getByTestId("transfer-to").click();
   await expect(menu).toBeVisible();
   await page.locator('[data-testid="transfer-sheet"] .sheet-body').dispatchEvent("scroll");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   expect(await boxes()).toEqual(before);
 });
