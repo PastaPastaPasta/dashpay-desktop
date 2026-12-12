@@ -10,34 +10,50 @@ import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
 
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
+/** Where the shell can see a return still being decided: it never uncovers a page that says so. */
+type Mark = (pending: boolean) => void;
+
+const markRoot: Mark = (pending) => {
+  if (pending) document.documentElement.dataset.dwReturn = "pending";
+  else delete document.documentElement.dataset.dwReturn;
+};
 
 /** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show. */
-export function watchReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStatus">, gate: Gate, uncover: () => void): () => void {
-  // After a `front`: whether the gate must be closed first; `null`, no return waits.
+export function watchReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStatus">, gate: Gate, uncover: () => void, mark: Mark = markRoot): () => void {
+  // After a `front`: whether the gate must be closed first; `null` while the status is read.
   let lockFirst: boolean | null = null;
+  let waiting = false;
   let live = true;
   const check = () => {
-    if (!live || lockFirst === null || (lockFirst && !gate.closed())) return;
+    if (!live || !waiting || lockFirst === null || (lockFirst && !gate.closed())) return;
+    waiting = false;
     lockFirst = null;
+    mark(false);
     uncover();
   };
   const unsubscribe = gate.subscribe(check);
   const off = backend.onShellEvent((event) => {
     if (event.kind !== "presence" || event.state !== "front") return;
-    // Unread, it is taken as locked: the shell uncovers a live page that never says so itself.
+    waiting = true;
+    lockFirst = null;
+    mark(true);
     void backend.lockStatus().then(
       (status) => {
         lockFirst = status.state === "locked";
         check();
       },
+      // Unread, it is taken as locked; no longer pending, so the shell uncovers a live page after
+      // its wait if the gate never closes.
       () => {
         lockFirst = true;
+        mark(false);
         check();
       },
     );
   });
   return () => {
     live = false;
+    if (waiting) mark(false);
     unsubscribe();
     void off.then((f) => f(), () => undefined);
   };

@@ -24,8 +24,9 @@ import androidx.lifecycle.LifecycleOwner
  * - The return: once the app stopped (the user left, or a full-screen screen of ours went over
  *   it), a cover in the window's colour lies over the web view until the renderer says it drew
  *   the return ([uncover]): the lock screen when Auto-Lock locked, else the app. So the frame from
- *   before leaving never shows again. A page that is alive but never says so is uncovered after
- *   [REVEAL_WAIT_MS], with a log line; a page that does not answer stays covered.
+ *   before leaving never shows again. A page that is alive, not deciding a return (its root's
+ *   `data-dw-return`), and still silent after [REVEAL_WAIT_MS] is uncovered with a log line; a page
+ *   that does not answer, or is still deciding, stays covered.
  */
 object Privacy {
   private const val TAG = "dw-privacy"
@@ -45,9 +46,9 @@ object Privacy {
     override fun run() {
       val view = webView ?: return
       if (cover == null) return
-      view.evaluateJavascript("1") { answer ->
+      view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
         if (cover == null) return@evaluateJavascript
-        if (answer == null) {
+        if (answer == null || answer == "null" || answer.contains("pending")) {
           main.postDelayed(this, REVEAL_WAIT_MS)
         } else {
           Log.w(TAG, "the page did not draw its return in $REVEAL_WAIT_MS ms; uncovered")

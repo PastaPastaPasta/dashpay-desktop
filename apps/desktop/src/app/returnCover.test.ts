@@ -22,9 +22,11 @@ function setup(state: LockStatus["state"] | "fails") {
     },
   };
   const uncover = vi.fn();
-  const stop = watchReturnCover(backend, gate, uncover);
+  const marks: boolean[] = [];
+  const stop = watchReturnCover(backend, gate, uncover, (pending) => marks.push(pending));
   return {
     uncover,
+    marks,
     stop,
     send: (event: ShellEvent) => listener(event),
     closeGate: () => {
@@ -50,15 +52,42 @@ describe("watchReturnCover", () => {
     t.send(front);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+    expect(t.marks).toEqual([true]);
     t.closeGate();
     expect(t.uncover).toHaveBeenCalledTimes(1);
+    expect(t.marks).toEqual([true, false]);
   });
 
-  it("takes an unread lock status as locked", async () => {
+  it("says a return is pending while its lock status is still being read", async () => {
+    let answer: (s: LockStatus) => void = () => {};
+    const t = setup("unlocked");
+    const slow = new Promise<LockStatus>((r) => (answer = r));
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    const marks: boolean[] = [];
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => slow },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      (p) => marks.push(p),
+    );
+    listener(front);
+    await flush();
+    expect(marks).toEqual([true]);
+    expect(uncover).not.toHaveBeenCalled();
+    answer({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(marks).toEqual([true, false]);
+    expect(uncover).toHaveBeenCalledTimes(1);
+    t.stop();
+  });
+
+  it("takes an unread lock status as locked, and no longer says it is pending", async () => {
     const t = setup("fails");
     t.send(front);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+    expect(t.marks).toEqual([true, false]);
     t.closeGate();
     expect(t.uncover).toHaveBeenCalledTimes(1);
   });
