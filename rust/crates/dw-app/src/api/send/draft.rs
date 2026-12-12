@@ -179,6 +179,10 @@ pub struct TxEstimate {
     /// The part of `fee` beyond the draft's rate for `sizeBytes`: a
     /// CoinJoin payment's change and a dust remainder (U-06b).
     pub left_over: u64,
+    /// It would spend a coin someone else sent that is neither locked nor
+    /// confirmed (picked in coin control): the review says it waits for
+    /// that payment to confirm.
+    pub waits_for_incoming: bool,
 }
 
 impl From<EngineTxEstimate> for TxEstimate {
@@ -190,6 +194,7 @@ impl From<EngineTxEstimate> for TxEstimate {
             change,
             total_sent,
             left_over,
+            waits_for_incoming,
         } = e;
         TxEstimate {
             fee,
@@ -198,6 +203,7 @@ impl From<EngineTxEstimate> for TxEstimate {
             change,
             total_sent,
             left_over,
+            waits_for_incoming,
         }
     }
 }

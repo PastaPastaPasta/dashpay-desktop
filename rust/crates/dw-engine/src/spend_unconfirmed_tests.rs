@@ -859,3 +859,173 @@ fn a_payment_past_the_mempool_chain_limit_is_refused_until_a_block() {
     let inputs = auto_inputs(&engine, &session, id, SMALL).unwrap();
     assert_eq!(inputs, BTreeSet::from([change]));
 }
+
+/// [`unlock`] of version 2: a block may mine it whatever the height.
+fn stable_unlock(to: &Address, value: u64, index: u64) -> Transaction {
+    let mut tx = unlock(to, value, index);
+    if let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &mut tx.special_transaction_payload
+    {
+        p.base.version = AssetUnlockPayload::STABLE_TXID_VERSION;
+    }
+    tx
+}
+
+/// Review F2 SF1: key-wallet trusts an unmined output paying one of the
+/// wallet's change addresses when every input of its transaction is the
+/// wallet's and final, which an asset unlock (no inputs) satisfies
+/// vacuously, and dash-spv relays one without checking its quorum
+/// signature. Such a coin is pending, not confirmed, in no automatic round
+/// and not in Max: no move of the wallet's journal names it.
+#[test]
+fn a_forged_unlock_paying_a_change_address_is_neither_confirmed_nor_offered() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let funded = funding(11, &[fresh_address(&engine, &session, id)], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![funded]);
+    let sent = send_relayed(&engine, &session, id, CoinSource::Any, PAY);
+    mined(&engine, &session, id, FUNDED_AT + 1, vec![sent.clone()]);
+    let own = super::own_spend_disk_tests::own_scripts(&engine, &session, id);
+    let change = super::own_spend_disk_tests::change_of(&sent, &own);
+    let to = Address::from_script(
+        &sent.output[change.vout as usize].script_pubkey,
+        dashcore::Network::Regtest,
+    )
+    .unwrap();
+    let before = balances(&session, id);
+    let spendable = max(&engine, &session, id);
+    assert!(spendable > 0);
+
+    let forged = stable_unlock(&to, UNLOCKED, 77);
+    mempool(&engine, &session, id, &forged);
+    let coin = OutPoint::new(forged.txid(), 0);
+    assert!(
+        super::own_spend_disk_tests::utxo(&engine, &session, id, coin).is_trusted,
+        "key-wallet trusts it"
+    );
+    let b = balances(&session, id);
+    assert_eq!(
+        (b.confirmed, b.unconfirmed),
+        (before.confirmed, before.unconfirmed + UNLOCKED),
+        "pending, not confirmed: {b:?}"
+    );
+    assert_eq!(max(&engine, &session, id), spendable, "not in Max");
+    let refused = auto_inputs(&engine, &session, id, spendable + PAY);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
+    assert!(super::own_spend_disk_tests::spendable_for(
+        &engine, &session, id, coin, PAY
+    ));
+}
+
+/// Review F2 PE1: a peer that knows one of the wallet's coins may relay a
+/// spend of it whose script no node accepts (key-wallet verifies only a
+/// push-only scriptSig). This app never sent it: what it pays the wallet
+/// is not the wallet's own, so no payment spends it before a lock or a
+/// block. A payment of the wallet's sent by another install of the same
+/// seed reads the same way.
+#[test]
+fn a_spend_of_the_wallets_coin_this_app_never_sent_is_not_its_own() {
+    use dashcore::blockdata::script::Builder;
+    use dashcore::opcodes::all::OP_DUP;
+    let (_dir, engine, session, id) = engine_wallet();
+    let funded = funding(11, &[fresh_address(&engine, &session, id)], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![funded.clone()]);
+    let forged = Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: OutPoint::new(funded.txid(), 0),
+            script_sig: Builder::new().push_opcode(OP_DUP).into_script(),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: COIN - 10_000,
+            script_pubkey: fresh_address(&engine, &session, id).script_pubkey(),
+        }],
+        special_transaction_payload: None,
+    };
+    mempool(&engine, &session, id, &forged);
+    let coin = OutPoint::new(forged.txid(), 0);
+    let held: BTreeSet<OutPoint> = super::own_spend_disk_tests::coins(&engine, &session, id)
+        .into_iter()
+        .map(|c| c.0)
+        .collect();
+    assert!(
+        held.contains(&coin),
+        "the wallet holds its output: {held:?}"
+    );
+    assert_eq!(max(&engine, &session, id), 0);
+    let refused = auto_inputs(&engine, &session, id, PAY);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
+}
+
+/// Review F2 PR1: a BIP70 payment request has to be InstantSend-locked
+/// inside the merchant's window, as a gift card or a swap deposit: its
+/// draft refuses a coin picked by hand that waits for an incoming payment,
+/// and takes any other.
+#[test]
+fn a_payment_request_refuses_a_coin_waiting_for_an_incoming_payment() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let funded = funding(11, &[fresh_address(&engine, &session, id)], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![funded.clone()]);
+    let received = funding(12, &[fresh_address(&engine, &session, id)], COIN);
+    mempool(&engine, &session, id, &received);
+    let draft_from = |coin: OutPoint| {
+        let draft = session.new_tx_draft(id).unwrap();
+        draft.require_instant_send();
+        draft
+            .set_recipients(vec![crate::send::Recipient {
+                address: super::own_spend_disk_tests::FOREIGN.into(),
+                amount: COIN / 2,
+                subtract_fee_from_amount: false,
+                label: None,
+                message: None,
+            }])
+            .unwrap();
+        draft.set_source(CoinSource::Outpoints(vec![coin])).unwrap();
+        engine.block_on(draft.estimate())
+    };
+    let refused = draft_from(OutPoint::new(received.txid(), 0));
+    assert!(
+        matches!(&refused, Err(EngineError::InvalidArgument(m)) if m == crate::send::WAITS_FOR_INCOMING),
+        "{refused:?}"
+    );
+    let taken = draft_from(OutPoint::new(funded.txid(), 0)).unwrap();
+    assert!(!taken.waits_for_incoming);
+}
+
+/// Review F2 SF3: the estimate the review shows before the user authorises
+/// says the payment waits for an incoming one, as the prepared summary
+/// says after.
+#[test]
+fn the_estimate_says_a_payment_waits_for_an_incoming_one() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let funded = funding(11, &[fresh_address(&engine, &session, id)], COIN);
+    mined(&engine, &session, id, FUNDED_AT, vec![funded.clone()]);
+    let received = funding(12, &[fresh_address(&engine, &session, id)], COIN);
+    mempool(&engine, &session, id, &received);
+    let estimate = |source: CoinSource| {
+        let draft = session.new_tx_draft(id).unwrap();
+        draft
+            .set_recipients(vec![crate::send::Recipient {
+                address: super::own_spend_disk_tests::FOREIGN.into(),
+                amount: PAY,
+                subtract_fee_from_amount: false,
+                label: None,
+                message: None,
+            }])
+            .unwrap();
+        draft.set_source(source).unwrap();
+        engine
+            .block_on(draft.estimate())
+            .unwrap()
+            .waits_for_incoming
+    };
+    assert!(estimate(CoinSource::Outpoints(vec![OutPoint::new(
+        received.txid(),
+        0
+    )])));
+    assert!(!estimate(CoinSource::Outpoints(vec![OutPoint::new(
+        funded.txid(),
+        0
+    )])));
+    assert!(!estimate(CoinSource::Any));
+}

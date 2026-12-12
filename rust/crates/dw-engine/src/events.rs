@@ -497,6 +497,13 @@ impl WalletState {
     pub fn balances(&self) -> WalletBalances {
         use crate::withhold::Excluded;
         let b = Excluded::subtract(&self.balance, Some(&self.excluded.shown_out()));
+        let unproven = self.excluded.trusted_without_inputs.min(b.confirmed());
+        let b = WalletCoreBalance::new(
+            b.confirmed() - unproven,
+            b.unconfirmed().saturating_add(unproven),
+            b.immature(),
+            b.locked(),
+        );
         // Before the CoinJoin view is computed: the CoinJoin accounts'
         // spendable balance (an upper bound of the fully mixed one).
         let coinjoin = if self.excluded.fork_restores_unknown {
@@ -4346,6 +4353,7 @@ mod tests {
                     ),
                 ]),
                 in_round: WalletCoreBalance::default(),
+                trusted_without_inputs: 0,
             };
         });
         assert_eq!(hub.wallet_state(&W).unwrap().balances().confirmed, COIN);

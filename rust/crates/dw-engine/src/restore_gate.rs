@@ -585,8 +585,8 @@ impl crate::events::SessionHub {
         }
         let height = core.last_processed_height();
         let mut out = RestoreHeld::default();
-        for (o, u) in
-            (core.accounts.all_funding_accounts().into_iter()).flat_map(|a| a.utxos.iter())
+        for (a, o, u) in (core.accounts.all_funding_accounts().into_iter())
+            .flat_map(|a| a.utxos.iter().map(move |(o, u)| (a, o, u)))
         {
             if !(txids.contains(&o.txid) || inputs.contains(o))
                 || excluded.coins.contains_key(o)
@@ -595,7 +595,8 @@ impl crate::events::SessionHub {
             {
                 continue;
             }
-            if u.is_confirmed || u.is_instantlocked || u.is_trusted {
+            let trusted = u.is_trusted && !crate::coins::trusted_without_inputs(a, u);
+            if u.is_confirmed || u.is_instantlocked || trusted {
                 out.confirmed = out.confirmed.saturating_add(u.txout.value);
             } else {
                 out.unconfirmed = out.unconfirmed.saturating_add(u.txout.value);

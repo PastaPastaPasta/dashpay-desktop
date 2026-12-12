@@ -349,6 +349,9 @@ pub struct TxEstimate {
     /// The part of `fee` beyond the draft's rate for `size_bytes`: a
     /// CoinJoin payment's change and a dust remainder (U-06b).
     pub left_over: u64,
+    /// As [`PreparedSummary::waits_for_incoming`], for the review before
+    /// the user authorises the payment.
+    pub waits_for_incoming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -741,6 +744,10 @@ struct DraftState {
     /// cross-chain swap deposit (`VOUT0 vault / VOUT1 OP_RETURN / VOUT2 change→VIN0`,
     /// preserving output order with no BIP-69 sorting).
     swap_memo: Option<Vec<u8>>,
+    /// Set by `require_instant_send`: the payment has to be
+    /// InstantSend-locked inside a merchant's window (a BIP70 payment
+    /// request), so it spends no coin that waits for an incoming payment.
+    instant_send: bool,
     /// Cleared by `keep_out_of_address_book`: a broadcast adds no
     /// address-book entry for its recipients.
     address_book: bool,
@@ -1040,6 +1047,7 @@ impl NetworkSession {
                 contact: None,
                 data: None,
                 swap_memo: None,
+                instant_send: false,
                 address_book: true,
             }),
             exempt,
@@ -1477,6 +1485,14 @@ impl TxDraft {
         Ok(())
     }
 
+    /// The payment has to be InstantSend-locked inside a merchant's window
+    /// (a BIP70 payment request): `estimate` and `prepare` refuse a coin
+    /// that waits for an incoming payment to confirm, as for a gift card
+    /// or a swap deposit ([`WAITS_FOR_INCOMING`]).
+    pub fn require_instant_send(&self) {
+        self.state().instant_send = true;
+    }
+
     /// A one-time payment address, such as a swap deposit: a broadcast of
     /// this draft adds no address-book entry for its recipients.
     pub fn keep_out_of_address_book(&self) {
@@ -1649,9 +1665,10 @@ impl TxDraft {
         let pooled =
             !coinjoin && (plan.inputs.iter()).any(|u| coinjoin_coins.contains(&u.outpoint));
         let waits_for_incoming = (plan.inputs.iter()).any(|u| received.contains(&u.outpoint));
-        // A swap deposit has to be InstantSend-locked inside the provider's
-        // window: never one on a payment that is not locked yet.
-        if waits_for_incoming && state.swap_memo.is_some() {
+        // A swap deposit or a payment request has to be InstantSend-locked
+        // inside the provider's window: never one on a payment that is not
+        // locked yet.
+        if waits_for_incoming && (state.swap_memo.is_some() || state.instant_send) {
             return Err(EngineError::InvalidArgument(WAITS_FOR_INCOMING.into()));
         }
         let resolved = Resolved {
@@ -1689,6 +1706,7 @@ impl TxDraft {
                     change: r.plan.change,
                     total_sent: r.plan.total_sent(),
                     left_over: r.plan.left_over(r.fee_rate),
+                    waits_for_incoming: r.waits_for_incoming,
                 })
             })
             .await

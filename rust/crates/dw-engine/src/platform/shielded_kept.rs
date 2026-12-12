@@ -435,18 +435,7 @@ pub(crate) fn paid(awaited: &[Awaited], unlocks: Vec<Unlock>) -> Vec<bool> {
 /// of the oldest move still open that may have paid it, and a move paid by
 /// one payout at most.
 pub(crate) fn pairs(awaited: &[Awaited], unlocks: Vec<Unlock>) -> Vec<(usize, Vec<OutPoint>)> {
-    let claims: Vec<Claim> = (awaited.iter())
-        .map(|a| Claim {
-            script: a.script.clone(),
-            pays: if a.withdrawn {
-                Pays::Withdrawn(a.duffs)
-            } else {
-                Pays::Quoted(a.duffs)
-            },
-            at: a.at,
-            own: true,
-        })
-        .collect();
+    let claims = claims_of(awaited);
     let mut order: Vec<usize> = (0..claims.len()).collect();
     order.sort_by_key(|&i| claims[i].at);
     let mut open = vec![true; claims.len()];
@@ -459,6 +448,87 @@ pub(crate) fn pairs(awaited: &[Awaited], unlocks: Vec<Unlock>) -> Vec<(usize, Ve
         }
     }
     pairs
+}
+
+fn claims_of(awaited: &[Awaited]) -> Vec<Claim> {
+    (awaited.iter())
+        .map(|a| Claim {
+            script: a.script.clone(),
+            pays: if a.withdrawn {
+                Pays::Withdrawn(a.duffs)
+            } else {
+                Pays::Quoted(a.duffs)
+            },
+            at: a.at,
+            own: true,
+        })
+        .collect()
+}
+
+/// Where an asset unlock of the wallet's history stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// Mined or InstantSend-locked.
+    Settled,
+    /// Unmined, and a block may still mine it.
+    Minable,
+    /// Unmined and never minable (a version 1 unlock past its window), or
+    /// abandoned.
+    Dead,
+}
+
+/// The unmined unlocks of `unlocks` that are the wallet's own: each pays a
+/// move of `awaited` by [`pairs`], and nothing a peer could relay makes a
+/// second claim on it. dash-spv checks no unlock's quorum signature, so a
+/// peer may relay a copy of a real unlock under its index, or a forgery
+/// under another, paying the same script and amount. So a move names no
+/// unmined unlock once a copy of its payout is settled, nor while more
+/// than one payout that may still settle may pay it (none is own until a
+/// lock or a block tells them apart), and a payout names one unmined
+/// unlock at most: none while two of its copies may still be mined.
+pub(crate) fn own_unlocks(
+    awaited: &[Awaited],
+    unlocks: Vec<(Unlock, Standing)>,
+) -> HashSet<dashcore::Txid> {
+    let standing: HashMap<OutPoint, Standing> =
+        (unlocks.iter()).map(|(u, s)| (u.outpoint, *s)).collect();
+    let all: Vec<Unlock> = unlocks.into_iter().map(|(u, _)| u).collect();
+    let claims = claims_of(awaited);
+    let paired = pairs(awaited, all.clone());
+    let live = |copies: &[Unlock]| {
+        copies
+            .iter()
+            .any(|c| standing[&c.outpoint] != Standing::Dead)
+    };
+    let payouts = payouts(all);
+    let mut own = HashSet::new();
+    for (i, outs) in &paired {
+        if outs.iter().any(|o| standing[o] == Standing::Settled) {
+            continue;
+        }
+        let elsewhere: HashSet<&OutPoint> = (paired.iter())
+            .filter(|(j, _)| j != i)
+            .flat_map(|(_, o)| o)
+            .collect();
+        let contenders = (payouts.iter())
+            .filter(|copies| {
+                live(copies)
+                    && claims[*i].may_pay(&copies[0])
+                    && !copies.iter().any(|c| elsewhere.contains(&c.outpoint))
+            })
+            .count();
+        if contenders > 1 {
+            continue;
+        }
+        let minable: BTreeSet<dashcore::Txid> = (outs.iter())
+            .filter(|o| standing[*o] == Standing::Minable)
+            .map(|o| o.txid)
+            .collect();
+        if let [txid] = minable.into_iter().collect::<Vec<_>>()[..] {
+            own.insert(txid);
+        }
+    }
+    own
 }
 
 /// The wallet's own moves to Core whose payout an asset unlock may be,

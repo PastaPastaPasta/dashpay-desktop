@@ -99,6 +99,11 @@ pub(crate) struct Excluded {
     /// spending but count in the displayed balance until the round's
     /// transaction replaces them with its outputs (#1682).
     pub in_round: WalletCoreBalance,
+    /// Of the confirmed bucket, the coins key-wallet trusted only because
+    /// their transaction has no inputs
+    /// ([`crate::coins::trusted_without_inputs`]): pending until mined or
+    /// locked, as every unlock the wallet did not see settle.
+    pub trusted_without_inputs: u64,
 }
 
 impl Excluded {
@@ -396,6 +401,8 @@ impl SessionHub {
                 excluded.in_round += *share;
             }
         }
+        excluded.trusted_without_inputs =
+            crate::coins::trusted_without_inputs_value(core, &excluded.coins);
         excluded
     }
 
@@ -410,6 +417,9 @@ impl SessionHub {
     pub(crate) fn may_withhold(&self, id: &WalletId) -> bool {
         let excluded = (self.wallet_state(id)).is_some_and(|s| s.excluded.total() > 0);
         excluded
+            || (self.history).read_wallet(id, |h| {
+                h.txs.values().any(crate::coins::unsettled_without_inputs)
+            })
             || self.history.lock_buffer_overflowed()
             || !self.rescan_held(id).is_empty()
             || self.history.read_wallets_with_locks(|histories, locks| {

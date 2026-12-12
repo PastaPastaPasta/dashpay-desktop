@@ -899,8 +899,12 @@ fn collect(
                 || path
                     .as_ref()
                     .is_some_and(|p| dw_vault::is_bip44_address(p, network)));
+        let mut utxo = utxo.clone();
+        if trusted_without_inputs(account, &utxo) {
+            utxo.is_trusted = false;
+        }
         coins.push(WalletCoin {
-            utxo: utxo.clone(),
+            utxo,
             send_account,
             coinjoin_account,
             counted_denomination,
@@ -1000,16 +1004,86 @@ pub(crate) fn tx_chain_locked(info: &ManagedWalletInfo, txid: &Txid) -> bool {
     funding_accounts(accounts).any(locked) || accounts.coinjoin_accounts.values().any(locked)
 }
 
+/// key-wallet trusted `utxo` only because its transaction has no inputs:
+/// it trusts an unmined output paying a change address when every input
+/// of its transaction is the wallet's and final, which an input list that
+/// is empty satisfies (`managed_core_funds_account.rs:453-457` at
+/// rust-dashcore 6d86b33). Such a transaction is an asset unlock, which
+/// dash-spv relays without checking its quorum signature: until a block or
+/// an InstantSend lock settles it, only the wallet's journal makes it the
+/// wallet's own ([`WalletCoin::own_unconfirmed`]).
+pub(crate) fn trusted_without_inputs(account: &ManagedCoreFundsAccount, utxo: &Utxo) -> bool {
+    utxo.is_trusted
+        && !utxo.is_confirmed
+        && !utxo.is_instantlocked
+        && (account.transactions().get(&utxo.outpoint.txid))
+            .is_some_and(|r| r.transaction.input.is_empty())
+}
+
+/// A transaction of the history with no inputs (an asset unlock) that is
+/// neither mined, InstantSend-locked nor abandoned.
+pub(crate) fn unsettled_without_inputs(e: &crate::history::TxEntry) -> bool {
+    e.tx.input.is_empty()
+        && !e.is_abandoned()
+        && e.context.block_info().is_none()
+        && !crate::history::instant_locked(e)
+}
+
+/// Where the asset unlock `e` of the history stands
+/// ([`crate::platform::shielded_kept::own_unlocks`]) at tip `tip`.
+pub(crate) fn unlock_standing(
+    e: &crate::history::TxEntry,
+    tip: u32,
+) -> crate::platform::shielded_kept::Standing {
+    use crate::platform::shielded_kept::Standing;
+    if e.context.block_info().is_some() || crate::history::instant_locked(e) {
+        Standing::Settled
+    } else if !e.is_abandoned() && crate::tx_actions::unlock_minable(&e.tx, false, tip) {
+        Standing::Minable
+    } else {
+        Standing::Dead
+    }
+}
+
+/// What key-wallet counts as confirmed of `core`'s coins that it trusted
+/// only for want of inputs ([`trusted_without_inputs`]): pending, not
+/// confirmed, in every balance the app shows. `excluded` coins count in
+/// no balance and are left out.
+pub(crate) fn trusted_without_inputs_value(
+    core: &ManagedWalletInfo,
+    excluded: &BTreeMap<OutPoint, impl Sized>,
+) -> u64 {
+    let height = core.last_processed_height();
+    let mut value = 0u64;
+    for account in core.accounts.all_funding_accounts() {
+        for u in account.utxos.values() {
+            if !u.is_locked
+                && u.is_mature(height)
+                && !excluded.contains_key(&u.outpoint)
+                && trusted_without_inputs(account, u)
+            {
+                value = value.saturating_add(u.txout.value);
+            }
+        }
+    }
+    value
+}
+
 /// The wallet's transactions in no block, not abandoned and not
 /// InstantSend-locked that are its own by Dash Core's `CachedTxIsTrusted`
 /// (wallet/receive.cpp:257-286): every input is the wallet's and spends an
 /// output of a confirmed or InstantSend-locked transaction or of another
 /// such own one. A transaction with no inputs is own only when it is one
 /// of `own_unlocks`, the asset unlocks paying the wallet's own moves to
-/// Core. A parent the history does not hold denies it.
+/// Core. A parent the history does not hold denies it. One with inputs is
+/// own only when this app signed and sent it (`sent`, its sent mark,
+/// `tx_actions::SENT_PREFIX`): Core requires it in its validated mempool,
+/// and SPV validates no script, so a peer knowing one of the wallet's
+/// coins could relay a spend of it whose script no node accepts.
 pub(crate) fn own_unmined(
     txs: &HashMap<Txid, crate::history::TxEntry>,
     own_unlocks: &HashSet<Txid>,
+    sent: &HashSet<Txid>,
 ) -> HashSet<Txid> {
     let settled = |e: &crate::history::TxEntry| {
         e.context.block_info().is_some() || crate::history::instant_locked(e)
@@ -1027,7 +1101,8 @@ pub(crate) fn own_unmined(
             let mine = if e.tx.input.is_empty() {
                 own_unlocks.contains(*t)
             } else {
-                e.own_inputs.len() == e.tx.input.len()
+                sent.contains(*t)
+                    && e.own_inputs.len() == e.tx.input.len()
                     && e.tx.input.iter().all(|i| {
                         let parent = i.previous_output.txid;
                         txs.get(&parent)
@@ -1572,26 +1647,22 @@ impl NetworkSession {
 
     /// Marks the snapshot's unconfirmed coins that are the wallet's own
     /// ([`WalletCoin::own_unconfirmed`], [`own_unmined`]). An asset unlock
-    /// is own only when it pays one of the wallet's own moves to Core, by
-    /// the pairing the history labels them with
-    /// ([`crate::platform::shielded_kept::pairs`]): dash-spv checks no
-    /// quorum signature, so a peer can relay a forged one paying any
-    /// address. A journal that does not read names no unlock.
+    /// is own only when it pays one of the wallet's own moves to Core that
+    /// no other unlock contests
+    /// ([`crate::platform::shielded_kept::own_unlocks`]): dash-spv checks
+    /// no quorum signature, so a peer can relay a forged one paying any
+    /// address, or a copy of a real one. A payment is own only with its
+    /// sent mark. A journal or marks that do not read name nothing.
     async fn mark_own_unconfirmed(&self, wallet_id: WalletId, snapshot: &mut CoinSnapshot) {
+        use crate::platform::shielded_kept::Standing;
         let unsettled = |c: &WalletCoin| !c.utxo.is_confirmed && !c.utxo.is_instantlocked;
         if !snapshot.coins.iter().any(unsettled) {
             return;
         }
         // An unlock already spent still decides whether the payments built
         // on it are the wallet's own.
-        let unlock_pending = (self.hub.history).read_wallet(&wallet_id, |h| {
-            h.txs.values().any(|e| {
-                e.tx.input.is_empty()
-                    && !e.is_abandoned()
-                    && e.context.block_info().is_none()
-                    && !crate::history::instant_locked(e)
-            })
-        });
+        let unlock_pending = (self.hub.history)
+            .read_wallet(&wallet_id, |h| h.txs.values().any(unsettled_without_inputs));
         let own_unlocks: HashSet<Txid> = if unlock_pending {
             let awaited: Vec<_> = crate::platform::shielded_kept::own_payouts(self, wallet_id)
                 .await
@@ -1607,18 +1678,39 @@ impl NetworkSession {
                 },
                 Err(_) => HashSet::new(),
             };
+            let tip = snapshot.height;
             let unlocks = (self.hub.history).read_wallet(&wallet_id, |h| {
-                crate::history::unlocks_paying(&h.txs, |s| owned.contains(s))
+                let unlocks = crate::history::unlocks_paying(&h.txs, |s| owned.contains(s));
+                (unlocks.into_iter())
+                    .map(|u| {
+                        let standing = h
+                            .txs
+                            .get(&u.outpoint.txid)
+                            .map_or(Standing::Dead, |e| unlock_standing(e, tip));
+                        (u, standing)
+                    })
+                    .collect::<Vec<_>>()
             });
-            crate::platform::shielded_kept::pairs(&awaited, unlocks)
-                .into_iter()
-                .flat_map(|(_, outpoints)| outpoints)
-                .map(|o| o.txid)
-                .collect()
+            crate::platform::shielded_kept::own_unlocks(&awaited, unlocks)
         } else {
             HashSet::new()
         };
-        let own = (self.hub.history).read_wallet(&wallet_id, |h| own_unmined(&h.txs, &own_unlocks));
+        let scope = wallet_id.to_string();
+        let sent: HashSet<Txid> = self
+            .appdb_op(move |db| {
+                db.settings_with_prefix_lossy(&scope, crate::tx_actions::SENT_PREFIX)
+            })
+            .await
+            .map(|rows| {
+                (rows.into_iter())
+                    .filter_map(|(key, _)| {
+                        Txid::from_str(&key[crate::tx_actions::SENT_PREFIX.len()..]).ok()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let own = (self.hub.history)
+            .read_wallet(&wallet_id, |h| own_unmined(&h.txs, &own_unlocks, &sent));
         for coin in &mut snapshot.coins {
             coin.own_unconfirmed = unsettled(coin) && own.contains(&coin.utxo.outpoint.txid);
         }
@@ -2768,12 +2860,28 @@ mod tests {
         .into_iter()
         .map(|e| (e.tx.txid(), e))
         .collect();
-        let own = own_unmined(&txs, &HashSet::from([unlock.txid()]));
+        let sent: HashSet<Txid> = (txs.iter())
+            .filter(|(_, e)| !e.tx.input.is_empty())
+            .map(|(t, _)| *t)
+            .collect();
+        let unlocks = HashSet::from([unlock.txid()]);
+        let own = own_unmined(&txs, &unlocks, &sent);
         let want: HashSet<Txid> = [unlock.txid(), on_unlock.txid(), own_chain.txid()].into();
         assert_eq!(own, want);
         assert!(
-            own_unmined(&txs, &HashSet::new()).is_empty(),
+            own_unmined(&txs, &HashSet::new(), &sent).is_empty(),
             "no journal, no own unlock"
+        );
+        // A spend of the wallet's coins it never sent (a peer relays one
+        // whose script no node accepts) is not its own, nor what spends it.
+        let unsent: HashSet<Txid> = sent
+            .iter()
+            .copied()
+            .filter(|t| *t != on_unlock.txid())
+            .collect();
+        assert_eq!(
+            own_unmined(&txs, &unlocks, &unsent),
+            HashSet::from([unlock.txid()])
         );
     }
 
