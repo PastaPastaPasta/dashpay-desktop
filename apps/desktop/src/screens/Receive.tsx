@@ -549,10 +549,9 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
             <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
           </div>
-          {pool === "shielded" ? (
+          {hasUsername && (pool === "shielded" ? (
             <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
           ) : (
-            hasUsername && (
               <label className="checkbox-row">
                 <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
                 {t("receive.request.includeUsername")}
@@ -571,10 +570,9 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
               <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" aria-describedby={`${id}-message-hint`} onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
               <p className="field-hint" id={`${id}-message-hint`} data-testid="request-message-hint">{t("receive.request.noteHint")}</p>
             </div>
-            {pool === "shielded" ? (
+            {hasUsername && (pool === "shielded" ? (
               <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
             ) : (
-              hasUsername && (
                 <label className="checkbox-row">
                   <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
                   {t("receive.request.includeUsername")}

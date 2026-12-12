@@ -237,6 +237,10 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "quickUnlockProvider",
   "quickUnlock",
   "unlockMixingOnly",
+  // A PIN the phone dropped is set again from the lock screen, behind the PIN's biometric prompt:
+  // an unlock path like the biometric unlock above. dw-app refuses it for any PIN that still works
+  // and returns no secret.
+  "resetPinWithBiometric",
   "deviceUnlockStatus",
   "lastLockReport",
   "leases",

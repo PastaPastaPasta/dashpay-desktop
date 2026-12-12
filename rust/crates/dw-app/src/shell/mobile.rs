@@ -22,9 +22,9 @@ use tauri_plugin_dw_device::DwDeviceExt as _;
 
 use super::away;
 use super::device::{
-    BarStyle, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult, GeoPoint,
-    HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode, PastePlace,
-    ShareContent, ShareOutcome,
+    BarStyle, BiometricKind, DeviceCapabilities, DeviceError, DeviceInfo, DeviceOs, DeviceResult,
+    GeoPoint, HapticKind, Located, NativeDevice, NotificationPermission, PasteHint, PasteMode,
+    PastePlace, ShareContent, ShareOutcome,
 };
 use super::links::LinkSource;
 use super::{Route, ShellCommand};
@@ -349,34 +349,34 @@ fn resumed(app: &AppHandle<Wry>) {
 /// shows a screen of an unlocked wallet past the limit.
 fn returned(app: &AppHandle<Wry>) {
     let now = clocks();
-    let (event, absence) = {
+    let limit = auto_lock_secs(app);
+    // Decided here, as the event arrives: a later return that reaches the gate first still locks
+    // for this one ([`away::LockGate::owe`]).
+    let (event, back) = {
         let mut held = absence();
-        let taken = held.1;
-        held.1 = away::Absence::IN_FRONT;
+        let back = held.1.returned(&now, limit);
         held.0 += 1;
-        (held.0, taken)
+        (held.0, back)
     };
+    if back.lock {
+        locks().owe();
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut absence = absence;
-        let back = absence.returned(&now, auto_lock_secs(&app));
         locks()
             .settle_return(
-                back.lock,
                 lock_vault(&app, "auto-lock deadline passed while not in front"),
                 || {
-                    // An event after this return (left again meanwhile) says what holds now.
-                    if absence_event() == event {
+                    // Sent under the absence's lock: an event after this return (left again
+                    // meanwhile) says what holds now, and none slips between.
+                    let held = absence();
+                    if held.0 == event {
                         send_front(&app, Decided(()), back.away_ms);
                     }
                 },
             )
             .await;
     });
-}
-
-fn absence_event() -> u64 {
-    absence().0
 }
 
 /// Proof that a return was decided: only [`returned`] makes one, and only
@@ -653,16 +653,39 @@ async fn lock_vault(app: &AppHandle<Wry>, why: &str) {
     {
         return;
     }
-    match crate::api::vault::lock_vault_now(&state).await {
-        Ok(_) => eprintln!("dw-lifecycle: locked ({why})"),
-        Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Some(state) = app.try_state::<AppState>() {
+    // The return waits for the vault to read locked, never for what the engine does after
+    // (draining in-flight work and shielded passes) or the follow-ups: those finish in the
+    // background, after `front`.
+    let started = std::time::Instant::now();
+    let why = why.to_owned();
+    let lock = {
+        let app = app.clone();
+        let why = why.clone();
+        async move {
+            let Some(state) = app.try_state::<AppState>() else {
+                return;
+            };
+            match crate::api::vault::lock_vault_now(&state).await {
+                Ok(_) => eprintln!(
+                    "dw-lifecycle: lock finished in {} ms ({why})",
+                    started.elapsed().as_millis()
+                ),
+                Err(e) => eprintln!("dw-lifecycle: lock failed ({why}): {:?}", e.code),
+            }
             crate::api::vault::after_lock(&state).await;
         }
-    });
+    };
+    let reads_locked = move || {
+        !matches!(
+            session.vault().status().state,
+            dw_vault::LockState::Unlocked | dw_vault::LockState::UnlockedMixingOnly
+        )
+    };
+    away::until_locked(lock, reads_locked).await;
+    eprintln!(
+        "dw-lifecycle: vault reads locked after {} ms ({why})",
+        started.elapsed().as_millis()
+    );
 }
 
 /// [`super::protect_secrets`] on a phone: Android's `FLAG_SECURE`. iOS
@@ -729,6 +752,13 @@ impl NativeDevice for Phone {
             text_scale: (self.native.text_scale > 0.0
                 && (self.native.text_scale - 1.0).abs() > 0.01)
                 .then_some(self.native.text_scale),
+            biometric_kind: self.native.biometric_kind.and_then(|kind| match kind {
+                tauri_plugin_dw_device::NativeBiometric::Face => Some(BiometricKind::Face),
+                tauri_plugin_dw_device::NativeBiometric::Fingerprint => {
+                    Some(BiometricKind::Fingerprint)
+                }
+                tauri_plugin_dw_device::NativeBiometric::Other => None,
+            }),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
@@ -838,6 +868,7 @@ impl NativeDevice for Phone {
                 PasteMode::Icon => "icon",
                 PasteMode::IconAndLabel => "iconAndLabel",
             }),
+            clear: p.clear,
         });
         self.app
             .dw_device()

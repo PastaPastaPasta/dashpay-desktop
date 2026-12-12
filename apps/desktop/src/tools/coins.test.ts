@@ -33,6 +33,7 @@ function utxo(n: number, amount: number, patch: Partial<Utxo> = {}): Utxo {
     spendable: true,
     excluded: null,
     pendingUnproven: false,
+    receivedUnconfirmed: false,
     assetLockSpendable: true,
     ...patch,
   };
@@ -216,6 +217,16 @@ describe("Coin Selection (QT-069…074)", () => {
     m.toggleAll();
     expect(m.selected).toEqual([]);
     expect(m.allSelected).toBe(false);
+  });
+
+  it("toggleAll leaves a coin not locked yet for its own tick", () => {
+    const pending = { confirmations: 0, blockHeight: null, chainLocked: false, receivedUnconfirmed: true };
+    const { m } = selection([utxo(1, 1000), utxo(2, 2000, pending)]);
+    m.toggleAll();
+    expect(m.selected).toEqual([key(1)]);
+    expect(m.allSelected).toBe(true);
+    m.toggle(key(2));
+    expect(m.selected).toEqual([key(1), key(2)]);
   });
 
   it("QT069_aTreeAddressRowTogglesOnlyItsCoins", () => {

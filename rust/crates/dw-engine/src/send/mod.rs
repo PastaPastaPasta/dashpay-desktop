@@ -370,6 +370,11 @@ pub struct PreparedOutput {
     pub label: Option<String>,
 }
 
+/// The refusal of a payment that has to be InstantSend-locked inside a
+/// provider's window (a gift card, a swap) when a coin it would spend waits
+/// for the payment that sent it.
+pub const WAITS_FOR_INCOMING: &str = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
+
 /// What the confirm dialog shows (QT-059, IOS-046), read from the signed
 /// transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -389,6 +394,10 @@ pub struct PreparedSummary {
     /// `external_sent + fee`: inputs minus outputs back to the wallet; the
     /// figure the `Spend` grant caps.
     pub total_debit: u64,
+    /// It spends a coin someone else sent that is neither locked nor
+    /// confirmed (coin control's choice): it waits for that payment to
+    /// confirm, and may never confirm if its sender replaces it.
+    pub waits_for_incoming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -810,6 +819,10 @@ struct Resolved {
     /// accounts only, so the engine assembles and signs it, its change to
     /// a fresh BIP44 internal address (or the custom change address).
     pooled: bool,
+    /// An input is a coin someone else sent that is neither locked nor
+    /// confirmed, or descends from one (coin control's choice alone): the
+    /// payment can be neither InstantSend-locked nor mined before it.
+    waits_for_incoming: bool,
     fully_mixed_only: bool,
     /// A contact payment's pair (DP3-01): `recipients[0]` pays it.
     contact: Option<Pair>,
@@ -842,6 +855,11 @@ impl Resolved {
             return Err(EngineError::InvalidArgument(
                 "Refresh the gift card quote and confirm the payment again.".into(),
             ));
+        }
+        // An invoice is paid when InstantSend locks the payment inside its
+        // window, which a coin not locked yet prevents.
+        if self.waits_for_incoming {
+            return Err(EngineError::InvalidArgument(WAITS_FOR_INCOMING.into()));
         }
         Ok(())
     }
@@ -1114,6 +1132,7 @@ impl NetworkSession {
                 too_long: Vec::new(),
                 height: view.height,
                 coinjoin_coins: HashSet::new(),
+                received: HashSet::new(),
             });
         }
         let wallet_id = fence.wallet_id();
@@ -1164,6 +1183,10 @@ impl NetworkSession {
             reach,
             denominations.as_ref(),
         )?;
+        let received: HashSet<OutPoint> = (snapshot.coins.iter())
+            .filter(|c| c.received_unconfirmed())
+            .map(|c| c.utxo.outpoint)
+            .collect();
         let coinjoin_coins: HashSet<OutPoint> = (snapshot.coins.iter())
             .filter(|c| c.coinjoin_account)
             .map(|c| c.utxo.outpoint)
@@ -1201,6 +1224,7 @@ impl NetworkSession {
             too_long,
             height,
             coinjoin_coins,
+            received,
         })
     }
 
@@ -1270,6 +1294,10 @@ pub(crate) struct Offered {
     /// The offered coins of the CoinJoin account: a payment spending one is
     /// assembled and signed by the engine ([`Resolved::pooled`]).
     pub coinjoin_coins: HashSet<OutPoint>,
+    /// The coins someone else sent that are neither locked nor confirmed,
+    /// or descend from one ([`crate::coins::WalletCoin::received_unconfirmed`]):
+    /// only coin control offers them.
+    pub received: HashSet<OutPoint>,
 }
 
 /// What an ordinary payment may spend of the wallet's CoinJoin
@@ -1518,6 +1546,7 @@ impl TxDraft {
             mut too_long,
             height,
             coinjoin_coins,
+            received,
         } = self
             .session
             .payment_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
@@ -1619,8 +1648,15 @@ impl TxDraft {
         (self.session).check_mempool_chain(&self.wallet_id, &plan.inputs, plan.estimated_size)?;
         let pooled =
             !coinjoin && (plan.inputs.iter()).any(|u| coinjoin_coins.contains(&u.outpoint));
+        let waits_for_incoming = (plan.inputs.iter()).any(|u| received.contains(&u.outpoint));
+        // A swap deposit has to be InstantSend-locked inside the provider's
+        // window: never one on a payment that is not locked yet.
+        if waits_for_incoming && state.swap_memo.is_some() {
+            return Err(EngineError::InvalidArgument(WAITS_FOR_INCOMING.into()));
+        }
         let resolved = Resolved {
             pooled,
+            waits_for_incoming,
             plan,
             recipients: state.recipients,
             change: state.change,
@@ -2999,6 +3035,7 @@ fn summarize(
         total_sent: r.plan.total_sent(),
         external_sent,
         total_debit: r.plan.total_in().saturating_sub(owned_out),
+        waits_for_incoming: r.waits_for_incoming,
     }
 }
 

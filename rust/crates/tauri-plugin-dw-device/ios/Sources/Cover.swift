@@ -4,16 +4,14 @@ import WebKit
 
 /// The app's own system prompts in flight (a biometric prompt, the location permission alert):
 /// iOS resigns the app for them, but the user has not left it, so no switcher cover goes up.
-/// Any thread: the counts are behind a lock, so a prompt never waits on the main thread.
+/// Any thread: the count is behind a lock, so a prompt never waits on the main thread.
 enum OwnPrompts {
   private static let lock = NSLock()
   private static var open = 0
-  private static var begun = 0
 
   static func begin() {
     lock.lock()
     open += 1
-    begun += 1
     lock.unlock()
   }
 
@@ -29,13 +27,15 @@ enum OwnPrompts {
     defer { lock.unlock() }
     return open
   }
+}
 
-  /// Prompts begun since the app started: a change tells that one opened in between.
-  static var started: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return begun
-  }
+/// How long a cover outlasts a return the renderer has not drawn (Android `Privacy.kt`): a live
+/// page that heard `front` and is not deciding is uncovered after `revealWait`, one that never heard
+/// it after `awayWait`, any page after `stuck`.
+enum ReturnWait {
+  static let revealWait = 8.0
+  static let awayWait = 32.0
+  static let stuck = 64.0
 }
 
 extension DevicePlugin {
@@ -43,9 +43,10 @@ extension DevicePlugin {
   /// while it is open: both must show the launch screen (the Dash mark on the app's background,
   /// light and dark), never a balance, an address, a code or a PIN. The cover goes up as the app
   /// resigns, unless one of its own prompts is the cause, and always as it enters the background.
-  /// It comes off when the app is active again; after a time away past Auto-Lock it waits for the
-  /// lock screen to be drawn first, so no frame of the wallet shows. The user's own screenshots in
-  /// the app are untouched: the cover is up only while the app is not active.
+  /// It stays until the renderer says it drew the return (`uncover`, app/returnCover.ts): the
+  /// shell decides Auto-Lock before it says `front`, so that frame is the lock screen when the
+  /// vault locked, else the app, and no frame of the wallet from before leaving shows. The user's
+  /// own screenshots in the app are untouched: the cover is up only while the app is not active.
   func followSnapshots() {
     let center = NotificationCenter.default
     center.addObserver(
@@ -54,9 +55,6 @@ extension DevicePlugin {
     center.addObserver(
       self, selector: #selector(snapshotBackground),
       name: UIApplication.didEnterBackgroundNotification, object: nil)
-    center.addObserver(
-      self, selector: #selector(snapshotReturning),
-      name: UIApplication.willEnterForegroundNotification, object: nil)
     center.addObserver(
       self, selector: #selector(snapshotActive),
       name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -73,58 +71,91 @@ extension DevicePlugin {
   }
 
   @objc func snapshotBackground() {
-    backgroundSince = Date()
     // Nothing typed stays on show in the keyboard's own window, which the cover does not reach.
     hostWebView?.window?.endEditing(true)
     showSnapshotCover()
   }
 
-  /// The time away ends here, as the shell's does (`presence` front): the lock it does now is drawn
-  /// before the app becomes active, or the lock screen's biometric prompt comes first and unlocks.
-  @objc func snapshotReturning() {
-    let away = backgroundSince.map { Date().timeIntervalSince($0) }
-    backgroundSince = nil
-    returning = away.map { Self.lockDue(after: $0) } ?? false
-    lockSeen = false
-    promptsAtReturn = OwnPrompts.started
-    guard returning else { return }
-    watchForLockScreen(generation: coverGeneration)
-  }
-
+  /// Active again: the renderer uncovers once it drew the return; a page that never does is waited for.
   @objc func snapshotActive() {
-    let lockExpected = returning
-    returning = false
     guard snapshotCover != nil else { return }
     let generation = coverGeneration
-    // The lock screen was drawn, or its biometric prompt opened (it opens only there): lift now.
-    if !lockExpected || lockSeen || OwnPrompts.started != promptsAtReturn {
-      hideSnapshotCover(generation: generation)
-    } else {
-      waitForLockScreen(generation: generation, deadline: Date().addingTimeInterval(1.5))
+    if uncoverWhenActive {
+      uncoverWhenActive = false
+      uncoverAfterFrame()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + ReturnWait.revealWait) {
+      self.revealLate(generation: generation, waited: ReturnWait.revealWait)
     }
   }
 
-  /// Between the return and becoming active: notes when the lock screen is in the page.
-  private func watchForLockScreen(generation: Int) {
-    guard returning, generation == coverGeneration, let webview = hostWebView else { return }
-    webview.evaluateJavaScript(Self.lockScreenShown) { [weak self] value, _ in
-      guard let self else { return }
-      if (value as? Bool) == true {
-        self.lockSeen = true
+  /// The renderer drew the app's return: the cover goes once a frame after it is on screen. Only
+  /// the cover the last `front` came back to: a call that crossed a resign laying a new cover
+  /// leaves that one up, and the next `front` asks again; a resign that laid none (the app's own
+  /// prompt, an iPad pane losing focus) does not hold it. A call that comes while the app is still
+  /// on its way back from the background waits for it to be active.
+  @objc public func uncover(_ invoke: Invoke) {
+    invoke.resolve()
+    DispatchQueue.main.async {
+      guard self.frontGeneration == self.coverGeneration, self.snapshotCover != nil else { return }
+      if UIApplication.shared.applicationState == .background {
+        self.uncoverWhenActive = true
+        return
+      }
+      self.uncoverAfterFrame()
+    }
+  }
+
+  private func uncoverAfterFrame() {
+    guard let webview = hostWebView, frontGeneration == coverGeneration else { return }
+    let generation = coverGeneration
+    webview.callAsyncJavaScript(
+      "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      arguments: [:], in: nil, in: .defaultClient
+    ) { _ in
+      guard UIApplication.shared.applicationState != .background else { return }
+      self.hideSnapshotCover(generation: generation)
+    }
+  }
+
+  private func revealLate(generation: Int, waited: Double) {
+    guard generation == coverGeneration, snapshotCover != nil, let webview = hostWebView,
+      UIApplication.shared.applicationState == .active
+    else { return }
+    webview.evaluateJavaScript("document.documentElement.dataset.dwReturn || 'idle'") {
+      [weak self] value, _ in
+      guard let self, generation == self.coverGeneration else { return }
+      let answer = value as? String
+      let waiting: Bool
+      if waited >= ReturnWait.stuck {
+        waiting = false
+      } else if answer == nil || answer == "pending" {
+        waiting = true
+      } else if answer == "away" {
+        waiting = waited < ReturnWait.awayWait
       } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-          self.watchForLockScreen(generation: generation)
+        waiting = false
+      }
+      if waiting {
+        DispatchQueue.main.asyncAfter(deadline: .now() + ReturnWait.revealWait) {
+          self.revealLate(generation: generation, waited: waited + ReturnWait.revealWait)
         }
+      } else {
+        NSLog("dw-device: the page did not draw its return (it reads %@); uncovered", answer ?? "nothing")
+        self.hideSnapshotCover(generation: generation)
       }
     }
   }
 
-  private static let lockScreenShown = "!!document.querySelector('[data-testid=\"lock-screen\"]')"
-
-
+  /// The page is marked as not yet back (its root's `data-dw-return`, app/returnCover.ts); the
+  /// shell's events reach it after this, in order.
   private func showSnapshotCover() {
     coverGeneration += 1
+    uncoverWhenActive = false
+    hostWebView?.evaluateJavaScript("document.documentElement.dataset.dwReturn = 'away'")
     guard snapshotCover == nil, let window = hostWebView?.window else { return }
+    // VoiceOver reads only the cover, never the page under it.
+    hostWebView?.accessibilityElementsHidden = true
     let cover =
       UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
       ?? UIView()
@@ -133,55 +164,20 @@ extension DevicePlugin {
     }
     cover.frame = window.bounds
     cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    cover.accessibilityViewIsModal = true
     window.addSubview(cover)
     snapshotCover = cover
+    UIAccessibility.post(notification: .screenChanged, argument: nil)
   }
 
   private func hideSnapshotCover(generation: Int) {
     guard generation == coverGeneration, let cover = snapshotCover else { return }
     snapshotCover = nil
+    hostWebView?.accessibilityElementsHidden = false
+    UIAccessibility.post(notification: .screenChanged, argument: nil)
     UIView.animate(
       withDuration: 0.12, delay: 0, options: .curveEaseOut, animations: { cover.alpha = 0 },
       completion: { _ in cover.removeFromSuperview() })
-  }
-
-  /// Polls the page until the lock screen is in the DOM (the shell locks the vault as the app comes
-  /// back; the renderer draws the lock screen a moment later), then lifts the cover one frame on.
-  private func waitForLockScreen(generation: Int, deadline: Date) {
-    guard generation == coverGeneration, let webview = hostWebView else { return }
-    webview.evaluateJavaScript(Self.lockScreenShown) { [weak self] value, _ in
-      guard let self else { return }
-      if (value as? Bool) == true || Date() >= deadline {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-          self.hideSnapshotCover(generation: generation)
-        }
-      } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-          self.waitForLockScreen(generation: generation, deadline: deadline)
-        }
-      }
-    }
-  }
-
-  /// Whether `away` seconds pass the Auto-Lock the user set (`<data root>/settings.json`
-  /// `autoLockSecs`, written by dw-app; a phone's default is 60, `null` is never). Read as dw-app's
-  /// `settings::read` does: a value outside 1...86400, or not a number, is the default.
-  static func lockDue(after away: TimeInterval) -> Bool {
-    guard
-      let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-        .first,
-      let bundle = Bundle.main.bundleIdentifier
-    else { return away >= 60 }
-    let file = support.appendingPathComponent(bundle).appendingPathComponent("settings.json")
-    guard let data = try? Data(contentsOf: file),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return away >= 60 }
-    guard let value = json["autoLockSecs"] else { return away >= 60 }
-    if value is NSNull { return false }
-    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-      (1...86400).contains(number.doubleValue)
-    else { return away >= 60 }
-    return away >= number.doubleValue
   }
 
   /// Third-party keyboards never see what is typed in the app (a recovery phrase, a passphrase,
@@ -191,7 +187,7 @@ extension DevicePlugin {
   /// `tauri ios init` cannot drop it.
   func refuseKeyboardExtensions() {
     guard let appDelegate: AnyClass = NSClassFromString("AppDelegate") else {
-      NSLog("dw-device: no AppDelegate class; keyboard extensions not refused")
+      Self.keyboardRefusalBroken("tao's AppDelegate class is gone")
       return
     }
     let refuse: @convention(block) (AnyObject, UIApplication, UIApplication.ExtensionPointIdentifier)
@@ -200,8 +196,32 @@ extension DevicePlugin {
       appDelegate,
       #selector(UIApplicationDelegate.application(_:shouldAllowExtensionPointIdentifier:)),
       imp_implementationWithBlock(refuse), "B@:@@")
-    NSLog(
-      "dw-device: keyboard extensions refused: %@",
-      added ? "yes" : "no (the delegate already has its own answer)")
+    if added {
+      NSLog("dw-device: keyboard extensions refused: yes")
+    } else {
+      Self.keyboardRefusalBroken("tao's AppDelegate already answers shouldAllowExtensionPointIdentifier")
+    }
+  }
+
+  /// Once the app is running: the delegate UIKit asks is the class the refusal was added to.
+  func checkKeyboardRefusal() {
+    let ask = #selector(UIApplicationDelegate.application(_:shouldAllowExtensionPointIdentifier:))
+    guard let delegate = UIApplication.shared.delegate else {
+      return Self.keyboardRefusalBroken("no app delegate")
+    }
+    guard delegate.responds(to: ask),
+      delegate.application?(UIApplication.shared, shouldAllowExtensionPointIdentifier: .keyboard)
+        == false
+    else {
+      return Self.keyboardRefusalBroken("the app delegate \(type(of: delegate)) allows keyboards")
+    }
+    NSLog("dw-device: keyboard extensions refused by %@", "\(type(of: delegate))")
+  }
+
+  /// Third-party keyboards would be allowed: a debug build stops here; a release build says so
+  /// in the log on every start (docs/design/MOBILE-UNLOCK.md, "After a tao or Tauri upgrade").
+  static func keyboardRefusalBroken(_ why: String) {
+    NSLog("dw-device: KEYBOARD EXTENSIONS NOT REFUSED: %@", why)
+    assertionFailure("keyboard extensions not refused: \(why)")
   }
 }

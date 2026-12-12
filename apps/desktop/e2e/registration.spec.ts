@@ -159,7 +159,7 @@ for (const source of ["shielded", "platform"] as const) {
     await card(page).getByTestId("dashpay-card-action").click();
     await page.getByTestId("page-joinDashPay").getByTestId("dashpay-card-action").click();
     await chooseName(page, LABEL);
-    await expect(page.getByTestId("registration-cost")).toContainText("identity balance");
+    await expect(page.getByTestId("registration-cost")).toContainText("DashPay balance");
     expect(await assetLocks(page)).toBe(0);
     expect(errors).toEqual([]);
   });

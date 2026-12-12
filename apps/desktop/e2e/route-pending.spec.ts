@@ -54,7 +54,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await sheet.getByTestId("route-sheet-cancel").click();
     await page.getByTestId("pay-route-cancel-yes").click();
-    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Cancelled. Nothing was sent to the recipient. Moved funds go to your Dash wallet.");
+    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment cancelled. Any funds already withdrawn stay in your Dash wallet.");
     await expect(page.locator(ROUTE_ROW)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -71,7 +71,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     const sent = sheet.getByTestId("route-sheet-text");
     await expect(page.getByTestId("grant-sheet").or(sent).first()).toBeVisible();
     if (await page.getByTestId("grant-sheet").isVisible()) await authorize(page);
-    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Sent. The recipient was paid from your Dash wallet.");
+    await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await sheet.getByTestId("route-sheet-dismiss").click();
     await expect(sheet).toHaveCount(0);
     await expect(page.getByTestId("route-refused")).toHaveCount(0);
@@ -96,7 +96,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     await page.getByTestId("route-short-action").click();
     await page.getByTestId("route-sheet-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("route-sheet-refused")).toHaveText("Your Dash wallet doesn't have enough to pay the recipient. Add funds and Finish again, or Cancel.");
+    await expect(page.getByTestId("route-sheet-refused")).toHaveText("Add funds to your Dash wallet to resume this payment, or cancel it.");
     expect(errors).toEqual([]);
   });
 

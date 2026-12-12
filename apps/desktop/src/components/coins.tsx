@@ -8,7 +8,7 @@ import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { t as tNow, useT } from "../i18n";
-import { notSelectable, outpointKey } from "../screens/pay/model";
+import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
 import { AmountText } from "./basics";
 
@@ -32,7 +32,10 @@ interface Props {
 }
 
 function status(u: Utxo): string {
-  return notSelectable(u) ?? (u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "");
+  const why = notSelectable(u);
+  if (why !== null) return why;
+  if (u.receivedUnconfirmed) return tNow("components.coins.notLocked.short");
+  return u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "";
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
@@ -65,7 +68,7 @@ function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; 
 
 function GroupCheck({ g, selected, detail }: { g: CoinGroup; selected: ReadonlySet<string>; detail: CoinTableDetail }) {
   const t = useT();
-  const selectable = g.coins.filter((u) => notSelectable(u) === null);
+  const selectable = g.coins.filter(bulkSelectable);
   const all = selectable.length > 0 && selectable.every((u) => selected.has(outpointKey(u.outpoint)));
   return (
     <input
@@ -119,7 +122,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
-  const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : undefined);
+  const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
     header: t("components.coins.select"),

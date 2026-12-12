@@ -1,10 +1,12 @@
-//! Spending unconfirmed funds (owner ruling 2026-12-12, QT-065): an
-//! ordinary payment's automatic selection spends confirmed, InstantSend-
-//! locked and trusted coins first, then the wallet's own unconfirmed coins
-//! (an asset unlock from its unshield or withdrawal, change of its own
-//! unconfirmed payments), then unconfirmed coins received from others. The
-//! "Spend unconfirmed funds" setting off spends only confirmed or
-//! InstantSend-locked coins automatically. Every hold stays, and a payment
+//! Spending unconfirmed funds (owner ruling 2026-12-12, QT-065), as Dash
+//! Core does: an ordinary payment's automatic selection spends confirmed,
+//! InstantSend-locked and trusted coins first, then the wallet's own
+//! unconfirmed coins (an asset unlock paying a move its journal records,
+//! change of its own unconfirmed payments built on such coins). A coin
+//! someone else sent, neither locked nor confirmed, is never selected
+//! automatically; coin control may pick it. The "Spend unconfirmed funds"
+//! setting off spends only confirmed or InstantSend-locked coins
+//! automatically. Every hold stays, and a payment
 //! whose unconfirmed ancestors exceed the mempool's chain limits is refused
 //! before it is signed. Driven through the production wallet manager, store
 //! and draft.
@@ -63,9 +65,26 @@ fn unlock(to: &Address, value: u64, index: u64) -> Transaction {
     }
 }
 
-/// A wallet past its birth whose only coin is an unshield of [`UNLOCKED`]
-/// still in the mempool; returns the unlock.
-fn wallet_with_pending_unshield() -> (
+/// The wallet's own Shielded withdrawal of `value` (and the unlock's Core
+/// fee) to `to`, as the engine keeps it: what makes an unlock paying it the
+/// wallet's own.
+fn own_withdrawal(session: &NetworkSession, id: WalletId, n: u8, to: &Address, value: u64) {
+    super::asset_unlock_status_tests::kept_withdrawal(
+        session,
+        id,
+        n,
+        to,
+        value + 190,
+        platform_wallet::wallet::shielded::ShieldedActivityStatus::Confirmed,
+    );
+}
+
+/// A wallet past its birth whose only coin is an unlock of [`UNLOCKED`]
+/// still in the mempool, which its own journal names (`own`) or not (one a
+/// peer may have forged); returns the unlock.
+fn wallet_with_unlock(
+    own: bool,
+) -> (
     tempfile::TempDir,
     Engine,
     Arc<NetworkSession>,
@@ -81,11 +100,25 @@ fn wallet_with_pending_unshield() -> (
         vec![super::own_spend_disk_tests::foreign()],
     );
     let to = fresh_address(&engine, &session, id);
+    if own {
+        own_withdrawal(&session, id, 1, &to, UNLOCKED);
+    }
     let tx = unlock(&to, UNLOCKED, 42);
     mempool(&engine, &session, id, &tx);
     let b = balances(&session, id);
     assert_eq!((b.confirmed, b.unconfirmed), (0, UNLOCKED), "{b:?}");
     (dir, engine, session, id, tx)
+}
+
+/// [`wallet_with_unlock`] of the wallet's own unshield.
+fn wallet_with_pending_unshield() -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    WalletId,
+    Transaction,
+) {
+    wallet_with_unlock(true)
 }
 
 fn max(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) -> u64 {
@@ -217,11 +250,13 @@ fn with_the_setting_off_an_unconfirmed_unshield_waits_for_its_block() {
     assert_eq!(max(&engine, &session, id), UNLOCKED);
 }
 
-/// Trusted coins go first; then the wallet's own unconfirmed coins; coins
-/// received from others last, even where one of them alone would cover
-/// the payment.
+/// Trusted coins go first, then the wallet's own unconfirmed coins. A coin
+/// someone else sent that is neither locked nor confirmed stays out of
+/// automatic selection and Max, as in Dash Core (`AvailableCoins`
+/// `only_safe`); coin control may still pick it (Core's `include_unsafe`),
+/// and the payment then says it waits for that coin.
 #[test]
-fn automatic_selection_reaches_for_trusted_then_own_then_received() {
+fn automatic_selection_takes_trusted_then_own_and_leaves_received_to_coin_control() {
     let (_dir, engine, session, id, unshield) = wallet_with_pending_unshield();
     let trusted = funding(11, &[fresh_address(&engine, &session, id)], COIN / 10);
     mempool(&engine, &session, id, &trusted);
@@ -233,22 +268,203 @@ fn automatic_selection_reaches_for_trusted_then_own_then_received() {
         OutPoint::new(unshield.txid(), 0),
         OutPoint::new(received.txid(), 0),
     );
-    assert_eq!(max(&engine, &session, id), COIN / 10 + UNLOCKED + 10 * COIN);
+    assert_eq!(max(&engine, &session, id), COIN / 10 + UNLOCKED);
 
     let small = auto_inputs(&engine, &session, id, PAY).unwrap();
     assert_eq!(small, BTreeSet::from([t]), "trusted alone covers it");
     let mid = auto_inputs(&engine, &session, id, COIN / 10 + PAY).unwrap();
     assert!(
         mid.contains(&u) && !mid.contains(&r),
-        "then the unshield, not the payment received: {mid:?}"
+        "then the unshield, never the payment received: {mid:?}"
     );
-    let large = auto_inputs(&engine, &session, id, 2 * COIN).unwrap();
-    assert!(large.contains(&r), "the received payment last: {large:?}");
+    let refused = auto_inputs(&engine, &session, id, 2 * COIN);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
+
+    let waits = |source: CoinSource| {
+        let (_draft, p) = prepare(
+            &engine,
+            &session,
+            id,
+            source,
+            PAY,
+            false,
+            &Arc::new(Accept::default()),
+        );
+        p.unwrap().summary().waits_for_incoming
+    };
+    assert!(waits(CoinSource::Outpoints(vec![r])), "picked by hand");
+    assert!(!waits(CoinSource::Outpoints(vec![u])), "the wallet's own");
+    assert!(!waits(CoinSource::Any));
 
     set_spend_unconfirmed(&engine, &session, false);
     assert_eq!(max(&engine, &session, id), COIN / 10);
     let refused = auto_inputs(&engine, &session, id, COIN / 10 + PAY);
     assert!(is_balance_refusal(&refused), "{refused:?}");
+    assert!(super::own_spend_disk_tests::spendable_for(
+        &engine, &session, id, r, PAY
+    ));
+}
+
+/// An asset unlock the wallet's journal names no move for (a peer can relay
+/// a forged one: dash-spv checks no quorum signature) is a received coin of
+/// either version: shown as pending, offered to coin control only.
+#[test]
+fn an_unlock_no_own_move_names_is_not_the_wallets_own() {
+    let (_dir, engine, session, id, unlock_tx) = wallet_with_unlock(false);
+    assert_eq!(max(&engine, &session, id), 0);
+    let refused = auto_inputs(&engine, &session, id, PAY);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
+    assert_eq!(
+        balances(&session, id).unconfirmed,
+        UNLOCKED,
+        "shown as pending"
+    );
+    let coin = OutPoint::new(unlock_tx.txid(), 0);
+    assert!(super::own_spend_disk_tests::spendable_for(
+        &engine, &session, id, coin, PAY
+    ));
+
+    let mut stable = unlock(&fresh_address(&engine, &session, id), UNLOCKED, 43);
+    if let Some(TransactionPayload::AssetUnlockPayloadType(p)) =
+        &mut stable.special_transaction_payload
+    {
+        p.base.version = AssetUnlockPayload::STABLE_TXID_VERSION;
+    }
+    mempool(&engine, &session, id, &stable);
+    assert_eq!(max(&engine, &session, id), 0, "version 2 alike");
+
+    // Its own move recorded, the same unlock is the wallet's own.
+    let to = Address::from_script(
+        &unlock_tx.output[0].script_pubkey,
+        dashcore::Network::Regtest,
+    )
+    .unwrap();
+    own_withdrawal(&session, id, 1, &to, UNLOCKED);
+    assert_eq!(max(&engine, &session, id), UNLOCKED);
+}
+
+/// A payment from the wallet's own unshield, spent before the unshield
+/// mines: its change is the wallet's own too (its parent is), so the next
+/// payment takes it automatically. The same payment from an unlock no own
+/// move names leaves change built on a coin someone else may have sent:
+/// coin control's alone.
+#[test]
+fn change_of_a_payment_from_an_unconfirmed_unlock_follows_the_unlock() {
+    for own in [true, false] {
+        let (_dir, engine, session, id, unlock_tx) = wallet_with_unlock(own);
+        let coin = OutPoint::new(unlock_tx.txid(), 0);
+        let sent = send_relayed(
+            &engine,
+            &session,
+            id,
+            CoinSource::Outpoints(vec![coin]),
+            PAY,
+        );
+        let scripts = super::own_spend_disk_tests::own_scripts(&engine, &session, id);
+        let change = super::own_spend_disk_tests::change_of(&sent, &scripts);
+        if own {
+            assert!(max(&engine, &session, id) > 0, "the change is offered");
+            let next = auto_inputs(&engine, &session, id, PAY).unwrap();
+            assert_eq!(next, BTreeSet::from([change]));
+        } else {
+            assert_eq!(max(&engine, &session, id), 0);
+            let refused = auto_inputs(&engine, &session, id, PAY);
+            assert!(is_balance_refusal(&refused), "{refused:?}");
+        }
+    }
+}
+
+/// A gift card's invoice is paid only when InstantSend locks the payment
+/// inside its window: a coin picked by hand that waits for an incoming
+/// payment is refused with the reason.
+#[test]
+fn a_gift_card_payment_refuses_a_coin_waiting_for_an_incoming_payment() {
+    let (_dir, engine, session, id) = engine_wallet();
+    mined(
+        &engine,
+        &session,
+        id,
+        FUNDED_AT,
+        vec![super::own_spend_disk_tests::foreign()],
+    );
+    let received = funding(12, &[fresh_address(&engine, &session, id)], COIN);
+    mempool(&engine, &session, id, &received);
+    let draft = session.new_tx_draft(id).unwrap();
+    draft
+        .set_recipients(vec![crate::send::Recipient {
+            address: super::own_spend_disk_tests::FOREIGN.into(),
+            amount: COIN / 2,
+            subtract_fee_from_amount: false,
+            label: None,
+            message: None,
+        }])
+        .unwrap();
+    draft
+        .set_source(CoinSource::Outpoints(vec![OutPoint::new(
+            received.txid(),
+            0,
+        )]))
+        .unwrap();
+    let grant = session
+        .vault()
+        .authorize(
+            dw_vault::GrantPurpose::Spend { max_duffs: COIN },
+            Some(&id.0),
+            dw_vault::Credential::None,
+        )
+        .unwrap()
+        .id;
+    let invoice = (
+        super::own_spend_disk_tests::FOREIGN.to_string(),
+        COIN / 2,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(600),
+    );
+    let refused = engine.block_on(draft.prepare_checked(grant, Some(invoice)));
+    assert!(
+        matches!(&refused, Err(EngineError::InvalidArgument(m)) if m == crate::send::WAITS_FOR_INCOMING),
+        "{:?}",
+        refused.err()
+    );
+}
+
+/// A swap deposit must arrive within the provider's window: a coin picked
+/// by hand that waits for an incoming payment is refused with the reason.
+#[test]
+fn a_swap_deposit_refuses_a_coin_waiting_for_an_incoming_payment() {
+    let (_dir, engine, session, id) = engine_wallet();
+    mined(
+        &engine,
+        &session,
+        id,
+        FUNDED_AT,
+        vec![super::own_spend_disk_tests::foreign()],
+    );
+    let received = funding(12, &[fresh_address(&engine, &session, id)], COIN);
+    mempool(&engine, &session, id, &received);
+    let draft = session.new_tx_draft(id).unwrap();
+    draft
+        .set_recipients(vec![crate::send::Recipient {
+            address: super::own_spend_disk_tests::FOREIGN.into(),
+            amount: COIN / 2,
+            subtract_fee_from_amount: false,
+            label: None,
+            message: None,
+        }])
+        .unwrap();
+    draft
+        .set_source(CoinSource::Outpoints(vec![OutPoint::new(
+            received.txid(),
+            0,
+        )]))
+        .unwrap();
+    draft
+        .set_swap_memo(Some(b"=:ETH.ETH:0x0".to_vec()))
+        .unwrap();
+    let refused = engine.block_on(draft.estimate());
+    assert!(
+        matches!(&refused, Err(EngineError::InvalidArgument(m)) if m == crate::send::WAITS_FOR_INCOMING),
+        "{refused:?}"
+    );
 }
 
 /// A held coin stays held: a user lock and a pending payment's reservation
@@ -442,7 +658,9 @@ fn an_unshield_past_its_expiry_window_is_no_longer_offered() {
             .can_abandon
     );
 
-    let mut stable = unlock(&fresh_address(&engine, &session, id), UNLOCKED, 43);
+    let to = fresh_address(&engine, &session, id);
+    own_withdrawal(&session, id, 2, &to, UNLOCKED);
+    let mut stable = unlock(&to, UNLOCKED, 43);
     if let Some(TransactionPayload::AssetUnlockPayloadType(p)) =
         &mut stable.special_transaction_payload
     {
@@ -525,11 +743,11 @@ fn a_payment_on_a_received_coin_replaced_out_of_sight_waits_for_an_abandon() {
             TxStatusKind::Unconfirmed
         );
     }
-    // Its change is still offered: a payment built on it would wait with it.
-    let own = super::own_spend_disk_tests::own_scripts(&engine, &session, id);
-    let change = super::own_spend_disk_tests::change_of(&child, &own);
-    let offered = auto_inputs(&engine, &session, id, PAY).unwrap();
-    assert_eq!(offered, BTreeSet::from([change]));
+    // Its change rests on a coin someone else sent: like that coin, it is
+    // not offered automatically (Dash Core's `CachedTxIsTrusted`).
+    assert_eq!(max(&engine, &session, id), 0);
+    let refused = auto_inputs(&engine, &session, id, PAY);
+    assert!(is_balance_refusal(&refused), "{refused:?}");
 
     abandon(&engine, &session, id, child.txid());
     assert_eq!(
@@ -576,15 +794,20 @@ fn received_then_spent() -> (
     instant_lock(&engine, &session, id, &trusted);
     let received = funding(12, &[fresh_address(&engine, &session, id)], COIN);
     mempool(&engine, &session, id, &received);
-    let child = send_relayed(&engine, &session, id, CoinSource::Any, COIN + PAY);
-    let spent: BTreeSet<OutPoint> = child.input.iter().map(|i| i.previous_output).collect();
-    assert_eq!(
-        spent,
-        BTreeSet::from([
-            OutPoint::new(trusted.txid(), 0),
-            OutPoint::new(received.txid(), 0)
-        ])
+    // Picked by hand: automatic selection never takes the received coin.
+    let picked = vec![
+        OutPoint::new(trusted.txid(), 0),
+        OutPoint::new(received.txid(), 0),
+    ];
+    let child = send_relayed(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(picked.clone()),
+        COIN + PAY,
     );
+    let spent: BTreeSet<OutPoint> = child.input.iter().map(|i| i.previous_output).collect();
+    assert_eq!(spent, picked.into_iter().collect());
     (dir, engine, session, id, trusted, received, child)
 }
 

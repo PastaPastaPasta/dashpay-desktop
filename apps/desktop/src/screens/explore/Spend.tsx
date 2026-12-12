@@ -15,6 +15,8 @@ import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, mon
 import { useCachedLogos, useGiftCardNames, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
+import { FavoriteStar } from "../giftCards/FavoriteStar";
+import { merchantSections, useGiftFavorites } from "../giftCards/favorites";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
@@ -94,9 +96,20 @@ export function SpendTab({
   const namesPending = providerRows && giftNames.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
+  // Favorite gift card merchants lead the list, else the ones bought from lately; a search shows
+  // every match in its own order.
+  const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
+  const sections = useMemo(() => {
+    if (query.trim()) return { pinned: [] as StoreRow[], hasFavorites: false, rest: rows };
+    const gifts = rows.filter((r) => r.gift !== null);
+    const { pinned, hasFavorites } = merchantSections(gifts.map((r) => r.gift!), catalog.orders, favorites);
+    const order = new Map(pinned.map((m, i) => [m.key, i]));
+    const first = gifts.filter((r) => order.has(r.gift!.key)).sort((a, b) => order.get(a.gift!.key)! - order.get(b.gift!.key)!);
+    return { pinned: first, hasFavorites, rest: rows.filter((r) => !(r.gift && order.has(r.gift.key))) };
+  }, [rows, query, catalog.orders, favorites]);
   const changed = filtersChanged(filters, scope);
   const split = !compact;
-  const selected = chosen ?? (split ? (rows[0]?.key ?? null) : null);
+  const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
   const selectedRow = rows.find((r) => r.key === selected) ?? null;
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
   const logos = useCachedLogos(
@@ -210,8 +223,29 @@ export function SpendTab({
   else
     body = (
       <>
-        <ul className="explore-list card-l1" role="list" data-testid="explore-merchants" aria-busy={list.isFetching}>
-          {rows.map((r) => (
+        {sections.pinned.length > 0 && (
+          <>
+            <h3 className="explore-section-title">{t(sections.hasFavorites ? "giftCards.favorites" : "giftCards.recent")}</h3>
+            <ul className="explore-list card-l1" role="list" data-testid="explore-pinned">
+              {sections.pinned.map((r) => (
+                <MerchantRow
+                  key={r.key}
+                  net={net}
+                  row={r}
+                  wallet={wallet}
+                  catalog={catalog}
+                  selected={split && r.key === selected}
+                  onOpen={() => open(r)}
+                  distance={distance(r.directory?.nearest?.distanceKm)}
+                  sort={filters.sort}
+                />
+              ))}
+            </ul>
+            {sections.rest.length > 0 && <h3 className="explore-section-title">{t("giftCards.moreMerchants")}</h3>}
+          </>
+        )}
+        <ul className="explore-list card-l1" role="list" data-testid="explore-merchants" aria-busy={list.isFetching} hidden={sections.rest.length === 0}>
+          {sections.rest.map((r) => (
             <MerchantRow
               key={r.key}
               net={net}
@@ -300,7 +334,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, so
   const m = row.directory;
   const line = !m || m.kind === "online" ? t("explore.merchant.online") : nearestLine(m);
   return (
-    <li>
+    <li className={row.gift ? "explore-row-item has-star" : "explore-row-item"} data-favorite-key={row.gift?.key}>
       <button type="button" className="explore-row" aria-current={selected || undefined} data-testid="explore-merchant-row" data-gift-key={row.gift?.key} onClick={onOpen}>
         {m ? (
           <ExploreLogo net={net} id={m.merchantId} name={m.name} hasLogo={m.hasLogo} />
@@ -317,6 +351,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, so
           <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
         </span>
       </button>
+      {row.gift && <FavoriteStar walletId={wallet.walletId} network={net} merchant={row.gift} />}
     </li>
   );
 }

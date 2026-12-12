@@ -5,6 +5,9 @@
    (`interactive-widget=resizes-content` in index.html). */
 
 [data-layout="compact"] {
+  /* The phone's shortcut circles and the room under them keep their size: the window's redesign
+     shrank this token to its line icons. */
+  --dw-layout-shortcut-icon-size: 46px;
   /* The one place safe areas are read. Android's web view may report env() as zero under its
      edge-to-edge bars, so its shell sets --native-safe-* on <html> (tauri-plugin-dw-device);
      iOS and browsers use env(). */

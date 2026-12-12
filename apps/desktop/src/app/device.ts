@@ -130,7 +130,7 @@ export interface DeviceBridge {
    * command (spec: SPEND, fix wave 1); the native lane wires it in `nativeBridge`. */
   screenBright?(on: boolean): Promise<void>;
   /** The renderer drew the app's return: the shell takes away the cover it laid over the app as
-   * it stopped (Android, app/returnCover.ts). */
+   * it stopped (a phone, app/returnCover.ts). */
   uncover?(): Promise<void>;
 }
 
@@ -192,7 +192,8 @@ export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clip
   // Paste is the shell's where it reports it (iOS), else the web view's.
   const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
+  const biometricKind = info.biometricKind ? { biometricKind: info.biometricKind } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */
@@ -229,7 +230,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
           pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
         }
       : {}),
-    ...(info.os === "android" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
+    ...(info.os === "android" || info.os === "ios" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
   };
 }
 

@@ -11,6 +11,7 @@ import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { FavoriteStar } from "./FavoriteStar";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -509,6 +510,7 @@ export function PurchasePane({
             </span>
           )}
         </div>
+        <FavoriteStar walletId={wallet.walletId} network={networkDir} merchant={merchant} />
         <button
           type="button"
           className="gift-icon-close gift-close"

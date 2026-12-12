@@ -29,7 +29,7 @@ export const RecoveryText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "listWallets" | "authorize" | "revealMnemonic" | "revokeGrant"> &
-  Partial<Pick<Backend, "confirmPhraseBackup">>;
+  Partial<Pick<Backend, "confirmPhraseBackup" | "dropPhraseCheck">>;
 
 export class RecoveryPhraseModel extends Model {
   step: RecoveryStep = "loading";
@@ -221,8 +221,15 @@ export class RecoveryPhraseModel extends Model {
     this.#epoch++;
     this.words = [];
     this.hasBip39 = false;
-    this.#check = null;
+    this.#forgetCheck();
     this.#dropCheck();
+  }
+
+  /** The check goes from dw-app's memory too, unanswered. */
+  #forgetCheck() {
+    const check = this.#check;
+    this.#check = null;
+    if (check) void this.api.dropPhraseCheck?.(check.ticket).catch(() => null);
   }
 
   #revoke(grant: string) {

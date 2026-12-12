@@ -69,6 +69,7 @@ import {
 import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
+import { monotonicMs } from "../../app/monotonic";
 
 const USING: Readonly<Record<Advanced["coins"], string>> = messageTable("pay.confirm.using", ["any", "mixed", "selected"]);
 
@@ -174,12 +175,12 @@ export function ConfirmSheet({
   }, []);
   const [checkingContact, setCheckingContact] = useState(false);
   const [creatingUnsigned, setCreatingUnsigned] = useState(false);
-  /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
+  /** When the vault takes the next attempt (on `monotonicMs`, never the wall clock), as on the lock screen; null: now. */
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
     if (retryAt === null) return;
-    const t = window.setInterval(() => (Date.now() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
+    const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
     return () => window.clearInterval(t);
   }, [retryAt]);
   // A PIN's wait (the lock screen's, another sheet's) shows on the pad before the next attempt.
@@ -204,7 +205,7 @@ export function ConfirmSheet({
     b.lockStatus().then(
       ({ retryAfterSecs: secs }) => {
         if (!live) return;
-        if (secs) setRetryAt((at) => at ?? Date.now() + secs * 1000);
+        if (secs) setRetryAt((at) => at ?? monotonicMs() + secs * 1000);
         setWaitKnown(true);
       },
       (e) => {
@@ -215,7 +216,7 @@ export function ConfirmSheet({
       live = false;
     };
   }, [b, chain, amountUnit]);
-  const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - monotonicMs()) / 1000));
   const fieldId = useId();
   const unit = shown.name;
   // Each amount's value at the current price (MP-01): beside the DASH, which is what is sent.
@@ -369,7 +370,7 @@ export function ConfirmSheet({
         setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
         if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
           reportedWait.current = false;
-          setRetryAt(Date.now() + refusal.waitSecs * 1000);
+          setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
         }
       } else if (refusal.kind === "needsPassphrase") {
         attempt.release();
@@ -379,7 +380,7 @@ export function ConfirmSheet({
         attempt.release();
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
-        if (refusal.waitSecs > 0) setRetryAt(Date.now() + refusal.waitSecs * 1000);
+        if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
       } else attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
     };
 
@@ -497,7 +498,7 @@ export function ConfirmSheet({
       return;
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
-    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee, ...(accepted && { note: accepted }) };
+    const sent = { amount: estimate.totalSent, fee: prepared.summary.fee, ...(accepted && { note: accepted }), ...(prepared.summary.waitsForIncoming && { waits: true }) };
     attempt.broadcasting(sent);
     try {
       const { txid } = await draft.broadcast(d, prepared.handle);

@@ -173,7 +173,8 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const own = flow.error?.id === v.id && (routeOpen(v) || attention !== null) ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const refusal = own ?? (v.state.kind === "sent" && attention !== null && v.auto.kind === "refused" ? routeErrorText(v.auto.error, "finish", format) : autoRefusalText(v, format));
   // On its way: no words but Pending. Otherwise what is known of the money.
-  const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs);
+  // One waiting on the user (a device unlock did not send it) says so instead.
+  const onItsWay = routeOpen(v) && refusal === null && !(v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs) && v.auto.kind !== "awaitingPassphrase";
   // A refusal after step 2's send was bound says what is known itself: never "Sent" beside it.
   const text = onItsWay || (v.state.kind === "sent" && refusal !== null) ? null : routeText(v, fmt.duffs, encrypted);
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });

@@ -238,6 +238,7 @@ describe("IOS-050 U-03's promise and refusals for a contact (D9, D13)", () => {
     totalSent: 1_000_000,
     totalDebit: 1_000_226,
     externalSent: 1_000_000,
+    waitsForIncoming: false,
     ...over,
   });
   const change = { address: "yChange", amount: 10, isChange: true, label: null, isMine: true };

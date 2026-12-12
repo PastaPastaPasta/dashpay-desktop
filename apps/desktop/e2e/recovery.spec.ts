@@ -324,6 +324,8 @@ test.describe("a restore's transfers on their way", () => {
     await closeSheet(page);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.64944");
     await (await sheet(page, "shielded")).getByTestId("unfinished-finish").click();
+    // A restored Shielded lock's destination is reviewed before its grant.
+    await page.getByTestId("restore-to-self").click();
     await authorize(page);
     await closeSheet(page);
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
