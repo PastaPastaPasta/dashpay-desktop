@@ -25,11 +25,12 @@ import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import { isPinWallet, pinCredential } from "../app/pin";
-import { PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
+import { NewPin, PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
-import { useModel } from "../onboarding/model";
+import { failureText, useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
+import { monotonicMs } from "../app/monotonic";
 
 const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
 
@@ -39,16 +40,24 @@ export function useLockTimer(model: LockModel) {
   const { retryAt } = model;
   useEffect(() => {
     if (retryAt === null) return;
-    const t = window.setTimeout(() => model.refresh(), Math.max(0, retryAt - Date.now()) + 50);
+    const t = window.setTimeout(() => model.refresh(), Math.max(0, retryAt - monotonicMs()) + 50);
     return () => window.clearTimeout(t);
   }, [model, retryAt]);
 }
 
-/** A `LockModel` that reads the vault's count and wait when it appears. */
+/** A `LockModel` that reads the vault's count and wait when it appears, and again whenever the page
+ * shows again: a wait this page timed may have frozen while the phone slept, dw-app's has not. */
 function useLockModel(backend: Backend): LockModel {
   const [model] = useState(() => new LockModel(backend));
   useLockTimer(model);
-  useEffect(() => void model.load(), [model]);
+  useEffect(() => {
+    void model.load();
+    const shown = () => {
+      if (document.visibilityState === "visible") void model.load();
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [model]);
   return model;
 }
 
@@ -244,9 +253,31 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     await unlockWith(promptCredential);
   };
 
+  // A PIN the phone dropped (`app.pin_invalidated`) while its biometric still opens the wallet:
+  // the biometric sets a new PIN (dw-app `reset_pin_with_biometric`), then the new PIN opens it.
+  const [newPin, setNewPin] = useState(false);
+  const [newPinBusy, setNewPinBusy] = useState(false);
+  const [newPinError, setNewPinError] = useState<string | null>(null);
+  const canSetNewPin = model.code === "app.pin_invalidated" && deviceUnlock?.biometricUnlock === true && !!backend.resetPinWithBiometric;
+  const setPinAgain = async (pin: string) => {
+    setNewPinBusy(true);
+    setNewPinError(null);
+    try {
+      await backend.resetPinWithBiometric!(pin);
+      setNewPin(false);
+      await unlockWith(pinCredential(pin));
+    } catch (e) {
+      setNewPinError(failureText(e));
+    } finally {
+      setNewPinBusy(false);
+    }
+  };
+
   const statusWaitAt = usePinWaitUntil();
   const { rechecking, recheck } = usePinRecheck();
-  const pinWait = useCountdown(pinWallet ? (model.retryAt ?? statusWaitAt) : null);
+  // A PIN's wait is dw-app's, as last read (each refusal and each return reads it again), counted
+  // down on a clock the date never moves: never a deadline of this page's own from before a sleep.
+  const pinWait = useCountdown(pinWallet ? statusWaitAt : null);
   const pinEntry = usePinEntry({
     onComplete: async (pin) => {
       const ok = await unlockWith(pinCredential(pin));
@@ -256,7 +287,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       // Only the PIN's refusals shake the dots and say Wrong PIN; another failure is its own line.
       return !PIN_REFUSALS.has(model.code ?? "");
     },
-    disabled: !pinWallet || covered || model.working || blocked || pinWait !== null || rechecking,
+    disabled: !pinWallet || covered || model.working || model.disabled || pinWait !== null || rechecking,
     active: pinWallet && !covered,
   });
   const biometricKey = useBiometricKey(() => void promptUnlock());
@@ -305,7 +336,14 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               <DashLogo className="lock-logo" />
               <NetworkCapsule network={network} />
             </div>
-            {gone ? (
+            {newPin ? (
+              <div className="pin-lock-entry" data-testid="lock-new-pin-step">
+                <h1 id="lock-title" className="sr-only">
+                  {t("lock.pin.setNew")}
+                </h1>
+                <NewPin testId="lock-new-pin" busy={newPinBusy} error={newPinError} onPin={setPinAgain} />
+              </div>
+            ) : gone ? (
               <div className="pin-lock-gone">
                 <h1 id="lock-title" className="sr-only">
                   {t("lock.title")}
@@ -328,6 +366,11 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                   ) : (
                     <PinStatus testId="lock-error" status={lineError} attemptsLeft={deviceUnlock?.pinAttemptsLeft} waitSecs={pinWait} wrong={pinEntry.refused} />
                   )}
+                  {canSetNewPin && (
+                    <button type="button" className="pin-lock-link" data-testid="lock-set-new-pin" onClick={() => setNewPin(true)}>
+                      {t("lock.pin.setNew")}
+                    </button>
+                  )}
                   {model.canRecover && (
                     <button type="button" className="pin-lock-link" data-testid="lock-forgot" onClick={onForgot}>
                       {t("lock.pin.forgot")}
@@ -342,16 +385,16 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               </div>
             )}
             <LockReportNotice />
-            {!gone && walletId && (
+            {!gone && !newPin && walletId && (
               <div className="pin-lock-quick" data-testid="lock-quick">
                 <QuickReceiveButton walletId={walletId} tile />
                 {walletId && !keyLost ? <ScanToPay network={network} state={scan} setState={setScan} tile /> : null}
               </div>
             )}
           </div>
-          {!gone && (
+          {!gone && !newPin && (
             <div className="pin-lock-pad">
-              <PinKeys entry={pinEntry} disabled={model.working || blocked || pinWait !== null || rechecking} biometric={biometric ? biometricKey : null} testId="lock-pin" />
+              <PinKeys entry={pinEntry} disabled={model.working || model.disabled || pinWait !== null || rechecking} biometric={biometric ? biometricKey : null} testId="lock-pin" />
             </div>
           )}
         </div>

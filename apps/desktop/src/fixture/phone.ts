@@ -215,6 +215,8 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
     case "unlock_with_device":
     case "add_passphrase":
       return prompt && isProtected ? { prompt, biometricOnly: false } : null;
+    case "reset_pin_with_biometric":
+      return prompt && phone.pin && world.lock.quickUnlockEnrolled && phone.lock === "biometric" ? { prompt, biometricOnly: true } : null;
     case "unlock_with_biometrics":
       return prompt && world.lock.quickUnlockEnrolled && phone.lock === "biometric" ? { prompt, biometricOnly: true } : null;
     case "enroll_biometric_unlock":
