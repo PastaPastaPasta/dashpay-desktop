@@ -219,8 +219,10 @@ extension DevicePlugin {
         // Experiment switch: the same place in another display mode.
         if let forced = ProcessInfo.processInfo.environment["DW_DEBUG_PASTE_MODE"] { mode = forced }
       #endif
+      // The renderer button's shape: its radius, or a capsule from half the height.
+      let fixedRadius = args.radius.flatMap { $0 < height / 2 ? $0 : nil }
       let look = [
-        mode ?? "", args.background ?? "", args.foreground ?? "", String(args.radius ?? -1),
+        mode ?? "", args.background ?? "", args.foreground ?? "", fixedRadius.map { String($0) } ?? "capsule",
         String(host.traitCollection.userInterfaceStyle.rawValue),
       ].joined(separator: "|")
       #if DEBUG
@@ -232,8 +234,7 @@ extension DevicePlugin {
       } else {
         self.pasteControl?.removeFromSuperview()
         var conf = UIPasteControl.Configuration()
-        // The renderer button's shape: its radius, or a capsule from half the height.
-        if let radius = args.radius, radius < height / 2 {
+        if let radius = fixedRadius {
           conf.cornerStyle = .fixed
           conf.cornerRadius = radius
         } else {
