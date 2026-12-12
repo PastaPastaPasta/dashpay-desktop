@@ -40,6 +40,10 @@ export interface DeviceCapabilities {
   pasteText: boolean;
   /** A file manager the app can show a folder in, and folders the user browses (a computer). */
   fileManager: boolean;
+  /** The OS's open dialog hands back a file the app can read. A computer's does; a phone's document
+   * picker gives a content URL the shell cannot read yet, so a phone says so when its shell can
+   * (`canPickFiles`). */
+  filePicker?: boolean;
   /** The app can start with the user's session (a computer's login items). */
   launchAtLogin: boolean;
   /** The app downloads and installs its own updates (an app store updates a phone's). */
@@ -174,6 +178,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       screenCapture: !mobile,
       pasteText: typeof nav?.clipboard?.readText === "function",
       fileManager: !mobile,
+      // The fixture build's phone can pick a file (`&filePicker=1`).
+      ...(mobile && params.get("filePicker") === "1" ? { filePicker: true } : {}),
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
       screenProtection: false,
@@ -530,3 +536,7 @@ export function fixtureSafeAreas(query: string, root: HTMLElement | undefined = 
     if (px > 0) root.style.setProperty(`--native-safe-${side}`, `${px}px`);
   }
 }
+
+/** Whether a file can be picked to open: a phone only once its shell says its picker hands back a
+ * readable file. */
+export const canPickFiles = (info: DeviceInfo = device.info): boolean => info.capabilities.filePicker ?? info.capabilities.fileManager;

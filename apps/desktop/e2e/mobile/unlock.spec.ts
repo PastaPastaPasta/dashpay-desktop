@@ -254,7 +254,29 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-restore-file")).toBeHidden();
   await page.getByTestId("onboarding-advanced").tap();
   await expect(page.getByTestId("onboarding-network")).toBeVisible();
-  await expect(page.getByTestId("onboarding-restore-file")).toBeVisible();
+  // A phone's picker cannot hand back a readable file yet: no restore from a file, never a typed path.
+  await expect(page.getByTestId("onboarding-restore-file")).toHaveCount(0);
+});
+
+test("a phone whose shell picks files restores from one with Choose File and no path field", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&filePicker=1");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await expect(page.getByTestId("restore-file-choose")).toBeVisible();
+  await expect(page.getByTestId("restore-file-path")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("full path");
+});
+
+test("a phone's Backups offers no file import until its shell picks files, and then no path field", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-backups");
+  await expect(page.getByTestId("settings-import-keys")).toBeVisible();
+  await expect(page.getByTestId("settings-import-file")).toHaveCount(0);
+  await openPhone(page, "funded", "light", "&filePicker=1");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-import-file").tap();
+  await expect(page.getByTestId("settings-import-browse")).toBeVisible();
+  await expect(page.getByTestId("settings-import-path")).toHaveCount(0);
 });
 
 // A build without app PINs (the app until its PIN commands land: `pin=unsupported`) keeps the

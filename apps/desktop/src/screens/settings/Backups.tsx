@@ -22,7 +22,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
-import { device } from "../../app/device";
+import { canPickFiles, device } from "../../app/device";
 
 type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "importFile" | "importKeys" } | null;
 
@@ -130,9 +130,11 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
           <div className="card-actions">
-            <ActionOnPhone icon="fileIn" variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
-              {t("settings.backups.importFile")}
-            </ActionOnPhone>
+            {canPickFiles() && (
+              <ActionOnPhone icon="fileIn" variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
+                {t("settings.backups.importFile")}
+              </ActionOnPhone>
+            )}
             <ActionOnPhone icon="key" tone="gray" variant="tintedBlue" data-testid="settings-import-keys" onClick={() => setSheet({ kind: "importKeys" })}>
               {t("settings.backups.importKeys")}
             </ActionOnPhone>
@@ -410,7 +412,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             void model.inspect(path);
           }}
         >
-          <div className="form-field">
+          {/* A phone picks the file; a computer can also type its path. */}
+          {!device.info.capabilities.fileManager ? (
+            <DashButton variant="tintedBlue" size="large" fill data-testid="settings-import-browse" disabled={working} onClick={() => void browse()}>
+              {path ? path.split(/[\\/]/).pop() : t("settings.backups.browse")}
+            </DashButton>
+          ) : <div className="form-field">
             <label htmlFor={`${id}-path`}>The file's full path</label>
             <span className="amount-entry">
               <input id={`${id}-path`} className="mono" data-testid="settings-import-path" data-autofocus autoComplete="off" spellCheck={false} value={path} onChange={(e) => setPath(e.target.value)} />
@@ -418,7 +425,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
                 {t("settings.backups.browse")}
               </DashButton>
             </span>
-          </div>
+          </div>}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
           <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
             Continue
