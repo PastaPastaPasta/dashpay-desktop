@@ -58,6 +58,29 @@ extension DevicePlugin {
   }
 
   private func send(_ next: String) {
+    #if DEBUG
+      // Test seam: `DW_DEBUG_FRONT_DELAY_MS` holds `front` back as a shell still locking would.
+      if next == "front", heldFront != nil { return }
+      if next != "front" {
+        heldFront?.cancel()
+        heldFront = nil
+      } else if presence != next,
+        let ms = ProcessInfo.processInfo.environment["DW_DEBUG_FRONT_DELAY_MS"].flatMap(Int.init), ms > 0
+      {
+        let held = DispatchWorkItem { [weak self] in
+          self?.heldFront = nil
+          self?.deliver("front")
+        }
+        heldFront = held
+        NSLog("dw-presence: front held %d ms (DW_DEBUG_FRONT_DELAY_MS)", ms)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms), execute: held)
+        return
+      }
+    #endif
+    deliver(next)
+  }
+
+  private func deliver(_ next: String) {
     guard presence != next else { return }
     presence = next
     NSLog("dw-presence: %@", next)
