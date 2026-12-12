@@ -224,3 +224,30 @@ export async function pickDate(page: Page, testId: string, date: string) {
   await page.getByTestId(`${testId}-day-${date}`).tap();
   await expect(page.getByTestId(`${testId}-sheet`)).toHaveCount(0);
 }
+
+/** A held finger on `testId` (700 ms): CDP touch in Chromium, touch pointer events in WebKit. */
+export async function longPress(page: Page, testId: string) {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = page.context().browser()?.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+  if (cdp) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    await page.waitForTimeout(700);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    return;
+  }
+  // WebKit: pointer events with a touch pointer type, as a held finger sends them.
+  await page.getByTestId(testId).evaluate(async (el, p) => {
+    const init = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 7, clientX: p.x, clientY: p.y };
+    el.dispatchEvent(new PointerEvent("pointerdown", init));
+    await new Promise((r) => setTimeout(r, 700));
+    el.dispatchEvent(new PointerEvent("pointerup", init));
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y }));
+  }, at);
+}
+
+/** Opens Home's shortcut editor as a phone does: a long press on the first shortcut. */
+export async function openShortcutEditor(page: Page) {
+  await longPress(page, "shortcut-receive");
+  await page.getByTestId("shortcut-editor").waitFor();
+}

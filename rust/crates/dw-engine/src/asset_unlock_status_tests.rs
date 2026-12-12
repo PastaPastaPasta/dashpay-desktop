@@ -282,7 +282,7 @@ fn other_wallet(engine: &Engine, session: &Arc<NetworkSession>) -> WalletId {
 }
 
 /// `wallet`'s Shielded spend of `duffs` to `to`, as the engine keeps it.
-fn kept_withdrawal(
+pub(super) fn kept_withdrawal(
     session: &NetworkSession,
     wallet: WalletId,
     id: u8,

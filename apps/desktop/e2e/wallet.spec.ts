@@ -222,15 +222,33 @@ test.describe("Pay", () => {
     await open(page);
     await fillPayment(page, PAYEE, "");
     await page.getByTestId("pay-max").click();
-    // dash-qt's "Use available balance": the four confirmed coins and, with Spend unconfirmed funds
-    // on (owner ruling 2026-12-12), the one still confirming, the fee taken from them
-    // (10 + 5 × 148 + 34 = 784 bytes at 1 000 duffs/kB, no change).
-    await expect(page.getByTestId("pay-amount")).toHaveValue("30.39698287");
+    // dash-qt's "Use available balance": the four confirmed coins, the fee taken from them
+    // (10 + 4 × 148 + 34 = 636 bytes at 1 000 duffs/kB, no change). The payment still confirming is
+    // someone else's: only coin control spends it, as in Dash Core.
+    await expect(page.getByTestId("pay-amount")).toHaveValue("30.19698287");
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
     await review(page);
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.39697503");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000784");
-    await expect(page.getByTestId("pay-confirm-total")).toContainText("30.39698287");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("30.19697651");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000636");
+    await expect(page.getByTestId("pay-confirm-total")).toContainText("30.19698287");
+  });
+
+  test("coin control spends a payment someone sent that is still confirming; the result says it waits", async ({ page }) => {
+    const errors = await open(page);
+    await fillPayment(page, PAYEE, "0.1");
+    await openPaySection(page, "pay-more-options");
+    await page.getByTestId("coin-choice-selected").check();
+    const pending = page.getByTestId("coin-table").locator("tbody tr", { hasText: "Not locked yet" });
+    await expect(pending).toHaveCount(1);
+    await pending.locator("input").check();
+    await page.getByTestId("coins-done").click();
+    await expect(page.getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
+    await review(page);
+    await sendWithPassphrase(page);
+    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+    await expect(page.getByTestId("pay-result-waits")).toHaveText("Waits for the incoming payment to confirm.");
+    await expect(page.getByTestId("pay-result-mark")).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 
   test("sends with the passphrase, shows the result and the transaction", async ({ page }) => {
@@ -272,8 +290,7 @@ test.describe("Pay", () => {
     // The form starts over for the next payment, and the balance moved.
     await page.getByTestId("sidebar-pay").click();
     await expect(page.getByTestId("pay-address")).toHaveValue("");
-    // With the 0.2 still confirming, which Spend unconfirmed funds (on by default) counts.
-    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.89698061");
+    await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.69698061");
     expect(errors).toEqual([]);
   });
 
@@ -468,8 +485,9 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-problem")).toHaveText("Choose the coins to send with.");
     const rows = page.getByTestId("coin-table").locator("tbody tr");
     await expect(rows).toHaveCount(5);
-    // The unconfirmed coin cannot be chosen.
-    await expect(rows.nth(4).locator("input")).toBeDisabled();
+    // Someone else's payment still confirming: coin control may take it, said "Not locked yet".
+    await expect(rows.nth(4)).toContainText("Not locked yet");
+    await expect(rows.nth(4).locator("input")).toBeEnabled();
     await rows.nth(3).locator("input").check();
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
     await rows.nth(2).locator("input").check();

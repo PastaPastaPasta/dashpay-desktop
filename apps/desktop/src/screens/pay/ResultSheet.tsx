@@ -63,7 +63,9 @@ export function ResultSheet({
   const fiat = useFiat();
   const compact = useCompact();
   const discreet = useUi((s) => s.discreet);
-  useEffect(() => device.haptic(outcome.kind === "sent" ? "success" : outcome.kind === "failed" ? "error" : "warning"), [outcome.kind]);
+  const waits = outcome.kind !== "failed" && outcome.waits === true;
+  const succeeded = outcome.kind === "sent" && !waits;
+  useEffect(() => device.haptic(succeeded ? "success" : outcome.kind === "failed" ? "error" : "warning"), [outcome.kind, succeeded]);
 
   const retryButton = useRef<HTMLButtonElement>(null);
   const retry = async () => {
@@ -72,12 +74,12 @@ export function ResultSheet({
     if (!settle) return;
     if (retryButton.current === document.activeElement) retryButton.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
     setRunning(true);
-    const { txid: held, draft: d, prepared, amount, fee, note } = outcome;
+    const { txid: held, draft: d, prepared, amount, fee, note, waits: w } = outcome;
     try {
       const { txid } = await draft.broadcast(d, prepared);
-      settle({ kind: "sent", txid, amount, fee, note: draft.sentNote?.(prepared) ?? note });
+      settle({ kind: "sent", txid, amount, fee, note: draft.sentNote?.(prepared) ?? note, waits: w });
     } catch (e) {
-      settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note }, false, shown.amountUnit));
+      settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note, waits: w }, false, shown.amountUnit));
     } finally {
       setRunning(false);
       setTries((n) => n + 1);
@@ -114,7 +116,7 @@ export function ResultSheet({
     <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
       <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
         <Icon id={ICON[outcome.kind]} size={50} />
-        {outcome.kind === "sent" && <SuccessMark />}
+        {succeeded && <SuccessMark />}
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
             {outcome.text}
@@ -131,6 +133,11 @@ export function ResultSheet({
                   {t.rich("pay.result.to", { name: <span className="result-to-name verbatim">{to}</span> })}
                 </p>
               </CompactOnly>
+            )}
+            {waits && (
+              <p className="result-text" data-testid="pay-result-waits">
+                {t("pay.result.waits")}
+              </p>
             )}
             {outcome.kind === "unknown" && (
               <p className="result-text" role="alert" data-testid="pay-result-text">

@@ -386,6 +386,8 @@ export const pay = {
       failed: "Payment not sent",
     },
     unknownText: "{text} Check Activity before you pay again.",
+    /** A payment that spends a coin someone else sent before that payment confirmed. */
+    waits: "Waits for the incoming payment to confirm.",
     networkFee: "Network fee",
     txid: "Transaction ID",
     copyTxid: "Copy transaction ID",

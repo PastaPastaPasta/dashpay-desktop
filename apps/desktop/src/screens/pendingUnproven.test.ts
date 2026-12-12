@@ -42,10 +42,10 @@ async function coins(): Promise<Utxo[]> {
 }
 
 /** The coins the engine's selection takes besides the withheld one: with Spend unconfirmed funds on
- * (owner ruling 2026-12-12) a free unconfirmed coin too, never a withheld one. */
+ * (owner ruling 2026-12-12) the wallet's own unconfirmed coins too, never someone else's payment
+ * before it is final, never a withheld coin. */
 async function others(): Promise<Utxo[]> {
-  const freeUnconfirmed = (u: Utxo) => u.confirmations === 0 && !u.instantLocked && u.excluded === null && !u.pendingUnproven;
-  return (await coins()).filter((u) => (u.spendable || freeUnconfirmed(u)) && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
+  return (await coins()).filter((u) => u.spendable && !u.receivedUnconfirmed && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
 }
 
 /** What the wallet can spend besides the withheld coin. */

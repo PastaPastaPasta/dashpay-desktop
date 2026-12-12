@@ -18,7 +18,9 @@ for (const theme of THEMES) {
       const pools = (await page.getByTestId("hero-breakdown").boundingBox())!;
       expect(controls.y).toBeGreaterThan(pools.y + pools.height);
       expect(controls.y + controls.height).toBeLessThanOrEqual(card.y + card.height);
-      await expect(actions.getByRole("button")).toHaveCount(4);
+      // The four shortcuts, and the bar's Edit button beside them.
+      await expect(actions.locator(".shortcut-item")).toHaveCount(4);
+      await expect(actions.getByTestId("shortcut-edit")).toBeVisible();
       await expect(actions).toBeInViewport({ ratio: 1 });
       await balance.click();
       await expect(page.getByTestId("history-hidden")).toBeVisible();

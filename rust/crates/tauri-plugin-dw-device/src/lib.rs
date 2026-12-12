@@ -62,6 +62,21 @@ pub struct NativeInfo {
     /// Dynamic Type); 0 when the native side did not say.
     #[serde(default)]
     pub text_scale: f32,
+    /// What the biometric reads (iOS: `LAContext.biometryType`), enrolled or
+    /// not; absent where the native side does not say.
+    #[serde(default)]
+    pub biometric_kind: Option<NativeBiometric>,
+}
+
+/// [`NativeInfo::biometric_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeBiometric {
+    Face,
+    Fingerprint,
+    /// A kind this build does not know: named generically, never a failed `info`.
+    #[serde(other)]
+    Other,
 }
 
 /// An appearance the user chose ([`DwDevice::set_theme`]).
@@ -152,6 +167,8 @@ pub struct PasteButton {
     pub foreground: Option<String>,
     /// `label`, `icon` or `iconAndLabel` (the default).
     pub mode: Option<&'static str>,
+    /// Empty the pasteboard after a paste unless something was copied since.
+    pub clear: Option<bool>,
 }
 
 /// What [`DwDevice::locate`] found.
@@ -389,8 +406,8 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// Android: the cover laid over the app when it stopped goes once the web
-    /// view has drawn what the renderer has now; answers at once.
+    /// The cover laid over the app when it stopped (Android) or left (iOS) goes
+    /// once the web view has drawn what the renderer has now; answers at once.
     pub fn uncover(&self) -> Result<()> {
         self.call::<serde_json::Value>("uncover", ()).map(drop)
     }
@@ -490,6 +507,24 @@ fn native<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {
+        let read = |json: &str| serde_json::from_str::<NativeInfo>(json).unwrap();
+        let touch =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.0,"biometricKind":"fingerprint"}"#);
+        assert_eq!(touch.biometric_kind, Some(NativeBiometric::Fingerprint));
+        let later =
+            read(r#"{"haptics":true,"camera":true,"textScale":1.3,"biometricKind":"optic"}"#);
+        assert_eq!(later.biometric_kind, Some(NativeBiometric::Other));
+        assert!(later.haptics && later.text_scale > 1.0);
+        assert_eq!(
+            read(r#"{"haptics":false,"camera":false}"#).biometric_kind,
+            None
+        );
+    }
+
     use super::Presence;
 
     #[test]

@@ -1,8 +1,9 @@
-// A phone's shell lays a cover over the app as it stops (Android: tauri-plugin-dw-device
-// Privacy.kt) and keeps it until the renderer has drawn the return, so the wallet as it was before
-// leaving never shows again. The shell decides Auto-Lock before it says `front` (dw-app
-// shell/mobile.rs), so the lock status read then is the one to draw: locked, the cover goes once the
-// wallet gate has closed (the wallet's views are gone, the lock screen is up); otherwise at once.
+// A phone's shell lays a cover over the app as it stops (tauri-plugin-dw-device: Android
+// Privacy.kt, iOS Cover.swift) and keeps it until the renderer has drawn the return, so the wallet
+// as it was before leaving never shows again. The shell decides Auto-Lock before it says `front`
+// (dw-app shell/mobile.rs), so the lock status read then is the one to draw: locked, the cover goes
+// once the wallet gate has closed (the wallet's views are gone, the lock screen is up); otherwise
+// at once.
 
 import { useEffect } from "react";
 import type { Backend } from "../api/backend";

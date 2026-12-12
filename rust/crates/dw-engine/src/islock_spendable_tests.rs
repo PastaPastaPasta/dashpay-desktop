@@ -225,9 +225,9 @@ fn an_instant_locked_own_payments_output_back_is_spendable_before_it_is_mined() 
 }
 
 /// Someone else's payment without a lock is pending: listed, offered to coin
-/// control, and in no confirmed figure or asset lock. A normal payment may
-/// spend it, last, with "Spend unconfirmed funds" on (owner ruling
-/// 2026-12-12); off, it may not.
+/// control, and in no confirmed figure or asset lock. A payment without coin
+/// control never spends it, with "Spend unconfirmed funds" on or off: the
+/// setting reaches the wallet's own unconfirmed coins only, as in Dash Core.
 #[test]
 fn an_unlocked_receive_from_someone_else_is_not_spendable_before_it_is_mined() {
     let (_dir, engine, session, id) = engine_wallet();
@@ -245,7 +245,7 @@ fn an_unlocked_receive_from_someone_else_is_not_spendable_before_it_is_mined() {
         confirmed: 0,
     };
     let coin = OutPoint::new(tx.txid(), 0);
-    assert_eq!(paths(&engine, &session, id, coin), pending(PAID));
+    assert_eq!(paths(&engine, &session, id, coin), pending(0));
     engine
         .block_on(session.set_spend_unconfirmed_change(false))
         .unwrap();

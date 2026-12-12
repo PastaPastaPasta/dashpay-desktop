@@ -237,8 +237,9 @@ struct View {
     balances: WalletBalances,
     /// Its coins: `(instant_locked, confirmations, asset_lock_spendable)`.
     coins: Vec<(bool, u32, bool)>,
-    /// What a send without coin control may spend: unconfirmed funds too,
-    /// with "Spend unconfirmed funds" on (owner ruling 2026-12-12).
+    /// What a send without coin control may spend with "Spend unconfirmed
+    /// funds" on: the wallet's own unconfirmed coins too, never someone
+    /// else's payment before it is final.
     auto_spendable: u64,
     /// The same with the setting off: confirmed or InstantSend-locked only.
     final_spendable: u64,
@@ -246,8 +247,8 @@ struct View {
 
 /// The payment is in the wallet and pending: unconfirmed, not
 /// InstantSend-locked, its coin neither locked nor confirmed, counted as
-/// pending balance only, and spendable without coin control only as
-/// unconfirmed funds, never as final.
+/// pending balance only, and never spendable without coin control: it is
+/// someone else's payment, whatever the setting.
 fn assert_not_final(view: &View, what: &str) {
     let pending = TxStatus {
         kind: TxStatusKind::Unconfirmed,
@@ -269,8 +270,8 @@ fn assert_not_final(view: &View, what: &str) {
         ),
         (view.coins != [(false, 0, false)], "the coin"),
         (
-            view.auto_spendable != AMOUNT,
-            "what a send may spend as unconfirmed funds",
+            view.auto_spendable != 0,
+            "what a send may spend with unconfirmed funds on",
         ),
         (view.final_spendable != 0, "what a send may spend as final"),
     ]

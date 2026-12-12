@@ -6,7 +6,7 @@ import { openPhone } from "./phone";
 // each placement (`&pasteButton=1`).
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
-type Place = { x: number; y: number; width: number; height: number; mode?: string } | null;
+type Place = { x: number; y: number; width: number; height: number; mode?: string; clear?: boolean } | null;
 
 async function countReads(page: Page) {
   await page.addInitScript(() => {
@@ -100,4 +100,14 @@ test("covered (not away), the system Paste stays placed, so a button gone meanwh
   await page.getByTestId("pay-address").fill(ADDRESS);
   await expect(page.getByTestId("pay-paste")).toHaveCount(0);
   await expect.poll(() => last(page)).toBeNull();
+});
+
+test("the recovery phrase's system Paste asks the shell to clear the clipboard after; Send's does not", async ({ page }) => {
+  await openSend(page);
+  await over(page, "pay-paste");
+  expect((await last(page))!.clear).toBeUndefined();
+  await openPhone(page, "no-wallet", "light", "&pasteButton=1");
+  await page.getByTestId("onboarding-restore").tap();
+  await over(page, "restore-paste");
+  expect((await last(page))!.clear).toBe(true);
 });

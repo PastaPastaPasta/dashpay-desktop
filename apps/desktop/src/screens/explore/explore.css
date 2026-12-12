@@ -205,6 +205,21 @@
   cursor: pointer;
 }
 
+.explore-row-item.has-star {
+  display: flex;
+  align-items: center;
+}
+
+.explore-row-item.has-star > .explore-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline-end: var(--dw-space-xs);
+}
+
+.explore-row-item > .gift-star {
+  margin-inline-end: var(--dw-space-s);
+}
+
 .explore-list > li + li > .explore-row {
   background-image: linear-gradient(var(--dw-role-separator), var(--dw-role-separator));
   background-repeat: no-repeat;

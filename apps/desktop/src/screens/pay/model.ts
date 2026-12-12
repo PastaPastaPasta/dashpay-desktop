@@ -84,6 +84,12 @@ export function notSelectable(u: Utxo): string | null {
   return t("pay.notSelectable.notSpendable");
 }
 
+/** A coin Select all and an address's row take: one not locked yet (someone else's payment still
+ * confirming) is ticked on its own, as Dash Core's coin control never lists it. */
+export function bulkSelectable(u: Utxo): boolean {
+  return notSelectable(u) === null && !u.receivedUnconfirmed;
+}
+
 export function coinSource(a: Advanced): CoinSource {
   switch (a.coins) {
     case "any":
@@ -617,11 +623,12 @@ export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
 // ---------------------------------------------------------------- the result
 
 export type Outcome =
-  /** `note`: what else went through (an accepted contact request, DP3-06 D12). */
-  | { kind: "sent"; txid: string; amount: number; fee: number; note?: string }
+  /** `note`: what else went through (an accepted contact request, DP3-06 D12). `waits`: it spends a
+   * coin someone else sent that is not confirmed yet, so it confirms only after that payment. */
+  | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
-  | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string }
+  | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "failed"; text: string };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
@@ -630,7 +637,7 @@ function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => str
 }
 
 /** A signed payment handed to the broadcast, its outcome not yet known. */
-export type Sending = { amount: number; fee: number; note?: string };
+export type Sending = { amount: number; fee: number; note?: string; waits?: boolean };
 
 /** The engine's codes for a first broadcast that released the transaction (E0-13 D8, `released`
  * in send.rs): nothing was sent and its handle is gone. */
@@ -666,7 +673,7 @@ export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
 export function broadcastFailure(
   e: unknown,
   chain: Chain,
-  held: { txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string },
+  held: { txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean },
   first: boolean,
   unit: Unit = "DASH",
   contact = false,

@@ -122,8 +122,9 @@ export function usePendingAmounts(walletId: string): { amounts: Record<Pool, num
   const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
   const present: Record<Pool, boolean> = { shielded: false, platform: false };
   for (const p of transfers) {
-    if (paysOther(p)) continue;
     present[p.kind] = true;
+    // A payment to someone else keeps the row (its Finish is there) but is never this wallet's money.
+    if (paysOther(p)) continue;
     if (p.state === "pending" || p.state === "needsUser") amounts[p.kind] += p.duffs;
   }
   const locks = restoredPending(restored);
