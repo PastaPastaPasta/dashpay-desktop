@@ -990,6 +990,7 @@ fn credits_params(e: &CreditsError) -> Value {
         CreditsError::BelowMinimum { min, .. } => json!({"min": min}),
         CreditsError::CoinsLocked
         | CreditsError::QuoteChanged
+        | CreditsError::TipChanged
         | CreditsError::CoinsChanged
         | CreditsError::MixingActive
         | CreditsError::MoveRunning
@@ -1019,6 +1020,7 @@ fn shielded_params(e: &ShieldedError) -> Value {
         ShieldedError::NotSynced { reason } => json!({"reason": reason}),
         ShieldedError::CoinsLocked
         | ShieldedError::UnrecordedSpend
+        | ShieldedError::TipPending
         | ShieldedError::SpendRefused
         | ShieldedError::MixingActive
         | ShieldedError::NothingToMove
