@@ -64,7 +64,7 @@ function PinPad({ prompt, onCancel }: { prompt: ShownTrezorPrompt; onCancel: () 
           {t("onboarding.hardware.prompt.backspace")}
         </DashButton>
       </div>
-      <div className="trezor-pin-grid" role="group" aria-label={t("onboarding.hardware.prompt.pinTitle")}>
+      <div className="trezor-pin-grid" dir="ltr" role="group" aria-label={t("onboarding.hardware.prompt.pinTitle")}>
         {PIN_GRID.map((row, rowIndex) =>
           row.map((position, columnIndex) => (
             <button

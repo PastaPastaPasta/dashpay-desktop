@@ -23,6 +23,23 @@ async function expectNothingKept(page: Page, secrets: string[]) {
   for (const secret of secrets) expect(kept).not.toContain(secret);
 }
 
+test("Model One PIN positions follow the device in right-to-left languages", async ({ page }) => {
+  await page.goto(fixtureUrl("no-wallet", "light", "&lang=ar&trezorPin=73"));
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-connect").click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const topLeft = page.getByTestId("trezor-pin-1-1");
+  const bottomRight = page.getByTestId("trezor-pin-3-3");
+  await expect(topLeft).toBeVisible();
+  const first = await topLeft.boundingBox();
+  const last = await bottomRight.boundingBox();
+  expect(first!.x).toBeLessThan(last!.x);
+  expect(first!.y).toBeLessThan(last!.y);
+  await pressPin(page, [[1, 1], [3, 3]]);
+  await page.getByTestId("trezor-pin-submit").click();
+  await expect(page.getByTestId("hardware-address")).toBeVisible();
+});
+
 for (const theme of THEMES) {
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme));
