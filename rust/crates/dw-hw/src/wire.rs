@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
+use nusb::Endpoint;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use nusb::MaybeFuture;
 use nusb::transfer::{In, Interrupt, Out};
-use nusb::{Endpoint, MaybeFuture};
 use prost::Message;
 
 use crate::{Error, Result, proto};
@@ -12,6 +14,11 @@ pub(crate) trait Link {
     fn begin_cancel(&mut self) {}
 }
 
+// nusb enumerates USB devices only on the desktop OSes: a phone never opens one.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    allow(dead_code)
+)]
 pub(crate) struct Usb<'scope> {
     reader: Endpoint<Interrupt, In>,
     writer: Endpoint<Interrupt, Out>,
@@ -19,6 +26,15 @@ pub(crate) struct Usb<'scope> {
 }
 
 impl<'scope> Usb<'scope> {
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    pub fn open(cancelled: &'scope dyn Fn() -> bool) -> Result<Self> {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        Err(Error::Missing)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn open(cancelled: &'scope dyn Fn() -> bool) -> Result<Self> {
         if cancelled() {
             return Err(Error::Cancelled);

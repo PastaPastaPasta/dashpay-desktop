@@ -20,6 +20,7 @@
     "allow-device-paste-button",
     "allow-device-open-app-settings",
     "allow-device-set-screen-bright",
-    "allow-device-locate"
+    "allow-device-locate",
+    "allow-device-uncover"
   ]
 }

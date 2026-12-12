@@ -127,11 +127,15 @@ pub enum Presence {
     Front,
     /// Still in the app, under a system surface of its own: a Face ID
     /// prompt, a permission alert, Control Center (iOS `willResignActive`
-    /// with no background after it).
+    /// with no background after it); on Android a screen of the app's own
+    /// launched over it, or a system window.
     Covered,
     /// The user left: home, another app, the lock screen (iOS
     /// `didEnterBackground`).
     Away,
+    /// The user is in the app's in-app browser (an Android Custom Tab with a
+    /// session): a cover with its own, longer allowance, never `Front`.
+    Browsing,
 }
 
 /// Where [`DwDevice::paste_button`] puts the system Paste button, in the
@@ -387,6 +391,12 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// Android: the cover laid over the app when it stopped goes once the web
+    /// view has drawn what the renderer has now; answers at once.
+    pub fn uncover(&self) -> Result<()> {
+        self.call::<serde_json::Value>("uncover", ()).map(drop)
+    }
+
     /// Keeps the window out of screenshots and recordings (Android:
     /// `FLAG_SECURE`), or covers it whenever the app is not active (the app
     /// switcher's snapshot) and while the screen is captured (iOS, which
@@ -478,4 +488,19 @@ fn native<R: Runtime>(
     _api: PluginApi<R, ()>,
 ) -> std::result::Result<DwDevice<R>, Box<dyn std::error::Error>> {
     Ok(DwDevice { _app: app.clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Presence;
+
+    #[test]
+    fn every_presence_the_platforms_send_reads_as_its_own_state() {
+        let read = |s: &str| serde_json::from_str::<Presence>(s).unwrap();
+        assert_eq!(read("\"front\""), Presence::Front);
+        assert_eq!(read("\"covered\""), Presence::Covered);
+        assert_eq!(read("\"browsing\""), Presence::Browsing);
+        assert_eq!(read("\"away\""), Presence::Away);
+        assert!(serde_json::from_str::<Presence>("\"browser\"").is_err());
+    }
 }

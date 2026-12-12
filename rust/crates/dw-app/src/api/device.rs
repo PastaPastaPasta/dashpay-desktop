@@ -181,6 +181,18 @@ commands! {
         native(state.shell.device(), |d| d.locate()).await
     }
 
+    /// The renderer drew the app's return from the background (the lock
+    /// screen when Auto-Lock locked, else the app): a phone takes away the
+    /// cover it laid over the app as it stopped. Nothing elsewhere.
+    #[facade()]
+    fn device_uncover(state) -> () {
+        let shell = state.shell.clone();
+        tauri::async_runtime::spawn_blocking(move || shell.uncover())
+            .await
+            .map_err(|e| AppError::new(AppCode::Device, e.to_string()))?
+            .map_err(|why| AppError::new(AppCode::Device, why))
+    }
+
     /// The renderer's words, in the user's language, for what the shell
     /// shows outside the web view: the background notifications and the
     /// launcher shortcuts. Sent at start and when the language changes.

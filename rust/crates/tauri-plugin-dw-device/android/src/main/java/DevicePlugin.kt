@@ -127,6 +127,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun load(webView: WebView) {
     this.webView = webView
+    Privacy.attach(activity, webView)
     takeTap(activity.intent)?.let(::tapped)
     // The theme's window background (the renderer's canvas) shows until the page paints: no white flash.
     webView.setBackgroundColor(Color.TRANSPARENT)
@@ -299,14 +300,23 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun setSecure(invoke: Invoke) {
     val args = invoke.parseArgs(SecureArgs::class.java)
     activity.runOnUiThread {
+      Privacy.secureScreen(args.on)
+      val held = !args.on && Privacy.holdsSecure()
       if (args.on) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      } else {
+      } else if (!held) {
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       }
       val set = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
-      if (set == args.on) invoke.resolve() else invoke.reject("the window did not take FLAG_SECURE")
+      if (set == args.on || held) invoke.resolve() else invoke.reject("the window did not take FLAG_SECURE")
     }
+  }
+
+  /** The renderer drew the app's return (the lock screen, or the app): the cover over it goes once that frame is on screen. */
+  @Command
+  fun uncover(invoke: Invoke) {
+    Privacy.uncover()
+    invoke.resolve()
   }
 
   /** The app's page in the system settings (a permission the user refused). */
@@ -431,8 +441,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
           val builder = if (session != null) CustomTabsIntent.Builder(session) else CustomTabsIntent.Builder()
           runCatching { builder.setShowTitle(true).build().launchUrl(activity, url) }
             .onSuccess {
-              // With a session the tab says when it shows and hides; without one it is a bounded cover.
-              if (session != null) Presence.openedBrowser() else Presence.openedOwnScreen()
+              // With a session the tab is a cover that says when it hides; without one, leaving.
+              Presence.openedBrowser(session = session != null)
               invoke.resolve()
             }
             .onFailure { invoke.reject(it.message ?: "no browser") }
@@ -454,7 +464,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
               }
             }
           })
-          if (session == null) Log.w(TAG, "in-app browser: no session; Auto-Lock counts it as covered")
+          if (session == null) Log.w(TAG, "in-app browser: no session; the app counts as away while it is open")
           activity.runOnUiThread { launch(session) }
         }
 
