@@ -251,3 +251,39 @@ export async function openShortcutEditor(page: Page) {
   await longPress(page, "shortcut-receive");
   await page.getByTestId("shortcut-editor").waitFor();
 }
+
+/** The software keyboard, simulated: call before {@link openPhone}. iOS's web view keeps its layout
+ * size and shrinks the visual viewport under the keyboard (the app reads that as
+ * `--keyboard-inset`); Android's resizes the window. {@link raiseKeyboard} then opens one. */
+export async function fakeKeyboard(page: Page) {
+  await page.addInitScript(() => {
+    let up = 0;
+    const view = new EventTarget();
+    Object.defineProperties(view, {
+      width: { get: () => window.innerWidth },
+      height: { get: () => window.innerHeight - up },
+      offsetTop: { get: () => 0 },
+      offsetLeft: { get: () => 0 },
+      pageTop: { get: () => window.scrollY },
+      pageLeft: { get: () => window.scrollX },
+      scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => view });
+    (window as { __dwKeyboard?: (px: number) => void }).__dwKeyboard = (px) => {
+      up = px;
+      view.dispatchEvent(new Event("resize"));
+    };
+  });
+}
+
+/** A typical keyboard's height with its suggestion bar: iPhone SE 260, other iPhones 336, a 360-wide Android 300. */
+export function keyboardHeight(os: "ios" | "android", screenHeight: number) {
+  return os === "android" ? 300 : screenHeight <= 667 ? 260 : 336;
+}
+
+/** Opens (`px` > 0) or closes the simulated keyboard; Android resizes the window by it. */
+export async function raiseKeyboard(page: Page, os: "ios" | "android", px: number, full: { width: number; height: number }) {
+  if (os === "android") await page.setViewportSize({ width: full.width, height: full.height - px });
+  else await page.evaluate((h) => (window as { __dwKeyboard?: (px: number) => void }).__dwKeyboard?.(h), px);
+  await page.waitForTimeout(150);
+}

@@ -525,6 +525,43 @@
   min-height: 50px;
 }
 
+/* A form sheet's actions stay on screen while its fields scroll under them: above the keyboard, on a
+   short phone, at large text. */
+[data-layout="compact"] .sheet-body :is(.sheet-actions, form > .dash-button[type="submit"]) {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  box-shadow: 0 calc(-1 * var(--dw-space-s)) 0 var(--dw-role-card);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .sheet-body:has(.sheet-actions, form > .dash-button[type="submit"]) {
+  scroll-padding-block-end: calc(var(--compact-tap) + var(--dw-space-l));
+}
+
+/* With the keyboard up (iOS) or the window short (Android's keyboard), the actions take one row. */
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .sheet-body .sheet-actions {
+  flex-direction: row;
+}
+
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .sheet-body .sheet-actions .dash-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+@media (max-height: 520px) {
+  [data-layout="compact"] .sheet-body .sheet-actions {
+    flex-direction: row;
+  }
+
+  [data-layout="compact"] .sheet-body .sheet-actions .dash-button {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+}
+
 [data-layout="compact"] .sheet-actions-fit .dash-button {
   white-space: normal;
 }
