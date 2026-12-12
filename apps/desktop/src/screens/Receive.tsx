@@ -25,13 +25,14 @@ import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
-import { useDisplay } from "../format/display";
+import { useDisplay, type Display } from "../format/display";
 import { EmptyArt } from "../components/emptyArt";
-import { useT } from "../i18n";
+import { t, useT } from "../i18n";
 import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/received";
 import { receivedText } from "./notifications/Received";
+import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
@@ -144,6 +145,10 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
   const compact = useCompact();
   const paidDuffs = paid.reduce((n, p) => n + p.duffs, 0);
+  // Received only once the payment can no longer be taken back (InstantSend-locked or confirmed); before,
+  // it is seen.
+  const settledTxids = useSettled(walletId, paid.map((p) => p.txid));
+  const settled = paid.length > 0 && paid.every((p) => settledTxids.has(p.txid));
   const qrBox = useRef<HTMLDivElement>(null);
   // A phone says the payment on the code itself, so the shell's toast does not say it again.
   useEffect(() => {
@@ -153,8 +158,8 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   // A payment that just came, not one seen before Receive opened again.
   const newest = paid.reduce((at, p) => Math.max(at, p.at), 0);
   useEffect(() => {
-    if (compact && Date.now() - newest < RECEIVED_HOLD_MS) device.haptic("success");
-  }, [compact, newest]);
+    if (compact && settled && Date.now() - newest < RECEIVED_HOLD_MS) device.haptic("success");
+  }, [compact, newest, settled]);
   // The engine still names the paid address once the payment has been said: a phone asks for the next
   // one, so the code on show is never one already used.
   const stuck = compact && paid.length > 0 && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
@@ -182,8 +187,8 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       ) : (
         <>
           {paid.length > 0 && (
-            <p className="receive-received" data-testid="receive-received">
-              <span aria-hidden="true">✓</span> {receivedText(paidDuffs, display, discreet)}
+            <p className="receive-received" data-testid="receive-received" data-state={settled ? "received" : "seen"}>
+              {settled ? <><span aria-hidden="true">✓</span> {receivedText(paidDuffs, display, discreet)}</> : seenText(paidDuffs, display, discreet)}
             </p>
           )}
           <div ref={qrBox} className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
@@ -191,7 +196,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CompactOnly>
               {/* Always there, so a screen reader hears the moment when it fills in. */}
               <div className="received-moment-host" role="status">
-                {paid.length > 0 && !problem && <ReceivedMoment duffs={paidDuffs} network={network} />}
+                {paid.length > 0 && !problem && <ReceivedMoment duffs={paidDuffs} network={network} settled={settled} />}
               </div>
             </CompactOnly>
           </div>
@@ -254,19 +259,34 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
 }
 
-/** A payment to the code on show, said on the code (a phone): the amount, its value, then the next address. */
-function ReceivedMoment({ duffs, network }: { duffs: number; network: NetworkInfo }) {
+/** "Confirming 0.01 DASH": a payment seen, not yet locked or confirmed; discreet mode does not say how much. */
+function seenText(duffs: number, shown: Display, discreet: boolean): string {
+  return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: `${shown.compact(duffs)} ${shown.name}` });
+}
+
+/** A payment to the code on show, said on the code (a phone): the amount, its value, then the next address.
+ * Until it is locked or confirmed it is only seen: the spinner in the check's place, no title (the payer can
+ * still take it back). */
+function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: NetworkInfo; settled: boolean }) {
   const t = useT();
   const display = useDisplay(network);
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
   return (
-    <div className="received-moment" data-testid="receive-moment">
-      <svg className="received-moment-mark" viewBox="0 0 48 48" aria-hidden="true">
-        <circle className="received-moment-ring" cx="24" cy="24" r="22" />
-        <path className="received-moment-check" pathLength={1} d="M14.5 24.5 21 31l12.5-13" />
-      </svg>
-      <span className="received-moment-title">{t("receive.moment.title")}</span>
+    <div className="received-moment" data-testid="receive-moment" data-state={settled ? "received" : "seen"}>
+      {settled ? (
+        <svg className="received-moment-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <circle className="received-moment-ring" cx="24" cy="24" r="22" />
+          <path className="received-moment-check" pathLength={1} d="M14.5 24.5 21 31l12.5-13" />
+        </svg>
+      ) : (
+        <span className="received-moment-mark received-moment-seen" aria-hidden="true">
+          <span className="spinner" />
+        </span>
+      )}
+      {/* Seen, the title keeps its line (no shift when the lock lands) but is not said. */}
+      <span className="received-moment-title" data-hidden={settled ? undefined : ""}>{t("receive.moment.title")}</span>
+      {!settled && <span className="sr-only">{seenText(duffs, display, discreet)}</span>}
       {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
       <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
     </div>

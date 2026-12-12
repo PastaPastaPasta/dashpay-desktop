@@ -554,9 +554,10 @@ export interface SendDeps {
 const unknownHandle = (h: number) => fail("app.unknown_handle", `unknown handle: ${h}`);
 
 /** An address of the wallet's receiving chain: the same one for an index every run. */
-/** How the engine learned of a payment: relayed with its InstantSend lock, or found by the catch-up
- * scan in an old block (`newTransactions`' `live`). */
-export type PaymentSource = "live" | "scanned";
+/** How the engine learned of a payment: relayed with its InstantSend lock, relayed before any lock
+ * (`unlocked`: `lockPayment` locks it later), or found by the catch-up scan in an old block
+ * (`newTransactions`' `live`). */
+export type PaymentSource = "live" | "unlocked" | "scanned";
 
 /** A payment of `duffs` to the wallet's current receiving address (or to `to`), as the engine reports one: the row,
  * the address used (the next one is current from now on), `historyChanged` and `newTransactions`, its
@@ -566,7 +567,7 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   const current = receiveAddress(w, w.receive.firstUnused, null).address;
   const address = to ?? current;
   const txid = (0xfeed0000 + w.rows.length).toString(16).padStart(64, "0");
-  const live = source === "live";
+  const live = source !== "scanned";
   const sync = ctx.world.sync;
   const tip = sync.tipHeight ?? 0;
   const scannedAt = Math.max(1, sync.phases.find((p) => p.phase === "filters")?.currentHeight ?? tip);
@@ -576,7 +577,9 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
       recordIndex: 0,
       txType: "recvWithAddress",
       category: "received",
-      status: live
+      status: source === "unlocked"
+        ? { kind: "unconfirmed", confirmations: 0, instantLocked: false, chainLocked: false, maturesIn: null }
+        : live
         ? { kind: "confirming", confirmations: 0, instantLocked: true, chainLocked: false, maturesIn: null }
         : { kind: "confirmed", confirmations: Math.max(1, tip - scannedAt + 1), instantLocked: false, chainLocked: true, maturesIn: null },
       timestamp: live ? secs(FIXTURE_NOW) : secs(FIXTURE_NOW) - (tip - scannedAt) * 150,
@@ -599,6 +602,13 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   ctx.emit({ kind: "historyChanged", network, walletId, txids: [txid] });
   ctx.emit({ kind: "newTransactions", network, walletId, txids: [txid], live: [live], count: 1, catchUp: !sync.caughtUp });
   return address;
+}
+
+/** The InstantSend lock of an `unlocked` payment arrives. */
+export function lockPayment(ctx: Ctx, walletId: string, txid: string) {
+  const w = ctx.world.wallets.find((x) => x.summary.walletId === walletId)!;
+  w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, status: { ...r.status, kind: "confirming", instantLocked: true } } : r));
+  ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [txid] });
 }
 
 export function receiveAddress(wallet: FixtureWallet, index: number, label: string | null): AddressInfo {

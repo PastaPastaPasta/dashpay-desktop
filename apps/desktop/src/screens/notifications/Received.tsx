@@ -13,6 +13,7 @@ import { detailDate, rowWhen } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
+import { isSettled } from "../../payments/settled";
 
 /** "Received 0.01 DASH"; discreet mode does not say how much. */
 export function receivedText(duffs: number, shown: Display, discreet: boolean): string {
@@ -31,21 +32,45 @@ export function receivedToast(batch: readonly ReceivedPayment[], current: string
 }
 
 /** The toast for every payment that arrives, wherever the window is (one per batch, its total). It holds both texts, so Discreet mode masks it while it is up; locking takes it down (App),
- * and none comes while locked. */
+ * and none comes while locked. It says "Received" once the batch is InstantSend-locked or confirmed: before,
+ * the payer can still take it back. */
 export function ReceivedToaster({ network, walletId, wallets }: { network: NetworkInfo; walletId: string | undefined; wallets: readonly WalletSummary[] | undefined }) {
   const shown = useDisplay(network);
   const locked = useWalletGateClosed();
+  const b = useBackend();
   const names = useMemo(() => new Map((wallets ?? []).map((w) => [w.walletId, walletDisplayName(w)])), [wallets]);
+  const say = useRef((batch: readonly ReceivedPayment[]) => receivedToast(batch, walletId, names, shown));
+  say.current = (batch) => receivedToast(batch, walletId, names, shown);
   useEffect(() => {
     if (locked) return;
-    return onReceived((batch) => {
-      const toast = receivedToast(batch, walletId, names, shown);
-      if (!saidOnScreen(batch)) showToast(toast.text, undefined, toast.discreet);
+    let live = true;
+    // Batches not yet locked or confirmed, read again with each history or balance change.
+    let waiting: readonly ReceivedPayment[][] = [];
+    const check = async () => {
+      for (const batch of waiting) {
+        const details = await Promise.all(batch.map((p) => b.txDetail(p.walletId, p.txid).catch(() => null)));
+        if (!live || !waiting.includes(batch) || !details.every((d) => d !== null && isSettled(d.status))) continue;
+        waiting = waiting.filter((w) => w !== batch);
+        const toast = say.current(batch);
+        if (!saidOnScreen(batch)) showToast(toast.text, undefined, toast.discreet);
+      }
+    };
+    const offReceived = onReceived((batch) => {
+      waiting = [...waiting, batch];
+      void check();
       // A payment in the background is announced by the shell (dw-app shell::notices); the OS
       // asks for that permission here, at the first payment seen in the app, not at launch.
       void device.notifications(true);
     });
-  }, [shown, locked, walletId, names]);
+    const offEvents = b.onEvent((e) => {
+      if (waiting.length > 0 && (e.kind === "historyChanged" || e.kind === "balances")) void check();
+    });
+    return () => {
+      live = false;
+      offReceived();
+      void offEvents.then((off) => off());
+    };
+  }, [locked, b]);
   return null;
 }
 

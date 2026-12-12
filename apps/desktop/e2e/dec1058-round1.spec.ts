@@ -90,8 +90,9 @@ test.describe("catch-up is not news", () => {
   /** An incoming row of the fixture's history, not yet announced. */
   const unseen = (page: Page) =>
     page.evaluate(`(() => { const w = window.__dwFixture.world.wallets[0]; const r = w.rows.find((x) => x.txType === "recvWithAddress" && x.amount > 0); return r.txid; })()`) as Promise<string>;
+  // A catch-up batch is a block's: its payment is confirmed (an unconfirmed one is not announced until it locks).
   const catchUp = (page: Page, txid: string) =>
-    page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "newTransactions", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, txids: [${JSON.stringify(txid)}], live: [false], count: 1, catchUp: true }); })()`);
+    page.evaluate(`(() => { const f = window.__dwFixture; const w = f.world.wallets[0]; w.rows = w.rows.map((r) => r.txid === ${JSON.stringify(txid)} ? { ...r, status: { ...r.status, kind: "confirmed", confirmations: 1 } } : r); f.emit({ kind: "newTransactions", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, txids: [${JSON.stringify(txid)}], live: [false], count: 1, catchUp: true }); })()`);
   const noticeCalls = (page: Page) => page.evaluate(`window.__dwFixture.calls.filter((c) => c === "tx_notices").length`) as Promise<number>;
 
   test("a far-behind sync event, its read still pending, and a catch-up batch announce nothing", async ({ page }) => {

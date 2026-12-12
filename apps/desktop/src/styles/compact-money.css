@@ -1298,6 +1298,23 @@
   stroke-linejoin: round;
 }
 
+/* Seen, not yet locked or confirmed: the shared spinner in the check's place. */
+[data-layout="compact"] .received-moment-seen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-layout="compact"] .received-moment-seen .spinner {
+  --spinner-stroke: 3px;
+  width: 40px;
+  height: 40px;
+}
+
+[data-layout="compact"] .received-moment-title[data-hidden] {
+  visibility: hidden;
+}
+
 [data-layout="compact"] .received-moment-title {
   color: var(--dw-role-success-text);
   font-size: var(--dw-type-subhead-size);

@@ -44,6 +44,9 @@ export const receive = {
   /** A payment to the code on show, said in its place on a phone. */
   moment: {
     title: "Payment received",
+    /** A payment seen, not yet InstantSend-locked or confirmed: the payer can still take it back. */
+    seen: "Confirming {amount}",
+    seenDiscreet: "Confirming a payment",
   },
   request: {
     title: "Request payment",

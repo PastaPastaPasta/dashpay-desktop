@@ -34,7 +34,7 @@ import { acceptOutgoing, HANDLERS, recordPhraseBackup, registrationRun, type Ctx
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
-import { receivePayment, type PaymentSource } from "./send";
+import { lockPayment, receivePayment, type PaymentSource } from "./send";
 import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
@@ -141,6 +141,8 @@ export interface FixtureHandle {
    * from then on): its row, `historyChanged` and `newTransactions`, learned live or by the catch-up
    * scan (`source`). Returns the address paid. */
   receivePayment(duffs: number, walletId?: string, to?: string, source?: PaymentSource): string;
+  /** The InstantSend lock of an `unlocked` payment arrives. */
+  lockPayment(txid: string, walletId?: string): void;
   /** Queues links as dw-app's shell routed them and says so (`linksPending`), as a clicked link
    * or a second launch would. */
   deliverLinks(routes: LinkRoute[]): void;
@@ -451,6 +453,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world,
     emit: ctx.emit,
     receivePayment: (duffs, walletId = FIXTURE_WALLET_ID, to, source) => receivePayment(ctx, walletId, duffs, to, source),
+    lockPayment: (txid, walletId = FIXTURE_WALLET_ID) => lockPayment(ctx, walletId, txid),
     deliverLinks: (routes) => {
       world.links.push(...routes);
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);

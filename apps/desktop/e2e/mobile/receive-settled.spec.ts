@@ -1,0 +1,50 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openPhone } from "./phone";
+
+// A payment the payer can still take back (not InstantSend-locked, not confirmed) is only seen: Receive shows
+// the spinner and the amount on the code, no check, and the app says "Received" once it locks (funds review S3).
+
+async function openReceive(page: Page) {
+  await openPhone(page, "fiat-testnet-dash-only", "light");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-receive").tap();
+  await page.getByTestId("receive-qr").waitFor();
+}
+
+const address = async (page: Page) => (await page.getByTestId("receive-address").textContent())!.replace(/\s/g, "");
+const newestTxid = (page: Page) => page.evaluate(() => window.__dwFixture!.world.wallets[0].rows[0].txid);
+
+test("an unlocked payment on the code is seen, then received once it locks, in the same place", async ({ page }) => {
+  await openReceive(page);
+  const to = await address(page);
+  await page.evaluate((a) => window.__dwFixture!.receivePayment(150_000_000, undefined, a, "unlocked"), to);
+  const moment = page.getByTestId("receive-moment");
+  await expect(moment).toHaveAttribute("data-state", "seen");
+  await expect(moment.locator(".spinner")).toBeVisible();
+  await expect(moment).toContainText("1.50");
+  await expect(moment.locator(".received-moment-check")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Confirming" })).toHaveCount(1);
+  await expect(moment.getByText("Payment received")).toBeHidden();
+  await moment.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
+  const seenBox = await moment.boundingBox();
+  const amountBox = await moment.locator(".received-moment-amount").boundingBox();
+  await page.evaluate(async () => {
+    const f = window.__dwFixture!;
+    f.lockPayment(f.world.wallets[0].rows[0].txid);
+  });
+  await expect(moment).toHaveAttribute("data-state", "received");
+  await expect(moment.getByText("Payment received")).toBeVisible();
+  // No shift between the two states.
+  expect(await moment.boundingBox()).toEqual(seenBox);
+  expect(await moment.locator(".received-moment-amount").boundingBox()).toEqual(amountBox);
+});
+
+test("away from Receive, the Received toast waits for the lock", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dash-only", "light");
+  await page.evaluate(() => window.__dwFixture!.receivePayment(150_000_000, undefined, undefined, "unlocked"));
+  await page.waitForTimeout(800);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  const txid = await newestTxid(page);
+  await page.evaluate((t) => window.__dwFixture!.lockPayment(t), txid);
+  await expect(page.locator(".toast")).toContainText("Received 1.50");
+});
