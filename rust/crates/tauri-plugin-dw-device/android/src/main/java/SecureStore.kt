@@ -94,9 +94,9 @@ private class Refused(val code: String, message: String) : Exception(message)
  *   bound to this device, with no user authentication: what it holds is already sealed by the PIN
  *   (src/pin_unlock.rs in dw-app), or is the attempt record, which must be readable before any
  *   attempt. It needs no screen lock, and adding, changing or removing one leaves it working.
- *   Usable only while the device is unlocked from [UNLOCKED_BOUND_SINCE] on; below that, Keystore
- *   refuses such a key without a screen lock and deletes it when the lock is removed, so it is
- *   made without the condition. The same key is kept across rewrites.
+ *   Usable only while the device is unlocked on Android 11 and from [UNLOCKED_BOUND_SINCE] on; on
+ *   Android 12 to 14 Keystore refuses such a key without a screen lock and loses it when the lock
+ *   is removed, so it is made without the condition there. The same key is kept across rewrites.
  *
  * Only a key or entry that is verifiably gone reads as `keyLost` (the key deleted or invalidated,
  * the entry unreadable or not authenticating); a locked device is `deviceLocked`, a missing
@@ -130,7 +130,9 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         checkLabel(args.label)
         invoke.resolve(JSObject().put("state", stateOf(args.label)))
       } catch (e: Exception) {
-        reject(invoke, e)
+        // A state it cannot read is a store failure, never a lost key: an unreadable entry too.
+        Log.w(TAG, "key state unread: ${causes(e)}")
+        invoke.reject(e.message ?: e.toString(), "failed")
       }
     }
   }
@@ -472,7 +474,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
         .setKeySize(256)
-        .setUnlockedDeviceRequired(!bound || Build.VERSION.SDK_INT >= UNLOCKED_BOUND_SINCE)
+        .setUnlockedDeviceRequired(!bound || Build.VERSION.SDK_INT == Build.VERSION_CODES.R || Build.VERSION.SDK_INT >= UNLOCKED_BOUND_SINCE)
         .setIsStrongBoxBacked(strongBox)
       if (!bound) {
         builder

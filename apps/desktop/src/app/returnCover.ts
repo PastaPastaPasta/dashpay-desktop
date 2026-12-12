@@ -18,33 +18,46 @@ const markRoot: Mark = (pending) => {
   else delete document.documentElement.dataset.dwReturn;
 };
 
-/** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show. */
-export function watchReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStatus">, gate: Gate, uncover: () => void, mark: Mark = markRoot): () => void {
+/** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show;
+ * `current()` says, when the frame is drawn, whether that return is still the latest. */
+export function watchReturnCover(
+  backend: Pick<Backend, "onShellEvent" | "lockStatus">,
+  gate: Gate,
+  uncover: (current: () => boolean) => void,
+  mark: Mark = markRoot,
+): () => void {
   // After a `front`: whether the gate must be closed first; `null` while the status is read.
   let lockFirst: boolean | null = null;
   let waiting = false;
   let live = true;
+  // Each presence event starts over: an answer or a frame for an earlier return is dropped.
+  let generation = 0;
   const check = () => {
     if (!live || !waiting || lockFirst === null || (lockFirst && !gate.closed())) return;
     waiting = false;
     lockFirst = null;
     mark(false);
-    uncover();
+    const mine = generation;
+    uncover(() => live && mine === generation);
   };
   const unsubscribe = gate.subscribe(check);
   const off = backend.onShellEvent((event) => {
-    if (event.kind !== "presence" || event.state !== "front") return;
-    waiting = true;
+    if (event.kind !== "presence") return;
+    const mine = ++generation;
+    waiting = event.state === "front";
     lockFirst = null;
+    if (!waiting) return;
     mark(true);
     void backend.lockStatus().then(
       (status) => {
+        if (mine !== generation) return;
         lockFirst = status.state === "locked";
         check();
       },
       // Unread, it is taken as locked; no longer pending, so the shell uncovers a live page after
       // its wait if the gate never closes.
       () => {
+        if (mine !== generation) return;
         lockFirst = true;
         mark(false);
         check();
@@ -65,6 +78,10 @@ const afterCommit = (f: () => void) => requestAnimationFrame(() => setTimeout(f)
 export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStatus">) {
   useEffect(() => {
     if (!device.coversReturns) return;
-    return watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, () => afterCommit(() => device.uncover()));
+    return watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, (current) =>
+      afterCommit(() => {
+        if (current()) device.uncover();
+      }),
+    );
   }, [backend]);
 }

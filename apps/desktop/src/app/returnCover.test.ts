@@ -101,6 +101,53 @@ describe("watchReturnCover", () => {
     expect(t.uncover).not.toHaveBeenCalled();
   });
 
+  it("drops a return the user left again before its status came", async () => {
+    let answer: (s: LockStatus) => void = () => {};
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>((r) => (answer = r)) },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    listener({ kind: "presence", state: "away" } as ShellEvent);
+    answer({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).not.toHaveBeenCalled();
+  });
+
+  it("answers each return with its own lock status, not an earlier one's", async () => {
+    const answers: ((s: LockStatus) => void)[] = [];
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>((r) => answers.push(r)) },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    listener(front);
+    answers[0]!({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).not.toHaveBeenCalled();
+    answers[1]!({ state: "unlocked" } as LockStatus);
+    await flush();
+    expect(uncover).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a drawn return is stale once the user has left again", async () => {
+    const t = setup("unlocked");
+    t.send(front);
+    await flush();
+    const current = t.uncover.mock.calls[0]![0] as () => boolean;
+    expect(current()).toBe(true);
+    t.send({ kind: "presence", state: "away" } as ShellEvent);
+    expect(current()).toBe(false);
+  });
+
   it("does nothing once stopped", async () => {
     const t = setup("unlocked");
     t.send(front);
