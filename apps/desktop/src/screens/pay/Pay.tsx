@@ -895,17 +895,23 @@ export function Pay({
                     {phoneSheet === "note" && (
                       <Sheet title={t("pay.options.note")} width="small" testId="pay-add-note" onClose={() => setPhoneSheet(null)}>
                         <div className="form-stack">
-                          {/* The sheet's title names the one field. */}
-                          <input
-                            aria-label={t("pay.options.note")}
-                            data-testid={contact ? "pay-note" : "pay-message"}
-                            data-autofocus
-                            value={contact ? note : message}
-                            autoComplete="off"
-                            enterKeyHint="done"
-                            onChange={(e) => (contact ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
-                            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
-                          />
+                          {(() => {
+                            const field = (p: { id?: string } = {}) => (
+                              <input
+                                {...p}
+                                {...(phoneLabel ? {} : { "aria-label": t("pay.options.note") })}
+                                data-testid={contact ? "pay-note" : "pay-message"}
+                                data-autofocus
+                                value={contact ? note : message}
+                                autoComplete="off"
+                                enterKeyHint="done"
+                                onChange={(e) => (contact ? setNote(e.target.value) : setMessageFrom("user", e.target.value))}
+                                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setPhoneSheet(null))}
+                              />
+                            );
+                            // Alone, the sheet's title names the field; beside the label, each field has its own.
+                            return phoneLabel ? <FormField label={t("pay.options.note")}>{(p) => field(p)}</FormField> : field();
+                          })()}
                           {phoneLabel && (
                             <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
                               {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
