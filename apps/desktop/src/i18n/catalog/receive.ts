@@ -47,6 +47,9 @@ export const receive = {
     /** A payment seen, not yet InstantSend-locked or confirmed: the payer can still take it back. */
     seen: "Confirming {amount}",
     seenDiscreet: "Confirming a payment",
+    /** A payment that can no longer land: double-spent, abandoned or not accepted. */
+    dead: "{amount} not received",
+    deadDiscreet: "A payment was not received",
   },
   request: {
     title: "Request payment",

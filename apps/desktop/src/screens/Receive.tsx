@@ -106,8 +106,11 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   // Received only once the payment can no longer be taken back (InstantSend-locked or confirmed); before, it is
   // seen, and its code stays on show until then.
   const received = useReceived(walletId);
-  const settledTxids = useSettled(walletId, received.map((p) => p.txid));
-  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, received, useLookupPending(walletId), (txid) => settledTxids.has(txid));
+  const reading = useSettled(walletId, received.map((p) => p.txid));
+  // A payment that can no longer land (double-spent, abandoned) holds nothing and is not said.
+  const done = (txid: string) => reading.settled.has(txid) || reading.dead.has(txid);
+  const { shown, paid: paidAll } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, received, useLookupPending(walletId), done);
+  const paid = paidAll.filter((p) => !reading.dead.has(p.txid));
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   // The QR carries the wallet's DashPay username as `user=` (DP3-03). The engine reads none
@@ -149,7 +152,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
   const compact = useCompact();
   const paidDuffs = paid.reduce((n, p) => n + p.duffs, 0);
-  const settled = paid.length > 0 && paid.every((p) => settledTxids.has(p.txid));
+  const settled = paid.length > 0 && paid.every((p) => reading.settled.has(p.txid));
   const qrBox = useRef<HTMLDivElement>(null);
   // A phone says the payment on the code itself, so the shell's toast does not say it again.
   useEffect(() => {
@@ -162,11 +165,12 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const wasSeen = useRef(false);
   useEffect(() => {
     if (compact && settled && (wasSeen.current || Date.now() - newest < RECEIVED_HOLD_MS)) device.haptic("success");
-    wasSeen.current = paid.length > 0 && !settled;
+    // Seen means read and not settled: a payment whose details are still loading is not "seen" yet.
+    wasSeen.current = paid.length > 0 && !settled && paid.every((p) => reading.read.has(p.txid));
   }, [compact, newest, settled, paid.length]);
   // The engine still names the paid address once the payment has been said: a phone asks for the next
   // one, so the code on show is never one already used.
-  const stuck = compact && settled && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
+  const stuck = compact && paidAll.length > 0 && paidAll.every((p) => done(p.txid)) && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
   const rotate = useRef(newAddress);
   rotate.current = newAddress;
   useEffect(() => {

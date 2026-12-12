@@ -81,3 +81,22 @@ test("the bell says an unlocked payment is confirming, then received", async ({ 
   });
   await expect(row).toHaveText(/^Received 1\.50/);
 });
+
+test("a seen payment that is double-spent leaves the code, and the bell says it was not received", async ({ page }) => {
+  await openReceive(page);
+  const to = await address(page);
+  await page.evaluate((a) => window.__dwFixture!.receivePayment(150_000_000, undefined, a, "unlocked"), to);
+  const moment = page.getByTestId("receive-moment");
+  await expect(moment).toHaveAttribute("data-state", "seen");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    const txid = w.rows[0].txid;
+    w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, status: { ...r.status, kind: "conflicted" } } : r));
+    f.emit({ kind: "historyChanged", network: f.world.launch.network.dirName, walletId: w.summary.walletId, txids: [txid] });
+  });
+  await expect(moment).toHaveCount(0);
+  await page.goBack();
+  await page.getByTestId("compact-bell").tap();
+  await expect(page.getByTestId("bell-payment").first().locator(".bell-row-title")).toHaveText(/^1\.50 tDASH not received$/);
+});

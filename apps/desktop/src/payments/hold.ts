@@ -1,6 +1,7 @@
 // Receive shows a payment before the next address (DEC-1058 #6). The engine moves its current
 // receiving address on as soon as one is used, so the page would swap the QR before anyone saw that
-// the payment came. The address stays for `RECEIVED_HOLD_MS` while the page says what was received;
+// the payment came. A payment only seen (not yet locked or confirmed) keeps the address until it is; then it
+// stays for `RECEIVED_HOLD_MS` while the page says what was received;
 // an address that moves on with no payment named waits `ROTATION_GRACE_MS` for the notice, which
 // can arrive a moment after the new address does.
 

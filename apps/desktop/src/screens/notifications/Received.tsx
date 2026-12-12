@@ -13,11 +13,16 @@ import { detailDate, rowWhen } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, saidOnScreen, useReceived, type ReceivedPayment } from "../../payments/received";
-import { isSettled, useSettled } from "../../payments/settled";
+import { isDead, isSettled, useSettled } from "../../payments/settled";
 
 /** "Confirming 0.01 DASH": a payment seen, not yet locked or confirmed; discreet mode does not say how much. */
 export function seenText(duffs: number, shown: Display, discreet: boolean): string {
   return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: `${shown.compact(duffs)} ${shown.name}` });
+}
+
+/** "0.01 DASH not received": a payment that can no longer land (double-spent, abandoned). */
+export function deadText(duffs: number, shown: Display, discreet: boolean): string {
+  return discreet ? t("receive.moment.deadDiscreet") : t("receive.moment.dead", { amount: `${shown.compact(duffs)} ${shown.name}` });
 }
 
 /** "Received 0.01 DASH"; discreet mode does not say how much. */
@@ -56,13 +61,23 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
       for (const batch of waiting) {
         const details = await Promise.all(batch.map((p) => b.txDetail(p.walletId, p.txid).catch(() => null)));
         if (!live || !waiting.includes(batch)) continue;
-        // A payment that can no longer be read (dropped, conflicted) is given up after a few tries: Activity has it.
-        if (details.some((d) => d === null)) {
-          const tries = (unread.get(batch) ?? 0) + 1;
-          unread.set(batch, tries);
-          if (tries >= 3) waiting = waiting.filter((w) => w !== batch);
+        // A payment that can no longer land is never announced; one that can no longer be read is given up
+        // after two minutes of failed reads: Activity has it.
+        if (details.some((d) => d !== null && isDead(d.status))) {
+          waiting = waiting.filter((w) => w !== batch);
+          unread.delete(batch);
           continue;
         }
+        if (details.some((d) => d === null)) {
+          const since = unread.get(batch) ?? Date.now();
+          unread.set(batch, since);
+          if (Date.now() - since > 120_000) {
+            waiting = waiting.filter((w) => w !== batch);
+            unread.delete(batch);
+          }
+          continue;
+        }
+        unread.delete(batch);
         if (!details.every((d) => d !== null && isSettled(d.status))) continue;
         waiting = waiting.filter((w) => w !== batch);
         const toast = say.current(batch);
@@ -114,8 +129,6 @@ function useExposed(el: HTMLElement | null): boolean {
 export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId: string; network: NetworkInfo; limit?: number; onOpen: (txid: string) => void }) {
   const t = useT();
   const payments = useReceived(walletId);
-  // A payment not yet locked or confirmed is only seen: its row says so, not "Received".
-  const settled = useSettled(walletId, payments.map((p) => p.txid));
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const titleId = useId();
@@ -134,6 +147,9 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
     opened.current = true;
   }, []);
   const rows: readonly ReceivedPayment[] = limit ? payments.slice(0, limit) : payments;
+  // A payment not yet locked or confirmed is only seen, and one that can no longer land is not received: each
+  // row says which (read for the rows on show only).
+  const reading = useSettled(walletId, rows.map((p) => p.txid));
   // Seen means shown, to someone: the rows on screen, with the wallet unlocked and no inert ancestor
   // (a transaction's sheet, a dialog). A locked window has no pages: the lock screen replaces them.
   const locked = useWalletGateClosed();
@@ -166,7 +182,7 @@ export function ReceivedSection({ walletId, network, limit, onOpen }: { walletId
               <button type="button" className="bell-row-open" onClick={() => onOpen(p.txid)}>
                 {fresh && <span className="bell-dot" aria-hidden="true" />}
                 <span className="bell-row-text">
-                  <span className="bell-row-title">{settled.has(p.txid) ? receivedText(p.duffs, shown, discreet) : seenText(p.duffs, shown, discreet)}</span>
+                  <span className="bell-row-title">{reading.settled.has(p.txid) ? receivedText(p.duffs, shown, discreet) : reading.dead.has(p.txid) ? deadText(p.duffs, shown, discreet) : seenText(p.duffs, shown, discreet)}</span>
                   <span className="bell-row-sub" title={detailDate(new Date(p.at), locale)}>{rowWhen(new Date(p.at), now, locale)}</span>
                 </span>
               </button>
