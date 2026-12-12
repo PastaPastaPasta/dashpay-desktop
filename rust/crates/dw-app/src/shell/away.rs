@@ -180,29 +180,41 @@ impl Absence {
 }
 
 /// One lock at a time, and no `front` while one runs: a return waits for a lock already in flight
-/// (a timer's), then locks itself when due, and only then does the renderer hear `front`.
-pub struct LockGate(tokio::sync::Mutex<()>);
+/// (a timer's), then locks when one is owed, and only then does the renderer hear `front`. A
+/// return decides as its event arrives ([`LockGate::owe`]), so a later return that wins the gate
+/// first still locks for an earlier one.
+pub struct LockGate {
+    one: tokio::sync::Mutex<()>,
+    owed: std::sync::atomic::AtomicBool,
+}
 
 impl LockGate {
     pub fn new() -> Self {
-        Self(tokio::sync::Mutex::new(()))
+        Self {
+            one: tokio::sync::Mutex::new(()),
+            owed: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// A return decided the vault locks: the next return through the gate locks first.
+    pub fn owe(&self) {
+        self.owed.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Runs `lock` while no other lock or return does.
     pub async fn lock(&self, lock: impl std::future::Future<Output = ()>) {
-        let _one = self.0.lock().await;
+        let _one = self.one.lock().await;
         lock.await;
     }
 
-    /// A return's order: a lock in flight ends, then `lock` when due, then `front`.
+    /// A return's order: a lock in flight ends, then `lock` when one is owed, then `front`.
     pub async fn settle_return(
         &self,
-        lock_due: bool,
         lock: impl std::future::Future<Output = ()>,
         front: impl FnOnce(),
     ) {
-        let _one = self.0.lock().await;
-        if lock_due {
+        let _one = self.one.lock().await;
+        if self.owed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             lock.await;
         }
         front();
@@ -527,12 +539,13 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             assert_eq!(step.swap(1, Ordering::SeqCst), 0);
         };
-        gate.settle_return(true, lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1))
+        gate.owe();
+        gate.settle_return(lock, || assert_eq!(step.swap(2, Ordering::SeqCst), 1))
             .await;
         assert_eq!(step.load(Ordering::SeqCst), 2);
-        // Not due: no lock runs, `front` at once.
+        // Not owed: no lock runs, `front` at once.
         let ran = AtomicU8::new(0);
-        gate.settle_return(false, async { ran.store(1, Ordering::SeqCst) }, || {})
+        gate.settle_return(async { ran.store(1, Ordering::SeqCst) }, || {})
             .await;
         assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
@@ -559,11 +572,32 @@ mod tests {
         });
         has_started.await.unwrap();
         let front_saw_locked = AtomicBool::new(false);
-        gate.settle_return(false, async {}, || {
+        gate.settle_return(async {}, || {
             front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst)
         })
         .await;
         assert!(front_saw_locked.load(Ordering::SeqCst));
         timer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_later_return_that_wins_the_gate_still_locks_for_an_earlier_one() {
+        // Front A decides the vault locks; before its task runs, the user leaves and comes back
+        // (front C, not due). C's task takes the gate first: it must lock before its `front`.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let gate = LockGate::new();
+        let locked = AtomicBool::new(false);
+        gate.owe(); // A
+        let front_saw_locked = AtomicBool::new(false);
+        gate.settle_return(async { locked.store(true, Ordering::SeqCst) }, || {
+            front_saw_locked.store(locked.load(Ordering::SeqCst), Ordering::SeqCst)
+        })
+        .await; // C
+        assert!(front_saw_locked.load(Ordering::SeqCst));
+        // A's own turn then finds nothing owed.
+        let again = AtomicBool::new(false);
+        gate.settle_return(async { again.store(true, Ordering::SeqCst) }, || {})
+            .await;
+        assert!(!again.load(Ordering::SeqCst));
     }
 }

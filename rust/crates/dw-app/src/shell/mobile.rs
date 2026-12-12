@@ -349,34 +349,34 @@ fn resumed(app: &AppHandle<Wry>) {
 /// shows a screen of an unlocked wallet past the limit.
 fn returned(app: &AppHandle<Wry>) {
     let now = clocks();
-    let (event, absence) = {
+    let limit = auto_lock_secs(app);
+    // Decided here, as the event arrives: a later return that reaches the gate first still locks
+    // for this one ([`away::LockGate::owe`]).
+    let (event, back) = {
         let mut held = absence();
-        let taken = held.1;
-        held.1 = away::Absence::IN_FRONT;
+        let back = held.1.returned(&now, limit);
         held.0 += 1;
-        (held.0, taken)
+        (held.0, back)
     };
+    if back.lock {
+        locks().owe();
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut absence = absence;
-        let back = absence.returned(&now, auto_lock_secs(&app));
         locks()
             .settle_return(
-                back.lock,
                 lock_vault(&app, "auto-lock deadline passed while not in front"),
                 || {
-                    // An event after this return (left again meanwhile) says what holds now.
-                    if absence_event() == event {
+                    // Sent under the absence's lock: an event after this return (left again
+                    // meanwhile) says what holds now, and none slips between.
+                    let held = absence();
+                    if held.0 == event {
                         send_front(&app, Decided(()), back.away_ms);
                     }
                 },
             )
             .await;
     });
-}
-
-fn absence_event() -> u64 {
-    absence().0
 }
 
 /// Proof that a return was decided: only [`returned`] makes one, and only

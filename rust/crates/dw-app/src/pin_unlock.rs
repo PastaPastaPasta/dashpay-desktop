@@ -521,11 +521,14 @@ fn current_record(
 /// One PIN attempt. The caller holds the store's one-at-a-time lock, so no
 /// two attempts read the same count.
 ///
-/// 1. At the cap: destroy, refuse ([`Cap::Destroys`]). During a wait:
-///    refuse, count nothing.
-/// 2. Write the record with one more failure (durably).
-/// 3. Open the seal. Right: reset the record and return S. Wrong: refuse,
-///    destroying the items if that was the last attempt under
+/// 1. At the cap: destroy, refuse ([`Cap::Destroys`]). A seal no PIN can
+///    open again: refuse ([`PinRefusal::Invalidated`]). During a wait:
+///    refuse. None of these counts.
+/// 2. Read the seal; one this build can't read is a store failure, counted
+///    and deleted never.
+/// 3. Write the record with one more failure (durably).
+/// 4. Open the seal. Right: reset the record and return S. Wrong: refuse,
+///    destroying the seal and record if that was the last attempt under
 ///    [`Cap::Destroys`]; under [`Cap::Waits`] the count stops at the longest
 ///    wait and nothing is destroyed.
 pub fn attempt(
@@ -542,13 +545,17 @@ pub fn attempt(
         let _ = items.destroy();
         return Err(PinRefusal::Destroyed);
     }
+    // A seal no PIN can open again (its key invalidated for good; gone, while a phrase was never
+    // backed up) says so before any wait: it counts nothing and opens nothing, and the biometric
+    // may then set a new PIN.
+    match items.seal_state().map_err(PinRefusal::Store)? {
+        DeviceKeyState::Invalidated => return Err(PinRefusal::Invalidated),
+        DeviceKeyState::Missing if cap == Cap::Waits => return Err(PinRefusal::Invalidated),
+        _ => {}
+    }
     let wait = record.wait_secs(now);
     if wait > 0 {
         return Err(PinRefusal::Wait { secs: wait });
-    }
-    // A seal key the phone invalidated for good opens nothing: no attempt counts.
-    if items.seal_state().map_err(PinRefusal::Store)? == DeviceKeyState::Invalidated {
-        return Err(PinRefusal::Invalidated);
     }
     // The seal is read before the attempt counts; it is opened only after.
     // One this build can't read (damaged, or from a newer build) is a store
