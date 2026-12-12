@@ -239,6 +239,8 @@ async function mountFailedOverview() {
     HTMLIFrameElement: class {},
     addEventListener: () => {},
     removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
     matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
     requestAnimationFrame: (cb: () => void) => {
       cb();
