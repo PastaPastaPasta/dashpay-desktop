@@ -5312,6 +5312,21 @@ fn store_header_anchor(engine: &Engine, session: &NetworkSession, height: u32) {
     engine.block_on(crate::tools::store_test_headers(&dir, height, 1));
 }
 
+#[test]
+fn onboarding_sync_waits_for_backfill_before_recommending_a_reset() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    store_header_anchor(&engine, &session, HEIGHT);
+    start_offline_spv(&engine, &session);
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    assert_eq!(engine.block_on(session.history_gap()).unwrap(), None);
+    engine.block_on(session.stop_spv()).unwrap();
+    let gap = engine.block_on(session.history_gap()).unwrap().unwrap();
+    assert_eq!(gap.wallets, [id]);
+    assert_eq!(gap.start_height, HEIGHT);
+}
+
 /// A wallet whose birth is below the first stored block header is reported
 /// until "Reset chain data and resync". The reset replays it from its
 /// birth, and the next SPV start anchors its headers at or below that
