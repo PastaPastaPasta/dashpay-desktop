@@ -190,7 +190,7 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
 function Sellers({ providers }: { providers: (ProviderOffer & { signIn?: boolean })[] }) {
   const t = useT();
   const sorted = [...providers].sort((a, b) => b.discountBps - a.discountBps);
-  const best = sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
+  const best = !providers.some((p) => p.signIn) && sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
   return (
     <section className="explore-detail-section">
       <h3>{t("explore.merchant.sellers")}</h3>

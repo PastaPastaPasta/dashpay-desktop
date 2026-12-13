@@ -120,7 +120,7 @@ export function mergeStoreRows(
   catalog: readonly UnifiedMerchant[],
   q: MergeQuery,
   giftNames: readonly string[] | null = null,
-): { rows: StoreRow[]; count: number } {
+): { rows: StoreRow[]; count: number; held: StoreRow[] } {
   const offers = offersByKey(catalog);
   const matched = new Set<string>();
   for (const name of giftNames ?? []) {
@@ -145,7 +145,7 @@ export function mergeStoreRows(
   }
   if (complete) while (j < waiting.length) rows.push(waiting[j++]);
   const placed = rows.filter((r) => r.directory === null).length;
-  return { rows, count: giftNames || complete ? only.length : placed };
+  return { rows, count: giftNames || complete ? only.length : placed, held: waiting.slice(j) };
 }
 
 /** Sorted by saving, the directory orders by its own figure, which can be a provider's that is off

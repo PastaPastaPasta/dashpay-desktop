@@ -14,6 +14,7 @@ import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explo
 import { checkedThisRun, exploreRemoved, setExploreRemoved } from "../../explore/removed";
 import { useT } from "../../i18n";
 import { MyGiftCards } from "../giftCards/GiftCards";
+import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
 import { BuyDashTab } from "./BuyDash";
@@ -36,7 +37,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   const [myCards, setMyCards] = useState(false);
   // "Choose another store" from an order: Stores opens again showing every merchant (once).
   const [reopen, setReopen] = useState<{ run: number; everything: boolean } | null>(null);
-  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName) || s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName));
+  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName) || (CARDSRELAY_NETWORKS.includes(network.kind) && s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)));
   // With a place chosen a map shows next: its code and tile host warm up while the page settles.
   const placed = useExploreSpot() !== null;
   useEffect(() => {

@@ -76,7 +76,10 @@ describe("mergeStoreRows", () => {
     // A smaller saving than the directory's waits for its place on a later page.
     const paragon = dir("Paragon", { discountBps: 800 });
     const offers = [gift("adidas", "adidas", 480), gift("paragon", "Paragon", 800)];
-    expect(names(mergeStoreRows([adidas, paragon], false, offers, disc).rows)).toEqual(["Paragon"]);
+    const page1 = mergeStoreRows([adidas, paragon], false, offers, disc);
+    expect(names(page1.rows)).toEqual(["Paragon"]);
+    // Held back, it can still lead the list as a favorite.
+    expect(names(page1.held)).toEqual(["adidas"]);
     expect(names(mergeStoreRows([adidas, paragon, dir("Bean", { discountBps: 0, payment: "dash" })], false, offers, disc).rows)).toEqual(["Paragon", "adidas", "Bean"]);
     // A larger one keeps the directory's place: it never lands above rows already shown.
     const a = dir("A", { discountBps: 800 });

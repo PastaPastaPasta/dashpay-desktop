@@ -4,6 +4,7 @@
 // list and the chosen merchant side by side; a phone opens the merchant in a sheet. Buying a gift
 // card starts from the merchant; My gift cards sits beside the filters.
 
+import { onlineManager } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
@@ -96,7 +97,8 @@ export function SpendTab({
   const namesPending = providerRows && giftNames.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
-  const starved = rows.length === 0 && !needsPlace && list.hasNextPage && !list.isFetchingNextPage;
+  const catalogWait = filters.sort === "discount" && ((catalog.loading && onlineManager.isOnline()) || namesPending);
+  const starved = rows.length === 0 && !needsPlace && !catalogWait && !list.isError && list.hasNextPage && !list.isFetching;
   useEffect(() => {
     if (starved) void list.fetchNextPage();
   }, [starved, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -105,16 +107,17 @@ export function SpendTab({
   const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
   const sections = useMemo(() => {
     if (query.trim()) return { pinned: [] as StoreRow[], hasFavorites: false, rest: rows };
-    const gifts = rows.filter((r) => r.gift !== null);
+    const held = namesPending ? merged.held.filter((r) => r.directory) : merged.held;
+    const gifts = [...rows, ...held].filter((r) => r.gift !== null);
     const { pinned, hasFavorites } = merchantSections(gifts.map((r) => r.gift!), catalog.orders, favorites);
     const order = new Map(pinned.map((m, i) => [m.key, i]));
     const first = gifts.filter((r) => order.has(r.gift!.key)).sort((a, b) => order.get(a.gift!.key)! - order.get(b.gift!.key)!);
     return { pinned: first, hasFavorites, rest: rows.filter((r) => !(r.gift && order.has(r.gift.key))) };
-  }, [rows, query, catalog.orders, favorites]);
+  }, [rows, merged.held, namesPending, query, catalog.orders, favorites]);
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
-  const selectedRow = rows.find((r) => r.key === selected) ?? null;
+  const selectedRow = rows.find((r) => r.key === selected) ?? sections.pinned.find((r) => r.key === selected) ?? null;
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
   const logos = useCachedLogos(
     net,
@@ -205,7 +208,7 @@ export function SpendTab({
         </DashButton>
       </div>
     );
-  else if (list.isPending || (filters.sort === "discount" && catalog.loading) || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
+  else if (list.isPending || catalogWait || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">

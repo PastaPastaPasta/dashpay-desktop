@@ -305,7 +305,7 @@ export function PurchasePane({
   const [joining, setJoining] = useState(false);
   const joinPanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (joining) joinPanel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (joining) joinPanel.current?.scrollIntoView({ block: "nearest" });
   }, [joining]);
   const joinable = piggySignedIn || !piggyAccount ? [] : (signInOffers ?? []).filter((o) => o.provider === "piggy");
   const [error, setError] = useState<string | null>(null);
