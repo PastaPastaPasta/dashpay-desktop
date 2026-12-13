@@ -1595,6 +1595,11 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
+/* A row's name and what trails it: one stack on a phone, the row's own columns in a window. */
+.contact-row-body {
+  display: contents;
+}
+
 .contact-row-trailing {
   display: flex;
   flex-wrap: wrap;

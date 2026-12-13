@@ -57,3 +57,10 @@ export function expectRowsCentred(list: RowCentres[], tolerance = 1) {
 
 /** The history and Activity row template (`tx-row`). */
 export const TX_ROW: RowUnits = { lead: ".tx-row-lead > :first-child, :scope > .tx-row-icon", text: ".tx-row-text", trailing: ".tx-row-trailing" };
+
+/** A person's row in Contacts (`contact-row` in its `li`): the avatar, the name stack with its chips,
+ * and a request's tick and cross. */
+export const CONTACT_ROW: RowUnits = { lead: ".contact-avatar", text: ".contact-row-body", trailing: ".contact-row-actions" };
+
+/** A bell row (`bell-row`): the avatar or glyph, the title with its time, and a request's tick and cross. */
+export const BELL_ROW: RowUnits = { lead: ".contact-avatar", text: ".bell-row-text", trailing: ".contact-row-actions" };
