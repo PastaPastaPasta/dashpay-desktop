@@ -39,7 +39,8 @@ export function DetailsPanel({ summary, children, testId }: { summary: ReactNode
   useDismiss(open, setOpen, anchor, toggle);
   const measure = useCallback(() => {
     const [a, p, c] = [anchor.current, panel.current, content.current];
-    if (!a || !p || !c) return;
+    // A review hidden under a PIN step (no boxes) has nothing to measure.
+    if (!a || !p || !c || a.getClientRects().length === 0) return;
     const room = roomAbove(a);
     const gap = a.getBoundingClientRect().top + a.clientTop - p.getBoundingClientRect().bottom;
     const short = Math.min(c.offsetHeight + p.offsetHeight - p.clientHeight, PANEL_MIN) + gap - room.laid;

@@ -3,6 +3,7 @@ import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { HOME } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
+import { expectOnePad } from "./geometry";
 import { boxOf, expectWhole } from "./reach";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
@@ -54,6 +55,7 @@ for (const size of SIZES)
         await expect(page.getByTestId("vote-send")).toBeHidden();
         await expectWhole(page.getByTestId("vote-pin"));
         await expectWhole(page.getByTestId("vote-pin-back"));
+        await expectOnePad(page, "vote-pin");
         expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
         await enterPin(page, "vote-pin", PIN);
         await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
