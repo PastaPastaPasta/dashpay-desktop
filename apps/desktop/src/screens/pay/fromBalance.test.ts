@@ -21,7 +21,7 @@ function namesItself(node: ReactNode): boolean {
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
-const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 0, mixedAvailable: 0, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
+const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 1e8, mixedAvailable: 1e8, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
 
 describe("the From step (C-funding P16)", () => {
   it("shows the hand-picked coins in the Dash wallet row under coin control, the plain pool otherwise", () => {
@@ -34,13 +34,28 @@ describe("the From step (C-funding P16)", () => {
     expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 1e8 })[1]).toMatchObject({
       source: "mixed", balance: "2 tDASH", detail: "1 tDASH available to send", reason: null,
     });
-    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 })[1]).toMatchObject({
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0, chosen: "mixed" })[1]).toMatchObject({
       source: "mixed", reason: "No fully mixed funds available to send.",
     });
   });
 
+  it("lists Mixed on a phone only while it can send something, says why it cannot, or is the choice: never \"Mixed 0.00\"", () => {
+    const sources = (i: Partial<FromInputs>) => fromRows({ ...base, compact: true, ...i }).map((r) => r.source);
+    expect(sources({ mixedDuffs: 0, mixedAvailable: 0 })).toEqual(["core", "shielded", "platform"]);
+    // A balance held after mixing that none of can be sent: in CoinJoin (said under the Dash wallet), not a source.
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: 0, mixedHeld: 4e8 })).toEqual(["core", "shielded", "platform"]);
+    // Its read failed, or waits with a balance there: listed (it says why, or is read soon).
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined, mixedFailed: true })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 0, mixedAvailable: 0, chosen: "mixed" })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: 1e8 })).toEqual(["core", "mixed", "shielded", "platform"]);
+    // A window lists its four tiles always.
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 }).map((r) => r.source)).toEqual(["core", "mixed", "shielded", "platform"]);
+  });
+
   it("says why a Mixed balance none of which can be sent cannot pay, never that there are no mixed funds (#2085)", () => {
-    const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, ...i })[1];
+    // Listed as the choice: once picked, it says why it cannot pay.
+    const mixed = (i: Partial<FromInputs>) => fromRows({ ...base, mixedDuffs: 4_200_042_000, chosen: "mixed", ...i })[1];
     expect(mixed({ mixedAvailable: 0, mixedHeld: 4_200_042_000 })).toMatchObject({
       balance: "42.00042 tDASH", reason: "None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.",
     });
@@ -55,7 +70,7 @@ describe("the From step (C-funding P16)", () => {
   it("lists the four sources in order", () => {
     expect(fromRows(base).map((r) => [r.source, r.label, r.balance])).toEqual([
       ["core", "Dash wallet", "5 tDASH"],
-      ["mixed", "Mixed", "0 tDASH"],
+      ["mixed", "Mixed", "1 tDASH"],
       ["shielded", "Shielded balance", "2 tDASH"],
       ["platform", "Platform balance", "3 tDASH"],
     ]);
@@ -99,7 +114,7 @@ describe("the From step (C-funding P16)", () => {
 
   it("offers Shielded but not Platform for a mainnet contact", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", null, "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, null, null, "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
     expect(chosenReason(rows, "shielded")).toBeNull();
     expect(fromRows({ ...base, live: liveSources("mainnet"), shieldedSpendsOff: true }).find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
