@@ -50,6 +50,13 @@ export function noOwner(owner: Exclude<ContactsOwner, { kind: "identity" | "star
   }
 }
 
+export function usernameProblem(owner: ContactsOwner) {
+  if (owner.kind === "identity") return null;
+  if (owner.kind !== "join") return { text: t("pay.error.noIdentity"), join: false };
+  const note = noOwner(owner);
+  return { text: note.message ?? note.title, join: note.next === "join" };
+}
+
 // ---------------------------------------------------------------- the picker (D4)
 
 export interface PickerRow extends Payee {
