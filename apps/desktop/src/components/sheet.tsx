@@ -239,6 +239,9 @@ export function dropSelectionIn(panel: Node, selection: Selection | null) {
   if (panel.contains(selection.anchorNode) || panel.contains(selection.focusNode)) selection.removeAllRanges();
 }
 
+/** How many frames a closed sheet keeps trying to give focus back while it is lost. */
+const RETURN_FOCUS_FRAMES = 30;
+
 /** A selector that finds `el` again if it is drawn anew: its transaction or its test id. */
 function openerName(el: HTMLElement | null): string | null {
   if (!el) return null;
@@ -299,16 +302,20 @@ export function Sheet({
     // A list read again while the sheet was open may have drawn the opener anew: found by its name.
     const name = openerName(opener);
     return () => {
-      const back = () => {
+      const lost = () => !document.activeElement || document.activeElement === document.body;
+      // Focus into an inert part of the page does nothing: while the opener is still inside one (the
+      // shell under a layer, until React has committed its release), wait a frame and look again,
+      // returning focus only while it is still lost (not if another sheet or the user took it).
+      const back = (frames = RETURN_FOCUS_FRAMES) => {
         const to = returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
-        if (to?.isConnected) to.focus();
+        if (!to?.isConnected) return;
+        if (!to.closest("[inert]")) to.focus();
+        // A part of the page that goes inert for a moment as the sheet leaves drops focus without a
+        // word: look again next frame while it is still lost.
+        if (frames > 0 && document.activeElement !== to) requestAnimationFrame(() => lost() && back(frames - 1));
       };
       if (!layer) return back();
-      // In the layer the shell is still inert now, so focusing into it would do nothing: once it is
-      // not, return focus if it was lost (not if another sheet took it).
-      requestAnimationFrame(() => {
-        if (!document.activeElement || document.activeElement === document.body) back();
-      });
+      requestAnimationFrame(() => lost() && back());
     };
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
