@@ -1812,7 +1812,11 @@ mod tests {
     /// A loopback server answering connections in order; the request
     /// lines and bodies it saw.
     fn serve(answers: Vec<Answer>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        serve_on("127.0.0.1", answers)
+    }
+
+    fn serve_on(ip: &str, answers: Vec<Answer>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>) {
+        let listener = TcpListener::bind(format!("{ip}:0")).unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = std::sync::Arc::clone(&seen);
@@ -2067,15 +2071,18 @@ mod tests {
         assert!(GiftInvoice::parse(&format!("dash:{REGTEST_ADDR}?amount=0.1&r=https://pay.ctx.com/i/1"), network).is_err());
     }
 
-    /// A redirect off CTX's domains is not followed.
+    /// A redirect off CTX's domains is not followed, even to a server that
+    /// would answer with a valid request.
     #[test]
     fn a_ctx_request_redirected_off_ctxs_domains_is_not_followed() {
         let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let (elsewhere, reached) = serve_on("127.0.0.2", vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let (pr_base, _) = serve(vec![Answer {
             content_type: "text/plain",
             body: Vec::new(),
             status: 302,
-            location: Some("https://evil.example/pr".into()),
+            location: Some(format!("{elsewhere}/pr")),
         }]);
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
         let (ctx, _server) = mock_ctx(vec![order]);
@@ -2083,6 +2090,23 @@ mod tests {
         let opened = open_request(&demo, wallet).unwrap();
         assert_eq!(opened["kind"], "failed", "{opened}");
         assert_eq!(opened["fallback"], serde_json::Value::Null);
+        assert!(reached.lock().unwrap().is_empty(), "the redirect target is never contacted");
+    }
+
+    /// The guarded transport's resolver connects to public addresses only.
+    #[test]
+    fn only_public_addresses_are_connected_to() {
+        use crate::api::bip70::transport::is_public;
+        for private in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+            "224.0.0.1", "255.255.255.255", "192.0.2.1", "::1", "::", "fc00::1", "fe80::1", "::ffff:10.0.0.1",
+            "::ffff:127.0.0.1", "2001:db8::1", "ff02::1",
+        ] {
+            assert!(!is_public(private.parse().unwrap()), "{private}");
+        }
+        for public in ["104.18.1.1", "8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8"] {
+            assert!(is_public(public.parse().unwrap()), "{public}");
+        }
     }
 
     /// A request paid once is not opened again, and its draft cannot be

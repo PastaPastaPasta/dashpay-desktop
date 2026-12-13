@@ -30,6 +30,37 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
 });
 
+// Live CTX asks to be paid through a payment request (BIP70): the order pays exactly the request's
+// outputs through the ordinary confirm sheet, once, and CTX is told.
+test("a CTX order paid through its payment request on a phone", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore");
+  await page.evaluate(() => (window.__dwFixture!.world.ctxPaymentRequest = "acknowledged"));
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout).toContainText("0.12345678");
+  await checkout.getByRole("button", { name: "Continue to Pay" }).tap();
+  await page.getByTestId("pay-confirm").waitFor();
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").tap();
+  await expect(page.getByTestId("ctx-request-checkout")).toHaveCount(0);
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
 // A star on a Stores row and on the merchant's purchase is one favorite: it leads the list, stays
 // after a relaunch of the screen, and the row keeps its size whichever way the star is.
 test("a favorite store leads Stores on a phone, starred from its row or its purchase", async ({ page }) => {
