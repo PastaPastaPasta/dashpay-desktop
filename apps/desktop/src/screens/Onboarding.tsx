@@ -121,8 +121,9 @@ export function Onboarding({
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">
-            {BACK_STEPS.has(step) && (
-              <DashButton variant="tintedGray" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => model.back()}>
+            {/* Adding a wallet from Settings, a phone goes back from the top bar like every pushed page. */}
+            {(BACK_STEPS.has(step) || (compact && step === "welcome" && onCancel)) && (
+              <DashButton variant="tintedGray" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => (BACK_STEPS.has(step) ? model.back() : onCancel?.())}>
                 {t("onboarding.back")}
               </DashButton>
             )}
@@ -504,7 +505,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
             {t("onboarding.hardware.start")}
           </DashButton>
         )}
-        {onCancel && (
+        {onCancel && !compact && (
           <DashButton variant="tintedGray" size="large" fill data-testid="onboarding-cancel" onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>

@@ -7,7 +7,7 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { ActionOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, RowIcon } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
@@ -84,10 +84,10 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
         <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}
         </ActionOnPhone>
-        <ActionOnPhone icon="search" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
+        <ActionOnPhone icon="wallet" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
           {C.findMine}
         </ActionOnPhone>
-        <ActionOnPhone icon="person" tone="gray" variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={compact ? undefined : finding} aria-haspopup={compact ? "dialog" : undefined} onClick={() => setFinding(!finding)}>
+        <ActionOnPhone icon="search" tone="gray" variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={compact ? undefined : finding} aria-haspopup={compact ? "dialog" : undefined} onClick={() => setFinding(!finding)}>
           {C.lookUp}
         </ActionOnPhone>
       </div>
@@ -118,7 +118,15 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
       )}
       {page.kind === "none" && (
         <div className="identities-empty" data-testid="identities-none">
-          <p>{C.none}</p>
+          {/* A phone: a line of the group on its text edge, not a paragraph at the card's. */}
+          {compact ? (
+            <p className="ph-item ph-row">
+              <RowIcon name="person" tone="gray" />
+              <span className="ph-item-title">{C.none}</span>
+            </p>
+          ) : (
+            <p>{C.none}</p>
+          )}
           {mainIdentityOf(shell.status) === null && (
             <ActionOnPhone icon="person" variant="tintedBlue" size="small" data-testid="identities-join" onClick={() => navigate("joinDashPay")}>
               {PROFILE_COPY.settings.join}

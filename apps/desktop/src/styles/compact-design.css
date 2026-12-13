@@ -113,8 +113,9 @@
   --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
   --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
   --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-  --ph-segment-thumb-shadow: none;
+  /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+  --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
   --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
   --ph-toast-text: var(--dw-role-text-primary);
   --ph-tab-active: var(--dw-role-text-link);
@@ -131,8 +132,9 @@
     --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
     --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
     --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-    --ph-segment-thumb-shadow: none;
+    /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+    --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
     --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
     --ph-toast-text: var(--dw-role-text-primary);
     --ph-tab-active: var(--dw-role-text-link);

@@ -350,13 +350,15 @@
    below the track's tint there, so the chosen one read as the unchosen). */
 [data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"],
 [data-layout="compact"][data-theme="dark"] .network-picker .segment[aria-checked="true"] {
-  background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"],
   [data-layout="compact"]:not([data-theme="light"]) .network-picker .segment[aria-checked="true"] {
-    background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+    background: var(--ph-segment-thumb);
+    box-shadow: var(--ph-segment-thumb-shadow);
   }
 }
 
@@ -665,9 +667,9 @@
   text-align: center;
 }
 
-/* Settings ▸ Backups: the automatic backups' list ends inside its card. */
+/* Settings ▸ Backups: the automatic backups are rows of their group; the rows draw the hairlines. */
 [data-layout="compact"] .page-settings .settings-backup-list {
-  padding-bottom: var(--dw-space-xs);
+  border-top: 0;
 }
 
 /* ------------------------------------------------------------------ text size */

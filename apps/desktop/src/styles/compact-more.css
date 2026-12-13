@@ -69,7 +69,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item) {
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item, :has(> .ph-item)) {
   max-width: none;
   min-height: 48px;
   padding-block: var(--dw-space-xs);
@@ -1007,7 +1007,7 @@
   display: none;
 }
 
-[data-layout="compact"] .page-settings .settings-wallet-actions > .settings-action + .settings-action {
+[data-layout="compact"] .page-settings .settings-wallet-actions > .settings-action + .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -1130,7 +1130,7 @@
   overflow: visible;
 }
 
-[data-layout="compact"] .page-settings .identities-actions > .settings-action + .settings-action {
+[data-layout="compact"] .page-settings .identities-actions > .settings-action + .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -1139,16 +1139,20 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0;
+}
+
+/* A line between rows that are not the shared row draws the hairline the rows would. */
+[data-layout="compact"] .page-settings .identities-empty:not(:has(> .ph-item)) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .page-settings .identities-empty > p {
+[data-layout="compact"] .page-settings .identities-empty > p:not(.ph-item) {
   margin: 0;
   padding: var(--dw-space-s) 0;
   color: var(--dw-role-text-secondary);
 }
 
-[data-layout="compact"] .page-settings .identities-empty > .settings-action {
+[data-layout="compact"] .page-settings .identities-empty > .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
