@@ -68,7 +68,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item) {
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item, :has(> .ph-item)) {
   max-width: none;
   min-height: 48px;
   padding-block: var(--dw-space-xs);
@@ -792,21 +792,6 @@
   white-space: nowrap;
 }
 
-/* The rows under the card share its group, a hairline from the text's start. */
-[data-layout="compact"] .more-group-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-[data-layout="compact"] .more-group-rows > li .more-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
-}
-
 /* A list pushed over the hub (Settings, Tools, Help & support, Advanced) starts under the top bar. */
 [data-layout="compact"] .more-list {
   padding-top: var(--dw-space-s);
@@ -1038,7 +1023,7 @@
   display: none;
 }
 
-[data-layout="compact"] .page-settings .settings-wallet-actions > .settings-action + .settings-action {
+[data-layout="compact"] .page-settings .settings-wallet-actions > .settings-action + .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -1161,7 +1146,7 @@
   overflow: visible;
 }
 
-[data-layout="compact"] .page-settings .identities-actions > .settings-action + .settings-action {
+[data-layout="compact"] .page-settings .identities-actions > .settings-action + .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -1170,16 +1155,20 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0;
+}
+
+/* A line between rows that are not the shared row draws the hairline the rows would. */
+[data-layout="compact"] .page-settings .identities-empty:not(:has(> .ph-item)) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .page-settings .identities-empty > p {
+[data-layout="compact"] .page-settings .identities-empty > p:not(.ph-item) {
   margin: 0;
   padding: var(--dw-space-s) 0;
   color: var(--dw-role-text-secondary);
 }
 
-[data-layout="compact"] .page-settings .identities-empty > .settings-action {
+[data-layout="compact"] .page-settings .identities-empty > .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 

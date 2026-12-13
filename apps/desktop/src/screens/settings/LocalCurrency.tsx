@@ -63,7 +63,7 @@ export function LocalCurrencyCard() {
         </InfoTip>
       </SwitchRow>
       {on && (
-        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="flag" tone="blue" testId="settings-currency-fold">
+        <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="currency" tone="blue" testId="settings-currency-fold">
           {(close) => (
             <CurrencyPicker
               rows={currencies.data ?? []}

@@ -13,6 +13,8 @@ export type GroupedRow = {
   text: number;
   /** The hairline's start and end from the card's start and end edges; null on a group's first row. */
   hairline: { start: number; end: number } | null;
+  /** The first visible row of its group (or of a card nested in it). */
+  first: boolean;
   /** The chevron's end from the card's end edge. */
   chevron: number | null;
   titleSize: number;
@@ -21,10 +23,12 @@ export type GroupedRow = {
 };
 
 const GROUP = ".ph-group, .settings-card, .more-group";
+/** A card nested in a group starts its own run of rows (Settings ▸ Wallets' wallet and Remove cards). */
+const RUN = `${GROUP}, .settings-wallet-actions, .settings-wallet-danger`;
 
 /** Every visible shared row under `root`, measured against its card. */
 export async function groupedRows(root: Locator): Promise<GroupedRow[]> {
-  return root.evaluate((el, group) => {
+  return root.evaluate((el, [group, run]) => {
     const rtl = document.documentElement.dir === "rtl";
     const visible = (e: Element | null) => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
     const probe = document.createElement("span");
@@ -34,8 +38,10 @@ export async function groupedRows(root: Locator): Promise<GroupedRow[]> {
     probe.remove();
     return [...el.querySelectorAll<HTMLElement>(".ph-item")]
       .filter((row) => visible(row) && row.closest(group))
-      .map((row, i) => {
+      .map((row, i, all) => {
         const card = row.closest(group)!.getBoundingClientRect();
+        const runOf = row.closest(run);
+        const first = !all.slice(0, i).some((other) => other.closest(run) === runOf);
         const r = row.getBoundingClientRect();
         const fromStart = (b: DOMRect) => (rtl ? card.right - b.right : b.left - card.left);
         const fromEnd = (b: DOMRect) => (rtl ? b.left - card.left : card.right - b.right);
@@ -54,13 +60,14 @@ export async function groupedRows(root: Locator): Promise<GroupedRow[]> {
           icon: visible(icon) ? fromStart(icon!.getBoundingClientRect()) : null,
           text: fromStart(title.getBoundingClientRect()),
           hairline,
+          first,
           chevron: visible(chevron) ? fromEnd(chevron!.getBoundingClientRect()) : null,
           titleSize: parseFloat(getComputedStyle(title).fontSize),
           value: visible(value) ? { size: parseFloat(getComputedStyle(value!).fontSize), color: getComputedStyle(value!).color } : null,
           secondary,
         };
       });
-  }, GROUP);
+  }, [GROUP, RUN] as const);
 }
 
 /** The spec: at least 52 high; tile at 16, text at 58 after a tile or at 16; hairline from the
@@ -72,6 +79,7 @@ export function expectGroupedRows(rows: GroupedRow[], tolerance = 1) {
     if (r.icon !== null) expect(Math.abs(r.icon - 16), `${r.id}: tile at ${r.icon}`).toBeLessThanOrEqual(tolerance);
     const text = r.icon !== null ? 58 : 16;
     expect(Math.abs(r.text - text), `${r.id}: text at ${r.text}, not ${text}`).toBeLessThanOrEqual(tolerance);
+    expect(r.hairline === null, `${r.id}: ${r.first ? "a group's first row has no hairline" : "a hairline above every other row"}`).toBe(r.first);
     if (r.hairline) {
       expect(Math.abs(r.hairline.start - r.text), `${r.id}: hairline starts at ${r.hairline.start}, text at ${r.text}`).toBeLessThanOrEqual(tolerance);
       expect(Math.abs(r.hairline.end), `${r.id}: hairline ends ${r.hairline.end} short of the card`).toBeLessThanOrEqual(tolerance);

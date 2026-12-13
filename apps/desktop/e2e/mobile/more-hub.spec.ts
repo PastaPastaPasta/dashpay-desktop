@@ -15,7 +15,7 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, Advanced a row; nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, then Tools (Advanced would hold it alone); nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
@@ -23,7 +23,9 @@ test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
   expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
-  expect(rows.at(-1)).toBe("more-advanced");
+  // Advanced would hold Tools alone here: Tools is on the hub (audit C-39).
+  expect(rows.at(-1)).toBe("more-tools");
+  await expect(page.getByTestId("more-advanced")).toHaveCount(0);
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
@@ -47,8 +49,17 @@ test("the profile card never offers Join while DashPay is still starting, nor fo
   }
 });
 
+/** Show masternodes On, so Advanced holds Masternodes and Tools. */
+async function masternodesOn(page: Page) {
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-show-masternodes-row").tap();
+  await page.getByTestId("settings-show-masternodes-on").tap();
+  await page.getByTestId("compact-back").tap();
+}
+
 test("Advanced is a list pushed over the hub: nothing moves under the row, Back and Tools come back to it", async ({ page }) => {
   await openPhone(page);
+  await masternodesOn(page);
   await tab(page, "more");
   await settle(page);
   const before = (await page.getByTestId("more-advanced").boundingBox())!;

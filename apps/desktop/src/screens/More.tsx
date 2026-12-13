@@ -60,8 +60,8 @@ interface Row {
   kind?: "page" | "action" | "external";
 }
 
-/** The settings More lists under Settings; Security is on the hub, and CoinJoin's are on CoinJoin's page. */
-const SETTINGS_TABS: SettingsTab[] = ["general", "wallets", "backups", "advanced", "about"];
+/** Every settings page, listed under Settings; Security and CoinJoin keep their shortcuts on the hub and on CoinJoin's page too. */
+const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
 const TOOLS_TABS: ToolsTab[] = ["information", "console", "peers", "repair", "addressBook", "signVerify", "psbt", "coinSelection"];
 
 /** The rows' glyphs, from the phone's vector set (components/icons/vector.tsx). */
@@ -100,10 +100,10 @@ const SETTINGS_ICONS: Record<SettingsTab, { icon: VectorName; tone: Row["tone"] 
 };
 
 const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
-  information: ICONS.info,
+  information: "list",
   console: "console",
   peers: "peers",
-  repair: ICONS.tools,
+  repair: "bandage",
   addressBook: "addressBook",
   signVerify: "signVerify",
   psbt: "document",
@@ -204,11 +204,13 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
-  // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced.
-  const level = section === "tools" ? "advanced" : section;
+  // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced;
+  // when Advanced would hold Tools alone, Tools is on the hub and Back from it is the hub.
+  const toolsAlone = !(masternodes.shown && !masternodes.own) && !walletConnect;
+  const level = section === "tools" ? (toolsAlone ? null : "advanced") : section;
   const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : level === "spend" ? t("routes.explore") : t("shell.mobile.more.help");
   useSubPage(level !== null, levelTitle, () => setOpenSection(null));
-  useSubPage(section === "tools", t("routes.tools"), () => setOpenSection("advanced"));
+  useSubPage(section === "tools", t("routes.tools"), () => setOpenSection(toolsAlone ? null : "advanced"));
   const restoreOnly = useRestoredGate() === true;
   const masternodesOff = useUi((s) => s.prefs.masternodesItem === "off");
   // A link that failed to open is about the list it was tapped in.
@@ -321,7 +323,8 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     {
       within: t("routes.settings"),
       rows: [
-        ...settingsRows,
+        // Security is found on the hub already.
+        ...settingsRows.filter((r) => r.id !== "settings-security" && r.id !== "settings-coinjoin"),
         { id: "settings-coinjoin", title: t("shell.mobile.more.coinJoinSettings"), about: t("shell.mobile.more.hints.coinjoin"), ...SETTINGS_ICONS.coinjoin, run: () => navigate("settings", { settingsTab: "coinjoin" }) },
       ],
     },
@@ -372,19 +375,15 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               )
             ) : (
               <>
+                {/* The profile is a card of its own: its avatar and name are not a list row's. */}
                 <section className="more-section" data-testid="more-group-profile" aria-label={t("shell.mobile.more.dashpay")}>
                   <div className="more-group more-profile-group">
                     <ProfileCard wallet={wallet} chip={chip} joined={joined} />
-                    <ul className="more-group-rows" role="list">
-                      {usernames.map((r) => (
-                        <MoreRow key={r.id} row={r} />
-                      ))}
-                    </ul>
                   </div>
                 </section>
-                <Group id="everyday" rows={everyday} />
+                <Group id="everyday" rows={[...usernames, ...everyday]} />
                 <Group id="status" rows={status} />
-                <Group id="advanced" rows={[advancedRow]} />
+                <Group id="advanced" rows={[toolsAlone ? expert[0] : advancedRow]} />
               </>
             )}
           </>

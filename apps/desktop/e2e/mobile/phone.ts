@@ -35,7 +35,9 @@ export async function fromMore(page: Page, row: string) {
     const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : row.startsWith("explore-") || row === "swap" ? "explore" : null;
     if (section) await page.getByTestId(`more-${section}`).tap();
     else if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
-      await page.getByTestId("more-advanced").tap();
+      // Advanced, unless it would hold Tools alone: then Tools is on the hub.
+      const advanced = page.getByTestId("more-advanced");
+      if (await advanced.isVisible()) await advanced.tap();
       if (row.startsWith("tools-")) await page.getByTestId("more-tools").tap();
     } else {
       // Not on the hub here (Swap off mainnet): search finds it.

@@ -327,11 +327,12 @@ export function useUi<T>(select: (s: UiState) => T): T {
   return useSyncExternalStore(ui.subscribe, read, read);
 }
 
-/** Marks a view that shows or takes a recovery phrase as open: the window is then kept out of
- * screen captures where the OS allows (U-02 D15). Returns whether that is in effect: the view
- * renders its secret part only once it is `on` (D27). */
-export function useSecretScreen(): Protection {
+/** Marks a view that shows or takes a recovery phrase as open while `active`: the window is then
+ * kept out of screen captures where the OS allows (U-02 D15). Returns whether that is in effect:
+ * the view renders its secret part only once it is `on` (D27). */
+export function useSecretScreen(active = true): Protection {
   useEffect(() => {
+    if (!active) return;
     ui.set({ secrets: ui.get().secrets + 1 });
     // Released a frame after the view is gone, so no frame of it is drawn unprotected; a secret view
     // that replaces this one counts before then, so the protection never drops between them.
@@ -340,7 +341,7 @@ export function useSecretScreen(): Protection {
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
       else release();
     };
-  }, []);
+  }, [active]);
   // Before the shell has heard of this view, whatever the store says is about the last one.
   return useUi((s) => (s.secrets > 0 ? s.protection : "pending"));
 }
