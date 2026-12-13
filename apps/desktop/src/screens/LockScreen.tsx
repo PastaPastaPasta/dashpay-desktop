@@ -459,6 +459,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       aria-labelledby="lock-title"
       data-testid="lock-screen"
       data-unlock={deviceLock ? "device" : biometric ? "biometric" : "passphrase"}
+      data-window={windowLock || undefined}
       inert={covered}
     >
       {windowLock && (

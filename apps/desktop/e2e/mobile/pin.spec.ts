@@ -829,6 +829,22 @@ test.describe("PIN in sheets", () => {
     await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeDisabled();
   });
 
+  test("a vote on a PIN wallet with biometric unlock asks for the PIN itself, never the biometric", async ({ page }) => {
+    await openPhone(page, "governance", "light", "&unlock=pin");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    await page.getByTestId("vote-sheet").waitFor();
+    await page.getByTestId("vote-outcome-yes").tap();
+    await expect(page.getByTestId("vote-pin-keys")).toBeVisible();
+    await expect(page.getByTestId("vote-pin-biometric")).toHaveCount(0);
+    await enterPin(page, "vote-pin", PIN);
+    await page.getByTestId("vote-send").tap();
+    await expect(page.getByTestId("fixture-system-prompt")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("governance_vote"))).toBe(true);
+  });
+
   test("a vote's last wrong PIN leaves only the recovery phrase", async ({ page }) => {
     await openPhone(page, "governance", "light", "&unlock=pin-nobio&pinFailed=9");
     await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
@@ -902,16 +918,17 @@ test.describe("PIN in sheets", () => {
     await page.getByTestId("proposal-vote").tap();
     await page.getByTestId("vote-sheet").waitFor();
     await page.getByTestId("vote-outcome-yes").tap();
-    await page.getByTestId("vote-send").tap();
+    // A vote takes the PIN itself: the pad is there at once, and Send with no PIN asks nothing.
     await expect(page.getByTestId("vote-pin-keys")).toBeVisible();
+    await page.getByTestId("vote-send").tap();
     await enterPin(page, "vote-pin", PIN);
     await expect(dots(page, "vote-pin")).toHaveAttribute("data-count", "6");
-    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
     await page.getByTestId("vote-pin-delete").tap();
     // The pad handed the whole PIN on: Delete drops all of it, and it is typed again.
     await expect(dots(page, "vote-pin")).toHaveAttribute("data-count", "0");
     await page.getByTestId("vote-send").tap();
-    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
     await enterPin(page, "vote-pin", PIN);
     await page.getByTestId("vote-send").tap();
     await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });

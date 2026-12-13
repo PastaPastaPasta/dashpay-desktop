@@ -19,7 +19,6 @@ import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantModel, type GrantReq
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
-
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
 /** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
