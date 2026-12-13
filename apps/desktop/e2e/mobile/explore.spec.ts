@@ -195,7 +195,9 @@ test("ATMs near a place far from all of them: none near, the nearest beyond, the
   await page.getByTestId("explore-place-results").getByRole("button", { name: "Chicago, Illinois" }).tap();
   await expect(page.getByTestId("explore-atm-location")).toContainText("Chicago, Illinois");
   await expect(page.getByTestId("explore-atm-location")).toContainText("0 ATMs");
-  await expect(page.getByTestId("explore-atms-empty")).toContainText(/No ATMs within \d+ (mi|km)\./);
+  // One line, no heading over it ("Nothing here yet" said nothing the line does not).
+  await expect(page.getByTestId("explore-atms-empty")).toHaveText(/^No ATMs within \d+ (mi|km)\.$/);
+  await expect(page.getByTestId("explore-atms-empty").getByRole("heading")).toHaveCount(0);
   const nearest = page.getByTestId("explore-atms-nearest").getByTestId("explore-atm-row");
   await expect(nearest.first()).toBeVisible();
   expect(await nearest.count()).toBeLessThanOrEqual(3);

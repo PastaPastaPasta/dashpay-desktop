@@ -20,10 +20,11 @@ export function pendingShortfall(needed: number, spendable: number, pending: num
  * full figure, the same on every screen, said when the offer is lower than Home's Dash beyond what is confirming:
  * a pointer to where the money is (and its action), not a subtraction, since an offer may spend part of it itself
  * (a payment takes the CoinJoin account's denominations while mixing is idle) and then just holds that part.
- * Coins a prepared payment reserves are said only when they would show in the figure's own last digit (0.01 from
- * one coin, 0.0001 below): the figure and Max already hold them. Nothing is said of what no reported bucket
- * accounts for. `null` when nothing is said or a figure is unread. */
-export type CoreGap = { confirming: number; coinjoin: number; reserved: number };
+ * Coins a prepared payment reserves, and coins locked in coin control, are said only when they would show in the
+ * figure's own last digit (0.01 from one coin, 0.0001 below). What no named part accounts for, beyond the CoinJoin
+ * figure (which may be why), is said as not available now, from the same threshold up: the two figures never
+ * differ with nothing said. `null` when nothing is said or a figure is unread. */
+export type CoreGap = { confirming: number; coinjoin: number; reserved: number; locked: number; unavailable: number };
 
 export function coreGap(
   home: number | null | undefined,
@@ -42,13 +43,23 @@ export function coreGap(
     rest -= part;
     return part;
   };
-  const confirming = take(pendingCoreDuffs(i.balance));
-  // A pointer, not a subtraction: it takes nothing from what a reserve may explain.
-  const coinjoin = rest > 0 && i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0;
-  const reservedCoins = (i.coins ?? []).filter((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0);
   // Said when it would show in the last digit of the figure it sits under.
-  const reserved = reservedCoins >= (offered >= COIN ? COIN / 100 : COIN / 10_000) ? take(reservedCoins) : 0;
-  return confirming + coinjoin + reserved > 0 ? { confirming, coinjoin, reserved } : null;
+  const shows = (n: number) => n >= (offered >= COIN ? COIN / 100 : COIN / 10_000);
+  const sum = (keep: (c: Utxo) => boolean) => (i.coins ?? []).filter(keep).reduce((n, c) => n + c.amount, 0);
+  const confirming = take(pendingCoreDuffs(i.balance));
+  // A pointer, not a subtraction: it takes nothing from what a reserve or a lock may explain.
+  const coinjoin = rest > 0 && i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0;
+  const reservedCoins = sum((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated);
+  const reserved = shows(reservedCoins) ? take(reservedCoins) : 0;
+  // Settled coins only: an unconfirmed locked coin is in what is confirming already. A masternode collateral is
+  // locked too, but in the wallet's own lock bucket (`balance.locked`), outside Home's figure: not part of the gap.
+  const userLocked = sum((c) => c.userLocked && !c.reserved && !c.coinjoinDenominated && (c.confirmations > 0 || c.instantLocked));
+  const lockedCoins = Math.max(0, userLocked - Math.max(0, i.balance.locked));
+  const locked = shows(lockedCoins) ? take(lockedCoins) : 0;
+  // A reserve or lock too small to say still accounts for its share.
+  const unaccounted = rest - coinjoin - (reserved ? 0 : reservedCoins) - (locked ? 0 : lockedCoins);
+  const unavailable = shows(unaccounted) ? unaccounted : 0;
+  return confirming + coinjoin + reserved + locked + unavailable > 0 ? { confirming, coinjoin, reserved, locked, unavailable } : null;
 }
 
 export type CoreGapPart = { kind: keyof CoreGap; text: string };
@@ -60,9 +71,11 @@ export function coreGapParts(gap: CoreGap | null, format: (duffs: number) => str
     confirming: (amount) => t("home.core.gap.confirming", { amount }),
     coinjoin: inCoinJoinText,
     reserved: (amount) => t("home.core.gap.reserved", { amount }),
+    locked: (amount) => t("home.core.gap.locked", { amount }),
+    unavailable: (amount) => t("home.core.gap.unavailable", { amount }),
   };
   // A part too small for the amounts shown ("0.00") is not said; a masked amount (discreet) is.
-  return (["confirming", "coinjoin", "reserved"] as const)
+  return (["confirming", "coinjoin", "reserved", "locked", "unavailable"] as const)
     .filter((k) => gap[k] > 0)
     .map((k) => [k, format(gap[k])] as const)
     .filter(([, s]) => !/\d/.test(s) || /[1-9]/.test(s))
