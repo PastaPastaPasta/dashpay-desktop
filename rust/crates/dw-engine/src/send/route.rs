@@ -915,10 +915,12 @@ impl NetworkSession {
     /// [`Self::route_step2`] under the wallet manager's lock `core` is held
     /// under. A transaction is in a block, or locked, when key-wallet's
     /// record or the history's entry says so. "Past its window" is read at
-    /// the height key-wallet has processed blocks to, as an Abandon reads it
-    /// (`root_unlock_minable`): a header alone says nothing of what its
-    /// block mined, and headers run ahead of the blocks while the wallet
-    /// catches up.
+    /// the height the wallet has scanned and stored every block to
+    /// (key-wallet's `synced_height`). A header alone says nothing of what
+    /// its block mined, and headers run ahead of the blocks while the wallet
+    /// catches up; nor does `last_processed_height`, which after a failed
+    /// store and a restart can stand past blocks whose transactions the
+    /// wallet no longer holds.
     fn route_step2_in(
         &self,
         wallet: WalletId,
@@ -927,7 +929,7 @@ impl NetworkSession {
     ) -> Step2 {
         use dashcore::blockdata::transaction::special_transaction::TransactionType;
         use key_wallet::transaction_checking::TransactionContext;
-        let processed = (core.metadata.last_processed_height).max(core.metadata.synced_height);
+        let processed = core.metadata.synced_height;
         let locked =
             |context: &TransactionContext| matches!(context, TransactionContext::InstantSend(_));
         // The transaction, whether it is in a block, and whether it is locked.

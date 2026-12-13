@@ -1874,6 +1874,13 @@ fn headers_past_the_window_say_nothing_of_a_payout_until_their_blocks_are_proces
     let mut progress = dash_spv::SyncProgress::default();
     progress.update_headers(headers);
     f.session.hub.pin_progress(&progress);
+    // And after a store that failed, then a restart, key-wallet's processed
+    // height stands past blocks whose transactions it no longer holds.
+    let wallet = f.engine.block_on(f.session.wallet(&f.wallet)).unwrap();
+    f.engine.block_on(async {
+        let mut state = wallet.state_mut().await;
+        state.core_wallet.metadata.last_processed_height = REQUESTED + 100;
+    });
     let sent = RouteState::Sent {
         txid: paid.txid().to_string(),
     };
