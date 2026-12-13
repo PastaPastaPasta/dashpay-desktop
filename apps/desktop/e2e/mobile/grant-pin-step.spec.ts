@@ -387,8 +387,8 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     await expect(line).toHaveText(total);
     info.annotations.push({ type: "line", description: total || "(none)" });
     if (total) {
-      expect(total).toMatch(/^(Total|You pay)\b.*\d/);
-      const figure = total.replace(/^(Total(, (about|up to))?|You pay) /, "");
+      expect(total).toMatch(/^Total\b.*\d/);
+      const figure = total.replace(/^Total(, (about|up to))? /, "");
       if (pressed.id === host && pressed.headline && pressed.headline !== figure) await expect(line).not.toHaveText(pressed.headline);
     }
     // The step is named by its sheet's title and that line.

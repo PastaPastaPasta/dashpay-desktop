@@ -32,7 +32,7 @@ export const changeAtPress = (target: Locator, figure: string) =>
     button.addEventListener(
       "click",
       () => {
-        const value = button.closest(".sheet")!.querySelector(".review-summary-total .detail-value bdi, .review-summary-total .detail-value .amount-number")!;
+        const value = button.closest(".sheet")!.querySelector(".review-summary-total .detail-value bdi")!;
         value.firstChild!.nodeValue = figure;
       },
       { once: true },

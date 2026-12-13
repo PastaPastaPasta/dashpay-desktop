@@ -5,7 +5,6 @@ import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad } from "./geometry";
 import { boxOf, expectWhole } from "./reach";
-import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
 // opens the PIN step, whose pad takes the sheet's place, whole on screen and under nothing, on the
@@ -171,66 +170,27 @@ test.describe("the PIN step", () => {
     expect(counts).toEqual({ authorize: 1, vote: 1 });
   });
 
-  test("Create a proposal: its PIN step's line is the review's total, as the review words it", async ({ page }) => {
-    await createReview(page);
-    const total = page.getByTestId("create-review-total");
-    await expect(total).toBeVisible();
-    const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
-    expect(shown).toMatch(/^You pay 1\.00000227 tDASH$/);
-    await page.getByTestId("create-pay").tap();
-    await pinStep(page, "create");
-    await expect(page.getByTestId("create-pin-line")).toHaveText(shown);
-    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
-    // Read as the grant was asked for: the hidden review's total moving on afterwards, and the
-    // step drawing again (a refusal), leave the line as it was.
-    const name = await page.getByTestId("create-pin-step").getAttribute("aria-label");
-    await total.locator(".detail-value").evaluate((v) => void (v.textContent = "9.99 tDASH"));
-    await enterPin(page, "create-pin", "000000");
-    await expect(page.getByTestId("create-pin-status")).toHaveText(/Wrong PIN/);
-    await expect(page.getByTestId("create-pin-line")).toHaveText(shown);
-    await expect(page.getByTestId("create-pin-step")).toHaveAttribute("aria-label", name!);
-  });
-
-  test("Create a proposal: the line is the total as pressed, whatever the review shows between the press and the step", async ({ page }) => {
-    await createReview(page);
-    const total = page.getByTestId("create-review-total");
-    const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
-    await changeAtPress(page.getByTestId("create-pay"), "9.99");
-    await page.getByTestId("create-pay").tap();
-    await pinStep(page, "create");
-    await expect(total.locator(".detail-value")).toContainText("9.99");
-    await expect(page.getByTestId("create-pin-line")).toHaveText(shown);
-  });
-
-  // Create a proposal's "You pay" and Register's "Leaves this wallet" are the previewed debit; their
-  // grants add MG D29's margin (the engine picks the coins again when it sends): the figure is not
-  // yet the cap. Known, and waiting on a decision on those rows.
+  // Create a proposal's "You pay" and Register's "Leaves this wallet" are the previewed debit (MG
+  // D29), and their grants add a 10,000-duff margin the engine may spend when it picks the coins
+  // again. A step's line never shows less than its PIN binds, so these show none: the title says it.
   for (const sheet of ["create", "reg"] as const)
-    test(`${sheet === "create" ? "Create a proposal" : "Register"}: the line's figure is the grant's cap`, async ({ page }, info) => {
-      test.fail(true, "the row shows the previewed debit; the grant's cap adds D29's margin: decision pending on that row");
+    test(`${sheet === "create" ? "Create a proposal" : "Register"}: its PIN step shows no line, its slot kept, and is named by its title`, async ({ page }) => {
       if (sheet === "create") await createReview(page);
       else await registerReview(page);
-      await recordGrants(page);
       await page.getByTestId(sheet === "create" ? "create-pay" : "reg-register").tap();
       await pinStep(page, sheet);
-      const line = await page.getByTestId(`${sheet}-pin-line`).innerText();
-      await enterPin(page, `${sheet}-pin`, PIN);
-      await expect.poll(async () => (await grantAsks(page)).length).toBeGreaterThan(0);
-      const [ask] = await grantAsks(page);
-      const cap = (ask.args.purposes ?? [ask.args.purpose!]).reduce((sum, p) => sum + capOf(p), 0);
-      info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
-      expect(Math.floor(cap), `"${line}" against the grant's cap`).toBe(lineDuffs(line));
+      const line = page.getByTestId(`${sheet}-pin-line`);
+      await expect(line).toHaveText("");
+      const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
+      expect(Math.abs((await line.boundingBox())!.height - lh), "the line's slot is kept").toBeLessThanOrEqual(1);
+      const title = (await page.getByTestId(sheet === "create" ? "create-sheet" : "reg-sheet").locator(".sheet-title").textContent())!.trim();
+      await expect(page.getByTestId(`${sheet}-pin-step`)).toHaveAttribute("aria-label", title);
     });
 
-  test("Register: its PIN step's line is the review's total; the sheet does not close while the PIN is checked", async ({ page }) => {
+  test("Register: the sheet does not close while the PIN is checked", async ({ page }) => {
     await registerReview(page);
-    const total = page.getByTestId("reg-review-total");
-    await expect(total).toBeVisible();
-    const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
-    expect(shown).toMatch(/^Leaves this wallet \d/);
     await page.getByTestId("reg-register").tap();
     await pinStep(page, "reg");
-    await expect(page.getByTestId("reg-pin-line")).toHaveText(shown);
     // The PIN's answer is held while it is checked: neither the close nor Escape nor Back leaves.
     const sheet = page.getByTestId("reg-sheet");
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
