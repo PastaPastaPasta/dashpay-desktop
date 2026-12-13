@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { device } from "../../app/device";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
@@ -285,7 +286,7 @@ export function Pay({
   onScanned.current = (s) => {
     changeRecipient(s.address);
     fillRequest(s);
-    focusRecipient();
+    if (!device.info.mobile) focusRecipient();
   };
   const scanner = useModel(useMemo(() => new PayScanModel(b, network.dirName, (s) => onScanned.current(s)), [b, network.dirName]));
   useEffect(() => () => scanner.dispose(), [scanner]);

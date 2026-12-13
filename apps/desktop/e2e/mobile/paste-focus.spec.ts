@@ -44,13 +44,33 @@ for (const os of ["android", "ios"] as const)
     await page.getByTestId("money-send").tap();
     await page.getByTestId("pay-address").tap();
     await expect(page.getByTestId("pay-address")).toBeFocused();
+    const before = (await focusLog(page)).length;
+    await page.getByTestId("pay-paste").tap();
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    await expect(page.getByTestId("pay-amount")).toBeFocused();
+    // The field lets go at Paste with nothing focused after it, which closes Android's keyboard; handing the
+    // focus straight to the amount (inputmode none) left it up.
+    const log = (await focusLog(page)).slice(before);
+    expect(log).toContain("pay-address gave focus to nothing");
+    expect(log).not.toContain("pay-address gave focus to pay-amount");
+  });
+
+for (const link of [`dash:${ADDRESS}`, `dash:${ADDRESS}?amount=0.1`])
+  test(`Send: a payment link pasted never puts the focus back in the address field (${link.includes("amount") ? "with" : "without"} an amount)`, async ({ page }, info) => {
+    test.skip(info.project.name !== "android-chromium");
+    await clipboard(page, link);
+    await openPhone(page, "funded", "light", "", "android");
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-send").tap();
+    await page.getByTestId("pay-address").tap();
+    await expect(page.getByTestId("pay-address")).toBeFocused();
+    const before = (await focusLog(page)).length;
     await page.getByTestId("pay-paste").tap();
     await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
     await page.waitForTimeout(300);
-    // The field lets go at Paste with nothing focused after it, which closes Android's keyboard; handing the
-    // focus straight to the amount (inputmode none) left it up.
-    const log = await focusLog(page);
+    const log = (await focusLog(page)).slice(before);
     expect(log).toContain("pay-address gave focus to nothing");
+    expect(log).not.toContain("pay-address");
     expect(log).not.toContain("pay-address gave focus to pay-amount");
   });
 
