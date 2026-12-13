@@ -422,9 +422,7 @@ pub fn run() {
         base = base.plugin(window_state);
     }
     base = base.plugin(tauri_plugin_dialog::init());
-    if updates::build_has_updater(context.config()) {
-        base = base.plugin(updates::plugin());
-    }
+    base = updates::register(base, context.config());
     let vault = dw_vault::VaultConfig {
         device_auth: device::provider(),
         ..Default::default()
