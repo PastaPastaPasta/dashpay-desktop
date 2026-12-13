@@ -503,6 +503,26 @@ fn a_failed_update_keeps_the_installed_database() {
     ));
 }
 
+#[test]
+fn an_update_replaces_a_database_that_is_open_for_reading() {
+    let (tmp, store) = installed_store();
+    let all = || store.merchants(&query(MerchantScope::All, None)).unwrap();
+    assert!(all().total > 0);
+    let newer = TS + 10;
+    let mut b = archive(tmp.path(), &format!("{newer}#{PW}"), PW, true);
+    b.meta.timestamp = newer;
+    let info = store.install(&b.archive, &b.meta, 3).unwrap();
+    assert_eq!(info.timestamp, newer);
+    assert_eq!(store.installed().unwrap(), info);
+    assert!(all().total > 0);
+    let left: Vec<_> = std::fs::read_dir(&store.dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".tmp") || n.contains(".db."))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 fn query(scope: MerchantScope, at: Option<Coord>) -> MerchantQuery {
     MerchantQuery {
         text: String::new(),
