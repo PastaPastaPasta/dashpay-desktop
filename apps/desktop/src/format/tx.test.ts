@@ -181,7 +181,8 @@ describe("days and addresses", () => {
   it("titles today and yesterday", () => {
     expect(dayTitle(new Date(2026, 9, 6, 1, 40), now, "en-US")).toBe("Today");
     expect(dayTitle(new Date(2026, 9, 5, 23, 59), now, "en-US")).toBe("Yesterday");
-    expect(dayTitle(new Date(2026, 9, 4, 8, 0), now, "en-US")).toBe("October 4, 2026");
+    expect(dayTitle(new Date(2026, 9, 4, 8, 0), now, "en-US")).toBe("October 4");
+    expect(dayTitle(new Date(2025, 11, 30, 8, 0), now, "en-US")).toBe("December 30, 2025");
   });
 
   it("groups newest day first with undated items last", () => {
@@ -261,8 +262,8 @@ describe("bounded undated history rows", () => {
     ];
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
-      ["day", "November 24, 2026", ["shield2"]],
-      ["day", "November 1, 2026", ["shield1"]],
+      ["day", "November 24", ["shield2"]],
+      ["day", "November 1", ["shield1"]],
       ["undated", "Date unknown", ["sent"]],
     ]);
   });
@@ -285,8 +286,8 @@ describe("bounded undated history rows", () => {
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
       ["day", "Today", ["afterToday", "todayTx"]],
-      ["day", "November 24, 2026", ["nov24Tx"]],
-      ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
+      ["day", "November 24", ["nov24Tx"]],
+      ["day", "November 1", ["nov1Tx", "sameDay"]],
       ["undated", "Date unknown", ["unbounded", "midRange", "beforeNov1"]],
     ]);
   });

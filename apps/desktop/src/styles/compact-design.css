@@ -508,19 +508,6 @@
 
 /* ------------------------------------------------------------------ the money sheet */
 
-/* Its actions are a list in the settings pattern: a tile per action in the action's colour. */
-[data-layout="compact"] .money-action-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-}
-
-/* Transfer stays inside the wallet: a tint, where Send's tile is solid. */
-[data-layout="compact"] .money-action-icon.is-transfer {
-  background: var(--ph-tint-button);
-  color: var(--ph-tint-button-text);
-}
-
 [data-layout="compact"] .money-action-title {
   font-size: var(--ph-body-size);
   font-weight: var(--ph-weight-semibold);
@@ -577,13 +564,39 @@
   align-self: center;
 }
 
+/* The sync or connection pill takes the network capsule's place rather than pushing it aside: one
+   pill at the row's centre, in the network's colour off mainnet, so the network stays marked. The
+   capsule stays for assistive tech. */
 [data-layout="compact"] .hero-band > .hero > .hero-sync {
   grid-row: 1;
-  grid-column: 3;
+  grid-column: 2 / 4;
 }
 
-[data-layout="compact"] .hero-band > .hero > .hero-heading:has(> .network-capsule) + .hero-sync {
-  margin-inline-start: var(--dw-space-s);
+[data-layout="compact"] .hero-band > .hero:has(> .hero-sync) > .hero-heading > .network-capsule {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule) > .hero-sync {
+  background: color-mix(in srgb, var(--dw-role-network-capsule) calc(var(--dw-opacity-network-capsule) * 100%), transparent);
+}
+
+[data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule) > .hero-sync[data-pressed] {
+  background: color-mix(in srgb, var(--dw-role-network-capsule) 70%, var(--dw-c-primary-background));
+}
+
+/* The pill names the network it stands in for, as the capsule did. */
+[data-layout="compact"] .hero-band > .hero > .hero-sync[data-network]::before {
+  content: attr(data-network);
+  font-size: var(--dw-type-caption2-size);
+  font-weight: 700;
+  letter-spacing: 1.2px;
 }
 
 [data-layout="compact"] .hero-sync {
@@ -647,6 +660,7 @@
 
 /* The shortcut card: one row of discs, one label size, an immediate press. */
 [data-layout="compact"] .shortcut-card {
+  border: 0;
   border-radius: var(--dw-radius-card);
   box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
@@ -691,11 +705,13 @@
   text-align: start;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon) {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon),
+[data-layout="compact"] .page-overview [data-testid="history-loading"] > .spinner {
   display: none;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message) {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message),
+[data-layout="compact"] .page-overview [data-testid="history-loading"] > :not(.spinner) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -705,7 +721,8 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after,
+[data-layout="compact"] .page-overview [data-testid="history-loading"]::after {
   --sk: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
   content: "";
   display: block;
@@ -856,16 +873,29 @@
   display: none;
 }
 
-/* Home's shortcut editor: what is on Home reads quietly, the slot being filled carries the check. */
+/* Home's shortcut editor: each of the four on Home carries a check, quiet, and the slot being
+   filled carries it in the accent; the separators start at the text, as a list's do. */
 [data-layout="compact"] .shortcut-choice-on {
   color: var(--dw-role-text-tertiary);
-  font-size: var(--ph-footnote-size);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-bold);
 }
 
 [data-layout="compact"] .shortcut-choice[aria-current="true"] .shortcut-choice-on {
   color: var(--dw-role-accent);
-  font-size: var(--ph-headline-size);
-  font-weight: var(--ph-weight-bold);
+}
+
+[data-layout="compact"] .shortcut-choices > li + li {
+  position: relative;
+  border-top: 0;
+}
+
+[data-layout="compact"] .shortcut-choices > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-space-xs) + 36px + var(--dw-space-m)) 0;
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .shortcut-edit {
@@ -898,7 +928,22 @@
    stays AA over every step (4.7:1 at the very top, 6:1 at the foot); the band's small text is
    full white, not faded, to keep it so. */
 [data-layout="compact"] {
-  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--dw-role-hero));
+  --ph-hero-end: var(--dw-role-hero);
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--ph-hero-end));
+}
+
+/* Dark: the band a step down from light's brightness, so the brand block does not glare against
+   the near-black page. */
+[data-layout="compact"][data-theme="dark"] {
+  --ph-hero-end: color-mix(in srgb, var(--dw-role-hero) 70%, var(--dw-c-primary-background));
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 30%, var(--ph-hero-end));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --ph-hero-end: color-mix(in srgb, var(--dw-role-hero) 70%, var(--dw-c-primary-background));
+    --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 30%, var(--ph-hero-end));
+  }
 }
 
 /* As Home scrolls, the bar takes the band's colour at its own edge (`--ph-band-t`, set as the band
@@ -906,7 +951,7 @@
    bar with a step. What is behind the page is that colour too: anything scrolled to the edge fades
    into the bar rather than being cut. */
 [data-layout="compact"] {
-  --ph-band-edge: color-mix(in srgb, var(--dw-role-hero) calc(var(--ph-band-t, 0) * 100%), var(--ph-hero-top));
+  --ph-band-edge: color-mix(in srgb, var(--ph-hero-end) calc(var(--ph-band-t, 0) * 100%), var(--ph-hero-top));
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] {
@@ -925,8 +970,8 @@
    in an edge. */
 [data-layout="compact"] .page-overview .hero-band {
   background:
-    linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%) top / 100% calc(100% - var(--ph-card-overlap)) no-repeat,
-    linear-gradient(180deg, var(--dw-role-hero), transparent) bottom / 100% var(--ph-card-overlap) no-repeat;
+    linear-gradient(180deg, var(--ph-hero-top), var(--ph-hero-end) 72%) top / 100% calc(100% - var(--ph-card-overlap)) no-repeat,
+    linear-gradient(180deg, var(--ph-hero-end), transparent) bottom / 100% var(--ph-card-overlap) no-repeat;
 }
 
 /* Pulled down past its top, Home shows more band, never the page: the band reaches far above the
@@ -967,6 +1012,34 @@
 
 [data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-logo {
   opacity: 0;
+}
+
+/* One round button for every bar and list header: a 36 px disc on a 44 px target, faint primary ink
+   on the page and translucent white on Home's band. The pressed state deepens the disc. */
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button),
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)[data-pressed] {
+  background: transparent;
+}
+
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+}
+
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)[data-pressed]::before {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+}
+
+/* Filters that are on tint the filter button's disc. */
+[data-layout="compact"] .filter-button[data-active]::before {
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] :is(.compact-icon-button, .overflow-button, .filter-button) > :is(svg, .vicon) {
+  position: relative;
 }
 
 /* The bar's buttons on the band sit in tinted circles, as the phone wallets draw them. */
@@ -1225,8 +1298,20 @@
   background: var(--ph-success-solid);
 }
 
+/* A row's title and amount are its primary line, the size of a balance row's; the time under them
+   stays a caption. */
+[data-layout="compact"] :is(.tx-row-title, .tx-row-amount) {
+  font-size: var(--ph-subhead-size);
+  line-height: var(--ph-subhead-line);
+}
+
 [data-layout="compact"] .tx-row-title {
   font-weight: var(--ph-weight-medium);
+}
+
+/* A payment that did not go through reads quiet, its amount as its title does. */
+[data-layout="compact"] .tx-row:has(> .tx-row-text > .tx-row-title.is-problem) .tx-row-amount {
+  color: var(--dw-role-text-secondary);
 }
 
 /* At a large text size a history row grows rather than breaking: its title takes the room and wraps
@@ -1287,7 +1372,7 @@
   --ph-tab-icon: 24px;
   --ph-tab-indicator-width: 32px;
   --ph-tab-indicator-height: 26px;
-  --ph-glass: color-mix(in srgb, var(--dw-role-card) 92%, transparent);
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 97%, transparent);
   --ph-tab-idle: var(--dw-role-text-secondary); /* AA on the glass over any page */
   --ph-tab-active: var(--ph-tint-button-text); /* AA on the selected pill, light and dark */
   --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
@@ -1458,7 +1543,7 @@
   content: "";
   position: absolute;
   top: 0;
-  inset-inline: calc(var(--dw-space-m) + 40px + var(--dw-space-m)) 0;
+  inset-inline: calc(var(--dw-space-m) + 36px + var(--dw-space-m)) 0;
   border-top: var(--ph-hairline) solid var(--dw-role-separator);
 }
 
@@ -1483,7 +1568,7 @@
 /* The lock screen and the welcome take Home's band: the same brand gradient, so the app opens on
    the surface it shows next. */
 [data-layout="compact"] :is(.lock-screen, .onboarding[data-hero]) {
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 70%);
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--ph-hero-end) 70%);
 }
 
 /* Protect your wallet: the emblem sits a settled distance under the progress, not floating in the
@@ -1581,6 +1666,52 @@
   background: var(--ph-pressed);
 }
 
+/* A notice in the same row: its title and an optional caption, each one line; a failure to put it
+   away wraps under the row. */
+[data-layout="compact"] .home-notice {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"] .home-notice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A title is one line at the usual text size; a larger one wraps it to a second rather than cut it. */
+[data-layout="compact"] .home-notice .home-join-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+[data-layout="compact"] .home-notice .home-notice-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .home-notice-caption {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-footnote-size);
+  line-height: var(--ph-footnote-line);
+}
+
+[data-layout="compact"] .home-notice-problem {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 var(--dw-space-l) var(--dw-space-s);
+}
+
+/* A notice with nothing to put away ends where its card does: its own inset and rounded corners. */
+[data-layout="compact"] .home-notice > .home-join-open:not(:has(~ .home-join-dismiss)) {
+  border-radius: var(--ph-radius-card);
+  padding-inline-end: var(--dw-space-l);
+}
+
 /* ------------------------------------------------------------------ the lock screen without the extra words */
 
 /* The unlock button already says how; the prompt speaks only to screen readers, unless a scanned
@@ -1624,19 +1755,9 @@
   margin-block: -4px;
 }
 
-/* The day starts where History's title does. */
 [data-layout="compact"] .page-overview .tx-group-header {
   height: auto;
   padding-block: var(--dw-space-xxs);
-  padding-inline: 0;
-}
-
-/* History's rows sit on a card drawn as the action card is, with as much room under the last row as
-   over the first. */
-[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-rows {
-  padding: var(--dw-space-xs);
-  border-radius: var(--ph-radius-card);
-  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
 
 /* A testnet capsule or the sync pill above the balance: the amount keeps its distance from them. */
@@ -1795,8 +1916,15 @@
   scrollbar-width: none;
 }
 
+/* The frequent contacts share their card's width, each an equal column, rather than packing left. */
+[data-layout="compact"] .page-overview .home-frequent .pay-frequent-chips > li {
+  display: flex;
+  flex: 1 0 68px;
+  justify-content: center;
+}
+
 [data-layout="compact"] .page-overview .home-frequent .pay-frequent-chip {
-  width: auto;
+  width: 100%;
   min-width: 68px;
   max-width: 128px;
   padding: var(--dw-space-xxs);
@@ -1898,12 +2026,8 @@
 }
 
 /* One notice at a time above History: something that needs the user puts the join offer away. */
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup) {
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup, .home-notice) {
   display: none;
-}
-
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
-  padding-top: var(--dw-space-s);
 }
 
 [data-layout="compact"] .page-overview .transfer-attention {
@@ -1919,7 +2043,7 @@
    side, each still opening its sheet. The join offer, which the DashPay tab makes too, gives way.
    History keeps the room: three rows on an iPhone SE. */
 @media (max-height: 720px) {
-  [data-layout="compact"] .page-overview .home-join-row {
+  [data-layout="compact"] .page-overview .home-join-row:not(.home-notice) {
     display: none;
   }
 
@@ -1936,8 +2060,8 @@
   }
 
   [data-layout="compact"] .page-overview .tx-row {
-    min-height: 54px;
-    padding-block: var(--dw-space-s);
+    min-height: 52px;
+    padding-block: var(--dw-space-xs);
   }
 
   [data-layout="compact"] .page-overview .hero-amount {
@@ -2089,11 +2213,25 @@
   padding-inline-start: var(--dw-space-m);
 }
 
-/* Home's History before the first payment: one quiet line where the rows will be. */
-[data-layout="compact"] .page-overview .history-empty-line {
+/* History's states before or instead of its rows (still arriving, loading, no payments yet, hidden,
+   failed) are one card, the rows' own, at three rows' height, so nothing under it moves from one
+   state to the next: placeholder rows while it waits, else one quiet line at its centre (a failure
+   with its way to try again). */
+[data-layout="compact"] .page-overview :is([data-testid="history-syncing"], [data-testid="history-loading"], [data-testid="history-empty"], [data-testid="history-hidden"], [data-testid="history-error"]) {
+  box-sizing: border-box;
+  min-height: 200px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] .page-overview :is([data-testid="history-empty"], [data-testid="history-hidden"], [data-testid="history-error"]) {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--dw-space-s);
   padding: var(--dw-space-l) var(--dw-space-m);
   color: var(--dw-role-text-secondary);
@@ -2102,19 +2240,47 @@
   text-align: center;
 }
 
+/* A failure over rows that did load is a line above them, not a card of rows' height. */
+[data-layout="compact"] .page-overview [data-testid="history-error"]:not(:last-child) {
+  min-height: 0;
+}
+
+[data-layout="compact"] .page-overview [data-testid="history-loading"] {
+  position: relative;
+  display: grid;
+  padding: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-overview [data-testid="history-hidden"] .empty-state-icon {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview [data-testid="history-hidden"] .empty-state-title {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-regular, 400);
+  line-height: var(--ph-subhead-line);
+}
+
+[data-layout="compact"] .page-overview .history-empty-line {
+  display: flex;
+}
+
 [data-layout="compact"] .page-overview .history-empty-line > p {
   margin: 0;
 }
 
-/* One step under the action card: card to block, block to block and block to History read the same.
-   The heading's text sits 10 px into its box, so it pulls up by that much (collapsing with the
-   block's gap above it, or out of the column's top padding when nothing comes before it). */
-[data-layout="compact"] .page-overview .page-column > :has(~ .history-header) {
+/* One step under the action card: card to block, block to block and any card (a notice included)
+   to History's title read the same 16. The title's text sits half the box's spare height into its
+   36 px box, so the box pulls up by that much (collapsing with the block's gap above it, or out of
+   the column's top padding when a notice or nothing comes before it). */
+[data-layout="compact"] .page-overview .page-column > :has(~ .history-header):not(.home-kept-mark) {
   margin-bottom: var(--dw-space-l);
 }
 
 [data-layout="compact"] .page-overview .page-column > .history-header {
-  margin-top: -10px;
+  margin-top: min(0px, calc((var(--ph-section-line) - 36px) / 2));
 }
 
 /* Under the balance, one line that is always there: the price and, for Dash alone, what is pending
