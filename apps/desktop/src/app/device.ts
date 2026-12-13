@@ -132,6 +132,9 @@ export interface DeviceBridge {
   /** The renderer drew the app's return: the shell takes away the cover it laid over the app as
    * it stopped (a phone, app/returnCover.ts). */
   uncover?(): Promise<void>;
+  /** The page loaded and listens for the shell's events: a phone repeats a `front` a reloaded page
+   * missed (dw-app `device_page_loaded`). */
+  pageLoaded?(): Promise<void>;
 }
 
 function osFromAgent(agent: string, touchPoints: number): DeviceOs {
@@ -230,7 +233,9 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
           pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
         }
       : {}),
-    ...(info.os === "android" || info.os === "ios" ? { uncover: () => cmd.deviceUncover().then(() => undefined) } : {}),
+    ...(info.os === "android" || info.os === "ios"
+      ? { uncover: () => cmd.deviceUncover().then(() => undefined), pageLoaded: () => cmd.devicePageLoaded().then(() => undefined) }
+      : {}),
   };
 }
 
@@ -368,6 +373,10 @@ export const device = {
   /** The return is drawn: the shell's cover goes. */
   uncover() {
     void bridge.uncover?.().catch(() => undefined);
+  },
+  /** This page listens for the shell's events now: a `front` it missed comes again. */
+  pageLoaded() {
+    void bridge.pageLoaded?.().catch(() => undefined);
   },
   /** A short tap feel on the press that commits something; nothing where the device has none. */
   haptic(kind: HapticKind = "selection") {

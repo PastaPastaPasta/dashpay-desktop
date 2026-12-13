@@ -219,9 +219,20 @@ describe("lock view model", () => {
     world.unlockErrors.push(appError("app.device_unlock_cancelled"));
     expect(await model.unlock(DEVICE_CREDENTIAL, false)).toBe(false);
     expect(model.message).toBeNull();
-    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    world.unlockErrors.push(appError("app.device_unlock_cancelled"));
     expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
     expect(model.message).toBeNull();
+    expect(model.failedAttempts).toBe(0);
+  });
+
+  it("aBiometricPromptThatTimedOutIsSaidAndCountsNoAttempt", async () => {
+    // Touch ID or Face ID left unanswered until the app closes the prompt (dw-app PROMPT_TIMEOUT).
+    const world = lockedWorld();
+    const model = await loaded(world);
+    world.unlockErrors.push(appError("app.device_unlock_timeout"));
+    expect(await model.unlock(BIOMETRIC_CREDENTIAL, false)).toBe(false);
+    expect(model.code).toBe("app.device_unlock_timeout");
+    expect(model.message).not.toBeNull();
     expect(model.failedAttempts).toBe(0);
   });
 

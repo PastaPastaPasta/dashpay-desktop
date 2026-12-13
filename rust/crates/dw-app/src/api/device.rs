@@ -193,6 +193,18 @@ commands! {
             .map_err(|why| AppError::new(AppCode::Device, why))
     }
 
+    /// The page has loaded and listens for shell events (sent once per page
+    /// load, after its listener is in place): a phone in front with its last
+    /// return decided sends that `front` again, which a page reloaded after
+    /// it (its web content process killed in the background) missed. It
+    /// decides nothing; while a return is under way, that return's `front`
+    /// comes instead. Nothing elsewhere.
+    #[facade()]
+    fn device_page_loaded(state) -> () {
+        state.shell.page_loaded();
+        Ok(())
+    }
+
     /// The renderer's words, in the user's language, for what the shell
     /// shows outside the web view: the background notifications and the
     /// launcher shortcuts. Sent at start and when the language changes.
