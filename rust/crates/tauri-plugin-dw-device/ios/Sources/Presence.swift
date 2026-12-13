@@ -59,6 +59,8 @@ extension DevicePlugin {
       object: nil)
   }
 
+  func sendPresence(_ next: String) { send(next) }
+
   private func send(_ next: String) {
     #if DEBUG
       // Test seam: `DW_DEBUG_FRONT_DELAY_MS` holds `front` back as a shell still locking would.
@@ -109,9 +111,14 @@ extension DevicePlugin {
   /// prompt may keep it from becoming active for a while after that, and the user's unlock there
   /// must not be followed by a lock for the time away.
   @objc func presenceFront() {
+    // Still in the in-app browser (the second of willEnterForeground and didBecomeActive, or a
+    // system surface over it): not back in the app.
+    if browser != nil && presence == "browsing" { return }
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
     send("front")
+    // Back to the in-app browser: the shell decided the return on `front`, the browser goes on.
+    browse()
   }
 
   // MARK: Screen brightness

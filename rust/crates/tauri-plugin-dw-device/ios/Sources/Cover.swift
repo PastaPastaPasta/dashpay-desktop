@@ -183,6 +183,13 @@ extension DevicePlugin {
     UIAccessibility.post(notification: .screenChanged, argument: nil)
   }
 
+  /// The in-app browser closed (Browsing.swift): the page under it waits under the cover for the
+  /// shell's `front`, as a return from the background does.
+  func coverForReturn() {
+    showSnapshotCover()
+    snapshotActive()
+  }
+
   private func hideSnapshotCover(generation: Int) {
     guard generation == coverGeneration, let cover = snapshotCover else { return }
     snapshotCover = nil

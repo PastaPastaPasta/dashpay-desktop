@@ -72,6 +72,8 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var frontGeneration = 0
   var awayMarkedGeneration = -1
   var uncoverWhenActive = false
+  /// Browsing.swift: the in-app browser while it is up.
+  weak var browser: SFSafariViewController?
   #if DEBUG
     /// Presence.swift: a `front` held back by `DW_DEBUG_FRONT_DELAY_MS`.
     var heldFront: DispatchWorkItem?
@@ -105,7 +107,16 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
     DispatchQueue.main.async { self.checkKeyboardRefusal() }
     followKeyboard(webview)
     installBackSwipe(webview)
+    FormAccessory.hide(in: webview)
+    // A drag on the page closes the keyboard, as a native form's does (the bar's ✓ is gone).
+    webview.scrollView.keyboardDismissMode = .interactive
+    WebKitBackups.exclude()
+    center.addObserver(
+      self, selector: #selector(excludeWebKitFromBackups),
+      name: UIApplication.willEnterForegroundNotification, object: nil)
   }
+
+  @objc private func excludeWebKitFromBackups() { WebKitBackups.exclude() }
 
   // MARK: launch cover
 
@@ -390,6 +401,7 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       let screen = webview.window?.screen
     else { return }
     let open = end.height > 0 && end.minY < screen.bounds.height - 1
+    if open { FormAccessory.hide(in: webview) }
     guard open != keyboardOpen else { return }
     keyboardOpen = open
     let js =
@@ -640,7 +652,10 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       // The app's accent (--dw-role-accent), in light and dark.
       safari.preferredControlTintColor = UIColor(red: 0, green: 0x6f / 255, blue: 0xc3 / 255, alpha: 1)
       safari.dismissButtonStyle = .done
-      root.present(safari, animated: true) { invoke.resolve() }
+      root.present(safari, animated: true) {
+        self.browsingStarted(safari)
+        invoke.resolve()
+      }
     }
   }
 
