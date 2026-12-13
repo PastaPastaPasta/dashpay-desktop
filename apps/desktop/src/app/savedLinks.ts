@@ -58,8 +58,11 @@ export const liveLinkCount = (): number => liveLinks;
 /** What an offer opens, `links` oldest first as `stashed_links` lists them: after onboarding the
  * newest invitation's claim screen (DP5-03 D2), else the "Links you opened" dialog; nothing
  * without links. */
-export function offerTarget(links: StashedLinkInfo[], afterOnboarding: boolean): { claim: string } | "sheet" | null {
+export function offerTarget(links: StashedLinkInfo[], afterOnboarding: boolean, homeOffersInvitations = false): { claim: string } | "sheet" | null {
   if (links.length === 0) return null;
   const invitation = afterOnboarding ? links.findLast((l) => l.kind === "invitation") : undefined;
-  return invitation ? { claim: invitation.id } : "sheet";
+  if (invitation) return { claim: invitation.id };
+  // A phone's Home already offers an invitation on its own card: no sheet over it saying the same.
+  if (homeOffersInvitations && links.every((l) => l.kind === "invitation")) return null;
+  return "sheet";
 }

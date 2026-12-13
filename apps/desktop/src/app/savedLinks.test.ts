@@ -63,6 +63,10 @@ describe("saved links", () => {
     expect(offerTarget([link(3, "payment")], true)).toBe("sheet");
     expect(offerTarget([], true)).toBeNull();
     expect(offerTarget([], false)).toBeNull();
+    // A phone's Home offers invitations on a card of its own; any other link still opens the sheet.
+    expect(offerTarget([link(4, "invitation")], false, true)).toBeNull();
+    expect(offerTarget([link(4, "invitation"), link(5, "payment")], false, true)).toBe("sheet");
+    expect(offerTarget([link(4, "invitation")], true, true)).toEqual({ claim: link(4, "invitation").id });
   });
 
   it("DP5-03 D12: a Remove refused for a claim's hold says so; other refusals as they are", () => {

@@ -137,6 +137,13 @@ test.describe("DashPay design audit", () => {
     await expectReachable(page, advanced);
   });
 
+  test("C-60 an invitation Home's card offers opens no Links you opened sheet over it", async ({ page }, info) => {
+    await openPhone(page, "invitation-valid", "light", "", os(info.project.name));
+    await expect(page.getByTestId("home-invitation-card")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId("saved-links")).toHaveCount(0);
+  });
+
   test("C-64 while the username is created a phone shows no button that only leaves; the welcome has Go to wallet", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");
