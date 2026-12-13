@@ -23,6 +23,17 @@ test.describe("DashPay design audit", () => {
     await expect(sheet.locator(".sheet-title")).toHaveText("Marta");
   });
 
+  test("C-10 the Contacts header's add button sits on the title's centre line and is a finger wide", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    const add = page.getByTestId("contacts-add");
+    await expect(add).toHaveAccessibleName("Add contact");
+    await expectReachable(page, add);
+    const [title, button] = await Promise.all([page.locator(".page-contacts .top-intro-title").boundingBox(), add.boundingBox()]);
+    expect(Math.abs(title!.y + title!.height / 2 - (button!.y + button!.height / 2)), "centre lines").toBeLessThanOrEqual(1);
+    expect(Math.round(button!.width)).toBe(Math.round(button!.height));
+  });
+
   test("C-13 a contact who can't be paid: the list stays quiet, the page says so in one line over a disabled Pay", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await page.evaluate(() => {
