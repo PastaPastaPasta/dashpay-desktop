@@ -368,6 +368,48 @@ test("text size: Home's type grows with the OS setting", async ({ page }) => {
   expect(large / base).toBeCloseTo(1.3, 1);
 });
 
+/** What breaks in the history rows on screen: a time or an amount on two lines, a title cut short
+ * while it has one line, the text running under the amount. */
+function brokenRows(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".tx-row")]
+      .filter((row) => row.getBoundingClientRect().height > 0)
+      .flatMap((row) => {
+        const out: string[] = [];
+        const line = (el: Element) => parseFloat(getComputedStyle(el).lineHeight);
+        const lines = (el: Element) => Math.round(el.getBoundingClientRect().height / line(el));
+        const time = row.querySelector(".tx-row-time");
+        if (time && lines(time) > 1) out.push(`time on ${lines(time)} lines: ${time.textContent}`);
+        const amount = row.querySelector(".tx-row-amount");
+        if (amount && lines(amount) > 1) out.push(`amount on ${lines(amount)} lines: ${amount.textContent}`);
+        const title = row.querySelector<HTMLElement>(".tx-row-title");
+        if (title && lines(title) < 2 && (title.scrollWidth > title.clientWidth + 1 || title.scrollHeight > title.clientHeight + 1)) out.push(`title cut on one line: ${title.textContent}`);
+        const text = row.querySelector(".tx-row-text")?.getBoundingClientRect();
+        const trailing = row.querySelector(".tx-row-trailing")?.getBoundingClientRect();
+        if (text && trailing && trailing.width > 0 && text.right > trailing.left + 0.5) out.push(`text runs under the amount: ${title?.textContent}`);
+        return out;
+      }),
+  );
+}
+
+for (const size of [
+  { name: "320 wide", width: 320, height: 640 },
+  { name: "390 wide", width: 390, height: 844 },
+])
+  for (const scenario of ["fiat", "dashpay-history-contacts", "coinjoin-mixing"])
+    test(`text size: ${scenario} history rows at the largest text, ${size.name}, keep times and amounts on one line and titles whole until a second line`, async ({ page }) => {
+      await page.setViewportSize(size);
+      for (const theme of THEMES) {
+        await openPhone(page, scenario, theme, `&textScale=1.5${scenario === "coinjoin-mixing" ? "&coinjoin=on" : ""}`);
+        await settle(page);
+        await page.locator(".tx-row").first().waitFor();
+        expect(await brokenRows(page), `${theme} Home`).toEqual([]);
+        await openActivity(page);
+        await settle(page);
+        expect(await brokenRows(page), `${theme} Activity`).toEqual([]);
+      }
+    });
+
 test("a phone app has one scale: no double-tap or pinch zoom", async ({ page }) => {
   await openPhone(page, "funded");
   const meta = await page.locator('meta[name="viewport"]').getAttribute("content");

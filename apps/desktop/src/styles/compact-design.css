@@ -1093,6 +1093,29 @@
   font-weight: var(--ph-weight-medium);
 }
 
+/* At a large text size a history row grows rather than breaking: its title takes the room and wraps
+   to a second line before it is cut short, the time stays one line (a chip beside it moves under
+   it), and the amount never wraps. */
+[data-layout="compact"] .tx-row-text > .tx-row-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .tx-row-text > .tx-row-subtitle {
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .tx-row-subtitle > .tx-row-time,
+[data-layout="compact"] .tx-row-trailing > :is(.tx-row-amount, .tx-row-fiat) {
+  flex: none;
+  white-space: nowrap;
+}
+
 [data-layout="compact"] .tx-row-amount {
   font-weight: var(--ph-weight-semibold);
   font-variant-numeric: tabular-nums;
