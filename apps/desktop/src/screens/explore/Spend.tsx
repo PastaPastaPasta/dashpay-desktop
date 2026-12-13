@@ -5,7 +5,7 @@
 // card starts from the merchant; My gift cards sits beside the filters.
 
 import { onlineManager } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
@@ -105,6 +105,7 @@ export function SpendTab({
   // Favorite gift card merchants lead the list, else the ones bought from lately; a search shows
   // every match in its own order.
   const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
+  const pinnedHeld = useRef(new Set<string>());
   const sections = useMemo(() => {
     if (query.trim()) return { pinned: [] as StoreRow[], hasFavorites: false, rest: rows };
     const held = namesPending ? merged.held.filter((r) => r.directory) : merged.held;
@@ -112,12 +113,14 @@ export function SpendTab({
     const { pinned, hasFavorites } = merchantSections(gifts.map((r) => r.gift!), catalog.orders, favorites);
     const order = new Map(pinned.map((m, i) => [m.key, i]));
     const first = gifts.filter((r) => order.has(r.gift!.key)).sort((a, b) => order.get(a.gift!.key)! - order.get(b.gift!.key)!);
-    return { pinned: first, hasFavorites, rest: rows.filter((r) => !(r.gift && order.has(r.gift.key))) };
+    for (const r of first) if (held.includes(r)) pinnedHeld.current.add(r.key);
+    const unpinned = held.filter((r) => pinnedHeld.current.has(r.key) && !(r.gift && order.has(r.gift.key)));
+    return { pinned: first, hasFavorites, rest: [...rows.filter((r) => !(r.gift && order.has(r.gift.key))), ...unpinned] };
   }, [rows, merged.held, namesPending, query, catalog.orders, favorites]);
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
-  const selectedRow = rows.find((r) => r.key === selected) ?? sections.pinned.find((r) => r.key === selected) ?? null;
+  const selectedRow = [...sections.pinned, ...sections.rest].find((r) => r.key === selected) ?? null;
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
   const logos = useCachedLogos(
     net,
@@ -144,7 +147,7 @@ export function SpendTab({
     else setBuying(null);
   };
   const pinned = (key: string) => {
-    const row = rows.find((r) => r.key === key);
+    const row = [...sections.pinned, ...sections.rest].find((r) => r.key === key);
     if (row) return open(row);
     setBuying(null);
     setChosen(key);

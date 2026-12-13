@@ -288,4 +288,11 @@ test("a store's saving is one it sells; PiggyCards, before its sign-in, is offer
   await expect(join).not.toContainText("%");
   await join.click();
   await expect(buying.getByTestId("piggy-account-panel")).toBeVisible();
+  // A store only PiggyCards sells: its seller row asks for the sign-in, with no figure and no "Best".
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Paragon Cinemas" }).click();
+  const sellers = page.getByTestId("explore-sellers");
+  await expect(sellers).toContainText("PiggyCards");
+  await expect(sellers).toContainText("Sign in for its price");
+  await expect(sellers).not.toContainText("%");
+  await expect(sellers.locator(".is-best")).toHaveCount(0);
 });
