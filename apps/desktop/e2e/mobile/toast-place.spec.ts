@@ -14,14 +14,21 @@ async function receive(page: Page) {
 async function clearOf(page: Page) {
   const toast = page.locator(".toast").first();
   await expect(toast).toBeVisible();
-  // Its 200 ms entrance starts 6 px low: measured where it rests.
-  await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  // Its 200 ms entrance starts 6 px low, and a sheet just opened is still rising: measured where both rest.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const t = (await toast.boundingBox())!;
   const blocks = await page.evaluate(() =>
     [...document.querySelectorAll('[data-testid="compact-topbar"] :is(button, a, h1, h2, img, svg, .compact-topbar-title), .tab-bar, .action-bar, .pay-footer, .sheet :is(button, h1, h2, input, [role="button"])')]
       // Behind an open sheet the page is dimmed and inert: what is there is not being read or pressed.
       .filter((e) => !e.closest('[aria-hidden="true"], [inert]') && getComputedStyle(e).visibility !== "hidden" && !(document.querySelector(".sheet-scrim") && !e.closest(".sheet")))
-      .map((e) => ({ id: e.getAttribute("data-testid") ?? e.className.toString(), ...JSON.parse(JSON.stringify(e.getBoundingClientRect())) as DOMRect }))
+      .map((e) => {
+        // What a sheet's body has scrolled out of view is not covered: only the part it shows counts.
+        const r = e.getBoundingClientRect();
+        const clip = e.closest(".sheet-body")?.getBoundingClientRect();
+        const top = clip ? Math.max(r.top, clip.top) : r.top;
+        const bottom = clip ? Math.min(r.bottom, clip.bottom) : r.bottom;
+        return { id: e.getAttribute("data-testid") ?? e.className.toString(), left: r.left, right: r.right, top, bottom, width: r.width, height: bottom - top };
+      })
       .filter((b) => b.width > 1 && b.height > 1),
   );
   const over = blocks.filter((b) => t.x < b.right && t.x + t.width > b.left && t.y < b.bottom && t.y + t.height > b.top).map((b) => b.id);
