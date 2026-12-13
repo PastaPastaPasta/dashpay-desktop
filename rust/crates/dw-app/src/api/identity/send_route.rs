@@ -666,6 +666,8 @@ mod tests {
                 cancelled: false,
                 arrived: false,
                 auto: true,
+                unpaid: false,
+                left: false,
             },
             state,
             auto,

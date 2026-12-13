@@ -1580,8 +1580,15 @@ impl Fixture {
         self.network_at(1);
     }
 
-    /// The peers' best header is at `height`.
+    /// The peers' best header is at `height`, and the wallet's own best
+    /// header was mined just now.
     fn network_at(&self, height: u32) {
+        self.network_seen(height, 0);
+    }
+
+    /// As [`Self::network_at`], with the wallet's best header mined `age`
+    /// seconds ago.
+    fn network_seen(&self, height: u32, age: u64) {
         let mut headers = dash_spv::BlockHeadersProgress::default();
         headers.update_target_height(height);
         headers.update_tip_height(1);
@@ -1589,6 +1596,44 @@ impl Fixture {
         let mut progress = dash_spv::SyncProgress::default();
         progress.update_headers(headers);
         self.session.hub.pin_progress(&progress);
+        let mined = crate::events::unix_now() - age;
+        self.session.hub.tracker().set_tip_time(1, Some(mined));
+    }
+
+    /// The routes the wallet shows.
+    fn shown(&self) -> Vec<RouteView> {
+        self.engine
+            .block_on(self.session.route_views(self.wallet, &HashMap::new()))
+            .unwrap()
+    }
+
+    fn route_records(&self) -> Vec<RouteRecord> {
+        self.engine
+            .block_on(self.session.route_records(self.wallet))
+            .unwrap()
+    }
+
+    fn dismiss(&self, id: &str) -> Result<(), EngineError> {
+        self.engine.block_on(
+            self.session
+                .route_dismiss(self.wallet, id, Step1Evidence::Unknown),
+        )
+    }
+
+    /// A route paid from a signed payout in no block: the payout, and step
+    /// 2 as the wallet holds it once sent.
+    fn paid_before_a_block(
+        &self,
+        index: u64,
+        version: u8,
+    ) -> (RouteRecord, Transaction, Transaction) {
+        let record = self.moving_route();
+        let (payout, key) = payout(&record.own_address, index, EXPECTED, version);
+        self.quorum_verified(key);
+        self.relayed(&payout);
+        let paid = self.finish(&record.id).unwrap();
+        self.relayed(&paid);
+        (record, payout, paid)
     }
 
     /// As [`Self::quorum_verified`], with nothing heard of the peers' height.
@@ -1737,6 +1782,151 @@ fn a_payout_waits_until_the_peers_height_is_known_unless_its_txid_is_stable() {
         f.state(&record.id, Step1Evidence::Unknown),
         RouteState::Ready
     );
+}
+
+#[test]
+fn a_payout_whose_quorum_is_not_verified_yet_is_read_from_a_runtime_without_timers() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, _) = payout(&record.own_address, 13, EXPECTED, 2);
+    f.network_at(1);
+    f.relayed(&tx);
+    // Not the engine's runtime, and no timer: the quorum lookup, which
+    // waits under one, runs on the engine's.
+    let bare = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let views = bare
+        .block_on(f.session.route_views(f.wallet, &HashMap::new()))
+        .unwrap();
+    assert_eq!(views[0].state, RouteState::Moving);
+}
+
+#[test]
+fn a_wallet_whose_best_header_is_old_does_not_take_a_payout_for_fresh() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 12, EXPECTED, 1);
+    f.quorum_known(key);
+    f.relayed(&tx);
+    // Back from a pause: the heights are the last connection's, and the
+    // chain may be well past the payout's window by now.
+    f.network_seen(1, 31 * 60);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Moving
+    );
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    f.network_seen(1, 29 * 60);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+}
+
+#[test]
+fn a_payment_whose_payout_expires_in_no_block_reads_as_not_paid_and_never_pays_again() {
+    let f = fixture(false);
+    let (record, _, paid) = f.paid_before_a_block(20, 1);
+    let sent = RouteState::Sent {
+        txid: paid.txid().to_string(),
+    };
+    assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
+    // The last block that could mine the payout has not passed yet.
+    tip_at(&f, REQUESTED + 47, vec![]);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, sent);
+    assert!(
+        view.record.arrived && !view.record.unpaid,
+        "{:?}",
+        view.record
+    );
+    // It passed with the payout in no block: Platform signs the withdrawal
+    // again under another txid, and step 2 spends a coin that never exists.
+    tip_at(&f, REQUESTED + 48, vec![]);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Cancelled { moved: true });
+    assert!(view.record.unpaid);
+    // The route's one payment is spent: the funds of the new payout stay in
+    // the Dash wallet, and nothing is sent for it again.
+    assert_eq!(refusal(f.finish(&record.id)), "cancelled");
+    assert_eq!(f.bound(&record.id), Some(paid.txid().to_string()));
+    let f = f.reopen();
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Cancelled { moved: true }
+    );
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_payment_whose_payout_is_mined_stays_sent_and_is_forgotten_at_its_dismiss() {
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(21, 1);
+    tip_at(&f, REQUESTED + 2, vec![payout, paid.clone()]);
+    // Blocks past the payout's window change nothing once it was mined.
+    tip_at(&f, REQUESTED + 48, vec![]);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Sent {
+            txid: paid.txid().to_string()
+        }
+    );
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_paid_route_dismissed_before_its_block_is_kept_out_of_sight_until_the_payment_is_final() {
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(22, 1);
+    f.dismiss(&record.id).unwrap();
+    assert!(f.shown().is_empty());
+    let kept = f.route_records();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].left && !kept[0].unpaid, "{:?}", kept[0]);
+    // Dismissed again, it stays as it is; and a new payment may start.
+    f.dismiss(&record.id).unwrap();
+    assert_eq!(f.route_records(), kept);
+    // The payment's block: nothing is left to watch.
+    tip_at(&f, REQUESTED + 2, vec![payout, paid]);
+    assert!(f.shown().is_empty());
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_dismissed_route_shows_again_when_its_payment_can_never_confirm() {
+    let f = fixture(false);
+    let (record, _, _) = f.paid_before_a_block(23, 1);
+    f.dismiss(&record.id).unwrap();
+    tip_at(&f, REQUESTED + 47, vec![]);
+    assert!(f.shown().is_empty());
+    tip_at(&f, REQUESTED + 48, vec![]);
+    let shown = f.shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].state, RouteState::Cancelled { moved: true });
+    assert!(shown[0].record.unpaid && !shown[0].record.left);
+    // It stays until the user dismisses what it says.
+    assert_eq!(f.shown().len(), 1);
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_payment_from_a_payout_with_a_stable_txid_stays_sent_past_the_window() {
+    let f = fixture(false);
+    let (record, _, paid) = f.paid_before_a_block(24, 2);
+    // Platform signs it again under the same txid: step 2 still spends it.
+    tip_at(&f, REQUESTED + 60, vec![]);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(
+        view.state,
+        RouteState::Sent {
+            txid: paid.txid().to_string()
+        }
+    );
+    assert!(!view.record.unpaid);
 }
 
 #[test]
