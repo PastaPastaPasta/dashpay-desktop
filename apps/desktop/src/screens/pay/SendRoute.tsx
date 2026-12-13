@@ -112,9 +112,12 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const [launching, setLaunching] = useState(false);
   const authorized = useRef(false);
   if (launching && flow.sending) authorized.current = true;
-  // The routes there before Send: the one that appears since, to this recipient for this amount,
-  // is this payment, whose record the engine writes before the funds move.
-  const known = useRef<ReadonlySet<string>>(new Set());
+  // The routes there before Send, read fresh as Send is pressed: the one that appears since, to
+  // this recipient for this amount, is this payment, whose record the engine writes before the
+  // funds move. `null`: that read failed, and no route is taken for this payment before Start
+  // answers.
+  const known = useRef<ReadonlySet<string> | null>(null);
+  const asking = useRef(false);
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -129,7 +132,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const starting = quote.source !== "core" && launching && authorized.current;
   // Start answers only once its own records are settled, which can be well after the recipient
   // was paid: the payment's result is shown as soon as its route says so.
-  const paidIn = (all: SendRouteView[] | undefined) => all?.find((r) => !known.current.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
+  const paidIn = (all: SendRouteView[] | undefined) => known.current === null ? undefined : all?.find((r) => !known.current?.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
   const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
@@ -141,7 +144,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     return () => flow.watch(null);
   }, [flow, routeId]);
   const close = () => {
-    if (flow.busy !== null) return;
+    if (launching || flow.busy !== null) return;
     flow.clearError();
     onClose(result !== null || started !== null);
   };
@@ -165,17 +168,24 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     after();
   };
   const start = async () => {
+    if (asking.current) return;
+    asking.current = true;
     authorized.current = false;
-    known.current = new Set(routes.data?.map((r) => r.id));
+    known.current = null;
     setLaunching(true);
-    const view = await flow.start(quote, warning, tip);
-    after();
-    // The sheet was left on a payment that had already landed: what Start says now has no reader.
+    const before = await routes.refetch();
+    known.current = before.status === "success" ? new Set(before.data.map((r) => r.id)) : null;
+    const view = gone.current ? null : await flow.start(quote, warning, tip);
+    asking.current = false;
+    // The sheet is gone (Done on a payment that had already landed, or the screen left): what
+    // Start says now has no reader here, and the payment's card shows the rest.
     if (gone.current) return flow.clearError();
+    // Start failed: if the recipient was paid all the same, the payment's record stands, and the
+    // sheet stays on it rather than offer the payment again.
+    const paid = view === null || view === "unknown" ? paidIn((await routes.refetch()).data) : undefined;
+    if (gone.current) return flow.clearError();
+    after();
     setLaunching(false);
-    // Start failed after the recipient was paid: the payment's record stands, and the sheet stays
-    // on it rather than offer the payment again.
-    const paid = view === null || view === "unknown" ? paidIn(client.getQueryData<SendRouteView[]>(keys.sendRoutes(walletId))) : undefined;
     if (paid) {
       flow.clearError();
       return setStarted(paid);
@@ -231,10 +241,10 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           </p>
         )}
         <div className="sheet-actions">
-          {result === null && <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={flow.busy !== null} onClick={close}>
+          {result === null && <DashButton variant="tintedGray" size="large" data-testid="pay-route-back" disabled={launching || flow.busy !== null} onClick={close}>
             {t("pay.route.confirm.back")}
           </DashButton>}
-          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={flow.busy !== null} onClick={() => result ? close() : void start()}>
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" disabled={launching || flow.busy !== null} onClick={() => result ? close() : void start()}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
           </DashButton>
         </div>

@@ -196,7 +196,8 @@ export class SendRouteFlow extends Model {
 
   /** Forgets the paid route `v` (Dismiss) as soon as no call runs: at once, or when the running one
    * ends. Start may still be settling its own records after the recipient was paid. `after` runs
-   * once it was tried; a refusal is kept for the route's card. */
+   * once it was tried; a refusal is kept for the route's card. One at a time: no payment can start
+   * while a call runs, so no second one is asked for before the first was tried. */
   forgetWhenIdle(v: SendRouteView, after: () => void): void {
     this.forgetting = v.id;
     this.changed();

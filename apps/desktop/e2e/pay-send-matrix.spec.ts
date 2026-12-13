@@ -177,6 +177,99 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`SEND-MATRIX a payment that fails as it lands stays sent, before the sheet's next read (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      fixture.world.sendRoutePaysAfterMs = null;
+      fixture.world.sendRouteStartFailure = { code: "internal", message: "settling failed", data: null } as never;
+      (window as unknown as { releaseStart: () => void }).releaseStart = fixture.hold("send_route_start");
+    });
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    // Paid with no event to say so: what the sheet last read still says it is on its way.
+    await page.evaluate(() => {
+      const routes = Object.values(window.__dwFixture!.world.sendRoutes ?? {})[0]!;
+      routes[0] = { ...routes[0]!, state: { kind: "sent", txid: "5e".repeat(32) }, auto: { kind: "off" } };
+      (window as unknown as { releaseStart: () => void }).releaseStart();
+    });
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    await expect(page.getByTestId("pay-route-go")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX an earlier payment of the same amount to the same address is not taken for the new one (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(page.getByTestId("pay-route-progress-note")).toHaveText("You can close this. The payment keeps going.");
+    await page.getByTestId("pay-route-close").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await page.evaluate(() => window.__dwFixture!.payRoute("route-1"));
+    // The first payment is paid and still on its card.
+    await expect(page.getByTestId("pay-route-row")).toContainText("Payment sent.");
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-address").fill(ADDRESSES.core);
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.evaluate(() => {
+      (window as unknown as { releaseStart: () => void }).releaseStart = window.__dwFixture!.hold("send_route_start");
+    });
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_routes").length);
+    const before = await reads();
+    await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before + 1);
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    await page.evaluate(() => (window as unknown as { releaseStart: () => void }).releaseStart());
+    await expect(page.getByTestId("pay-route-progress-note")).toHaveText("You can close this. The payment keeps going.");
+    await page.evaluate(() => window.__dwFixture!.payRoute("route-2"));
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX with the payments unreadable at Send, the sheet waits for Send's own answer (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      fixture.fail("send_routes", "feature");
+      (window as unknown as { releaseStart: () => void }).releaseStart = fixture.hold("send_route_start");
+    });
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("send_route_start"))).toBe(true);
+    await page.evaluate(() => window.__dwFixture!.fail("send_routes", null));
+    await page.waitForFunction(() => Object.values(window.__dwFixture!.world.sendRoutes ?? {})[0]?.some((route) => route.state.kind === "sent"));
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_routes").length);
+    const before = await reads();
+    await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(before + 1);
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    await page.evaluate(() => (window as unknown as { releaseStart: () => void }).releaseStart());
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    expect(errors).toEqual([]);
+  });
+
   test(`SEND-MATRIX a payment keeps one footprint from sending to sent (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
