@@ -6,7 +6,7 @@ import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 test("an unpaid CTX order still offers Continue to Pay after a relaunch on a phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");
-  await page.getByRole("checkbox", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
   await fromMore(page, "explore");
   await page.getByTestId("explore-scope-all").tap();
@@ -35,7 +35,7 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
 test("a favorite store leads Stores on a phone, starred from its row or its purchase", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");
-  await page.getByRole("checkbox", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
   await fromMore(page, "explore");
   await page.getByTestId("explore-scope-all").tap();
