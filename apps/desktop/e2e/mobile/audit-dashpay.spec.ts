@@ -3,6 +3,7 @@ import { armed } from "../helpers";
 import { expectOnePad } from "./geometry";
 import { expectReachable, fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { expectWhole } from "./reach";
+import { targetMisses, targetSize } from "./sheetGeometry";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 
@@ -373,9 +374,10 @@ test.describe("DashPay sheets after the shared sheet rules", () => {
     await balanceSheet(page, "profile-withdraw");
     const sheet = page.getByTestId("withdraw-sheet");
     await expect(page.getByTestId("withdraw-next")).toBeVisible();
+    await settle(page);
     await expect(page.getByTestId("withdraw-cancel")).toBeHidden();
     await expect(sheet.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
-    await expectReachable(page, sheet.locator(".sheet-close"));
+    expect(await targetMisses(sheet.locator(".sheet-close"), targetSize(info))).toEqual([]);
     await sheet.locator(".sheet-close").tap();
     await expect(sheet).toHaveCount(0);
     await page.getByTestId("profile-withdraw").tap();
