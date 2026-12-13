@@ -96,8 +96,9 @@ describe("credits (IOS-069, AND-078)", () => {
   it("C-18: the balance's figure is its own form, the whole amount; pending rows keep the short one", () => {
     const short = (duffs: number) => `${(duffs / 1e8).toFixed(2)} tDASH`;
     const exact = (duffs: number) => `${(duffs / 1e8).toFixed(8).replace(/0+$/, "")} tDASH`;
-    const m = creditsModel(alice({ balance: "184512345678" }), credits({ amount: short, figure: exact }));
+    const m = creditsModel(alice({ balance: "184512345678" }), credits({ amount: short, figure: exact, pending: [lock({ duffs: 5_123_456 })] }));
     expect(m.figure).toBe("1.84512345 tDASH");
+    expect(m.pending[0].title).toBe(PROFILE_COPY.pending.title("0.05 tDASH"));
   });
 
   it("#1772: a count of one reads singular", () => {
