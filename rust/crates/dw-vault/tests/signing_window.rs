@@ -1072,3 +1072,49 @@ fn a_computers_window_keeps_its_deadline() {
     fx.clock.advance(SIGNING_WINDOW_SECS);
     assert!(!v.signing_window_open());
 }
+
+/// A window token on a phone: it outlives the computer's deadline, and still ends with the window
+/// (the host's end at away, a lock): no signer after.
+#[tokio::test]
+async fn a_phones_window_token_outlives_the_deadline_and_ends_with_the_window() {
+    let fx = Fixture::new();
+    let v = phone_vault_with_wallet(&fx);
+    let w = wallet(1);
+    let bip44 = DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap();
+    let redeem = || {
+        let grant = v.authorize(spend(1), Some(&w), Credential::None).unwrap();
+        v.redeem_grant(&grant.id, GrantKind::Spend, Some(&w))
+            .unwrap()
+    };
+    let token = redeem();
+    fx.clock.advance(SIGNING_WINDOW_SECS * 4);
+    v.signer(&w, &token)
+        .unwrap()
+        .sign_message(&bip44, b"m")
+        .await
+        .unwrap();
+
+    let at_away = redeem();
+    v.end_signing_window();
+    assert_eq!(
+        v.signer(&w, &at_away).map(drop),
+        Err(VaultError::GrantInvalid)
+    );
+
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    let at_lock = redeem();
+    v.lock();
+    assert!(v.signer(&w, &at_lock).is_err());
+}
+
+/// The wall clock leaving the monotonic one (a sleep the monotonic clock did not count) ends a
+/// phone's window as it ends a computer's.
+#[test]
+fn a_phones_window_still_ends_when_the_clocks_disagree() {
+    let fx = Fixture::new();
+    let v = phone_vault_with_wallet(&fx);
+    fx.clock.advance(60);
+    assert!(v.signing_window_open());
+    fx.clock.rewind_wall(3_600);
+    assert!(!v.signing_window_open());
+}

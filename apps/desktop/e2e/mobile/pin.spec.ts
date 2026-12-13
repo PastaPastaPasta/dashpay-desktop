@@ -198,7 +198,7 @@ test.describe("lock screen", () => {
 
   test("a wait is a countdown, and the keys wait with it", async ({ page }) => {
     await lockToPad(page, "&pinFailed=4");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("lock-pin-key-1")).toBeDisabled();
   });
 
@@ -213,11 +213,11 @@ test.describe("lock screen", () => {
   test("the third wrong PIN starts a wait", async ({ page }) => {
     await lockToPad(page, "&pinFailed=2");
     await enterPin(page, "lock-pin", "000000");
-    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "timer");
     // A screen reader hears the wait as shown when it starts, then again only when a minute
     // passes: never each second.
-    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("lock-error-wait-said")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     const minute = (text: string | null) => Number(/in (\d+):/.exec(text ?? "")![1]);
     const said = await page.getByTestId("lock-error-wait-said").textContent();
     await page.waitForTimeout(2_100);
@@ -776,7 +776,7 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=2");
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeDisabled();
     // What a screen reader is told is what the screen shows (both tick from the same start).
     const shown = (await page.getByTestId("pay-confirm-pin-status").textContent())!;
@@ -819,13 +819,13 @@ test.describe("PIN in sheets", () => {
     await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+ h \d+ min · 2 attempts left, then only your recovery phrase opens this wallet$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+ h \d+ min · 2 tries left$/);
   });
 
   test("a wait the phone reports shows on Send's pad before any attempt", async ({ page }) => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=4");
     await toReview(page);
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeDisabled();
   });
 
@@ -854,7 +854,7 @@ test.describe("PIN in sheets", () => {
     await page.getByTestId("proposal-row-dash-incubator-nov").tap();
     await page.getByTestId("proposal-vote").tap();
     await page.getByTestId("vote-sheet").waitFor();
-    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("vote-pin-key-1")).toBeDisabled();
   });
 
@@ -862,7 +862,7 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio&pinFailed=4");
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
-    await expect(page.getByTestId("settings-pin-status")).toHaveText(/^Try again in \d+:\d\d$/);
+    await expect(page.getByTestId("settings-pin-status")).toHaveText(/^Try again in \d+:\d\d · \d+ tries left$/);
     await expect(page.getByTestId("settings-pin-key-1")).toBeDisabled();
   });
 

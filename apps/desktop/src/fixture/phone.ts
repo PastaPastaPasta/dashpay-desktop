@@ -82,6 +82,8 @@ export function applyPhone(world: World, options: PhoneOptions) {
   const wallet = options.wallet === "device" && !secure ? "passphrase" : options.wallet;
   const encrypted = world.lock.encrypted && world.lock.state !== "noVault";
   const pin = encrypted && (wallet === "pin" || wallet === "pin-nobio");
+  // A phone's signing window lasts until the lock or an away (shell::vault_lock::window_lasts).
+  if (world.signingUntil !== null) world.signingUntil = Number.POSITIVE_INFINITY;
   world.phone = {
     os: options.os,
     lock: options.lock,

@@ -207,11 +207,13 @@ wrap key that seals the data key. The passphrase is never stored anywhere.
   picker, the camera, Control Center, the in-app browser within its
   allowance) and ends when the user leaves the app (`away`), at a lock (a
   cover or the browser past its allowance locks), at a sleep or a stale
-  heartbeat, at a credential change, a lower limit or "Confirm every payment"
-  turned on. A computer keeps the 5-minute deadline (`SIGNING_WINDOW_SECS`).
-  Settings ▸ Security says the rule under the limit: "In total, until you lock
-  or leave the app." A device-protected wallet's unlock opens no window: every
-  payment asks.
+  heartbeat, at a passphrase change, a lower limit or "Confirm every payment"
+  turned on (a Change PIN only reseals: the window stays). A computer keeps
+  the 5-minute deadline (`SIGNING_WINDOW_SECS`). Every full unlock on a phone
+  opens it the same way: the PIN, a PIN wallet's biometric, a typed or
+  biometric passphrase, and a device-protected wallet's phone lock
+  (`unlock_with_device` → `Vault::unlock`). Settings ▸ Security says the rule
+  under the limit: "In total, until you lock or leave the app."
 - **A refused key turns it off.** If the key was invalidated (a new
   enrollment), or no longer opens slot B, dw-app removes slot B and the stored
   key and answers `vault.quick_unlock_unavailable`. It does so under the change

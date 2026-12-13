@@ -172,7 +172,9 @@ for (const theme of THEMES) {
     test("welcome: one brand mark; the network a quiet choice under Advanced options", async ({ page }, info) => {
       await openPhone(page, "no-wallet", theme);
       await page.getByTestId("onboarding-welcome").waitFor();
-      await expect(page.locator(".onboarding-brand")).toBeHidden();
+      // The wordmark gives way to the mark; a network other than Mainnet stays said (I4).
+      await expect(page.locator(".onboarding-logo")).toBeHidden();
+      await expect(page.getByTestId("onboarding-network-capsule")).toBeVisible();
       await settle(page);
       await expect(page.getByTestId("onboarding-network")).toBeHidden();
       // Advanced opens in a sheet: nothing on the step moves.
