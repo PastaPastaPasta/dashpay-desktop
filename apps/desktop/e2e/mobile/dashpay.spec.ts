@@ -62,7 +62,7 @@ test("Add contact is a page: the search field, then Scan and My QR side by side;
   await expect(page.getByTestId("compact-title")).toHaveText("Add a New Contact");
   await expect(page.getByTestId("add-contact-close")).toBeHidden();
   await expect(page.getByTestId("add-contact-tabs")).toHaveCount(0);
-  const field = page.getByTestId("add-contact-search").locator("input");
+  const field = page.getByTestId("add-contact-search");
   // Nothing in the page stops typing: no readonly, no inputmode none, nothing swallowing keys.
   await expect(field).not.toHaveAttribute("readonly", /.*/);
   await field.tap();
@@ -84,7 +84,7 @@ test("Add contact on a phone takes a pasted DashPay code or QR image in its sear
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");
   await page.getByTestId("contacts-add").tap();
-  const field = page.getByTestId("add-contact-search").locator("input");
+  const field = page.getByTestId("add-contact-search");
   const paste = (data: { text: string } | { image: string }) =>
     field.evaluate((el, d) => {
       const dt = new DataTransfer();

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Clipbo
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
+import { SearchField } from "../../components/SearchField";
 import { MyCode } from "../dashpay/MyCode";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -390,15 +391,31 @@ function SearchTab({
   onCode?: (got: { file: File | null; text: string }) => void;
 }) {
   const t = useT();
-  const input = useRef<HTMLInputElement>(null);
+  const compact = useCompact();
+  // A window's field, or the phone's shared SearchField, found in its box.
+  const box = useRef<HTMLDivElement>(null);
+  const input = () => box.current?.querySelector<HTMLInputElement>('input[type="search"]') ?? null;
   useEffect(() => {
     const tabs = document.activeElement?.closest('[role="tablist"]');
-    if (!tabs || !input.current?.closest(".add-contact")?.contains(tabs)) focusInView(input.current);
+    if (!tabs || !input()?.closest(".add-contact")?.contains(tabs)) focusInView(input());
   }, [intent]);
+  // A code never stays in the field (it may carry a key, D16).
+  const change = (value: string) => {
+    if (onCode && isDashPayCode(value)) {
+      onText("");
+      onCode({ file: null, text: value });
+    } else onText(value);
+  };
+  const paste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const got = carried(e);
+    if (!onCode || !(got.file || isDashPayCode(got.text))) return;
+    e.preventDefault();
+    onText("");
+    onCode(got);
+  };
   const typed = networkPrefix(text);
   const debounced = useDebounced(typed, NETWORK_DEBOUNCE_MS);
   const prefix = typed === debounced ? debounced : null;
-  const compact = useCompact();
   const [more, setMore] = useState({ prefix, limit: NETWORK_LIMIT });
   const limit = more.prefix === prefix ? more.limit : NETWORK_LIMIT;
   const search = useNetworkSearch(ctx.walletId, identity, prefix, limit);
@@ -458,36 +475,27 @@ function SearchTab({
     );
   };
   return (
-    <div className="add-contact-search">
-      <label className="search-field" data-testid="add-contact-search">
-        <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input
-          ref={input}
-          className="verbatim"
-          type="search"
-          value={text}
-          placeholder={t("contacts.addContact.searchField")}
-          aria-label={t("contacts.addContact.searchField")}
-          enterKeyHint="search"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          onChange={(e) => {
-            // A code never stays in the field (it may carry a key, D16).
-            if (onCode && isDashPayCode(e.target.value)) {
-              onText("");
-              onCode({ file: null, text: e.target.value });
-            } else onText(e.target.value);
-          }}
-          onPaste={(e) => {
-            const got = carried(e);
-            if (!onCode || !(got.file || isDashPayCode(got.text))) return;
-            e.preventDefault();
-            onText("");
-            onCode(got);
-          }}
-        />
-      </label>
+    <div className="add-contact-search" ref={box}>
+      {compact ? (
+        <SearchField testId="add-contact-search" label={t("contacts.addContact.searchField")} className="verbatim" value={text} onChange={change} onPaste={paste} />
+      ) : (
+        <label className="search-field" data-testid="add-contact-search">
+          <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+          <input
+            className="verbatim"
+            type="search"
+            value={text}
+            placeholder={t("contacts.addContact.searchField")}
+            aria-label={t("contacts.addContact.searchField")}
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            onChange={(e) => change(e.target.value)}
+            onPaste={paste}
+          />
+        </label>
+      )}
       {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>
       {result}

@@ -112,7 +112,7 @@ test.describe("Contacts", () => {
   test("a search that finds no one else on DashPay says nothing of it, and × clears the field", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
-    const field = page.getByTestId("contacts-search").locator("input");
+    const field = page.getByTestId("contacts-search");
     // "gr" finds Grace among the requests and no one else on the network.
     await field.fill("gr");
     await expect(page.getByTestId("contacts-group-requests")).toBeVisible();
@@ -289,7 +289,7 @@ test.describe("panel fixes (wave 7)", () => {
     );
     await tab(page, "contacts");
     await page.getByTestId("contacts-add").tap();
-    await page.getByTestId("add-contact-search").locator("input").fill("zed");
+    await page.getByTestId("add-contact-search").fill("zed");
     const hits = page.getByTestId("add-contact-hit");
     await expect(hits).toHaveCount(12);
     // No box of its own that scrolls inside: the page holds every row.

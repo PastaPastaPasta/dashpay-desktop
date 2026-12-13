@@ -55,49 +55,8 @@
   margin-bottom: var(--dw-space-m);
 }
 
-[data-layout="compact"] .page-contacts .tx-filter-bar .search-field {
+[data-layout="compact"] .page-contacts .tx-filter-bar > .ph-search {
   flex: 1 1 auto;
-  min-width: 0;
-  height: 44px;
-}
-
-/* The field's own clear (x) replaces the engine's cancel glyph, which some web views draw as a
- * backspace key; it is a full 44 pt target at the field's end. */
-[data-layout="compact"] .page-contacts .tx-filter-bar .search-field input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
-  display: none;
-}
-
-[data-layout="compact"] .page-contacts .search-clear {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-inline-end: calc(-1 * var(--dw-space-s));
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-[data-layout="compact"] .page-contacts .search-clear::before {
-  content: "";
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--dw-role-text-tertiary);
-  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
-  -webkit-mask-composite: xor;
-  mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
-  mask-composite: exclude;
-}
-
-@media (forced-colors: active) {
-  [data-layout="compact"] .page-contacts .search-clear::before {
-    background: ButtonText;
-    forced-color-adjust: none;
-  }
 }
 
 /* The user's own profile over the contacts (iOS's): avatar, name, username and a chevron. */

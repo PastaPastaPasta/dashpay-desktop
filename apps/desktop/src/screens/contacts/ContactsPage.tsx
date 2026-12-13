@@ -3,7 +3,7 @@
 // DP2-08 (Add Contact) and DP2-09 (the contact's pane) fill. DP2-09 adds the Enable DashPay banner
 // and a request row's Accept and Ignore. Copy follows the mobile wallets.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend, useDashPayShell, useLockStatus } from "../../api/queries";
@@ -44,6 +44,8 @@ import { headerModel } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
 import { SelectMenu } from "../../components/SelectMenu";
+import { SearchField } from "../../components/SearchField";
+import { useCompact } from "../../app/layout";
 import { currentPage } from "../../app/currentPage";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
@@ -158,7 +160,17 @@ function NoContacts({ walletId, owner, retry }: { walletId: string; owner: Exclu
 function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: string; identity: string; network: NetworkInfo; onEmptyCard: (shown: boolean) => void }) {
   const t = useT();
   const [search, setSearch] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
+  const compact = useCompact();
+  // A window's field, or the phone's shared SearchField found in its bar.
+  const field = useRef<HTMLInputElement>(null);
+  const filterBar = useRef<HTMLDivElement>(null);
+  const searchRef = { get current() { return compact ? filterBar.current?.querySelector<HTMLInputElement>('input[type="search"]') ?? null : field.current; } };
+  const clearOnEscape = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && search !== "") {
+      e.preventDefault();
+      setSearch("");
+    }
+  };
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const sort = useUi((s) => s.contactSort);
   const sortId = useId();
@@ -340,39 +352,24 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       <CompactOnly>
         <OwnProfileRow walletId={walletId} />
       </CompactOnly>
-      <div className="tx-filter-bar">
-        <label className="search-field" data-testid="contacts-search">
-          <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-          <input
-            ref={searchRef}
-            className="verbatim"
-            type="search"
-            value={search}
-            placeholder={t("contacts.search")}
-            aria-label={t("contacts.search")}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && search !== "") {
-                e.preventDefault();
-                setSearch("");
-              }
-            }}
-          />
-          {search !== "" && (
-            <CompactOnly>
-              <button
-                type="button"
-                className="search-clear"
-                data-testid="contacts-search-clear"
-                aria-label={t("contacts.clearSearch")}
-                onClick={() => {
-                  setSearch("");
-                  searchRef.current?.focus();
-                }}
-              />
-            </CompactOnly>
-          )}
-        </label>
+      <div className="tx-filter-bar" ref={filterBar}>
+        {compact ? (
+          <SearchField testId="contacts-search" label={t("contacts.search")} className="verbatim" value={search} onChange={setSearch} onKeyDown={clearOnEscape} />
+        ) : (
+          <label className="search-field" data-testid="contacts-search">
+            <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+            <input
+              ref={field}
+              className="verbatim"
+              type="search"
+              value={search}
+              placeholder={t("contacts.search")}
+              aria-label={t("contacts.search")}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={clearOnEscape}
+            />
+          </label>
+        )}
         <div className="filter-select">
           <span id={`${sortId}-label`}>{t("contacts.sortBy")}</span>
           <SelectMenu label={t("contacts.sortBy")} labelledBy={`${sortId}-label`} testId="contacts-sort" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={(contactSort) => ui.set({ contactSort })} align="end" />

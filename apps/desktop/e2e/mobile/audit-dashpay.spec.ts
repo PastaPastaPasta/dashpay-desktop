@@ -9,7 +9,7 @@ test.describe("DashPay design audit", () => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await tab(page, "contacts");
     await page.getByTestId("contacts-add").tap();
-    await page.getByTestId("add-contact-search").locator("input").fill("ma");
+    await page.getByTestId("add-contact-search").fill("ma");
     const hits = page.getByTestId("add-contact-hit");
     await hits.first().tap();
     const sheet = page.getByTestId("add-contact-candidate-sheet");
@@ -82,6 +82,26 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");
     await expect(page.getByTestId("registration-screen").locator(".registration-actions button")).toHaveCount(0);
     await expect(page.getByTestId("registration-screen").locator(".registration-actions")).toBeHidden();
+  });
+
+  test("C-08 the Contacts and Add contact searches are the shared search field: the same fill, height and clear as More's", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    const look = (testId: string) =>
+      page.getByTestId(testId).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { fill: cs.backgroundColor, height: el.getBoundingClientRect().height, radius: cs.borderRadius };
+      });
+    await tab(page, "more");
+    await page.getByTestId("page-more").waitFor();
+    const shared = await look("more-search");
+    await tab(page, "contacts");
+    await page.getByTestId("contact-row").first().waitFor();
+    expect(await look("contacts-search")).toEqual(shared);
+    await page.getByTestId("contacts-search").fill("gr");
+    const clear = (await page.getByTestId("contacts-search-clear").boundingBox())!;
+    expect(Math.min(clear.width, clear.height), "the shared clear's target").toBeGreaterThanOrEqual(44);
+    await page.getByTestId("contacts-add").tap();
+    expect(await look("add-contact-search")).toEqual(shared);
   });
 
   for (const scale of ["1", "1.3"])

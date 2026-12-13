@@ -60,7 +60,7 @@ const SHEETS: Case[] = [
       await tab(p, "contacts");
       await p.getByTestId("contact-row").first().waitFor();
       await p.getByTestId("contacts-add").tap();
-      await p.getByTestId("add-contact-search").locator("input").fill("ma");
+      await p.getByTestId("add-contact-search").fill("ma");
       await p.getByTestId("add-contact-hit").first().waitFor();
     },
   },
