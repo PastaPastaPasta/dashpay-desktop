@@ -17,6 +17,7 @@ import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
 import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { fundFor, FUND_COPY as F, type PlatformFundFlow } from "../platform/fund";
@@ -168,6 +169,7 @@ async function visibleFinish(p: PendingTransfer, shielded: ShieldedFlow, fund: P
 
 /** A balance's sheet: what is on its way to it, with Finish where only the user can finish it. */
 export function PendingTransfersPart({ walletId, network, pool, onFinishing }: { walletId: string; network: NetworkInfo; pool: Pool; onFinishing: () => void }) {
+  const compact = useCompact();
   const tr = useT();
   const { shielded, fund, finisher, transfers, restored } = usePending(walletId);
   const model = recoveryFor(useBackend(), walletId);
@@ -206,7 +208,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
             {p.recipientUnavailable ? (
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
-              <span className="pending-transfer-amount">{tr.rich("pay.route.pendingTo", { recipient: <AddressLine address={p.recipient} /> })}</span>
+              <span className="pending-transfer-amount">{tr.rich("pay.route.pendingTo", { recipient: compact ? <AddressLine address={p.recipient} /> : <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi> })}</span>
             ) : (
               <bdi dir="ltr" className="pending-transfer-amount">
                 {pendingText(fmt.duffs(p.duffs))}

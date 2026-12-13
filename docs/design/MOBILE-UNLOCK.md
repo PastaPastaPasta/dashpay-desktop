@@ -52,11 +52,14 @@ wherever a passphrase is accepted.
   confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
   before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
   on (the phone's prompt shows then), when the wallet is added.
-- **Credential sheets.** With the biometric on, the button raises it ("Send with Face ID"); a
-  cancel or failure shows the pad in the sheet; without it the pad shows at once. The Send review
-  sends on the last digit; the vote and masternode sheets hold the PIN, as a typed passphrase,
-  until their button. The recovery phrase, wipe, key and backup export, the payment and spending
-  settings, a new PIN and turning the biometric on take the PIN itself, never the biometric.
+- **Credential sheets.** With the biometric on, a payment's button raises it ("Send with Face ID");
+  a cancel or failure shows the pad in the sheet; without it the pad shows at once. The Send review
+  sends on the last digit. The vote and masternode sheets never raise the biometric: their pad
+  shows at once and holds the PIN, as a typed passphrase, until their button. Every purpose that
+  needs a credential (`requires_credential`: the recovery phrase and keys, Wipe, a credential
+  change, governance votes, masternode operations, App Connect and App Disconnect), the backup
+  export, the payment and spending settings, a new PIN and turning the biometric on take the PIN
+  itself, never the biometric (dw-app `pin_only`, renderer `PIN_ONLY` in `tools/grant.ts`).
 - **Security.** Change PIN (the current PIN, then the new one twice), the biometric's switch
   (turning it on takes the PIN, then the phone's prompt), auto-lock, Confirm every payment, Show
   recovery phrase; under Advanced, a passphrase instead (or a PIN instead, or Set a PIN for a
@@ -371,7 +374,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   `pinAttemptsLeft` is the attempts left before the last one destroys the PIN, from the first wrong
   one (`null` before any, and always while a wallet's phrase is not backed up, when the last
   destroys nothing). The lock screen and every PIN pad say it in their status line
-  (`PinStatus`, `app/pin.ts`): before a try only for the last three (`FEW_PIN_TRIES`: "2 tries,
+  (`PinStatus` in `components/PinPad.tsx`, its texts and `FEW_PIN_TRIES` in `app/pin.ts`): before a try only for the last three (`FEW_PIN_TRIES`: "2 tries,
   then you need your phrase"); after a wrong one always (`pinWrong.attemptsLeft`: "Wrong PIN · 7
   tries left", the last three as before a try); beside a wait only the count, on one line.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
@@ -400,7 +403,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 | Create with PIN | `createVault(pinCredential(pin))` | then `setPinBiometric(pinCredential(pin), true)` if the user accepts biometrics |
 | Restore with PIN | `recoverWithMnemonic(id, phrase, bip39, pinCredential(pin))` | same biometric offer after |
 | Unlock (full / mixing only) | `unlock(pinCredential(pin))`, `unlockMixingOnly(…)` | `BIOMETRIC_CREDENTIAL` for the biometric item |
-| Every grant and `requires_credential` purpose (pay, signing window, reveal phrase, keys, Wipe) | `authorize*` / `destroyVault` with `{kind: "passphrase", passphrase: pinCredential(pin)}`, or `BIOMETRIC_CREDENTIAL` for the biometric item (`CredentialSpec::Biometric`) | showing the phrase, Wipe, key export and credential changes take the PIN itself: the biometric item is refused there with `app.pin_required` |
+| Every grant and `requires_credential` purpose (pay, signing window, reveal phrase, keys, Wipe) | `authorize*` / `destroyVault` with `{kind: "passphrase", passphrase: pinCredential(pin)}`, or `BIOMETRIC_CREDENTIAL` for the biometric item (`CredentialSpec::Biometric`) | every `requires_credential` purpose (showing the phrase, key export, Wipe, credential changes, governance votes, masternode operations, App Connect, App Disconnect) takes the PIN itself: the biometric item is refused there with `app.pin_required`, before its prompt |
 | Change PIN | `changePassphrase(pinCredential(old), pinCredential(new))` | the current PIN is required; biometrics are not enough |
 | PIN → passphrase | `changePassphrase(pinCredential(pin), passphrase)` | removes the PIN and biometric items |
 | Passphrase → PIN | `changePassphrase(passphrase, pinCredential(pin))` | |

@@ -8638,6 +8638,12 @@ details[open]:not(.row-menu) > summary::before,
   min-width: 0;
 }
 
+/* Beside a Finish in the window the address is whole, and wraps. */
+.route-to > .withdraw-to {
+  min-width: 0;
+  white-space: normal;
+}
+
 .route-to .address-line-head {
   min-width: 0;
   overflow: hidden;

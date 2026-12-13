@@ -358,7 +358,7 @@ impl Store {
         let bytes = fs::metadata(&staged).map_err(|_| SyncError::Storage)?.len();
         let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
         *conn = None;
-        fs::rename(&staged, self.path("db")).map_err(|_| SyncError::Storage)?;
+        replace(&staged, &self.path("db")).map_err(|_| SyncError::Storage)?;
         let info = Installed {
             timestamp: remote.timestamp,
             synced_at: now,
@@ -437,7 +437,18 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SyncError> {
     f.write_all(bytes)
         .and_then(|_| f.sync_all())
         .map_err(|_| SyncError::Storage)?;
-    fs::rename(&tmp, path).map_err(|_| SyncError::Storage)
+    drop(f);
+    replace(&tmp, path).map_err(|_| SyncError::Storage)
+}
+
+/// Moves `from` over `to`, written through on Windows, which refuses to move a
+/// file still open without delete sharing (as `create_new_owner_only` and
+/// SQLite open theirs): the caller closes every handle on either first.
+fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return dw_fs::rename_write_through(from, to, true);
+    #[cfg(not(windows))]
+    fs::rename(from, to)
 }
 
 const STAGED: [&str; 4] = ["db.new", "db.new-journal", "db.new-wal", "db.new-shm"];
