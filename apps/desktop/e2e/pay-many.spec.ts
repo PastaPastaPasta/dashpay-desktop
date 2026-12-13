@@ -90,7 +90,7 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-test("a duplicate address asks for confirmation, a removed row leaves the payment, and Clear All resets", async ({ page }) => {
+test("a duplicate address asks for confirmation, a removed row leaves the payment, and Clear all resets", async ({ page }) => {
   await open(page);
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-amount").fill("0.1");

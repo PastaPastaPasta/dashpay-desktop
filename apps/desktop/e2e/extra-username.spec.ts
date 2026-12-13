@@ -233,7 +233,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
 
-test("insufficient credits refusal and Cancel returning to My Profile", async ({ page }) => {
+test("insufficient credits refusal and Cancel returning to My profile", async ({ page }) => {
   const errors = await openProfile(page, "dashpay-low-credits");
   const locksBefore = await assetLocks(page);
   await page.getByTestId("profile-add-username").click();

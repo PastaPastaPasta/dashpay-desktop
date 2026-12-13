@@ -49,7 +49,7 @@ const STATES: Record<string, { scenario: string; extra?: string; ready: (page: P
 
 for (const theme of THEMES) {
   for (const [state, { scenario, extra, ready }] of Object.entries(STATES)) {
-    test(`IOS-068 / IOS-069 My Profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
+    test(`IOS-068 / IOS-069 My profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openProfile(page, scenario, theme, extra);
       await ready(page);
       await fontsReady(page);
@@ -61,7 +61,7 @@ for (const theme of THEMES) {
     });
   }
 
-  test(`My Profile DashPay balance tooltip ${theme}: opens on hover and focus, dismisses on Escape`, async ({ page }) => {
+  test(`My profile DashPay balance tooltip ${theme}: opens on hover and focus, dismisses on Escape`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-registered", theme);
     await expect(credits(page)).toContainText("DashPay balance");
     const trigger = page.getByTestId("profile-credits-tip-trigger");
@@ -466,13 +466,13 @@ test("R6: a failed contest read keeps the card and Try again reads it", async ({
   await expect(page.getByTestId("profile-tally")).toContainText("Votes for you12");
 });
 
-test("D21: the contested menu item opens My Profile", async ({ page }) => {
+test("D21: the contested menu item opens My profile", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-contest-pending", "light"));
   await openProfileFromHeader(page);
   await expect(page.getByTestId("page-profile")).toBeVisible();
 });
 
-test("S19 / D8: Home's low-credit card buys credits: My Profile with the top-up sheet open", async ({ page }) => {
+test("S19 / D8: Home's low-credit card buys credits: My profile with the top-up sheet open", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-credits-low", "light"));
   const card = page.getByTestId("dashpay-card");
   await expect(card).toHaveAttribute("data-state", "lowCredits");
@@ -481,9 +481,9 @@ test("S19 / D8: Home's low-credit card buys credits: My Profile with the top-up 
   await expect(sheet(page)).toHaveAttribute("data-step", "amount");
 });
 
-test("D20: Settings ▸ General's DashPay card opens My Profile, or Join without an identity", async ({ page }) => {
+test("D20: Settings ▸ General's DashPay card opens My profile, or Join without an identity", async ({ page }) => {
   for (const [scenario, label, route] of [
-    ["dashpay-registered", "My Profile", "profile"],
+    ["dashpay-registered", "My profile", "profile"],
     ["dashpay-no-identity", "Join DashPay", "joinDashPay"],
   ] as const) {
     await page.goto(fixtureUrl(scenario, "light"));
@@ -496,7 +496,7 @@ test("D20: Settings ▸ General's DashPay card opens My Profile, or Join without
   }
 });
 
-test("D2: My Profile without an identity is DP1-08's card with its action", async ({ page }) => {
+test("D2: My profile without an identity is DP1-08's card with its action", async ({ page }) => {
   await openProfile(page, "dashpay-no-identity");
   await expect(page.getByTestId("profile-body")).toContainText("You have no DashPay profile yet");
   await page.getByTestId("dashpay-card-action").click();

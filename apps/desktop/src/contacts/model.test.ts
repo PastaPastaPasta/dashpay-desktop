@@ -69,7 +69,7 @@ describe("Contacts view model", () => {
   it("IOS-072 groups requests, contacts, pending and hidden in that order, with iOS's titles, empty ones dropped", () => {
     const l = list({ requests: [summary(1), summary(2)], contacts: [summary(3)], hidden: [summary(4)] });
     const g = groups(l, { hiddenOpen: false, searching: false });
-    expect(g.map((x) => x.title)).toEqual(["Contact Requests (2)", "My Contacts", "Hidden (1)"]);
+    expect(g.map((x) => x.title)).toEqual(["Contact requests (2)", "My contacts", "Hidden (1)"]);
     expect(g.map((x) => x.open)).toEqual([true, true, false]);
     expect(g.map((x) => x.collapsible)).toEqual([false, false, true]);
     expect(groups(l, { hiddenOpen: true, searching: false }).at(-1)!.open).toBe(true);

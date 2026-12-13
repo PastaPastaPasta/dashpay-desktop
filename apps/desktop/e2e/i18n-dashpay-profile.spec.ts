@@ -140,11 +140,11 @@ for (const theme of THEMES)
         expect(errors).toEqual([]);
       });
 
-test("My Profile and Edit Profile follow a language change with no reload", async ({ page }) => {
+test("My profile and Edit profile follow a language change with no reload", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", "light", "&lang=en"));
   await toProfile(page);
-  await expect(page.getByTestId("profile-edit")).toHaveText("Edit Profile");
+  await expect(page.getByTestId("profile-edit")).toHaveText("Edit profile");
   await command(page, { kind: "navigate", route: "settings" });
   await page.getByTestId("settings-language").selectOption("en-XA");
   await toEditor(page);
@@ -239,7 +239,7 @@ test.describe("usernames and amounts keep their order under ar-XB", () => {
   });
 
   // Regression pin: the count is one value, so the typed count stays before the limit.
-  test("Edit Profile's count reads typed/limit", async ({ page }) => {
+  test("Edit profile's count reads typed/limit", async ({ page }) => {
     await open(page, "dashpay-avatar");
     await toEditor(page);
     await name(page).fill("Alice");

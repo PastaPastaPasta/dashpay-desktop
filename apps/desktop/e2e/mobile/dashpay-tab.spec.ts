@@ -95,7 +95,7 @@ test.describe("a contact's page", () => {
 });
 
 test.describe("Contacts", () => {
-  test("the user's own profile leads the list and opens My Profile", async ({ page }) => {
+  test("the user's own profile leads the list and opens My profile", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
     const own = page.getByTestId("contacts-own-profile");
@@ -244,8 +244,8 @@ test("a contact request that arrives is an OS notification naming the person", a
   ]);
 });
 
-test.describe("My Profile", () => {
-  test("Edit Profile offers a picture from a link or Gravatar, never a disabled file button or an apology", async ({ page }) => {
+test.describe("My profile", () => {
+  test("Edit profile offers a picture from a link or Gravatar, never a disabled file button or an apology", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await fromMore(page, "profile");
     await page.getByTestId("profile-edit").tap();

@@ -147,7 +147,7 @@ export const pay = {
     /** `number`: its place in the payment, 2 for the first added one. */
     recipient: "Recipient {number}",
     remove: "Remove",
-    clearAll: "Clear All",
+    clearAll: "Clear all",
     platform: "A Dash Platform address can't be added to a payment. Send to it on its own.",
     shielded: "A shielded address can't be one of several recipients. Send to it on its own.",
   },
@@ -424,8 +424,8 @@ export const pay = {
       createUsername: "This wallet hasn't joined DashPay. Join to pay by username.",
     },
     groups: {
-      contacts: "My Contacts",
-      requests: "Contact Requests",
+      contacts: "My contacts",
+      requests: "Contact requests",
     },
     noOneFound: "No one found",
     searchFailed: "Could not search",

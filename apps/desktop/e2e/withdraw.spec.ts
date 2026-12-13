@@ -156,11 +156,11 @@ test("IOS-070: the quote refuses an amount outside Platform's range or past the 
   await expect(page.getByTestId("withdraw-quote-error")).toContainText("Not enough Dash: 1.849 tDASH needed with the fee");
 });
 
-test("IOS-070 D7, D23: an unanswered withdrawal is not retried from the sheet and stays unconfirmed on My Profile", async ({ page }) => {
+test("IOS-070 D7, D23: an unanswered withdrawal is not retried from the sheet and stays unconfirmed on My profile", async ({ page }) => {
   const errors = await openProfile(page, "dashpay-withdraw-lost");
   await toQuote(page);
   await authorize(page, page.getByTestId("withdraw-go"));
-  await expect(page.getByTestId("withdraw-refusal")).toHaveText("It may have been sent. Check your withdrawals in My Profile before trying again.");
+  await expect(page.getByTestId("withdraw-refusal")).toHaveText("It may have been sent. Check your withdrawals in My profile before trying again.");
   await expect(page.getByTestId("withdraw-document")).toHaveText(`Withdrawal document: ${DOCUMENT}`);
   await expect(page.getByTestId("withdraw-refused-back")).toHaveCount(0);
   await page.getByTestId("withdraw-close").click();

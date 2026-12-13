@@ -64,7 +64,7 @@ export const dashpay = {
       temporary: "Until then you are {username}.",
       action: "What is username voting?",
     },
-    noUsername: { title: "Your identity is ready", message: "Register a username now or use the identity ID in My Profile to receive one from another wallet.", action: "Choose a username" },
+    noUsername: { title: "Your identity is ready", message: "Register a username now or use the identity ID in My profile to receive one from another wallet.", action: "Choose a username" },
     lowCredits: {
       title: "Your DashPay balance is low",
       message: "Top up your username's DashPay balance to keep editing your profile and adding contacts.",
@@ -189,7 +189,7 @@ export const dashpay = {
     starts: "Your identity starts with about {amount}.",
     short: "You need at least {amount} to create this identity.",
     insufficient: "There isn’t enough available to create this identity.",
-    existing: "This wallet already has a DashPay identity. Use its ID in My Profile to receive your username.",
+    existing: "This wallet already has a DashPay identity. Use its ID in My profile to receive your username.",
     resting: "Your shielded funds will be ready around {time}. Paying from your Dash wallet instead links the payment to your identity.",
     shieldFirst: "Paying privately takes at least {need} in your Shielded balance. Allow a few hours for newly shielded funds to rest.",
     shieldedNotReady: "Your Shielded balance can’t pay for this identity right now. Nothing was spent. Try again later.",
@@ -204,10 +204,10 @@ export const dashpay = {
     receive: "In the wallet that owns your username, transfer it to this identity ID on the same network. Check the full ID before confirming. Transfers can’t be reversed.",
     check: "Check for transferred usernames",
     checking: "Checking usernames…",
-    waiting: "No new username is showing yet. You can check again in My Profile.",
+    waiting: "No new username is showing yet. You can check again in My profile.",
     failed: "Could not check for transferred usernames. Try again.",
     received: "Your username is now @{name}.",
-    profile: "My Profile",
+    profile: "My profile",
     done: "Done",
   },
   /** The Join page. `amount` is an amount with its unit. */
@@ -227,7 +227,7 @@ export const dashpay = {
     shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
     create: "Create username",
     mixFirst: {
-      title: "Mix Dash First",
+      title: "Mix Dash first",
       message: "Mixing first makes your username harder to link to your past payments.",
       continue: "Continue without mixing",
       start: "Start mixing",
@@ -473,8 +473,8 @@ export const dashpay = {
     /** Completion of an extra username added to an existing identity. */
     extraDone: {
       title: "Added {username}",
-      message: "{username} is now yours. Choose your main username in My Profile.",
-      backToProfile: "Back to My Profile",
+      message: "{username} is now yours. Choose your main username in My profile.",
+      backToProfile: "Back to My profile",
       backToIdentities: "Back to Identities",
     },
     /** The welcome's next steps. */
@@ -575,7 +575,7 @@ export const dashpay = {
   profile: {
     loading: "Loading your profile…",
     noProfile: "You have no DashPay profile yet",
-    editProfile: "Edit Profile",
+    editProfile: "Edit profile",
     share: "Share",
     /** My Profile's button to Connect an app; a phone draws a link glyph over the word. */
     connectApp: "Connect an app",
@@ -637,13 +637,13 @@ export const dashpay = {
   },
   /** Edit Profile. */
   edit: {
-    title: "Edit Profile",
-    displayName: "Display Name",
+    title: "Edit profile",
+    displayName: "Display name",
     aboutMe: "About me",
     /** `count` is the characters typed and the limit, as one value ("12/25"). */
     count: "{count} characters",
     countOver: "{count} characters. At most {max} characters.",
-    save: "Save Changes",
+    save: "Save",
     saving: "Saving…",
     uploading: "Uploading your picture to the network",
     cancel: "Cancel",
@@ -763,7 +763,7 @@ export const dashpay = {
     },
     running: {
       title: "Adding to DashPay balance…",
-      text: "This can take a minute. You can close this: My Profile shows the top-up.",
+      text: "This can take a minute. You can close this: My profile shows the top-up.",
     },
     done: "Done",
     close: "Close",
@@ -774,10 +774,10 @@ export const dashpay = {
       balance: "Your balance is {balance}.",
       plusBalance: "+{amount}. Your balance is {balance}.",
       sent: { title: "Payment sent", text: "Your DashPay balance updates once the network confirms it." },
-      notApplied: { title: "The funds were not added yet", text: "Your payment is safe. Finish the top-up from My Profile." },
+      notApplied: { title: "The funds were not added yet", text: "Your payment is safe. Finish the top-up from My profile." },
       unknown: {
         title: "Check your DashPay balance",
-        text: "This payment was already used. If your balance went up, choose 'Funds arrived' in My Profile; otherwise Finish tries again.",
+        text: "This payment was already used. If your balance went up, choose 'Funds arrived' in My profile; otherwise Finish tries again.",
       },
     },
     /** "Pay with" (C-routes D-C3): the sources a top-up is paid from. */
@@ -887,7 +887,7 @@ export const dashpay = {
     document: "Withdrawal document:",
     running: {
       title: "Withdrawing…",
-      text: "Dash Platform confirms the withdrawal. You can close this: My Profile shows it.",
+      text: "Dash Platform confirms the withdrawal. You can close this: My profile shows it.",
     },
     done: {
       title: "Withdrawal queued",
@@ -922,7 +922,7 @@ export const dashpay = {
       creditsShort: "Not enough Dash.",
       keysMissing: "This wallet can't withdraw from this account.",
       address: "Enter a Dash address of this network.",
-      maybeSent: "It may have been sent. Check your withdrawals in My Profile before trying again.",
+      maybeSent: "It may have been sent. Check your withdrawals in My profile before trying again.",
       landed: "Your last withdrawal went through after all, so this one didn't. Withdraw again only if you want a second one.",
       context: "Still syncing. Try again shortly.",
       trust: "Couldn't verify with the network. Nothing was withdrawn.",

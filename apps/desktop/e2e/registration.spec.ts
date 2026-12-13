@@ -338,7 +338,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
   expect(errors).toEqual([]);
 });
 
-test("Mix Dash First keeps registration paused until the wallet owner continues", async ({ page }) => {
+test("Mix Dash first keeps registration paused until the wallet owner continues", async ({ page }) => {
   await open(page, "dashpay-no-identity-mainnet");
   await toJoin(page);
   await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);

@@ -156,7 +156,7 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`H-09 Send Contact Request to a not-yet-verified profile stays on, unlabelled (${theme})`, async ({ page }) => {
+  test(`H-09 Send contact request to a not-yet-verified profile stays on, unlabelled (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-registered", theme);
     await openContacts(page);
     await page.getByTestId("contacts-add").click();
@@ -171,7 +171,7 @@ for (const theme of THEMES) {
   });
 }
 
-test("H-09 Pay's found user offers Send Contact Request to a not-yet-verified profile, unlabelled", async ({ page }) => {
+test("H-09 Pay's found user offers Send contact request to a not-yet-verified profile, unlabelled", async ({ page }) => {
   await open(page, "dashpay-registered");
   await navigate(page, "pay");
   await page.getByTestId("pay-contacts").click();
