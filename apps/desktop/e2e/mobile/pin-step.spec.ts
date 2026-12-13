@@ -116,6 +116,29 @@ test.describe("the PIN step", () => {
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize" || c === "governance_vote").length)).toBe(0);
   });
 
+  test("a masternode operation's sheet closes from its PIN step and sends nothing; Back leaves no refusal behind", async ({ page }) => {
+    await openPhone(page, "mn-list", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId(`mn-row-${HOME}`).tap();
+    await page.getByTestId("mn-change-keys").tap();
+    const sheet = page.getByTestId("mn-change-keys-sheet");
+    await sheet.waitFor();
+    await page.getByTestId("mn-change-operator-keychain").tap();
+    await page.getByTestId("mn-change-send").scrollIntoViewIfNeeded();
+    await page.getByTestId("mn-change-send").tap();
+    await pinStep(page, "mn-change");
+    await enterPin(page, "mn-change-pin", "000000");
+    await expect(page.getByTestId("mn-change-pin-status")).toHaveText(/^Wrong PIN/);
+    await page.getByTestId("mn-change-pin-back").tap();
+    await expect(page.getByTestId("mn-change-pin-step")).toHaveCount(0);
+    await expect(page.getByTestId("mn-change-error")).toBeEmpty();
+    await page.getByTestId("mn-change-send").tap();
+    await pinStep(page, "mn-change");
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c.startsWith("mn_update")).length)).toBe(0);
+  });
+
   test("a wrong PIN says so in the step's reserved line; nothing moves", async ({ page }) => {
     await voteSheet(page, "");
     await page.getByTestId("vote-outcome-yes").tap();

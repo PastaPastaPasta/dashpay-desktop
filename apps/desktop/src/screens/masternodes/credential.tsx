@@ -39,6 +39,8 @@ export interface Credential {
   pinBiometric: boolean;
   /** The PIN step is open: `authorize` waits on its pad. */
   stepOpen: boolean;
+  /** The step's last answer is being checked: nothing on the step takes a press. */
+  answering: boolean;
   /** The step's answer: the PIN's marker with the call that reports how it went, the biometric, or
    * `null` (Back, or the step gone). */
   answerStep: (answer: StepAnswer) => void;
@@ -89,11 +91,15 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const [, tick] = useState(0);
   // The PIN step: `authorize` waits on `pending` while it is open.
   const [stepOpen, setStepOpen] = useState(false);
+  const [answering, setAnswering] = useState(false);
   const pending = useRef<((answer: StepAnswer) => void) | null>(null);
   const answerStep = useCallback((answer: StepAnswer) => {
     const resolve = pending.current;
     pending.current = null;
     if (answer === null) setStepOpen(false);
+    else if (resolve) setAnswering(true);
+    // A PIN the step took when nothing waits for it: the pad lets it go.
+    else if (answer.kind === "pin") answer.verdict(true);
     resolve?.(answer);
   }, []);
   const fields = useRef<object[]>([]);
@@ -161,10 +167,19 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       if (fields.current.length === 0) return resolve(null);
       pending.current?.(null);
       pending.current = resolve;
+      setAnswering(false);
       setStepOpen(true);
     });
 
   const authorizeWithPin = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+    try {
+      return await authorizeWithPinOnce(purpose);
+    } finally {
+      setAnswering(false);
+    }
+  };
+
+  const authorizeWithPinOnce = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
     setError(null);
     let asking = prompt === "passphrase";
     // The biometric first where the purpose takes it and the pad was not asked for; else the step.
@@ -173,7 +188,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     for (;;) {
       if (secret === null) {
         const answer = await askStep();
-        if (answer === null) return null;
+        if (answer === null) {
+          // Back: the choice again, without a refusal it no longer stands under.
+          setError(null);
+          return null;
+        }
         if (answer.kind === "biometric") {
           secret = BIOMETRIC_CREDENTIAL;
           verdict = null;
@@ -258,6 +277,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     pin,
     pinBiometric,
     stepOpen,
+    answering,
     answerStep,
     pinGone,
     rechecking,
@@ -285,14 +305,16 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
   const armed = useArmed();
   const step = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const disabled = !armed || c.waitSecs > 0 || c.rechecking;
+  const disabled = !armed || c.waitSecs > 0 || c.rechecking || c.answering;
   const entry = usePinEntry({
     disabled,
     onComplete: (pin) => new Promise<boolean>((verdict) => c.answerStep({ kind: "pin", marker: pinCredential(pin), verdict })),
   });
-  const key = useBiometricKey(() => c.answerStep({ kind: "biometric" }));
+  const key = useBiometricKey(() => !c.answering && c.answerStep({ kind: "biometric" }));
+  // While an answer is checked the step holds: no Back, no close, no second answer.
+  const holding = entry.busy || c.answering;
   const back = () => {
-    if (entry.busy) return;
+    if (holding) return;
     c.answerStep(null);
     requestAnimationFrame(() => {
       if (opener.current?.isConnected) opener.current.focus();
@@ -301,11 +323,20 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
   useBackHandler(true, back);
   const sheetStep = useContext(SheetStep);
   useEffect(() => {
-    sheetStep?.(!entry.busy);
-  }, [sheetStep, entry.busy]);
+    sheetStep?.(!holding);
+  }, [sheetStep, holding]);
   useEffect(() => () => sheetStep?.(false), [sheetStep]);
-  // Leaving the step (Back, the sheet closed, the field gone) ends a press still waiting on it.
-  useEffect(() => () => c.answerStep(null), [c.answerStep]);
+  // Leaving the step (the sheet closed, the field gone) ends a press still waiting on it; StrictMode's
+  // extra unmount and mount in development is not leaving.
+  const live = useRef(false);
+  const { answerStep } = c;
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      queueMicrotask(() => !live.current && answerStep(null));
+    };
+  }, [answerStep]);
   useLayoutEffect(() => {
     const panel = step.current?.closest<HTMLElement>(".sheet");
     const active = document.activeElement;
@@ -354,7 +385,7 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
           verifying
         />
       </div>
-      <DashButton variant="plainBlue" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={entry.busy} onClick={back}>
+      <DashButton variant="tintedGray" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={holding} onClick={back}>
         {t("shell.mobile.back")}
       </DashButton>
     </div>

@@ -67,7 +67,9 @@ if (typeof document !== "undefined") {
 
 /** The button of the last press, while it is still on the page. */
 export function lastPressedButton(): HTMLButtonElement | null {
-  const el = lastPress?.el.closest("button") ?? null;
+  // Only a press that could have asked: an older one (a step opened from the keyboard) names nothing.
+  if (!lastPress || performance.now() - lastPress.at >= OPENED_BY_PRESS_MS) return null;
+  const el = lastPress.el.closest("button");
   return el?.isConnected ? el : null;
 }
 
