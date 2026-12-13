@@ -5438,8 +5438,10 @@ select.verbatim,
   background: color-mix(in srgb, var(--dw-role-hero-edge) 55%, transparent);
 }
 
-.lock-header .lock-receive.dash-button:hover:not(:disabled) {
-  background: var(--dw-role-hero-edge);
+@media (hover: hover) {
+  .lock-header .lock-receive.dash-button:hover:not(:disabled) {
+    background: var(--dw-role-hero-edge);
+  }
 }
 
 /* main #2227's window lock screen; the phone keeps its own (compact-core.css on top). */
@@ -5583,8 +5585,10 @@ select.verbatim,
   text-underline-offset: var(--dw-space-xxs);
 }
 
-.lock-forgot:hover {
-  text-decoration-thickness: 2px;
+@media (hover: hover) {
+  .lock-forgot:hover {
+    text-decoration-thickness: 2px;
+  }
 }
 
 /* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */
