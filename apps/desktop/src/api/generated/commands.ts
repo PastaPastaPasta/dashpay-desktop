@@ -1350,7 +1350,7 @@ export function txNotes(walletId: string): Promise<Array<TxNote>> {
 
 /**
  * Home's last Shielded and Platform figures for the wallet (none where
- * there are none). Refused while locked, as every wallet read.
+ * there are none). The renderer's lock gate refuses it while locked.
  */
 export function homePools(walletId: string): Promise<HomePools> {
   return invoke<HomePools>("home_pools", { walletId });

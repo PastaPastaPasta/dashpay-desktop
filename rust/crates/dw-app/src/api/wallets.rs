@@ -885,7 +885,7 @@ commands! {
     }
 
     /// Home's last Shielded and Platform figures for the wallet (none where
-    /// there are none). Refused while locked, as every wallet read.
+    /// there are none). The renderer's lock gate refuses it while locked.
     #[facade("NetworkSession::home_pools")]
     fn home_pools(state, wallet_id: String) -> HomePools {
         let id = parse_wallet_id(&wallet_id)?;

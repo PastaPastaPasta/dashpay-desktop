@@ -850,6 +850,8 @@ fn a_new_pin_is_six_digits() {
 fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet(&store, &clock);
+    let pools = json!({ "walletId": wallet, "pools": { "shielded": 1, "platform": 2 } });
+    demo.ok("set_home_pools", pools);
     for _ in 0..3 {
         assert_eq!(
             code(&unlock_pin(&demo, OTHER).unwrap_err()),
@@ -895,6 +897,10 @@ fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
         json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": OTHER }),
     );
     assert_eq!(recovered["status"]["state"], "unlocked", "{recovered}");
+    assert_eq!(
+        demo.ok("home_pools", json!({ "walletId": wallet })),
+        json!({ "shielded": null, "platform": null })
+    );
     demo.ok("lock", json!({}));
     assert_eq!(unlock_pin(&demo, OTHER).unwrap()["state"], "unlocked");
 }

@@ -258,6 +258,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       forgetReceived(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
       client.removeQueries({ queryKey: keys.governanceAll, predicate: (q) => q.queryKey.includes(event.walletId) });
+      // Home's last figures went with its rows: a wallet added again starts without them.
+      client.removeQueries({ queryKey: keys.homePools(event.walletId) });
     }
     if (event.kind === "sessionOpened" || event.kind === "sessionClosed" || (event.kind === "vaultLockState" && event.state === "noVault")) {
       heldNews.clear();

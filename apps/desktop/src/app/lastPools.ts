@@ -17,12 +17,11 @@ const NONE: HomePools = { shielded: null, platform: null };
 const legacyKey = (network: string, walletId: string) => `${LEGACY_PREFIX}${network}:${walletId}`;
 const figure = (n: unknown): number | null => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null);
 
-/** The figures an earlier build left in the web view's storage, deleted as they are read. */
-export function takeLegacyPools(network: string, walletId: string): HomePools | null {
+/** The figures an earlier build left in the web view's storage (`dropLegacyPools` deletes them). */
+export function readLegacyPools(network: string, walletId: string): HomePools | null {
   try {
     const raw = localStorage.getItem(legacyKey(network, walletId));
     if (raw === null) return null;
-    localStorage.removeItem(legacyKey(network, walletId));
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object") return null;
     const v = value as Record<string, unknown>;
@@ -30,6 +29,20 @@ export function takeLegacyPools(network: string, walletId: string): HomePools | 
     return pools.shielded === null && pools.platform === null ? null : pools;
   } catch {
     return null;
+  }
+}
+
+/** Deletes `walletId`'s entry on `network`, and every other network's (only the open one's moves in). */
+export function dropLegacyPools(network: string, walletId: string): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== null) keys.push(k);
+    }
+    for (const k of keys) if (k.startsWith(LEGACY_PREFIX) && (k === legacyKey(network, walletId) || !k.startsWith(`${LEGACY_PREFIX}${network}:`))) localStorage.removeItem(k);
+  } catch {
+    return;
   }
 }
 
@@ -54,12 +67,27 @@ export function nextPools(last: HomePools, readings: Record<Pool, PoolReading>):
   return next;
 }
 
-/** The kept figures, with an earlier build's moved in where none are kept yet. */
+/** Each wallet's writes in order: a later figure never lands under an earlier one. */
+const writes = new Map<string, Promise<unknown>>();
+function keep(b: ReturnType<typeof useBackend>, walletId: string, pools: HomePools): Promise<boolean> {
+  const done = (writes.get(walletId) ?? Promise.resolve()).then(() => b.setHomePools(walletId, pools)).then(
+    () => true,
+    () => false,
+  );
+  writes.set(walletId, done);
+  return done;
+}
+
+/** The kept figures, with an earlier build's moved in where none are kept yet; the earlier entry is
+ * deleted once it is in (or not needed), and other networks' with it. */
 async function readHomePools(b: ReturnType<typeof useBackend>, network: string, walletId: string): Promise<HomePools> {
   const kept = await b.homePools(walletId);
-  const legacy = takeLegacyPools(network, walletId);
-  if (!legacy || kept.shielded !== null || kept.platform !== null) return kept;
-  await b.setHomePools(walletId, legacy).catch(() => null);
+  const legacy = readLegacyPools(network, walletId);
+  if (!legacy || kept.shielded !== null || kept.platform !== null) {
+    dropLegacyPools(network, walletId);
+    return kept;
+  }
+  if (await keep(b, walletId, legacy)) dropLegacyPools(network, walletId);
   return legacy;
 }
 
@@ -88,7 +116,7 @@ export function useShownPools(network: string, walletId: string, shown: Record<P
     const next = nextPools(read, { shielded: freshShielded, platform: freshPlatform });
     if (next.shielded === read.shielded && next.platform === read.platform) return;
     client.setQueryData(keys.homePools(walletId), next);
-    void b.setHomePools(walletId, next).catch(() => null);
+    void keep(b, walletId, next);
   }, [b, client, walletId, read, freshShielded, freshPlatform]);
   const last = read ?? NONE;
   const stands = (pool: Pool, r: PoolReading) => (r === "loading" || r === "failed") && last[pool] !== null && (pool !== "shielded" || shieldedReadable);

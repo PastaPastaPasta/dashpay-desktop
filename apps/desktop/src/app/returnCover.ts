@@ -123,7 +123,7 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     const root = document.documentElement.dataset;
     if (root.dwReturn === undefined) root.dwReturn = "away";
     root.dwReturnWatch = "on";
-    setShellCovered(root.dwReturn !== undefined);
+    setShellCovered(true);
     const stop = watchReturnCover(
       backend,
       { closed: walletGateClosed, subscribe: subscribeWalletGate },

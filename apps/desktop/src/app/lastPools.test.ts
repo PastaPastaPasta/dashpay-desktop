@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetLegacyPools, nextPools, takeLegacyPools } from "./lastPools";
+import { dropLegacyPools, forgetLegacyPools, nextPools, readLegacyPools } from "./lastPools";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 describe("last pools", () => {
@@ -24,20 +24,21 @@ describe("last pools", () => {
     expect(nextPools({ shielded: 1, platform: 2 }, { shielded: "absent", platform: "loading" })).toEqual({ shielded: null, platform: 2 });
   });
 
-  it("an earlier build's figures in the web view's storage are read once and deleted", () => {
+  it("an earlier build's figures are read, and deleted with every other network's once moved in", () => {
     store.set("dashpay.last-pools:testnet:w1", '{"shielded":125000000,"platform":40000000}');
-    expect(takeLegacyPools("testnet", "w1")).toEqual({ shielded: 125_000_000, platform: 40_000_000 });
-    expect(store.has("dashpay.last-pools:testnet:w1")).toBe(false);
-    expect(takeLegacyPools("testnet", "w1")).toBeNull();
+    store.set("dashpay.last-pools:testnet:w2", '{"shielded":1}');
+    store.set("dashpay.last-pools:mainnet:w1", '{"shielded":2}');
+    expect(readLegacyPools("testnet", "w1")).toEqual({ shielded: 125_000_000, platform: 40_000_000 });
+    expect(store.has("dashpay.last-pools:testnet:w1")).toBe(true);
+    dropLegacyPools("testnet", "w1");
+    expect([...store.keys()]).toEqual(["dashpay.last-pools:testnet:w2"]);
   });
 
-  it("a damaged earlier entry moves nothing in and is deleted all the same", () => {
+  it("a damaged earlier entry moves nothing in", () => {
     store.set("dashpay.last-pools:testnet:w1", '{"shielded":-1,"platform":"x"}');
-    expect(takeLegacyPools("testnet", "w1")).toBeNull();
-    expect(store.size).toBe(0);
+    expect(readLegacyPools("testnet", "w1")).toBeNull();
     store.set("dashpay.last-pools:testnet:w1", "not json");
-    expect(takeLegacyPools("testnet", "w1")).toBeNull();
-    expect(store.size).toBe(0);
+    expect(readLegacyPools("testnet", "w1")).toBeNull();
   });
 
   it("an earlier build's entries go with the wallet, on every network, and only that wallet's", () => {
