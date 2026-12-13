@@ -242,9 +242,9 @@ describe("the move's result sheet", () => {
   });
 
   it("keeps the debit-only and replaced lines when the group names its winner", () => {
-    expect(moveOutcomeCopy({ ...OUTCOME, expectedDuffs: null }, false, credits, amount)).toEqual({ title: "Moved", text: "40000000000 credits left your Platform addresses. Activity shows what arrives in your Dash wallet." });
+    expect(moveOutcomeCopy({ ...OUTCOME, expectedDuffs: null }, false, credits, amount)).toEqual({ title: "Withdrawn", text: "40000000000 credits left your Platform addresses. Activity shows what arrives in your Dash wallet." });
     expect(moveOutcomeCopy({ ...OUTCOME, state: "replaced" }, false, credits, amount)).toEqual({ title: MOVE_COPY.replaced.title, text: MOVE_COPY.replaced.text });
-    expect(moveOutcomeCopy(OUTCOME, false, credits, amount).title).toBe("Moved");
+    expect(moveOutcomeCopy(OUTCOME, false, credits, amount).title).toBe("Withdrawn");
     expect(moveOutcomeCopy({ ...OUTCOME, state: "failed" }, true, credits, amount)).toEqual({ title: MOVE_COPY.failed.title, text: MOVE_COPY.failed.text });
   });
 });
