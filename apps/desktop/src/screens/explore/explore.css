@@ -220,11 +220,21 @@
   margin-inline-end: var(--dw-space-s);
 }
 
-.explore-list > li + li > .explore-row {
-  background-image: linear-gradient(var(--dw-role-separator), var(--dw-role-separator));
-  background-repeat: no-repeat;
-  background-position: 72px 0;
-  background-size: calc(100% - 72px) 1px;
+/* Each divider is the whole row's, so it runs to the trailing edge alike under a row with a gift card's star
+   (the star stands beside the row's button) and one without. */
+.explore-list > li + li {
+  position: relative;
+}
+
+.explore-list > li + li::before {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline: var(--explore-divider-inset, 72px) 0;
+  block-size: 1px;
+  background: var(--dw-role-separator);
+  content: "";
+  pointer-events: none;
 }
 
 button.explore-row:hover {

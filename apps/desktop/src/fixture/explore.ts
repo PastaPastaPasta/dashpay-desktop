@@ -75,7 +75,8 @@ const BRANDS: Brand[] = [
       row("250 W 57th St", "New York", "New York", 40.7663, -73.9822, "+1 212 555 0250"),
       row("405 Broadway", "Brooklyn", "New York", 40.7106, -73.9615),
       row("1 Journal Sq", "Jersey City", "New Jersey", 40.7330, -74.0627),
-      row("1600 Market St", "Philadelphia", "Pennsylvania", 39.9526, -75.1675),
+      // As a provider's data can give it: its suite said twice (the app says it once).
+      row("1600 Market St Ste 2036 Ste 2036", "Philadelphia", "Pennsylvania", 39.9526, -75.1675),
     ],
   },
   {
