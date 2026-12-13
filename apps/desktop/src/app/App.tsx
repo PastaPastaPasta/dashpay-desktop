@@ -168,7 +168,9 @@ function WalletChrome({
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
   const activityLinks = useUi((s) => s.activityLinks);
-  // Explore (Where to Spend, Gift cards, ATMs, Buy Dash) is always offered; each part asks first.
+  // Explore (Where to Spend, Gift cards, ATMs, Buy Dash) is always offered. Opening it starts the
+  // merchant directory's download and turns on the gift-card providers that need no account, with no
+  // question asked, on every platform (owner ruling).
   const explore = true;
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const detail = useUi((s) => s.detail);

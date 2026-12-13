@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectWhole, fixtureUrl, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -950,3 +950,16 @@ test("a $100 CTX amount can be quoted while Bitrefill details are loading", asyn
     await release.evaluate((done) => done());
   }
 });
+
+for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", SHELL_WIDTHS.narrow]] as const)
+  test(`a paid card's long number and PIN, and its order id, show whole in a ${size} window`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await quote(page, "light");
+    await page.evaluate(() => void (window.__dwFixture!.world.giftCardLongCode = true));
+    await openConfirmation(page);
+    await send(page);
+    await expectWhole(page.getByTestId("gift-redeem-number"), "6006491234567890123456789012345678");
+    await expectWhole(page.getByTestId("gift-redeem-pin"), "84210975316420");
+    await page.getByTestId("gift-order-details").click();
+    await expectWhole(page.getByTestId("gift-order-details-sheet").getByTestId("gift-order-id"), "fixture-order-1");
+  });
