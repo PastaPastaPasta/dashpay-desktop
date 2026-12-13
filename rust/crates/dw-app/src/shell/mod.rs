@@ -218,6 +218,9 @@ pub struct Shell {
     /// Takes away the cover a phone lays over the app when it stops
     /// ([`cover_on_return`]); none where there is none.
     uncover: std::sync::OnceLock<UncoverFn>,
+    /// The page loaded and listens: a phone repeats a `front` it may have missed
+    /// (`shell::mobile::page_loaded`); none elsewhere.
+    page_loaded: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// Sends a command to the renderer ([`Shell::command`]); set by the shell that has one.
     emitter: std::sync::OnceLock<Box<dyn Fn(ShellEvent) + Send + Sync>>,
     /// Commands that came before the renderer took its first links.
@@ -237,6 +240,7 @@ impl Shell {
             choosing: AtomicBool::new(false),
             native: std::sync::OnceLock::new(),
             uncover: std::sync::OnceLock::new(),
+            page_loaded: std::sync::OnceLock::new(),
             emitter: std::sync::OnceLock::new(),
             deferred: Mutex::new(Some(Vec::new())),
             trace: trace.map(Mutex::new),
@@ -282,6 +286,18 @@ impl Shell {
     /// frame is on screen. A native call, so not on the main thread.
     pub fn uncover(&self) -> Result<(), String> {
         self.uncover.get().map_or(Ok(()), |f| f())
+    }
+
+    /// The page loaded and listens for shell events ([`Shell::page_loaded`]'s hook).
+    pub fn page_loaded(&self) {
+        if let Some(f) = self.page_loaded.get() {
+            f();
+        }
+    }
+
+    /// Installs what a page load does (a phone's), once.
+    pub fn on_page_loaded(&self, f: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.page_loaded.set(f);
     }
 
     /// Installs the phone's native calls, once.

@@ -489,8 +489,14 @@ size by itself. It is read at start.
   cover stays up until a `front`: it lifts by itself only for a page that
   heard one (8 s once drawn if its uncover was lost, 64 s while still
   drawing) and logs every 32 s while none came. Android's cover still lifts
-  32 s after the app is active without a `front`. The signing window ends at `Suspended` the
-  same way, never skipped for a busy slot.
+  32 s after the app is active without a `front`. A page that loads again
+  after its `front` (the OS killed its web content process in the
+  background) calls `device_page_loaded` once its shell-event listener is in
+  place, and the shell sends that `front` again: only with the last return
+  decided and nothing since (not while away, covered or paused), after a
+  lock in flight, and never while a return is under way, whose own `front`
+  reaches the new page. The signing window ends at `Suspended` the same way,
+  never skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
