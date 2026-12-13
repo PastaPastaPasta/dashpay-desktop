@@ -134,6 +134,29 @@ test("a Shielded account that cannot be read until a full unlock (or ever, watch
   }
 });
 
+/** The Shielded row's caption, whole: no line of it cut, all of it inside its row and on screen. */
+function shieldedCaptionCut(page: Page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('[data-testid="breakdown-shielded"]')!.getBoundingClientRect();
+    const caption = document.querySelector<HTMLElement>('[data-testid="breakdown-shielded"] .breakdown-subtitle')!;
+    const box = caption.getBoundingClientRect();
+    const cut = caption.scrollWidth > caption.clientWidth + 1 || caption.scrollHeight > caption.clientHeight + 1;
+    const outside = box.left < Math.max(row.left, 0) - 0.5 || box.right > Math.min(row.right, innerWidth) + 0.5 || box.bottom > row.bottom + 0.5;
+    return { text: caption.textContent, cut, outside, visible: box.height > 0 };
+  });
+}
+
+for (const textScale of ["1", "1.3"])
+  test(`an iPhone SE at text size ${textScale}: Shielded's "Not in the total yet" shows whole in the folded balances`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    for (const [scenario, hold] of [["funded", "&hold=shielded_status"], ["shielded-watch-only", ""]]) {
+      await openPhone(page, scenario, "light", `&textScale=${textScale}${hold}`);
+      if (!hold) await settle(page);
+      await expect(page.getByTestId("breakdown-shielded")).toContainText("Not in the total yet");
+      expect(await shieldedCaptionCut(page), scenario).toEqual({ text: "Not in the total yet", cut: false, outside: false, visible: true });
+    }
+  });
+
 test("figures an earlier build kept in the web view's storage move to the app's store once, and leave web storage", async ({ page }) => {
   await seedLastPools(page, { shielded: 100_000_000, platform: 40_000_000 }, true);
   await openPhone(page, "funded", "light", "&hold=shielded_status");
