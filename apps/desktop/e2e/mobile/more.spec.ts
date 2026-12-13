@@ -17,13 +17,12 @@ test("More rows are titles, a line only where the title would mislead; search fi
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
   await expect(page.getByTestId("more-settings-security").locator(".more-row-hint")).toHaveCount(0);
-  await expect(page.getByTestId("more-advanced").locator(".more-row-hint")).toHaveCount(0);
-  await page.getByTestId("more-advanced").tap();
+  // Advanced would hold Tools alone here: Tools is on the hub.
+  await expect(page.getByTestId("more-tools").locator(".more-row-hint")).toHaveCount(0);
   await page.getByTestId("more-tools").tap();
   await expect(page.getByTestId("more-tools-psbt").locator(".more-row-hint")).toHaveCount(0);
   await page.goBack();
-  await expect(page.getByTestId("more-list-advanced")).toBeVisible();
-  await page.goBack();
+  await expect(page.getByTestId("more-search")).toBeVisible();
   await page.getByTestId("more-search").fill("ATM");
   await expect(page.getByTestId("more-results").getByTestId("more-explore-atms")).toHaveText("ATMs");
   await page.getByTestId("more-search").fill("privacy");
@@ -246,7 +245,8 @@ test("Governance: tabs fit, the summary stacks, a proposal opens in a sheet with
 test("a wallet holding a masternode's voting key finds Username voting on More, one tap from the DashPay group; a wallet without has no row", async ({ page }) => {
   await openPhone(page, "mn-list");
   await tab(page, "more");
-  const row = page.getByTestId("more-group-profile").getByTestId("more-usernameVoting");
+  // The username rows open the everyday group, under the profile's own card.
+  const row = page.getByTestId("more-group-everyday").getByTestId("more-usernameVoting");
   await expect(row).toHaveText(/Username voting/);
   await row.tap();
   await expect(page.getByTestId("page-masternodes")).toBeVisible();

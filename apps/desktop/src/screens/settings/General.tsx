@@ -8,7 +8,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
-import { DEFAULT_PREFS } from "../../app/ui";
+import { DEFAULT_PREFS, useUi } from "../../app/ui";
 import { governanceTurnedOff, useGovernanceSwitch, useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
@@ -291,15 +291,17 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
   );
 }
 
-/** Reset Options (QT-141, D8): every display setting back to its default. In a window it asks
- * first; nothing is lost by it, so a phone does it at once (screen-level phone branch). */
+/** Reset Options (QT-141, D8): every display setting back to its default, after a confirmation on
+ * every platform (audit C-02). The early-release notice once acknowledged stays acknowledged. */
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
+  const noticeSeen = useUi((s) => s.prefs.preReleaseNoticeDismissed);
   // A failed save keeps the sheet open with the problem.
   const reset = () =>
-    void save(DEFAULT_PREFS).then((saved) => {
+    void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
       setResetting(false);
       setResetDone(true);
@@ -308,8 +310,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
     <>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
-        <Problem text={device.info.mobile ? problem : null} testId="settings-reset-error" />
-        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => (device.info.mobile ? reset() : setResetting(true))}>
+        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
           {t("settings.general.resetOptions")}
         </ActionOnPhone>
       </SettingsCard>
@@ -527,7 +528,8 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
   const shipped = choice === null ? undefined : byTag(choice);
   const value = choice === null ? "" : (shipped?.tag ?? choice);
   const choices: Choice<string>[] = [
-    { value: "", label: t("settings.general.languageSystem", { language: system.name }), testId: "settings-language-system" },
+    // The phone's sheet: its option and the row's value say the same.
+    { value: "", label: t("settings.general.languageSystemShort", { language: system.name }), testId: "settings-language-system" },
     ...(choice !== null && !shipped ? [{ value: choice, label: t("settings.general.languageUnavailable", { tag: choice }) }] : []),
     ...LANGUAGES.map((l) => ({ value: l.tag, label: l.name, testId: `settings-language-${l.tag}`, lang: l.tag, dir: l.dir })),
   ];
@@ -537,7 +539,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
       choices={choices}
       current={value}
       onPick={(language) => void save({ language: language || null })}
-      value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
       searchable
       icon="globe"
       tone="green"

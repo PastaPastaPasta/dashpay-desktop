@@ -31,7 +31,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
-import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
+import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -54,6 +54,7 @@ import { usePlatformHold } from "./PlatformMoveSheet";
 import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { PendingTransfersPart, TransferAttention, usePendingAmounts } from "./UnfinishedTransfersCard";
 import { RouteFinishPart, RouteSheet, useRouteHistory } from "./RoutePending";
+import { NoticeRow } from "./HomeNotice";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
@@ -182,7 +183,7 @@ function HeroSyncPill({ line, running, percent }: { line: string; running: boole
   const progress = running && percent !== null;
   return (
     <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} onClick={() => ui.set({ dialog: "sync" })}>
-      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: oneDecimal(percent) }) : line}</span>
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line}</span>
       {progress && (
         <span className="hero-sync-track" aria-hidden="true">
           <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />
@@ -261,11 +262,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) || transferTo.platform || arriving.platform > 0,
       }
     : {};
-  const listed = home
-    ? breakdownRows(home.pools, busy, discreet).filter(
-        (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
-      )
-    : [];
+  const listedFor = (masked: boolean) =>
+    home
+      ? breakdownRows(home.pools, busy, masked).filter(
+          (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
+        )
+      : [];
+  const listed = listedFor(discreet);
   // A phone shows no row for a balance with no figure yet; the band keeps room for the rows still to
   // come, so one arriving moves nothing.
   const rows = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
@@ -287,8 +290,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
   // under the total and opens its sheet. A Resume button keeps its row.
-  const single = shown.phone && rows.length <= 1 && !(rows[0]?.pool === "mixing" && resume.resume);
-  const lone: Pool = single && rows.length === 1 ? rows[0].pool : "core";
+  // Whether the wallet holds one balance is read with the balances shown, so hiding them (which lists
+  // every pool) does not bring a strip in and out.
+  const unmasked = home && shown.phone && discreet ? rowsWithFigures(listedFor(false), home.pools) : rows;
+  const single = shown.phone && unmasked.length <= 1 && !(unmasked[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
   const room = useRoomRows(home && balances && !single ? rows.length : 0, awaited);
   const roomLeft = home && balances ? room - (single ? 0 : rows.length) : 0;
   const fiat = useFiat();
@@ -325,7 +331,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
-  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : describe(lone, fmt).subtitle;
+  // The lone balance's caption under the total, unless the line above the total says it already.
+  const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, fmt) : null;
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : loneSaid && !loneSaid.reread && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
@@ -498,7 +506,7 @@ function useRoomRows(shown: number, awaited: number): number {
 }
 
 /** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
- * cut by the bar's edge. */
+ * cut by the bar's edge. The action card under the band fades as one part with them. */
 const BAND_PARTS = ".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held";
 /** How far before the bar's edge a part of the band starts to fade, in CSS pixels. */
 const BAND_FADE_PX = 24;
@@ -522,13 +530,16 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       root.style.setProperty("--ph-band-t", t.toFixed(4));
       let mini = false;
       const scrolled = Math.max(0, el.scrollTop);
-      for (const part of band.querySelectorAll<HTMLElement>(BAND_PARTS)) {
+      const card = el.querySelector<HTMLElement>('[data-testid="shortcut-card"]');
+      for (const part of [...band.querySelectorAll<HTMLElement>(BAND_PARTS), ...(card ? [card] : [])]) {
         // A part that rests nearer the edge than the fade fades over the distance it has, so at rest
         // every part is whole.
         const gap = part.getBoundingClientRect().top - edge;
         const span = Math.max(1, Math.min(BAND_FADE_PX, gap + scrolled));
         const opacity = scrolled === 0 ? 1 : Math.min(1, Math.max(0, gap / span));
         part.style.opacity = opacity >= 1 ? "" : opacity.toFixed(3);
+        // A part faded away takes no taps: nothing unseen under the bar acts.
+        part.style.pointerEvents = opacity <= 0 ? "none" : "";
         if (part.classList.contains("hero-amount") && opacity <= 0) mini = true;
       }
       setHomeMini(mini);
@@ -775,6 +786,7 @@ function HomeInvitationCard() {
   const invitation = links.data?.filter((link) => link.kind === "invitation").toSorted((a, z) => z.stashedAt - a.stashedAt)[0];
   const [dismissBusy, setDismissBusy] = useState(false);
   const [dismissProblem, setDismissProblem] = useState<string | null>(null);
+  const compact = useCompact();
   if (!invitation) return null;
   const state = "saved";
   const inviter: string | null = null;
@@ -792,6 +804,24 @@ function HomeInvitationCard() {
       setDismissBusy(false);
     }
   };
+  const claim = () => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } });
+  if (compact)
+    return (
+      <NoticeRow
+        testId="home-invitation-card"
+        icon="person"
+        tone="accent"
+        title={tr("home.invitation.title")}
+        onOpen={claim}
+        openTestId="home-invitation-claim"
+        onDismiss={() => void dismiss()}
+        dismissTestId="home-invitation-dismiss"
+        dismissLabel={tr("home.invitation.dismiss")}
+        dismissDisabled={dismissBusy}
+        problem={dismissProblem}
+        problemTestId="home-invitation-error"
+      />
+    );
   return (
     <section className="home-invitation-card card-l1" data-testid="home-invitation-card" data-state={state}>
       <h2 className="home-invitation-title">{tr("home.invitation.title")}</h2>
@@ -801,7 +831,7 @@ function HomeInvitationCard() {
       </p>
       {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
-        <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>
+        <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={claim}>{tr("home.invitation.claim")}</DashButton>
         <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
@@ -1022,7 +1052,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <div className="history-header" data-testid="history-header">
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
-              {syncing && !hero.offline && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
+              {syncing && !hero.offline && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: wholePercent(percent) })}</span>}
               <DashButton variant="tintedBlue" size="small" className="regular-only" onClick={() => openActivity()}>
                 {tr("home.history.filter")}
               </DashButton>
@@ -1032,7 +1062,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             </span>
           </div>
           {discreet ? (
-            <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
+            <EmptyState testId="history-hidden" title={compact ? tr("home.history.hiddenShort") : tr("home.history.hidden")} />
           ) : (
             <>
               {gaps.length > 0 && (

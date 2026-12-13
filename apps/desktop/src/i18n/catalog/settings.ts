@@ -14,6 +14,7 @@ export const settings = {
   general: {
     display: "Display",
     retainFilters: "Keep downloaded block filters",
+    "retainFilters@mobile": "Keep block filters",
     retainFiltersHint: "When you add an older wallet, DashPay reuses saved filters and downloads only the missing ones. A full mainnet cache takes about 1.3 GB and grows over time.",
     appearance: "Appearance",
     themeSystem: "System",
@@ -32,7 +33,7 @@ export const settings = {
     languageSystemShort: "System ({language})",
     /** A saved language this build does not ship; the app follows the system instead. */
     languageUnavailable: "{tag} (not available, using System default)",
-    showMasternodes: "Show Masternodes",
+    showMasternodes: "Show masternodes",
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
@@ -49,6 +50,7 @@ export const settings = {
     resetDone: "The options were reset.",
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed funds",
+    "spendUnconfirmedChange@mobile": "Spend unconfirmed",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
@@ -212,6 +214,7 @@ export const settings = {
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
+    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and BIP39 passphrase, if set) or a backup can bring it back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
@@ -488,6 +491,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** Under a phone's spending limit (a phone shows it only), the one rule: the limit is the total
      * from an unlock, and it lasts until the wallet locks or the user leaves the app. */
     limitRule: "In total, until you lock or leave the app.",
+    /** The spending limit's ⓘ sheet: what the limit is checked against, and what 0 means. */
+    limitInfo: "Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.",
+    "limitInfo@mobile": "Payments up to this amount in total don't ask you to confirm. 0 asks every time.",
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",
@@ -514,7 +520,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
-    "wipeMessage@mobile": "Every wallet on this network is removed from this device: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
+    "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase or a backup brings them back.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",
@@ -527,6 +533,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** Backups and exports are files the user chose to keep: the wipe leaves them (D27). */
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
+    /** A phone shows no folder: its backups live inside the app. */
+    "wipeKeeps@mobile": "Backups and exports on this device are kept.",
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
     "backupFolder@mobile": "the app's backups",
