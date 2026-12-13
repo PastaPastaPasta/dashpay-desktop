@@ -1086,7 +1086,8 @@ fn an_account_on_another_contacts_xpub_is_nobodys() {
 /// first-seen times), a fresh external pool that no longer reaches the
 /// address we paid, and the library's entries as its DashPay pass rebuilds
 /// them (`Sent` from the transaction history; no `Received` for a spent
-/// coin). Attribution, activity and the strip read the same as before.
+/// coin). Attribution, activity and the strip read the same as before, each
+/// activity item at its own history's time.
 #[test]
 fn a_replayed_restore_attributes_the_same() {
     use PaymentDirection::{Received, Sent};
@@ -1139,7 +1140,22 @@ fn a_replayed_restore_attributes_the_same() {
             .block_on(dp.contact_activity(b58(ME), b58(BOB), None, ActivityFilter::All)))
         .unwrap()
     };
-    assert_eq!(activity_of(&restored), activity_of(&live));
+    // Each reads its own history's time: the live one first saw them, the
+    // restore knows only their blocks.
+    for f in [&live, &restored] {
+        for item in activity_of(f).items {
+            let txid = item.txid.parse().unwrap();
+            assert_eq!(item.timestamp, row(f, txid).timestamp);
+        }
+    }
+    let untimed = |f: &Fixture| {
+        let mut page = activity_of(f);
+        for item in &mut page.items {
+            item.timestamp = None;
+        }
+        page
+    };
+    assert_eq!(untimed(&restored), untimed(&live));
     assert_eq!(activity_of(&live).items.len(), 2);
 }
 
