@@ -60,7 +60,7 @@ export function Identifier({ value, mono = false, suffix }: { value: string; mon
  * sentence around the noun `label`. `line`: the value is one line, whole when it fits and elided
  * in its middle when not (AddressLine); a `truncate` value keeps its tap-to-reveal identifier in a
  * window and is one line on a phone. */
-export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
+export function CopyValue({ value, label, action, mono = false, display, truncate = false, line = false, suffix, ltr = false, secret = false }: { value: string; mono?: boolean; display?: string; truncate?: boolean; line?: boolean; suffix?: string; ltr?: boolean; secret?: boolean } & ({ label: string; action?: undefined } | { label?: undefined; action: string })) {
   const t = useT();
   const compact = useCompact();
   const copied = suffix ? `${value}${suffix}` : value;
@@ -69,7 +69,7 @@ export function CopyValue({ value, label, action, mono = false, display, truncat
   return (
     <span className={asLine ? "copy-value copy-value-line" : "copy-value"}>
       {asLine ? <AddressLine address={truncate ? copied : shown} mono={mono} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}
-      <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} />
+      <CopyIconButton text={copied} label={action ?? t("components.copy.value", { label: label! })} secret={secret} />
     </span>
   );
 }

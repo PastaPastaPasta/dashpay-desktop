@@ -91,10 +91,11 @@ export function holdWalletToasts(hold: boolean) {
   notify();
 }
 
-/** iOS "Copied" toast after every copy (UX-SPEC §3.2). */
-export async function copyWithToast(text: string): Promise<boolean> {
+/** iOS "Copied" toast after every copy (UX-SPEC §3.2). A `secret` (a key) goes through
+ * `device.copySecret`, which a phone marks sensitive and clears later. */
+export async function copyWithToast(text: string, secret = false): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await (secret ? device.copySecret(text) : navigator.clipboard.writeText(text));
     device.copied();
     showToast(t("components.copy.copied"), motion.toastCopiedDuration);
     return true;

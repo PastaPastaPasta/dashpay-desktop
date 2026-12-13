@@ -107,6 +107,38 @@ describe("watchReturnCover", () => {
     expect(root.dwReturn).toBeUndefined();
   });
 
+  it("uncovers a return whose wallet gate is already closed without waiting for a lock status read", () => {
+    let asked = 0;
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    const marks: string[] = [];
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, new Promise<LockStatus>(() => {})) },
+      { closed: () => true, subscribe: () => () => {} },
+      uncover,
+      (state) => marks.push(state),
+    );
+    listener(front);
+    expect(uncover).toHaveBeenCalledTimes(1);
+    expect(marks).toEqual(["pending", "drawn"]);
+    expect(asked).toBe(0);
+  });
+
+  it("reads the lock status first when the gate is closed only provisionally (a lost event queue)", () => {
+    let asked = 0;
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, new Promise<LockStatus>(() => {})) },
+      { closed: () => true, subscribe: () => () => {}, unconfirmed: () => true },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    expect(asked).toBe(1);
+    expect(uncover).not.toHaveBeenCalled();
+  });
+
   it("uncovers a return to an unlocked wallet at once", async () => {
     const t = setup("unlocked");
     t.send(front);
