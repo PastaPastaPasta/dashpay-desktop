@@ -5050,12 +5050,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
-.segment[aria-pressed="true"] {
+.segment[aria-pressed="true"],
+.network-picker .segment[aria-checked="true"] {
   background: var(--dw-role-card);
   box-shadow: var(--dw-shadow-card);
 }
 
-:where(:root:not([data-layout="compact"])) .segment[aria-pressed="true"] {
+:where(:root:not([data-layout="compact"])) .segment[aria-pressed="true"],
+:where(:root:not([data-layout="compact"])) .network-picker .segment[aria-checked="true"] {
   color: var(--dw-role-text-link);
   box-shadow: var(--dw-shadow-card);
 }

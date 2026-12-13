@@ -293,7 +293,7 @@ test.describe("network choice", () => {
   for (const theme of THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
       await setKnobs(page, { damaged: "testnet" });
       const testnet = page.getByTestId("onboarding-network-testnet");
       await testnet.click();
@@ -305,7 +305,7 @@ test.describe("network choice", () => {
 
       await refusal.getByRole("button", { name: "Back", exact: true }).click();
       // Still a first run: nothing was chosen, so no network is pressed or open.
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
       await expect(page.getByTestId("onboarding-create")).toBeDisabled();
       await testnet.click();
       await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
@@ -322,7 +322,7 @@ test.describe("network choice", () => {
 
   test("Welcome offers the choice, mainnet or testnet", async ({ page }) => {
     await open(page, "no-wallet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     await shot(page, "light-onboarding-welcome");
   });
@@ -330,15 +330,15 @@ test.describe("network choice", () => {
   test("a testnet launch selects the network in use and explains the next start", async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", "light", "&network=testnet"));
     await page.getByTestId("onboarding-welcome").waitFor();
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("onboarding-network-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
 
     await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
     await page.getByTestId("hero").waitFor();
     await toSettings(page);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
   });
 
@@ -347,8 +347,8 @@ test.describe("network choice", () => {
     // #1867: nothing is open, so nothing syncs, until a network is chosen; no segment is pressed and
     // neither way to add a wallet goes on.
     await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("onboarding-create")).toBeDisabled();
     await expect(page.getByTestId("onboarding-restore")).toBeDisabled();
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
@@ -365,7 +365,7 @@ test.describe("network choice", () => {
     await shot(page, "light-onboarding-network-switching");
     await release.evaluate((r) => (r as () => void)());
     await expect.poll(() => activeNetwork(page)).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled, held reply included)", description: String(Date.now() - started) });
     await expect(page.getByTestId("onboarding-restore")).toBeEnabled();
@@ -388,7 +388,7 @@ test.describe("network choice", () => {
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
     await expect.poll(() => activeNetwork(page), { intervals: [20] }).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     const ms = Date.now() - started;
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled)", description: String(ms) });
@@ -398,7 +398,7 @@ test.describe("network choice", () => {
   test("Settings asks first on a network with a wallet, then switches the window, and back", async ({ page }) => {
     const errors = await open(page, "funded");
     await toSettings(page);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("settings-network-choice-mainnet").click();
     const sheet = page.getByTestId("network-switch-sheet");
     await expect(sheet).toContainText("Switch to Mainnet?");
@@ -413,7 +413,7 @@ test.describe("network choice", () => {
     await page.getByTestId("network-switch-confirm").click();
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     // This data directory has no mainnet wallet: Welcome, on Mainnet, and Create goes on.
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
     // Back to Testnet (no wallet here, so no confirmation): its wallet is there, locked.
@@ -451,7 +451,7 @@ test.describe("network choice", () => {
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
     expect(await activeNetwork(page)).toBe("testnet");
     await shot(page, "light-settings-network-busy");
     await setKnobs(page, { busy: { flows: [], mixing: true, broadcast: false } });
@@ -657,11 +657,11 @@ test.describe("network choice", () => {
     await open(page, "network-pinned");
     await toSettings(page);
     await expect(page.getByTestId("settings-network-choice-pinned")).toContainText("Regtest is in use now. Mainnet is used from the next start.");
-    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "false");
     await page.getByTestId("settings-network-choice-testnet").click();
     // Saved for the next start, no confirmation and no switch.
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("network-switch-sheet")).toHaveCount(0);
     expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
     expect(await activeNetwork(page)).toBe("regtest");

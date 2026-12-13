@@ -305,7 +305,8 @@
   line-height: var(--ph-footnote-line);
 }
 
-[data-layout="compact"] .segment[aria-pressed="true"] {
+[data-layout="compact"] .segment[aria-pressed="true"],
+[data-layout="compact"] .network-picker .segment[aria-checked="true"] {
   background: var(--ph-segment-thumb);
   box-shadow: var(--ph-segment-thumb-shadow);
   font-weight: var(--ph-weight-semibold);

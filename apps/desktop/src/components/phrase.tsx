@@ -255,6 +255,8 @@ export function PhraseInput({
           id={id}
           className="phrase-textarea"
           data-testid={`${testId}-input`}
+          // Its visible label, said outright too: Android's WebView can hand TalkBack the id instead.
+          aria-label={t("components.phrase.label")}
           data-autofocus
           rows={4}
           value={text}
@@ -372,6 +374,7 @@ export function Bip39Field({
       data-testid={testId}
       data-autofocus={autoFocus || undefined}
       value={value}
+      aria-label={t("components.phrase.bip39")}
       aria-describedby={hint ? `${id}-hint` : undefined}
       onChange={(e) => onChange(e.target.value)}
     />
