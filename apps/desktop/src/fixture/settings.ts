@@ -106,6 +106,8 @@ export interface SettingsWorld {
   backupFolderMissing?: boolean;
   /** `open_backup_directory` finds the folder but no file manager opens it. */
   folderOpenFails?: boolean;
+  /** What a phone's share sheet did with a backup or Core export (`shared`); `null` (a computer) by default. */
+  shareOutcome?: boolean | null;
   /** `<data root>/settings.json` (U-04 D2). */
   ui: UiSettings;
   /** Registered wallets `unload_wallet` closed: still in `World.wallets`, but every
@@ -193,7 +195,7 @@ export function withAutomaticBackups(s: SettingsWorld, walletId: string, phrase:
   for (const [i, minutes] of [0, 1440].entries()) {
     const createdAt = secs(FIXTURE_NOW) - 3600 - minutes * 60;
     const path = `${FIXTURE_BACKUP_DIR}/Main-auto-${i + 1}.dwbackup`;
-    s.backups.push({ path, walletId, createdAt, sizeBytes: 3_187 + i, automatic: true });
+    s.backups.push({ path, walletId, createdAt, sizeBytes: 3_187 + i, automatic: true, shared: null });
     s.files[path] = backupFile([{ walletId, name: "Main", phrase }], passphrase, createdAt, true);
   }
   return s;
@@ -424,7 +426,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (world.settings.files[destPath]) throw fail("backup.destination_unwritable", `${destPath} exists`);
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
-      return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false };
+      return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: world.settings.shareOutcome ?? null };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
       const { world } = ctx;
@@ -550,7 +552,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
         : format === "walletDat"
           ? { info: { kind: "walletDatSqlite", encrypted: false, hasMnemonic: true } }
           : { info: { kind: "unknown" } };
-      return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId) };
+      return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId), shared: world.settings.shareOutcome ?? null };
     },
 
     // Options (QT-065, QT-075, QT-138)

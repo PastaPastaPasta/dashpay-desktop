@@ -280,7 +280,12 @@ createdAt: number, sizeBytes: number,
 /**
  * Written by the automatic rotation rather than on request.
  */
-automatic: boolean, };
+automatic: boolean,
+/**
+ * On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
+ * could not be shown; the file stays in the app's backups); `null` elsewhere and in lists.
+ */
+shared: boolean | null, };
 
 /**
  * Balance buckets in duffs.
@@ -1132,7 +1137,12 @@ export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "wal
 /**
  * What an export to Dash Core wrote.
  */
-export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>, };
+export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>,
+/**
+ * On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
+ * could not be shown); the file is gone from the app either way. `null` elsewhere.
+ */
+shared: boolean | null, };
 
 export type CoreExportWarningName = "mnemonicNotCoreCompatible" | "coinJoinAccountNotScannedByLegacyCore";
 

@@ -1059,7 +1059,9 @@ export function passphraseToPin(passphrase: string, newPin: string): Promise<Loc
 /**
  * "Set a PIN" on a device-protected wallet: the system prompt releases
  * its secret, which is then sealed under `newPin`; the device slot
- * goes. The vault does not change.
+ * goes. The vault does not change. The PIN slot is written marked, so
+ * one stopped before its seal leaves a device-protected wallet; a commit
+ * that fails keeps the device slot, which the PIN's first unlock removes.
  */
 export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
   return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
@@ -1814,7 +1816,9 @@ export function coreMnemonicCompatibility(walletId: string): Promise<CoreMnemoni
  * Writes the wallet for dash-qt to `fileName` inside the session's backup
  * directory (bare file name only, mode 0600, never over an existing
  * file). The file holds private keys: needs a `revealSecret` grant for
- * the wallet (`grantId`), redeemed after the checks.
+ * the wallet (`grantId`), redeemed after the checks. A phone writes it
+ * in the share sheet's own directory instead, hands it to the sheet and
+ * keeps no copy (`shared`).
  */
 export function exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport> {
   return invoke<CoreExportReport>("export_for_core", { walletId, format, fileName, grantId });

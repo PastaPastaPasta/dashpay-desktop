@@ -37,6 +37,9 @@ pub struct BackupSummary {
     pub size_bytes: u64,
     /// Written by the automatic rotation rather than on request.
     pub automatic: bool,
+    /// On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
+    /// could not be shown; the file stays in the app's backups); `null` elsewhere and in lists.
+    pub shared: Option<bool>,
 }
 
 impl From<BackupInfo> for BackupSummary {
@@ -54,6 +57,7 @@ impl From<BackupInfo> for BackupSummary {
             created_at,
             size_bytes,
             automatic,
+            shared: None,
         }
     }
 }
@@ -327,6 +331,9 @@ pub struct CoreExportReport {
     pub format: CoreExportFormatName,
     pub key_count: u32,
     pub warnings: Vec<CoreExportWarningName>,
+    /// On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
+    /// could not be shown); the file is gone from the app either way. `null` elsewhere.
+    pub shared: Option<bool>,
 }
 
 impl From<ExportReport> for CoreExportReport {
@@ -342,6 +349,7 @@ impl From<ExportReport> for CoreExportReport {
             format: format.into(),
             key_count,
             warnings: warnings.into_iter().map(Into::into).collect(),
+            shared: None,
         }
     }
 }
@@ -467,9 +475,12 @@ commands! {
         }
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
-        let summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
+        #[cfg_attr(not(mobile), allow(unused_mut))]
+        let mut summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
         #[cfg(mobile)]
-        share_written(&state, &summary.path).await;
+        {
+            summary.shared = Some(share_written(&state, Path::new(&summary.path), false).await);
+        }
         Ok(summary)
     }
 
@@ -644,7 +655,9 @@ commands! {
     /// Writes the wallet for dash-qt to `fileName` inside the session's backup
     /// directory (bare file name only, mode 0600, never over an existing
     /// file). The file holds private keys: needs a `revealSecret` grant for
-    /// the wallet (`grantId`), redeemed after the checks.
+    /// the wallet (`grantId`), redeemed after the checks. A phone writes it
+    /// in the share sheet's own directory instead, hands it to the sheet and
+    /// keeps no copy (`shared`).
     #[facade("NetworkSession::export_for_core")]
     fn export_for_core(
         state,
@@ -655,48 +668,97 @@ commands! {
     ) -> CoreExportReport {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
-        let dest = backup_destination(&session.backup_directory(), &file_name)?;
-        prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
+        #[cfg(not(mobile))]
+        let dest = {
+            let dest = backup_destination(&session.backup_directory(), &file_name)?;
+            prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
+            dest
+        };
+        // The file holds private keys and a phone's user cannot see or delete it inside the app:
+        // it is written where only the share sheet's copies live (`cache/share/`, emptied once
+        // the sheet closed and at every launch), never in the backups.
         #[cfg(mobile)]
-        let written = dest.clone();
-        let report = session
-            .export_for_core(id, format.into(), dest, grant_id)
+        let dest = share_destination(&file_name).await?;
+        #[cfg_attr(not(mobile), allow(unused_mut))]
+        let mut report: CoreExportReport = session
+            .export_for_core(id, format.into(), dest.clone(), grant_id)
             .await?
             .into();
-        // The file holds private keys and a phone's user cannot see or
-        // delete it inside the app: it goes once the share sheet closed.
         #[cfg(mobile)]
         {
-            share_written(&state, &written.to_string_lossy()).await;
-            let _ = std::fs::remove_file(&written);
+            report.shared = Some(share_written(&state, &dest, true).await);
         }
         Ok(report)
     }
 }
 
+/// A phone's Core export: `fileName` in the share sheet's directory (`cache/share/`), made
+/// owner-only when missing.
+#[cfg(mobile)]
+async fn share_destination(file_name: &str) -> Result<PathBuf, AppError> {
+    let unwritable =
+        |why: String| AppError::from(dw_engine::EngineError::from(CompatFailure::DestinationUnwritable(why)));
+    let dir = crate::shell::mobile::share_dir().ok_or_else(|| unwritable("no cache directory".into()))?;
+    let dest = backup_destination(&dir, file_name)?;
+    tokio::task::spawn_blocking(move || dw_fs::create_private_dir(&dir))
+        .await
+        .map_err(dw_engine::EngineError::from)?
+        .map_err(|e| unwritable(e.to_string()))?;
+    Ok(dest)
+}
+
 /// On a phone the backup directory is inside the app, out of the user's
 /// reach: a file written there is also handed to the share sheet, so the
-/// user keeps a copy where they choose. Cancelling it keeps the file in the
-/// app's own backups; a share that fails is logged, the export stands.
+/// user keeps a copy where they choose. Whether it went out. `remove`: the
+/// file goes as soon as it is read, before the sheet shows (a Core export);
+/// only the sheet's own copy in `cache/share/` is left, which goes once the
+/// sheet closed and at every launch.
 #[cfg(mobile)]
-async fn share_written(state: &crate::state::AppState, path: &str) {
-    let path = std::path::PathBuf::from(path);
+async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool) -> bool {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let data = match tauri::async_runtime::spawn_blocking(move || std::fs::read(path)).await {
-        Ok(Ok(data)) => data,
-        _ => return eprintln!("dw-app: the written export could not be read to share"),
+    let read = path.to_owned();
+    let data = tauri::async_runtime::spawn_blocking(move || {
+        let data = std::fs::read(&read).map(Zeroizing::new);
+        if remove
+            && let Err(e) = std::fs::remove_file(&read)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("dw-app: the written export was not removed: {e}");
+        }
+        data
+    })
+    .await;
+    let Ok(Ok(data)) = data else {
+        eprintln!("dw-app: the written file could not be read to share");
+        return false;
     };
-    if let Err(e) = crate::api::device::share_file(state, &name, &data).await {
-        eprintln!("dw-app: share of the export: {}", e.code_str());
-    }
+    went_out(crate::api::device::share_file(state, &name, &data).await)
+}
+
+/// Whether a share went out: `false` when the user cancelled it or the sheet could not be shown.
+#[cfg(any(mobile, test))]
+fn went_out(outcome: Result<bool, AppError>) -> bool {
+    outcome.unwrap_or_else(|e| {
+        eprintln!("dw-app: share of the written file: {}", e.code_str());
+        false
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's share sheet reports its outcome as the file's: sent, cancelled, or never
+    /// shown.
+    #[test]
+    fn only_a_share_that_went_out_counts() {
+        assert!(went_out(Ok(true)));
+        assert!(!went_out(Ok(false)));
+        assert!(!went_out(Err(AppError::app(AppCode::Device, "no sheet"))));
+    }
 
     #[test]
     fn key_material_decodes_by_kind_and_never_prints() {

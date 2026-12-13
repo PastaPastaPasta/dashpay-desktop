@@ -2511,7 +2511,9 @@ commands! {
 
     /// "Set a PIN" on a device-protected wallet: the system prompt releases
     /// its secret, which is then sealed under `newPin`; the device slot
-    /// goes. The vault does not change.
+    /// goes. The vault does not change. The PIN slot is written marked, so
+    /// one stopped before its seal leaves a device-protected wallet; a commit
+    /// that fails keeps the device slot, which the PIN's first unlock removes.
     #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
     fn device_to_pin(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
         let pin = Zeroizing::new(new_pin);
@@ -2528,10 +2530,11 @@ commands! {
             return Err(stale_device_slot(&state, &session, &slot, e).await);
         }
         let dir = session.data_dir().to_owned();
-        let label = state.device.create_pin(&dir, None, None, &secret, &pin, false).await?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, true).await?;
         drop((pin, secret));
-        state.device.commit(&dir, SlotKind::Pin, label, slot.vault_id.clone()).await;
-        forget_device(&state, &session, &[SlotKind::Device]).await;
+        if state.device.commit(&dir, SlotKind::Pin, label, slot.vault_id.clone()).await {
+            forget_device(&state, &session, &[SlotKind::Device]).await;
+        }
         device_unlock_status_of(&state, &session).await
     }
 

@@ -211,7 +211,7 @@ describe("import keys", () => {
 });
 
 describe("backups to keep (D30)", () => {
-  const backup = (walletId: string, n: number) => ({ path: `/b/${walletId}-${n}.dwbackup`, walletId, createdAt: 100 - n, automatic: true, sizeBytes: 1 });
+  const backup = (walletId: string, n: number) => ({ path: `/b/${walletId}-${n}.dwbackup`, walletId, createdAt: 100 - n, automatic: true, sizeBytes: 1, shared: null });
   // Newest first, as automaticBackups lists them: A has 3, B has 1.
   const list = [backup("A", 1), backup("B", 1), backup("A", 2), backup("A", 3)];
 

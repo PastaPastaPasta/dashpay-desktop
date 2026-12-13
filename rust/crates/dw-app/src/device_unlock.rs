@@ -462,7 +462,7 @@ fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Resul
 
 /// Replaces `dir/name` atomically (owner-only, written through); `prepare`
 /// runs on the new file before it takes the name.
-fn replace_file(
+pub(crate) fn replace_file(
     dir: &Path,
     name: &str,
     bytes: &[u8],
@@ -936,14 +936,14 @@ impl DeviceUnlock {
 
     /// The vault the new slot was made for exists: record its id and delete
     /// the slot it replaced. A failure here leaves the slot pending, which
-    /// still resolves to it.
+    /// still resolves to it. Whether it was recorded.
     pub(crate) async fn commit(
         &self,
         dir: &Path,
         kind: SlotKind,
         label: String,
         vault_id: Vec<u8>,
-    ) {
+    ) -> bool {
         let store = self.store();
         let dir = dir.to_owned();
         let done = blocking(move || {
@@ -969,9 +969,10 @@ impl DeviceUnlock {
             Ok(())
         })
         .await;
-        if let Err(e) = done {
+        if let Err(e) = &done {
             tracing::warn!(error = %e, "the device-unlock slot stays pending");
         }
+        done.is_ok()
     }
 
     /// The new slot's vault was not made: delete the slot and restore the
@@ -1421,7 +1422,8 @@ impl DeviceUnlock {
                 }
             }
             let items = StoreItems::new(&*store, &label, &dir).map_err(pin_store_error)?;
-            let (record, now) = pin_unlock::record_now(&items, &*clock, cap).map_err(pin_error)?;
+            let (record, now) =
+                pin_unlock::record_now(&items, &*clock, &label, cap).map_err(pin_error)?;
             let record = record.under(cap);
             let destroyed = cap == Cap::Destroys && record.failures >= pin_unlock::PIN_MAX_ATTEMPTS;
             let wait = record.wait_secs(now);
@@ -1612,6 +1614,9 @@ pub(crate) mod fake {
         pub state_error: Mutex<Option<DeviceStoreError>>,
         /// The next device-bound reads of labels with this prefix fail so.
         pub bound_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
+        /// The process ends at this device-bound write from now (1: the next
+        /// one), before it is written: nothing after it in that task runs.
+        pub stop_at_bound_write: Mutex<Option<usize>>,
     }
 
     impl FakeStore {
@@ -1761,6 +1766,16 @@ pub(crate) mod fake {
                 && reason != DeviceUnavailableReason::NoBiometrics
             {
                 return Err(DeviceStoreError::Unavailable(reason));
+            }
+            {
+                let mut stop = self.stop_at_bound_write.lock().unwrap();
+                if let Some(n) = *stop {
+                    *stop = (n > 1).then(|| n - 1);
+                    if n == 1 {
+                        drop(stop);
+                        panic!("the process ended before writing {label}");
+                    }
+                }
             }
             self.entries
                 .lock()

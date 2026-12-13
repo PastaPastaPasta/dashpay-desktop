@@ -457,15 +457,63 @@ const WAITS_CAP: u32 = PIN_MAX_ATTEMPTS - 1;
 /// read that anchors or rebuilds a record never overwrite each other.
 static RECORDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// How often a right PIN's reset of the record is written before it is owed.
+pub const RESET_TRIES: usize = 3;
+
+/// Right PINs this process saw whose reset failed every try: the slot and the record that attempt
+/// counted. Every later read of that slot's record under [`RECORDS`] tries the reset again while
+/// the record is still the one that attempt counted ([`settle_owed_reset`]): one counted since is
+/// never reset.
+static OWED_RESETS: std::sync::Mutex<Vec<(String, AttemptRecord)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// After a right PIN: the record reset, tried [`RESET_TRIES`] times; owed when every try fails.
+/// The caller holds [`RECORDS`].
+fn reset_record(items: &dyn PinItems, label: &str, counted: AttemptRecord) {
+    let mut owed = OWED_RESETS.lock().unwrap_or_else(|p| p.into_inner());
+    owed.retain(|(l, _)| l != label);
+    for _ in 0..RESET_TRIES {
+        match items.write_record(&AttemptRecord::default().encode()) {
+            Ok(()) => return,
+            Err(e) => tracing::warn!(error = %e, "the PIN attempt record was not reset"),
+        }
+    }
+    owed.push((label.to_owned(), counted));
+}
+
+/// An owed reset ([`reset_record`]) of `label`, tried again while its record is still the one the
+/// right PIN counted. The caller holds [`RECORDS`].
+fn settle_owed_reset(items: &dyn PinItems, label: &str) {
+    let counted = {
+        let mut owed = OWED_RESETS.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = owed.iter().position(|(l, _)| l == label) else {
+            return;
+        };
+        owed.remove(at).1
+    };
+    match items.read_record() {
+        Ok(Some(bytes)) if AttemptRecord::decode(&bytes) == Some(counted) => {
+            reset_record(items, label, counted);
+        }
+        Ok(_) => {}
+        Err(_) => OWED_RESETS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((label.to_owned(), counted)),
+    }
+}
+
 /// The record as it stands at `now`, for a status read, and `now` itself:
 /// the clock is read once, so the wait is reckoned at the reading the
 /// record was anchored to.
 pub fn record_now(
     items: &dyn PinItems,
     clock: &dyn BootClock,
+    label: &str,
     cap: Cap,
 ) -> Result<(AttemptRecord, BootInstant), PinRefusal> {
     let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
+    settle_owed_reset(items, label);
     let now = clock.now().map_err(PinRefusal::Store)?;
     Ok((current_record(items, now, cap)?, now))
 }
@@ -527,7 +575,8 @@ fn current_record(
 /// 2. Read the seal; one this build can't read is a store failure, counted
 ///    and deleted never.
 /// 3. Write the record with one more failure (durably).
-/// 4. Open the seal. Right: reset the record and return S. Wrong: refuse,
+/// 4. Open the seal. Right: reset the record (retried; owed to the next
+///    read when every try fails, [`reset_record`]) and return S. Wrong: refuse,
 ///    destroying the seal and record if that was the last attempt under
 ///    [`Cap::Destroys`]; under [`Cap::Waits`] the count stops at the longest
 ///    wait and nothing is destroyed.
@@ -539,6 +588,7 @@ pub fn attempt(
     cap: Cap,
 ) -> Result<DeviceSecret, PinRefusal> {
     let _one = RECORDS.lock().unwrap_or_else(|p| p.into_inner());
+    settle_owed_reset(items, label);
     let now = clock.now().map_err(PinRefusal::Store)?;
     let record = current_record(items, now, cap)?.under(cap);
     if cap == Cap::Destroys && record.failures >= PIN_MAX_ATTEMPTS {
@@ -580,9 +630,7 @@ pub fn attempt(
         .map_err(PinRefusal::Store)?;
     match open(pin, &sealed, label) {
         Ok(secret) => {
-            if let Err(e) = items.write_record(&AttemptRecord::default().encode()) {
-                tracing::warn!(error = %e, "the PIN attempt record was not reset");
-            }
+            reset_record(items, label, counted);
             Ok(secret)
         }
         Err(OpenError::Wrong) if cap == Cap::Destroys && counted.failures >= PIN_MAX_ATTEMPTS => {

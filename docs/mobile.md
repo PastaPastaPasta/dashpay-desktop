@@ -418,6 +418,15 @@ cancel; iOS's sheet ends in front); ten minutes after the share as a backstop
 while the app stays away (a frozen background process runs it on return); and
 at every start.
 
+A Dash Core export (plaintext private keys) is written straight into that
+`share/` directory, never into the wallet's backups: the engine stages and
+publishes it there (its staging file is recorded and deleted at the next start
+if left), dw-app reads it into memory and deletes it, and the plugin writes the
+sheet's copy into the same directory, which goes as above. Its report and a
+backup's say whether the sheet sent the file out (`shared`); one that sent
+nothing leaves no export, and a backup it did not send completes no backup
+reminder (the file stays in the app's backups).
+
 ### Deep links and shortcuts
 
 `tauri-plugin-deep-link` registers `dash`, `pay`, `dashwallet`, `dashpay` and

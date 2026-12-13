@@ -477,6 +477,13 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
 6. Open the seal. Right: reset the record, return S. Wrong: `app.pin_wrong` (`attemptsLeft` under
    `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth under `Cap::Destroys`,
    destroy the seal and record (`app.pin_destroyed`; dw-app then removes the biometric item).
+   The reset is written up to three times (`RESET_TRIES`); when every try fails the unlock still
+   stands and the reset is owed: the next read of that record in this process (the lock
+   screen's status, the next attempt) writes it again while the record is still the one the
+   right PIN counted, never over an attempt counted since. Residual: a store that refuses every
+   reset until the process ends leaves the right PIN counted, so after the tenth attempt the next
+   one destroys the PIN (a counted attempt is never taken back, since one killed before its try
+   must count).
 
 While a phrase was never backed up (`Cap::Waits`) nothing deletes the seal, the record or the
 biometric item: the cap never fires, a gone seal is `app.pin_invalidated`, and a biometric item
@@ -560,7 +567,7 @@ have none.
 | `reset_pin_with_biometric(newPin, prompt)` | only for a PIN that can no longer open the wallet (`app.pin_invalidated`; any other PIN wallet gets `app.pin_required`): the PIN's biometric item releases S behind its prompt, S is checked against the vault, then sealed under `newPin` in a new PIN slot that replaces the dead one. The biometric already releases S (the vault's passphrase), but the new PIN carries every PIN-only grant (the phrase, Wipe, credential changes) and resets the count. That is sound only on this premise: no one holding the biometric alone can make the seal dead while its biometric item lives (Android: the seal's key has no user authentication and outlives lock-screen changes from API 35, and below that removing the lock also invalidates the biometric key; iOS: the seal is `WhenUnlockedThisDeviceOnly`, the item `biometryCurrentSet` + `WhenPasscodeSet`). A store change that splits them must be reviewed against it |
 | `pin_to_passphrase(pin, new)` | attempt, mark the PIN slot superseding, change the vault passphrase hex(S) → new, forget every device, PIN and biometric item (and slot B) |
 | `passphrase_to_pin(passphrase, pin)` | the typed passphrase checked first (one vault attempt; a wrong one writes nothing), then a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), slot B off, commit. Cut short before its seal: a marked slot without a seal is no PIN slot, and the wallet takes its passphrase. Cut short after the seal, before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
-| `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot, then the device slot goes; the vault does not change. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
+| `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot written marked superseding, then committed, then the device slot goes; the vault does not change. Stopped before its seal, the marked slot reads as no PIN (its seal is missing) and the device slot still opens the wallet; with the seal written, the PIN opens it and that unlock clears the mark (a commit that fails keeps the device slot the same way). Until that first unlock, a seal destroyed by ten wrong PINs leaves the marked slot reading as no PIN, so the device lock that protected the wallet before opens it again. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
 | `set_pin_biometric(pin, on)` | attempt; on: the biometric item (one biometric prompt); off: it goes |
 | `remove_biometric_unlock` | on a PIN wallet, also removes the biometric item (no credential: it only removes a way in) |
 | typed passphrase / device lock on a PIN wallet | `app.pin_required`, nothing counted (`refuse_typed`, also the console's `walletpassphrase` and Back up, which refuses as for a device-protected wallet) |

@@ -555,6 +555,13 @@ fn forget_shared_after_stay<R: tauri::Runtime>(app: &AppHandle<R>, front: u64, s
     });
 }
 
+/// The share sheet's directory (`cache/share/`): a phone's Core export is
+/// written there ([`crate::api::backup`]), so what [`forget_shared`] deletes
+/// covers it.
+pub(crate) fn share_dir() -> Option<std::path::PathBuf> {
+    CACHE_DIR.get().cloned().flatten().map(|c| c.join("share"))
+}
+
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
 /// served directory): an export may hold private keys or the history.
 fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {

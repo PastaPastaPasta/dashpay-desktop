@@ -142,7 +142,7 @@ export class BackupModel extends Model {
     this.changed();
     try {
       this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      if (this.done.shared !== false) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }
@@ -529,8 +529,12 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
-      this.step = "done";
+      const done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
+      if (done.shared === false) this.step = "confirm";
+      else {
+        this.done = done;
+        this.step = "done";
+      }
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
       this.error = failureText(e);
