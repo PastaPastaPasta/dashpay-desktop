@@ -3851,8 +3851,9 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
 }
 
 /// The lowercase names a record's title shows for its move, as the
-/// renderer names it: Shield, Unshield, Top Up, Withdraw. An asset lock or
-/// unlock with no purpose is still a move to or from Platform.
+/// renderer names it: Shield, Unshield, Top Up, Withdraw. An asset lock
+/// with no purpose is still a move to Platform; an unlock with none may be
+/// someone else's payment, so it is not named a move.
 fn shown_names(r: &TxRecord) -> &'static [&'static str] {
     match (&r.purpose, r.tx_type) {
         (Some(TxPurpose::Shield), _) => &["shield", "shielded"],
@@ -3860,7 +3861,7 @@ fn shown_names(r: &TxRecord) -> &'static [&'static str] {
         (Some(TxPurpose::ShieldPayment { .. }), _) => &["sent to shielded"],
         (Some(TxPurpose::PlatformTopUp | TxPurpose::IdentityTopUp { .. }), _)
         | (None, TxType::AssetLock) => &["top up"],
-        (Some(TxPurpose::FromPlatform), _) | (None, TxType::PlatformTransfer) => &["withdraw"],
+        (Some(TxPurpose::FromPlatform), _) => &["withdraw"],
         _ => &[],
     }
 }
@@ -5340,8 +5341,8 @@ mod tests {
     }
 
     /// Search finds a move by the name its row shows: Unshield and
-    /// Withdraw for unlocks, Top Up for locks, the unnamed unlock of a
-    /// restored wallet included.
+    /// Withdraw for unlocks, Top Up for locks. An unlock with no record
+    /// (a restore, or someone else's payment) is named no move.
     #[test]
     fn search_finds_moves_by_their_shown_names() {
         let mut f = Fixture::new();
@@ -5357,7 +5358,7 @@ mod tests {
         };
         let filter = HistoryFilter::default();
         let restored = record(None);
-        assert!(matches(&restored, &filter, Some("withdraw")));
+        assert!(!matches(&restored, &filter, Some("withdraw")));
         assert!(!matches(&restored, &filter, Some("unshield")));
         let unshield = record(Some(TxPurpose::FromShielded));
         assert!(matches(&unshield, &filter, Some("unshield")));
