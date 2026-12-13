@@ -20,7 +20,6 @@ export const activity = {
     clearAll: "Clear all",
     /** The filter sheet's close button once the matches are counted. */
     show: { one: "Show {count} transaction", other: "Show {count} transactions" },
-    showNone: "No matches",
     done: "Done",
     /** The tax category filter (history/taxCategory.ts), in the sheet and the window's filter row. */
     taxCategory: "Tax category",

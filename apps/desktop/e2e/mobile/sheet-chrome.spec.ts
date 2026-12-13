@@ -220,7 +220,8 @@ test("A-50, A-51: the balance and sync sheets are label | value lists on cards, 
   const sync = page.getByTestId("sync-sheet");
   await sync.waitFor();
   await settle(page);
-  await expect(page.getByTestId("sync-sheet-state")).toHaveCount(0);
+  // Its one line is the pill's figure, not the title said again.
+  await expect(page.getByTestId("sync-sheet-state")).not.toContainText("Synchronizing");
   for (const row of await sync.locator(".detail-row").all()) {
     const [label, value] = await row.evaluate((el) => [el.querySelector(".detail-label")!.getBoundingClientRect(), el.querySelector(".detail-value")!.getBoundingClientRect()].map((r) => ({ top: r.top, left: r.left, right: r.right })));
     expect(value.left).toBeGreaterThan(label.right - 1);
@@ -370,4 +371,15 @@ test("A-23: the explorer link and Details are rows of one card, one height and o
   expect(rows.length).toBeGreaterThanOrEqual(2);
   for (const r of rows) expect(r).toEqual({ ...rows[0], h: expect.closeTo(rows[0].h, 0) });
   await expect(links.getByTestId("tx-detail-technical")).toBeVisible();
+});
+
+test("D-16: with nothing to show, the filters' bright button is Done, not a recommendation", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await page.getByTestId("tx-search").fill("xyzabc999");
+  await expect(page.getByTestId("tx-empty")).toBeVisible();
+  await page.getByTestId("tx-filter-open").tap();
+  await expect(page.getByTestId("tx-filter-done")).toHaveText("Done");
+  await page.getByTestId("tx-filter-done").tap();
+  await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
 });
