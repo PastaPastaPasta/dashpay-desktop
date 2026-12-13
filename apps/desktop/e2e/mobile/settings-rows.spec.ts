@@ -34,6 +34,7 @@ test("a pushed Settings page is a plain section its top bar names, not the panel
     await expect(panel).toBeVisible();
     await expect(panel).not.toHaveAttribute("role", "tabpanel");
     await expect(panel).not.toHaveAttribute("aria-labelledby");
+    await expect(panel).not.toHaveAttribute("id");
     await expect(page.getByRole("tabpanel")).toHaveCount(0);
     await page.getByTestId("compact-back").tap();
   }

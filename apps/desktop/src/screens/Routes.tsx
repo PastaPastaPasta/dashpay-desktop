@@ -124,7 +124,7 @@ export function Tabs<T extends string>({
           </button>
         ))}
       </div>
-      <section id={`${id}-panel`} role={pushed ? undefined : "tabpanel"} aria-labelledby={pushed ? undefined : `${id}-${current}`} className="tab-panel">
+      <section {...(pushed ? {} : { id: `${id}-panel`, role: "tabpanel", "aria-labelledby": `${id}-${current}` })} className="tab-panel">
         {children}
       </section>
     </>
