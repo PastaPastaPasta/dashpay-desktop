@@ -79,7 +79,8 @@ function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; r
     opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     // A sheet keeps its height while the step shows (a PIN pad takes the review's place, styles in
     // app.css), and Cancel finds the review scrolled where it was.
-    const sheet = host.panel.classList.contains("sheet") ? host.panel : null;
+    // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
+    const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact" ? host.panel : null;
     const parent = host.slot.parentElement;
     const scrolled = parent?.scrollTop ?? 0;
     if (sheet && height) sheet.style.minHeight = `${height}px`;
@@ -110,7 +111,7 @@ function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; r
       delete host.panel.dataset.authorizing;
       stopGrowing();
       if (sheet) sheet.style.minHeight = "";
-      if (parent) parent.scrollTop = scrolled;
+      if (sheet && parent) parent.scrollTop = scrolled;
     };
   }, [host]);
   const back = () => {

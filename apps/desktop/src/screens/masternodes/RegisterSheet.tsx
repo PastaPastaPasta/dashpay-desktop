@@ -300,7 +300,8 @@ export function RegisterSheet({
   };
 
   const close = () => {
-    if (busy) return;
+    // The PIN step can be left by closing: the press waiting on it ends with it.
+    if (busy && !credential.stepOpen) return;
     // Nothing was sent before Prove; a prepared External is saved, and Sent is done.
     if (step !== "type" && step !== "prove" && step !== "done" && !askDiscard) return setAskDiscard(true);
     onClose();
