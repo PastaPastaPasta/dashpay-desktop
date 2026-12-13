@@ -10,7 +10,8 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, Sheet, useTopSheetHost, type SheetHost } from "../../components/sheet";
+import { askedFrom, AUTOFOCUS, FOCUSABLE, pressedJustNow, Sheet, useTopSheetHost, type SheetHost } from "../../components/sheet";
+import { useBackHandler } from "../../app/navigation";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -23,10 +24,12 @@ const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCr
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
-/** The credential for the grant a flow is waiting on, with U-02's lockout policy. Asked from inside
- * a sheet (a review's Confirm), it is that sheet's next step, in place: the sheet's own actions give
- * way to it, a phone asks its biometric or lock at once, and closing the sheet cancels the request.
- * Asked from a page, it is a sheet of its own. */
+/** The credential for the grant a flow is waiting on, with U-02's lockout policy. Asked by a control
+ * of the open sheet (a review's Confirm), or by the press that opened it, it is that sheet's next
+ * step, in place: the sheet's own
+ * actions give way to it, a phone asks its biometric or lock at once, and closing the sheet cancels
+ * the request. Otherwise it is a sheet of its own, which a phone asks at once only right after the
+ * tap that asked. */
 export function GrantSheet({ grants }: { grants: GrantModel }) {
   const t = useT();
   // The grant model passes on its lock model's changes.
@@ -34,8 +37,9 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   const host = useTopSheetHost();
   const request = grants.pending;
   // The sheet the request began in: when it closes, the request goes with it.
-  const began = useRef<{ request: GrantRequest; host: SheetHost | null } | null>(null);
-  if (request && began.current?.request !== request) began.current = { request, host };
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; tapped: boolean } | null>(null);
+  if (request && began.current?.request !== request)
+    began.current = { request, host: host && askedFrom(host) ? host : null, tapped: pressedJustNow() };
   if (!request) {
     began.current = null;
     return null;
@@ -45,7 +49,7 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
-      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile} />
+      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile && began.current!.tapped} />
     </Sheet>
   );
 }
@@ -59,22 +63,34 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     host.panel.dataset.authorizing = "";
-    // A keyboard's focus goes to the step; a phone's never to a secret field by itself.
+    // A keyboard's focus goes to the step; a phone's to the step itself (it is announced), never to
+    // a secret field by itself.
     const el = step.current;
     if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
+    else el?.focus({ preventScroll: true });
     return () => void delete host.panel.dataset.authorizing;
   }, [host]);
   const back = () => {
+    if (grants.lock.working) return;
     grants.cancel();
     // Once the sheet's own actions are back.
     requestAnimationFrame(() => {
       if (opener.current?.isConnected) opener.current.focus();
     });
   };
-  // The sheet closed under the step (drag, Back, its own close): nothing waits for the answer.
-  useEffect(() => {
+  // System back backs out of the step, as Escape does.
+  useBackHandler(true, back);
+  // The sheet closed under the step (drag, Back, its own close): nothing waits for the answer. A
+  // layout effect, so it runs before a prompt's own effect could ask again, and at unmount too.
+  useLayoutEffect(() => {
     if (!host.panel.isConnected && grants.pending === request) grants.cancel();
   });
+  useLayoutEffect(
+    () => () => {
+      if (!host.panel.isConnected && grants.pending === request) grants.cancel();
+    },
+    [grants, request, host],
+  );
   // On a page the step takes the page's action bar (pinned under the thumb on a phone).
   const page = !host.panel.classList.contains("sheet");
   return createPortal(
@@ -83,10 +99,21 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
       className={page ? "grant-in-place action-bar" : "grant-in-place"}
       data-testid="grant-sheet"
       role="group"
+      tabIndex={-1}
       aria-label={t("tools.grant.title")}
       onKeyDown={(e) => {
+        // Tab stays in the sheet: the step is in its panel but not under its own key handling.
+        if (e.key === "Tab") {
+          const items = [...host.panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          if (at === (e.shiftKey ? 0 : items.length - 1)) {
+            e.preventDefault();
+            items.at(e.shiftKey ? -1 : 0)?.focus();
+          }
+          return;
+        }
         // Escape backs out of the step, not out of the sheet it is in.
-        if (e.key !== "Escape" || grants.lock.working) return;
+        if (e.key !== "Escape") return;
         e.stopPropagation();
         back();
       }}

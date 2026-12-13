@@ -108,16 +108,15 @@ export async function confirmPrompt(page: Page, prefix: string) {
   const deviceButton = page.getByTestId(`${prefix}-device`).or(page.getByTestId(`${prefix}-biometric`));
   const pad = page.getByTestId(`${prefix}-pin-keys`);
   const field = page.getByTestId(`${prefix}-field`);
-  const step = page.getByTestId(prefix);
   await deviceButton.or(pad).or(field).first().waitFor();
   // A review's own step asks the phone's biometric at once: it ends the step, or leaves the pad.
+  const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
   await expect
-    .poll(async () => (await step.count()) === 0 || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
+    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
     .toBe(true);
-  if ((await step.count()) === 0) return;
+  if (await gone()) return;
   if (await pad.isVisible()) return tapPin(page, `${prefix}-pin`);
   if (await deviceButton.isVisible()) return deviceButton.tap();
-  if (await pad.isVisible()) return tapPin(page, `${prefix}-pin`);
   await field.fill("demo");
   await field.press("Enter");
 }

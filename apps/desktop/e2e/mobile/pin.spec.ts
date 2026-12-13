@@ -940,9 +940,10 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
   test("a cancelled Face ID leaves the pad; a wrong PIN shakes; the PIN finishes it", async ({ page }) => {
     await openPhone(page, "home-pending-shield-ask", "light", "&prompt=cancel");
     await finish(page);
-    // Finish closes the balance's sheet: the pad is the only sheet left.
+    // Finish opens its transfer: the pad is that sheet's step, not a sheet of its own.
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Transfer" }).getByTestId("grant-sheet")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
     await enterPin(page, "grant-sheet-pin", "000000");
     await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);

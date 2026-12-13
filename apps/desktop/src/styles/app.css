@@ -11991,7 +11991,7 @@ html:not([data-layout="compact"]) .compact-only {
 }
 
 .grant-in-place,
-[data-layout] .grant-in-place.action-bar {
+:root .grant-in-place.action-bar {
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
@@ -12000,6 +12000,6 @@ html:not([data-layout="compact"]) .compact-only {
 }
 
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
-[data-layout] [data-authorizing] [data-gives-way] {
+:root [data-authorizing] [data-gives-way] {
   display: none;
 }

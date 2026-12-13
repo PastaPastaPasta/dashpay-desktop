@@ -44,9 +44,36 @@ function hold(by: number) {
   for (const w of watchers) w();
 }
 
+/** The last press (a tap, a click, Enter or Space on a control) and when: a grant asked right after
+ * it was asked by that control. A tap does not focus a button on iOS, so focus cannot tell. */
+let lastPress: { el: Element; at: number } | null = null;
+if (typeof document !== "undefined") {
+  const pressed = (e: Event) => {
+    if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
+    if (e.target instanceof Element) lastPress = { el: e.target, at: performance.now() };
+  };
+  document.addEventListener("pointerdown", pressed, true);
+  document.addEventListener("keydown", pressed, true);
+}
+
+/** How long after a press a grant still counts as asked by it (the engine's checks run between). */
+const ASKED_BY_PRESS_MS = 5_000;
+
+/** Whether a grant asked now was asked from `host`: a control in it was pressed just now, or that
+ * press opened it (Finish opens its transfer and asks at once). */
+export function askedFrom(host: SheetHost): boolean {
+  if (lastPress === null || performance.now() - lastPress.at >= ASKED_BY_PRESS_MS) return false;
+  return host.panel.contains(lastPress.el) || host.openedAt >= lastPress.at;
+}
+
+/** Whether anything was pressed just now: the tap that asked. */
+export function pressedJustNow(): boolean {
+  return lastPress !== null && performance.now() - lastPress.at < ASKED_BY_PRESS_MS;
+}
+
 /** An open sheet's place for a credential step: a grant asked from inside a sheet's step (a review's
  * Confirm) takes its credential there rather than in a second sheet (tools `GrantSheet`). */
-export type SheetHost = { panel: HTMLElement; slot: HTMLElement };
+export type SheetHost = { panel: HTMLElement; slot: HTMLElement; openedAt: number };
 let hosts: readonly SheetHost[] = [];
 const hostWatchers = new Set<() => void>();
 function setHosts(next: readonly SheetHost[]) {
@@ -62,7 +89,7 @@ export function CredentialPlace() {
     // The parent's own ref is not attached yet here (children's layout effects run first).
     const panel = slot.current?.parentElement;
     if (!panel || !slot.current) return;
-    const host = { panel, slot: slot.current };
+    const host = { panel, slot: slot.current, openedAt: performance.now() };
     setHosts([...hosts, host]);
     return () => setHosts(hosts.filter((h) => h !== host));
   }, []);
@@ -251,7 +278,7 @@ export function Sheet({
   const slot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!panel.current || !slot.current) return;
-    const host = { panel: panel.current, slot: slot.current };
+    const host = { panel: panel.current, slot: slot.current, openedAt: performance.now() };
     setHosts([...hosts, host]);
     return () => setHosts(hosts.filter((h) => h !== host));
   }, []);

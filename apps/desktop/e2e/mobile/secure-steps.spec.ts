@@ -22,10 +22,10 @@ test("create: off on the notice, Welcome and the PIN; on for the phrase and its 
   await expectSecure(page, false);
   await enterPin(page, "onboarding-pin", PIN);
   await enterPin(page, "onboarding-pin", PIN);
-  const yes = page.getByTestId("onboarding-biometric-yes");
-  if (await yes.isVisible().catch(() => false)) await yes.tap();
-  await backUpNow(page);
+  await page.getByTestId("onboarding-biometric-yes").tap();
+  await page.getByTestId("onboarding-backup-now").waitFor();
   await expectSecure(page, false);
+  await backUpNow(page);
   await page.getByTestId("onboarding-showPhrase").tap();
   await page.getByTestId("onboarding-phrase-words").waitFor();
   await expectSecure(page, true);
