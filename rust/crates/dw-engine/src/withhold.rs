@@ -23,6 +23,10 @@
 //! [`ExclusionReason::Defeated`]: the outputs of an unmined payment a
 //! ChainLocked block's spend beat, and of what is built on them
 //! ([`defeated_outputs`]).
+//!
+//! Apart from the map, [`Excluded::spent_in_block`] keeps out of the
+//! displayed balance alone the coins key-wallet holds unspent though a
+//! transaction of the history in a block spends them ([`spent_in_block`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -103,6 +107,25 @@ pub(crate) struct Excluded {
     /// strength of an unmined transaction with no inputs
     /// ([`crate::coins::trust_on_unlock`]): pending until mined or locked.
     pub unproven_trust: u64,
+    /// Coins key-wallet holds unspent though a transaction of the history in
+    /// a block spends them, each with its account and share
+    /// ([`spent_in_block`]). Kept out of the displayed balance, not of
+    /// spending.
+    pub spent_in_block: BTreeMap<OutPoint, (AccountType, WalletCoreBalance)>,
+}
+
+/// A coin's share in key-wallet's balances, by its `update_balance` rule.
+fn share_of(u: &key_wallet::Utxo, height: u32) -> WalletCoreBalance {
+    let value = u.txout.value;
+    if u.is_locked {
+        WalletCoreBalance::new(0, 0, 0, value)
+    } else if !u.is_mature(height) {
+        WalletCoreBalance::new(0, 0, value, 0)
+    } else if u.is_confirmed || u.is_instantlocked || u.is_trusted {
+        WalletCoreBalance::new(value, 0, 0, 0)
+    } else {
+        WalletCoreBalance::new(0, value, 0, 0)
+    }
 }
 
 impl Excluded {
@@ -121,19 +144,10 @@ impl Excluded {
                 let Some(&reason) = coins.get(&u.outpoint) else {
                     continue;
                 };
-                let value = u.txout.value;
                 if reason.listed() {
-                    out.pending += value;
+                    out.pending += u.txout.value;
                 }
-                let share = if u.is_locked {
-                    WalletCoreBalance::new(0, 0, 0, value)
-                } else if !u.is_mature(height) {
-                    WalletCoreBalance::new(0, 0, value, 0)
-                } else if u.is_confirmed || u.is_instantlocked || u.is_trusted {
-                    WalletCoreBalance::new(value, 0, 0, 0)
-                } else {
-                    WalletCoreBalance::new(0, value, 0, 0)
-                };
+                let share = share_of(u, height);
                 if share.total() > 0 {
                     out.balance += share;
                     *out.accounts.entry(t).or_default() += share;
@@ -182,9 +196,23 @@ impl Excluded {
     }
 
     /// What the displayed balance leaves out: the excluded coins but those
-    /// [`Self::in_round`].
+    /// [`Self::in_round`], and [`Self::spent_in_block`].
     pub(crate) fn shown_out(&self) -> WalletCoreBalance {
-        Self::subtract(&self.balance, Some(&self.in_round))
+        let mut out = Self::subtract(&self.balance, Some(&self.in_round));
+        for (_, share) in self.spent_in_block.values() {
+            out += *share;
+        }
+        out
+    }
+
+    /// What account `t`'s displayed balance leaves out: its excluded coins
+    /// and those of [`Self::spent_in_block`].
+    pub(crate) fn account_shown_out(&self, t: &AccountType) -> WalletCoreBalance {
+        let mut out = self.accounts.get(t).copied().unwrap_or_default();
+        for (_, share) in self.spent_in_block.values().filter(|(a, _)| a == t) {
+            out += *share;
+        }
+        out
     }
 
     /// `balance` without `share` (`None`: nothing), bucket by bucket. What
@@ -404,6 +432,8 @@ impl SessionHub {
             (self.history).read_wallet(&wallet, |h| crate::coins::trust_on_unlock(&h.txs));
         excluded.unproven_trust =
             crate::coins::unproven_trust_value(core, &excluded.coins, &tainted);
+        excluded.spent_in_block =
+            (self.history).read_wallet(&wallet, |h| spent_in_block(core, h, &excluded.coins));
         excluded
     }
 
@@ -412,12 +442,18 @@ impl SessionHub {
     /// neither abandoned nor InstantSend-locked, that spends a coin the
     /// history knows as the wallet's (its own input, claim or mark, or an
     /// output of a stored transaction), or it holds a verified lock, or the
-    /// lock buffer has evicted one ([`fork_kept_inputs`]). A wallet event's
-    /// balance is then read again with the excluded coins, not applied (an
-    /// event's snapshot comes without them).
+    /// lock buffer has evicted one ([`fork_kept_inputs`]), or coins spent in
+    /// a block are kept out of its balance ([`spent_in_block`]), or a block
+    /// came again since its last read (`WalletState::reread_due`). A wallet
+    /// event's balance is then read again with the excluded coins, not
+    /// applied (an event's snapshot comes without them).
     pub(crate) fn may_withhold(&self, id: &WalletId) -> bool {
-        let excluded = (self.wallet_state(id))
-            .is_some_and(|s| s.excluded.total() > 0 || s.excluded.unproven_trust > 0);
+        let excluded = (self.wallet_state(id)).is_some_and(|s| {
+            s.excluded.total() > 0
+                || s.excluded.unproven_trust > 0
+                || !s.excluded.spent_in_block.is_empty()
+                || s.reread_due
+        });
         excluded
             || (self.history).read_wallet(id, |h| {
                 h.txs.values().any(crate::coins::unsettled_without_inputs)
@@ -856,6 +892,43 @@ fn defeated_outputs(
         .filter(|o| dead.contains(&o.txid))
         .copied()
         .collect()
+}
+
+/// The coins of `core`, but those `excluded` keeps out already, that a
+/// transaction of the history in a block spends, each with
+/// its account and share. A scan below the wallet's checkpoint after a
+/// restart delivers a block again: key-wallet credits the coins its outputs
+/// paid when the spender's record went at its ChainLock (the spent marks a
+/// load rebuilds come from the records it keeps), and holds them until the
+/// spender's block comes again.
+fn spent_in_block(
+    core: &ManagedWalletInfo,
+    h: &WalletHistory,
+    excluded: &BTreeMap<OutPoint, (AccountType, WalletCoreBalance, ExclusionReason)>,
+) -> BTreeMap<OutPoint, (AccountType, WalletCoreBalance)> {
+    let height = core.last_processed_height();
+    let mut held: HashMap<OutPoint, (AccountType, WalletCoreBalance)> = HashMap::new();
+    for account in core.accounts.all_funding_accounts() {
+        let t = account.managed_account_type().to_account_type();
+        for u in (account.utxos.values()).filter(|u| !excluded.contains_key(&u.outpoint)) {
+            let share = share_of(u, height);
+            if share.total() > 0 {
+                held.insert(u.outpoint, (t, share));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for e in (h.txs.values()).filter(|e| e.context.block_info().is_some()) {
+        if held.is_empty() {
+            break;
+        }
+        for i in &e.tx.input {
+            if let Some(coin) = held.remove(&i.previous_output) {
+                out.insert(i.previous_output, coin);
+            }
+        }
+    }
+    out
 }
 
 /// E1 (Q100): the coins of `core` withheld because a payment they descend
