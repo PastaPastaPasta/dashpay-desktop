@@ -175,10 +175,25 @@ export class MixAmountFlow extends Model {
     this.changed();
   }
 
-  /** A step before the start failed (turning CoinJoin on): its words take the line. */
-  fail(problem: string) {
-    this.problem = problem;
-    this.changed();
+  /** Turns CoinJoin on (`turnOn`, when given), then `start`: the phone's one control. A failed turn-on says why
+   * and never starts. */
+  async startTurningOn(turnOn: (() => Promise<void>) | null, amountDuffs: number, coreDuffs: number, fmt: (duffs: number) => string): Promise<boolean> {
+    if (this.busy || this.text.trim() === "") return false;
+    if (turnOn) {
+      this.busy = true;
+      this.problem = null;
+      this.changed();
+      try {
+        await turnOn();
+      } catch (e) {
+        this.problem = settingsFailureText(e);
+        return false;
+      } finally {
+        this.busy = false;
+        this.changed();
+      }
+    }
+    return this.start(amountDuffs, coreDuffs, fmt);
   }
 
   /** A fresh form: the amount, its line and the last start's result are gone. */

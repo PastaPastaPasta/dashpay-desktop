@@ -16,8 +16,8 @@ import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
-import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
-import { settingsFailureText } from "../../coinjoin/model";
+import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCompact } from "../../app/layout";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
@@ -38,7 +38,6 @@ export function MixAmountForm({
   idleNote,
   caveat,
   upTo = false,
-  enable,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -62,8 +61,6 @@ export function MixAmountForm({
   caveat?: ReactNode;
   /** The button names what it mixes ("Mix 2", "Mix up to 5"): empty, it mixes the most it can. */
   upTo?: boolean;
-  /** Turns CoinJoin on before the first start: the button is the one control that does. */
-  enable?: () => Promise<void>;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -77,8 +74,15 @@ export function MixAmountForm({
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
   const read = useCoinJoinStatus(walletId).data;
-  // Off, the form checks as if on: its Mix turns CoinJoin on first (`enable`).
-  const coinjoin = enable && read?.unavailable?.kind === "disabled" ? { ...read, unavailable: null } : read;
+  // On a phone CoinJoin is off until its Mix: wherever this form is, Mix turns it on first, so it checks as if on.
+  const compact = useCompact();
+  const saveSettings = useSaveCoinJoinSettings();
+  const turnsOn = compact && read?.unavailable?.kind === "disabled";
+  const coinjoin = turnsOn && read ? { ...read, unavailable: null } : read;
+  const turnOn = async () => {
+    const current = await b.coinjoinSettings();
+    if (!current.enabled) await saveSettings({ ...current, enabled: true });
+  };
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
   // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
@@ -126,17 +130,15 @@ export function MixAmountForm({
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     if (text === "") flow.setText(fieldAmount(shown, amount), true);
-    const turnOn = enable && read?.unavailable?.kind === "disabled" ? enable() : Promise.resolve();
-    void turnOn.then(() => flow.start(amount, coreDuffs, fmt), (e: unknown) => {
-      flow.fail(settingsFailureText(e));
-      return false;
-    }).then(async (ok) => {
+    void flow.startTurningOn(turnsOn ? turnOn : null, amount, coreDuffs, fmt).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
       if (ok && flow.started) onStarted?.();
     });
   };
   const showStart = upTo || !idleAction || text !== "" || flow.busy;
-  const startLabel = !upTo ? MIX_AMOUNT_COPY.start : amount == null ? MIX_AMOUNT_COPY.mix : text === "" ? MIX_AMOUNT_COPY.mixUpTo(fmtShort(amount)) : MIX_AMOUNT_COPY.mixAmount(fmtShort(amount));
+  // Empty, the button says the most this start may take from the wallet (the plan's, exact); typed, the amount, with
+  // the plan's line under it.
+  const startLabel = !upTo ? MIX_AMOUNT_COPY.start : amount == null || !plan ? MIX_AMOUNT_COPY.mix : text === "" ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs)) : MIX_AMOUNT_COPY.mixAmount(fmtShort(amount));
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">

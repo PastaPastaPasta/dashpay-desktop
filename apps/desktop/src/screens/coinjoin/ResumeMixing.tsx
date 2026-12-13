@@ -5,6 +5,7 @@
 import type { NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
+import { layoutClass } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CoinJoinText, resumeView, type CoinJoinView, type ResumeView } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinView, useMaskedAmount, useMixingAction } from "../../coinjoin/queries";
@@ -37,7 +38,9 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
         ui.set({ dialog: "unlock" });
         break;
       case "settings":
-        navigate("settings", { settingsTab: "coinjoin" });
+        // A phone turns CoinJoin on from its page (its one Mix button); a window from Settings ▸ CoinJoin.
+        if (layoutClass() === "compact") navigate("coinJoin");
+        else navigate("settings", { settingsTab: "coinjoin" });
         break;
       case "held":
         navigate("coinJoin");
@@ -62,7 +65,7 @@ const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>): string | null =
     case "unlock":
       return t("coinjoin.resume.unlock");
     case "settings":
-      return CoinJoinText.openSettings;
+      return layoutClass() === "compact" ? t("coinjoin.resume.openCoinJoin") : CoinJoinText.openSettings;
     case "held":
       return t("coinjoin.resume.openCoinJoin");
     default:

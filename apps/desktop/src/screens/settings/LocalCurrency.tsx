@@ -158,21 +158,28 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
         <p className="choice-empty" role="status">
           {local.length === 0 ? t("settings.currency.emptyList") : q && found.length === 0 ? t("components.choices.noMatch") : ""}
         </p>
-        {common.length > 0 && (
-          <>
-            <h3 className="currency-group-title" id={`${id}-common`}>
-              {t("settings.currency.common")}
-            </h3>
-            <div className="choice-list currency-choices" role="radiogroup" aria-labelledby={`${id}-common`} data-testid="settings-currency-common">
-              {common.map(row)}
+        {/* One choice, one radiogroup: the common currencies and all the others are its two groups. */}
+        <div className="currency-groups sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
+          {common.length > 0 && (
+            <div role="group" aria-labelledby={`${id}-common`}>
+              <h3 className="currency-group-title" id={`${id}-common`}>
+                {t("settings.currency.common")}
+              </h3>
+              <div className="choice-list currency-choices" data-testid="settings-currency-common">
+                {common.map(row)}
+              </div>
             </div>
-            <h3 className="currency-group-title" id={`${id}-all`}>
-              {t("settings.currency.all")}
-            </h3>
-          </>
-        )}
-        <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-labelledby={common.length > 0 ? `${id}-all` : undefined} aria-label={common.length > 0 ? undefined : t("settings.currency.list")} data-testid="settings-currency-all">
-          {rest.map(row)}
+          )}
+          <div role="group" aria-labelledby={common.length > 0 ? `${id}-all` : undefined}>
+            {common.length > 0 && (
+              <h3 className="currency-group-title" id={`${id}-all`}>
+                {t("settings.currency.all")}
+              </h3>
+            )}
+            <div className="choice-list currency-choices" data-testid="settings-currency-all">
+              {rest.map(row)}
+            </div>
+          </div>
         </div>
       </div>
     );

@@ -201,7 +201,7 @@ function MyMasternodesBody({
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
           {o.collateralCoins.length > 0 ? <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p> : <p data-testid="mn-empty-line">{MnText.emptyLine}</p>}
-          {onTrack && !wallet.watchOnly && (
+          {onTrack && (
             <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-track" onClick={onTrack}>
               {t("masternodes.myMasternodes.track.menu")}
             </DashButton>

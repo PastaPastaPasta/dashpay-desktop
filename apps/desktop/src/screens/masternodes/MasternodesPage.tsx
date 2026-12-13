@@ -85,7 +85,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   const sync = useGovernanceSyncState();
   const info = useGovernanceInfo();
   const mine = useMyProposals(walletId);
-  const { turnOn, busy: turningOn } = useTurnOnGovernance();
+  const { turnOn, busy: turningOn } = useTurnOnGovernance(network.dirName);
   const refresh = useGovernanceRefresh();
   const shown = useDisplay(network);
   const state = sync.data ? listState(sync.data) : null;

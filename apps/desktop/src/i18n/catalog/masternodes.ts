@@ -15,6 +15,7 @@ export const masternodes = {
     disabled: "Governance data is off for this network.",
     turnOn: "Turn on",
     turnOnFailed: "Couldn't turn on governance data.",
+    turnOffFailed: "Couldn't turn off governance data.",
     superblocksFailed: "Couldn't read the next superblocks.",
     failed: "Couldn't load proposals: no peer is serving governance data.",
     tryAgain: "Try again",

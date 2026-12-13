@@ -42,8 +42,6 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   const { view, status, retry } = useCoinJoinView(walletId, network);
   const act = useViewAction(walletId, network, retry);
   const lock = useLockStatus();
-  const settings = useCoinJoinSettings();
-  const save = useSaveCoinJoinSettings();
   const balance = useBalance(walletId).data;
   const spendable = useConfirmedPlainSpendable(walletId);
   const b = useBackend();
@@ -56,9 +54,6 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   const off = view.state === "disabled";
   const lockNote = running ? lockLine(lock.data?.state) : null;
   const stop = view.action?.kind === "stop" ? view.action : null;
-  const enable = async () => {
-    if (settings.data && !settings.data.enabled) await save({ ...settings.data, enabled: true });
-  };
   return (
     <Page route="coinJoin">
       {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => (markExplainerSeen(walletId), setExplainer(false))} />}
@@ -100,7 +95,6 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
             coreDuffs={mixCore(balance, status, spendable)}
             pending={pendingCoreDuffs(balance)}
             upTo={!running}
-            enable={enable}
             idleAction={stop ? (busy) => (
               <>
                 <DashButton variant="tintedBlue" size="large" className="coinjoin-status-action" data-testid="coinjoin-action" disabled={stop.disabled || act.busy || busy} onClick={() => act.press("stop")}>

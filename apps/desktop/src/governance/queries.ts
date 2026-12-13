@@ -121,12 +121,19 @@ export function useUpcomingSuperblocks() {
 
 const turnOnKey = [...g, "turnOn"] as const;
 
+/** Whether governance data is on (the engine's stored setting). */
+function useGovernanceSyncEnabled() {
+  const b = useBackend();
+  return useQuery({ queryKey: [...g, "syncEnabled"], queryFn: () => b.governanceSyncEnabled() });
+}
+
 /** Governance data, on by default (the owner's rule: do it, let people turn it off): opening Masternodes turns
  * it on once it reads off, unless the person turned it off themselves. */
 export function useGovernanceByDefault(network: string) {
-  const sync = useGovernanceSyncState();
+  const enabled = useGovernanceSyncEnabled();
   const { turnOn } = useTurnOnGovernance();
-  const off = sync.data?.phase === "disabled";
+  // The engine's setting, not the sync's phase: a sync not yet running reads disabled too.
+  const off = enabled.data === false;
   // Once per visit: a refused turn-on says so in its toast and is not sent again in a loop.
   const tried = useRef(false);
   useEffect(() => {
@@ -140,13 +147,13 @@ export function useGovernanceByDefault(network: string) {
 export function useGovernanceSwitch(network: string) {
   const b = useBackend();
   const client = useQueryClient();
-  const enabled = useQuery({ queryKey: [...g, "syncEnabled"], queryFn: () => b.governanceSyncEnabled() });
+  const enabled = useGovernanceSyncEnabled();
   /** The switch as flipped, until the read after the write has answered. */
   const [turning, setTurning] = useState<boolean | null>(null);
   const m = useMutation({
     mutationFn: (on: boolean) => b.governanceSetSyncEnabled(on),
-    onMutate: (on) => rememberTurnedOff(network, !on),
-    onError: (e) => showToast(`${GovText.turnOnFailed} ${governanceErrorText(e) ?? errorMessage(e)}`),
+    onSuccess: (_, on) => rememberTurnedOff(network, !on),
+    onError: (e, on) => showToast(`${on ? GovText.turnOnFailed : GovText.turnOffFailed} ${governanceErrorText(e) ?? errorMessage(e)}`),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: g });
       setTurning(null);
@@ -161,13 +168,15 @@ export function useGovernanceSwitch(network: string) {
 
 /** Turns governance sync on (D6) and re-reads everything under the prefix; a refusal is a toast
  *  (D30). `busy` while any Turn on runs, so none of its buttons sends it twice. */
-export function useTurnOnGovernance() {
+export function useTurnOnGovernance(network?: string) {
   const b = useBackend();
   const client = useQueryClient();
   const busy = useIsMutating({ mutationKey: turnOnKey }) > 0;
   const m = useMutation({
     mutationKey: turnOnKey,
     mutationFn: () => b.governanceSetSyncEnabled(true),
+    // Turned on by hand, an earlier off chosen in Settings no longer holds.
+    onSuccess: () => network && rememberTurnedOff(network, false),
     onError: (e) => showToast(`${GovText.turnOnFailed} ${governanceErrorText(e) ?? errorMessage(e)}`),
     onSettled: () => client.invalidateQueries({ queryKey: g }),
   });

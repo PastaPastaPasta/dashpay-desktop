@@ -102,6 +102,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const refocus = useRef<string | null>(null);
   // In a small window the pane takes the names' place.
   const listHidden = () => listRef.current?.getClientRects().length === 0;
+  const compact = useCompact();
 
   useEffect(() => {
     if (!nextFailed && readsOn(list.checked, budget, hasMore, read.isFetching)) void read.fetchNextPage();
@@ -110,7 +111,8 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   // Focus follows the pane when it covers the names, and goes back to the name's card when it closes.
   useEffect(() => {
     if (shownId !== null) {
-      if (listHidden()) document.querySelector<HTMLElement>('[data-testid="marketplace-back"]')?.focus();
+      // A phone hides the pane's own Back: focus goes to the top bar's.
+      if (listHidden()) document.querySelector<HTMLElement>(compact ? '[data-testid="compact-back"]' : '[data-testid="marketplace-back"]')?.focus();
       return;
     }
     const label = refocus.current;
@@ -123,7 +125,6 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     setSelected(null);
   };
   // On a phone a name opens as a page of its own: the top bar's back closes it (no second Back in the card).
-  const compact = useCompact();
   useSubPage(compact && shown !== null, shown?.label ?? "", close);
   // A search or a view the pane would hide closes it.
   const closeIfCovering = () => {
