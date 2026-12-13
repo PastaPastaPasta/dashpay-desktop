@@ -48,7 +48,7 @@ test.describe("a contact's page", () => {
     await expect(page.getByTestId("contact-detail-username")).toHaveText("@heidi");
     await expect(page.getByTestId("contact-detail-relation")).toBeHidden();
     await expect(page.getByTestId("contact-detail").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByTestId("contact-accept-pay")).toHaveText("Accept and pay");
+    await expect(page.getByTestId("contact-accept-pay")).toHaveCount(0);
     const accept = (await page.getByTestId("contact-accept").boundingBox())!;
     const ignore = (await page.getByTestId("contact-ignore").boundingBox())!;
     expect(Math.abs(accept.y - ignore.y)).toBeLessThan(2);
