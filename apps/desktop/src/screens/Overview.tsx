@@ -177,12 +177,12 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
 /** The phone's one word on syncing (the compact layout shows it in place of the hero's caption, which
  * stays the live region for assistive tech, and of the History header's percent): while this
  * wallet syncs, how far it is, with a bar; else the caption's line. A tap opens the sync sheet. */
-function HeroSyncPill({ line, running, percent }: { line: string; running: boolean; percent: number | null }) {
+function HeroSyncPill({ line, running, percent, network }: { line: string; running: boolean; percent: number | null; network?: string }) {
   const tr = useT();
   if (!line) return null;
   const progress = running && percent !== null;
   return (
-    <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} onClick={() => ui.set({ dialog: "sync" })}>
+    <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} data-network={network?.toLocaleUpperCase()} onClick={() => ui.set({ dialog: "sync" })}>
       <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line}</span>
       {progress && (
         <span className="hero-sync-track" aria-hidden="true">
@@ -333,7 +333,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   };
   // The lone balance's caption under the total, unless the line above the total says it already.
   const loneSaid = single && balances && !discreet && lone !== "core" ? describe(lone, fmt) : null;
-  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : loneSaid && !loneSaid.reread && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : loneSaid && loneSaid.subtitle !== syncLine ? loneSaid.subtitle : "";
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
@@ -364,7 +364,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           {syncLine}
         </span>
       </div>
-      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} />
+      <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} network={network.kind === "mainnet" ? undefined : network.kind === "devnet" ? network.dirName : tr(`network.${network.kind}`)} />
       {home && digits ? (
         <button
           type="button"

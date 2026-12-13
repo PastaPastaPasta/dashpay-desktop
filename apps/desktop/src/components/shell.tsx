@@ -1,5 +1,6 @@
 // The window shell (UX-SPEC §4.1, DASHPAY §4 R11): toolbar, sidebar and status bar.
 
+import { wholePercentText } from "../format/sync";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
@@ -700,10 +701,7 @@ export function StatusBar({
   const t = useT();
   const { locale } = useBackend();
   const bar = barSync(sync, items);
-  const percentText =
-    bar.percent !== null
-      ? new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)
-      : null;
+  const percentText = bar.percent !== null ? wholePercentText(bar.percent, locale) : null;
   const syncLabel =
     percentText !== null
       ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })
