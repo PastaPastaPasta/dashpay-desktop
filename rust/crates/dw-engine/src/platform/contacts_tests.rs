@@ -1762,6 +1762,38 @@ fn a_chosen_name_beyond_the_first_page_shows() {
     assert_eq!(shown().as_deref(), Some("0934580934"));
 }
 
+/// A name chosen while the contact's fetch flies, which read the chosen
+/// names before it: that fetch lands due again, and the next read asks for
+/// the chosen name.
+#[test]
+fn a_name_chosen_during_its_fetch_still_shows() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| m.apply_established_contact(established_contact(BOB, 1_000, 2_000)));
+    let names = &f.s.platform.contacts.names;
+    let fake = Arc::new(FakeNames {
+        names: BTreeMap::from([(id(BOB), vec!["0934580934", "123"])]),
+        more: BTreeMap::from([(id(BOB), vec!["dash-evo-tool-11"])]),
+        hold: Some(tokio::sync::Semaphore::new(0)),
+        ..Default::default()
+    });
+    *guard(&names.source) = Some(Arc::clone(&fake) as Arc<dyn NameSource>);
+    f.page();
+    wait_for("the fetch", Duration::from_secs(10), || {
+        !guard(&fake.asked).is_empty()
+    });
+    names.choose(f.wallet, id(BOB), "dash-evo-tool-11".into());
+    (fake.hold.as_ref().unwrap()).add_permits(8);
+    wait_for("the first answer", Duration::from_secs(10), || {
+        !names.in_flight(&id(BOB)) && !names.labels(&id(BOB)).is_empty()
+    });
+    wait_for("the chosen name", Duration::from_secs(10), || {
+        f.page();
+        names.shown(&f.wallet, &id(BOB)).as_deref() == Some("dash-evo-tool-11")
+    });
+    assert_eq!(guard(&fake.asked).len(), 2);
+}
+
 /// `send_request`'s `username`: a name DPNS could not hold is refused
 /// before anything goes out, and a send refused for who `to` is (self, a
 /// request already pending) takes its name back: in memory and on disk,

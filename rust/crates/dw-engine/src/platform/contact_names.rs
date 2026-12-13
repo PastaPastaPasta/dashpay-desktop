@@ -151,6 +151,8 @@ struct NameState {
     /// When the last fetch answered, and whether it failed.
     checked: Option<(Instant, bool)>,
     in_flight: bool,
+    /// A chosen name came while the fetch flew: it lands due again.
+    recheck: bool,
     /// The identities whose reads showed this contact since the fetch was
     /// queued: each gets a `Contacts` signal when it lands.
     waiters: BTreeSet<(WalletId, String)>,
@@ -230,14 +232,18 @@ impl ContactNames {
     }
 
     /// Makes `contact`'s names due again when its fetched names lack the
-    /// chosen `name`: the next read asks Platform for that name itself.
+    /// chosen `name`: the next read asks Platform for that name itself. A
+    /// fetch in flight may have missed it, so it lands due again.
     fn refetch_unless_held(&self, contact: Identifier, name: &str) {
         let name = convert_to_homograph_safe_chars(name);
         if let Some(state) = guard(&self.states).get_mut(&contact)
-            && state.checked.is_some()
             && !(state.labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == name)
         {
-            state.checked = None;
+            if state.in_flight {
+                state.recheck = true;
+            } else {
+                state.checked = None;
+            }
         }
     }
 
@@ -374,13 +380,17 @@ impl ContactNames {
         let mut states = guard(&self.states);
         let state = states.entry(id).or_default();
         state.in_flight = false;
+        let recheck = std::mem::take(&mut state.recheck);
         let waiters = std::mem::take(&mut state.waiters);
         match answer.map(ordered) {
             Ok(labels) => {
-                state.checked = Some((Instant::now(), false));
+                state.checked = (!recheck).then(|| (Instant::now(), false));
                 if state.labels != labels {
                     state.labels = labels;
                     publish(id, &state.labels);
+                    return waiters;
+                }
+                if recheck {
                     return waiters;
                 }
             }
@@ -465,7 +475,7 @@ impl NetworkSession {
                     for name in chosen {
                         let safe = convert_to_homograph_safe_chars(&name);
                         if !(labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == safe)
-                            && let Some(spelled) = source.holds(contact, name).await?
+                            && let Some(spelled) = source.holds(contact, name).await.ok().flatten()
                         {
                             labels.push(spelled);
                         }
