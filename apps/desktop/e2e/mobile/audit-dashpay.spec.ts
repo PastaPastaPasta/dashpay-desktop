@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectReachable, openPhone, settle, tab } from "./phone";
+import { expectReachable, fromMore, openPhone, settle, tab } from "./phone";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 
 const os = (name: string) => (name === "android-chromium" ? "android" : "ios");
@@ -102,6 +102,35 @@ test.describe("DashPay design audit", () => {
     expect(Math.min(clear.width, clear.height), "the shared clear's target").toBeGreaterThanOrEqual(44);
     await page.getByTestId("contacts-add").tap();
     expect(await look("add-contact-search")).toEqual(shared);
+  });
+
+  test("C-21 C-24 Edit Profile and Top up: one full-width primary, the sheet's × instead of Cancel, Back | Pay side by side", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-edit").tap();
+    const footer = async (sheet: string) =>
+      page.getByTestId(sheet).locator(".sheet-actions").last().evaluate((bar) => {
+        const r = bar.getBoundingClientRect();
+        return [...bar.querySelectorAll<HTMLElement>(".dash-button")].map((b) => {
+          const x = b.getBoundingClientRect();
+          return { id: b.dataset.testid, width: Math.round(x.width), barWidth: Math.round(r.width), height: Math.round(x.height), top: Math.round(x.top) };
+        });
+      });
+    const edit = await footer("edit-profile-sheet");
+    expect(edit.map((b) => b.id)).toEqual(["edit-profile-save"]);
+    expect(edit[0].width).toBe(edit[0].barWidth);
+    expect(edit[0].height).toBeGreaterThanOrEqual(50);
+    await page.locator('[data-testid="edit-profile-sheet"] .sheet-close').tap();
+    await page.getByTestId("profile-balance-row").tap();
+    await page.getByTestId("profile-top-up").tap();
+    const amount = await footer("topup-sheet");
+    expect(amount.map((b) => b.id)).toEqual(["topup-next"]);
+    expect(amount[0].width).toBe(amount[0].barWidth);
+    await page.getByTestId("topup-next").tap();
+    const review = await footer("topup-sheet");
+    expect(review.map((b) => b.id)).toEqual(["topup-back", "topup-pay"]);
+    expect(review[0].top, "side by side").toBe(review[1].top);
+    expect(Math.abs(review[0].width - review[1].width), "equal").toBeLessThanOrEqual(1);
   });
 
   for (const scale of ["1", "1.3"])

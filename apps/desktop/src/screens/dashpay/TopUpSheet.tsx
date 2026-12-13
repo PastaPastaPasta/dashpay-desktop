@@ -4,6 +4,7 @@
 // dashpay/topup.ts; the sheet can close while the call runs and reopen to its result (D14).
 
 import { useEffect, useId, useState } from "react";
+import { useCompact } from "../../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote } from "../../api/generated/types";
@@ -124,6 +125,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   useT();
   const b = useBackend();
   const id = useId();
+  const compact = useCompact();
   const shown = useDisplay(network);
   const { choice } = flow;
   const text = choice.kind === "other" ? choice.text.trim() : "";
@@ -204,10 +206,13 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
       <p className="form-problem" id={`${id}-problem`} role="alert" data-testid="topup-amount-problem">
         {problem}
       </p>
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" type="button" data-testid="topup-cancel" onClick={() => flow.close()}>
-          {TOPUP_COPY.amount.cancel}
-        </DashButton>
+      {/* A phone's sheet closes by its ×: one full-width Next. */}
+      <div className="sheet-actions ph-footer">
+        {!compact && (
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="topup-cancel" onClick={() => flow.close()}>
+            {TOPUP_COPY.amount.cancel}
+          </DashButton>
+        )}
         <DashButton variant="filledBlue" size="large" type="submit" data-testid="topup-next" disabled={!payable || (duffs === null && !max)} why={payable && problem === null ? TOPUP_COPY.amount.first : null}>
           {TOPUP_COPY.amount.next}
         </DashButton>
@@ -258,7 +263,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
           {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))), estimateText(q.credits, costs))}</p>}
         </>
       )}
-      <div className="sheet-actions">
+      <div className="sheet-actions ph-footer is-pair">
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => inline ? inline.close(false) : flow.back()}>
           {inline ? TOPUP_COPY.amount.cancel : TOPUP_COPY.confirm.back}
         </DashButton>
@@ -331,7 +336,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
           </dl>
         </>
       )}
-      <div className="sheet-actions">
+      <div className="sheet-actions ph-footer is-pair">
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
@@ -395,7 +400,7 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
           </dl>
         </>
       )}
-      <div className="sheet-actions">
+      <div className="sheet-actions ph-footer is-pair">
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>

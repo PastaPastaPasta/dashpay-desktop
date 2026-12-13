@@ -250,6 +250,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
 }
 
 function Form({ m, letters, username }: { m: EditProfileModel; letters: string; username: string | null }) {
+  const compact = useCompact();
   useT();
   const busy = m.saving !== null;
   return (
@@ -286,10 +287,13 @@ function Form({ m, letters, username }: { m: EditProfileModel; letters: string; 
           {m.error}
         </p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" disabled={busy} onClick={() => m.requestClose()}>
-          {C.cancel}
-        </DashButton>
+      {/* A phone's sheet closes by its ×: one full-width Save. */}
+      <div className="sheet-actions ph-footer">
+        {!compact && (
+          <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" disabled={busy} onClick={() => m.requestClose()}>
+            {C.cancel}
+          </DashButton>
+        )}
         <DashButton variant="filledBlue" size="large" data-testid="edit-profile-save" arm disabled={!m.canSave} onClick={() => void m.save()}>
           {C.save}
         </DashButton>
