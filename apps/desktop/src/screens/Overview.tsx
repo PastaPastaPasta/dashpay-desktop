@@ -76,7 +76,7 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, uncounted = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; uncounted?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, uncounted = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; uncounted?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -100,6 +100,7 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       data-dismissed={dismissed || undefined}
       data-syncing={syncing || undefined}
       data-uncounted={uncounted || undefined}
+      data-provisional={provisional || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
     >
@@ -241,6 +242,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // not yet. Those kept figures and what is on its way between balances are waited for briefly (one
   // second at most), so the total does not jump.
   const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
+  // A balance still showing its figure from an earlier session (another device may have moved money
+  // since): the total holds it too, so the total and that row read as not final, and the line above
+  // the balance says it is syncing, for as long as that lasts.
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform);
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -280,7 +285,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
-  const syncLine = heroSyncLine(balances, hero);
+  const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
   const describe = (pool: Pool, f: (duffs: number) => string) => {
     const reading = home ? home.pools[pool] : "loading";
@@ -346,6 +351,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           className={settling ? "hero-amount hero-settling" : "hero-amount"}
           data-testid="hero-amount"
           data-settling={settling ? "" : undefined}
+          data-provisional={provisional || undefined}
           title={toggleLabel}
           onPointerDown={(e) => {
             if (!shown.shortens || e.pointerType === "mouse") return;
@@ -370,6 +376,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           }}
         >
           {settling ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
+          {provisional && !settling && <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
       ) : (
@@ -409,6 +416,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
                   uncounted={uncounted}
+                  provisional={reread && !uncounted}
                   fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}

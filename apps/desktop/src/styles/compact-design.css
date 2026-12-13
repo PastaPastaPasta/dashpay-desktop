@@ -1714,6 +1714,11 @@
   display: none;
 }
 
+/* A total and a balance that still hold a figure from an earlier session read as not final yet. */
+[data-layout="compact"] .page-overview :is(.hero-amount[data-provisional] .amount, .breakdown-cell[data-provisional] .breakdown-amounts) {
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
 /* Except a balance never read on this install: it says the total leaves it out. */
 [data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing][data-uncounted] .breakdown-subtitle {
   display: block;

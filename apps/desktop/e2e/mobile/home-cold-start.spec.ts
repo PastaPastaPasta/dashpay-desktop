@@ -88,6 +88,32 @@ test("Shielded read before: its last figure counts, with a syncing mark, and the
   expect(after.row.height).toBe(before.row.height);
 });
 
+test("another device moved money since: a total holding a kept figure reads as not final, its row too, and the line says syncing until the fresh read", async ({ page }) => {
+  // Kept here: Shielded 2.25. Since then another device unshielded 1.00 to Dash, so the live Dash
+  // figure (30.39) already holds it and Shielded is now 1.25: until Shielded reads, the total counts
+  // that 1.00 twice.
+  await seedLastPools(page, { shielded: 225_000_000, platform: 40_000_000 });
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const hero = page.getByTestId("hero-amount");
+  const shielded = page.getByTestId("breakdown-shielded");
+  await expect(hero).toHaveText(/33\.04/);
+  await expect(hero).toHaveAttribute("data-provisional", "true");
+  await expect(hero).toContainText("syncing");
+  await expect(shielded).toHaveAttribute("data-provisional", "true");
+  await expect(page.getByTestId("breakdown-core")).not.toHaveAttribute("data-provisional");
+  await expect(page.getByTestId("hero-sync")).toHaveText("Syncing, balance may change");
+  const muted = await hero.locator(".amount").evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(muted).toBeLessThan(1);
+  const rows = await page.locator('[data-testid="hero-breakdown"] .breakdown-amount').allTextContents();
+  expect(rows.map((r) => r.replace(/[^\d.]/g, ""))).toEqual(["30.39", "2.25", "0.40"]);
+  await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+  await expect(hero).toHaveText(/32\.04/);
+  await expect(hero).not.toHaveAttribute("data-provisional");
+  await expect(hero).not.toContainText("syncing");
+  await expect(shielded).not.toHaveAttribute("data-provisional");
+  await expect(page.getByTestId("hero-sync")).toHaveCount(0);
+});
+
 test("Shielded and Platform both held: the total is the Dash balance plus their last figures, at once", async ({ page }) => {
   await seedLastPools(page, { shielded: 125_000_000, platform: 40_000_000 });
   await openPhone(page, "funded", "light", "&hold=shielded_status&hold=platform_addresses");
