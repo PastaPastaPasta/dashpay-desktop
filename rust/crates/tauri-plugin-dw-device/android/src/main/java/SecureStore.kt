@@ -12,6 +12,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.security.keystore.UserNotAuthenticatedException
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -537,6 +538,18 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     return emulator && systemProperty("debug.dw.secure_store.software") == "1"
   }
 
+  /**
+   * TEST ONLY. A debuggable build on the emulator fails the directory sync after an entry whose
+   * label starts with `debug.dw.secure_store.fail_dir_sync` (set only by adb) is replaced, as an
+   * I/O error would.
+   */
+  private fun dirSyncFailsForTest(label: String): Boolean {
+    if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+    val emulator = systemProperty("ro.kernel.qemu") == "1" || systemProperty("ro.boot.qemu") == "1"
+    val prefix = systemProperty("debug.dw.secure_store.fail_dir_sync")
+    return emulator && prefix.length > 1 && label.startsWith(prefix)
+  }
+
   private fun systemProperty(name: String): String = try {
     val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
     process.inputStream.bufferedReader().use { it.readText().trim() }.also { process.waitFor() }
@@ -574,7 +587,14 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       tmp.delete()
       throw Refused("failed", "the entry was not written")
     }
-    syncDir(dir)
+    // The rename is the commit: the new entry is in place. A directory sync that fails now cannot
+    // undo it, so it is logged, not reported: an error would tell the caller nothing changed.
+    try {
+      if (dirSyncFailsForTest(label)) throw ErrnoException("fsync", OsConstants.EIO)
+      syncDir(dir)
+    } catch (e: Exception) {
+      Log.w(TAG, "the store directory was not synced after an entry was replaced", e)
+    }
   }
 
   /** The new name survives a power loss before the caller relies on the entry. */
