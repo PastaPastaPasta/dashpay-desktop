@@ -110,10 +110,11 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await expect(page.getByTestId("onboarding-cancel")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-  // The window is content-protected for the whole flow, before any phrase shows (D15, IOS-006).
-  await expect.poll(() => secretShown(page)).toBe(true);
+  // Welcome and the passphrase step hold no phrase: the window can be captured (D15, IOS-006).
+  await expect.poll(() => secretShown(page)).toBe(false);
   await page.getByTestId("onboarding-create").click();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  expect(await secretShown(page)).toBe(false);
   await expect(page.getByTestId("onboarding-passphrase-new")).toBeFocused();
   await page.getByTestId("onboarding-passphrase-submit").click();
   await expect(page.getByTestId("onboarding-passphrase-error")).toHaveText("Enter a passphrase.");
@@ -528,15 +529,25 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
 test("secret surfaces wait until the window is protected, and stay closed when it cannot be (D27)", async ({ page }) => {
   const errors = await open(page, "funded");
   const hold = () => page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
-  // Add Wallet: nothing to type or read until the native call has answered.
-  let release = await hold();
+  // Add Wallet: Welcome holds no phrase and shows at once; the phrase field waits for the native
+  // call, with Back to leave.
   await command(page, { kind: "addWallet" });
-  await expect(page.getByTestId("protection-pending")).toBeVisible();
-  await expect(page.getByTestId("onboarding-create")).toHaveCount(0);
-  await expect(page.getByTestId("onboarding-restore")).toHaveCount(0);
-  await release.evaluate((r) => r());
   await expect(page.getByTestId("onboarding-create")).toBeVisible();
+  expect(await secretShown(page)).toBe(false);
+  let release = await hold();
+  await page.getByTestId("onboarding-restore").click();
+  await expect(page.getByTestId("protection-pending")).toBeVisible();
+  await expect(page.getByTestId("restore-input")).toHaveCount(0);
+  await page.getByTestId("onboarding-back").click();
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+  await release.evaluate((r) => r());
+  release = await hold();
+  await page.getByTestId("onboarding-restore").click();
+  await expect(page.getByTestId("protection-pending")).toBeVisible();
+  await release.evaluate((r) => r());
+  await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
   await expect(page.getByTestId("protection-pending")).toHaveCount(0);
+  await page.getByTestId("onboarding-back").click();
   await page.getByTestId("onboarding-cancel").click();
   await expect(page.getByTestId("onboarding")).toHaveCount(0);
   await protectionEnded(page);

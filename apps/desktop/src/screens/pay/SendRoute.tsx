@@ -11,6 +11,7 @@ import { keys, SEND_ROUTE_WATCH_MS, useBackend, useSendRoutes, useShieldedStatus
 import { SHIELDED_CODES } from "../../api/pending";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton, Icon } from "../../components/basics";
@@ -21,11 +22,11 @@ import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 
-function Row({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
   return (
     <div className="detail-row">
       <dt className="detail-label">{label}</dt>
-      <dd className="detail-value" data-testid={testId}>
+      <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
       </dd>
     </div>
@@ -48,7 +49,8 @@ function RouteProgressView({ progress, amount, recipient, refused, starting, res
   onDone: () => void;
 }) {
   const t = useT();
-  const to = <AddressLine address={recipient} />;
+  // A phone keeps the address to one line; the window shows every character, as a payment's review must.
+  const to = useCompact() ? <AddressLine address={recipient} /> : <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
   const sent = progress.kind === "sent";
   const stopped = progress.kind === "stopped" ? progress : null;
   const look = sent ? "result-sent" : stopped?.ended ? "result-failed" : stopped ? "result-unknown" : "";
@@ -103,6 +105,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   onClose: (started: boolean) => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const client = useQueryClient();
   const flow = useModel(sendRouteFor(b, walletId));
@@ -246,8 +249,8 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey="confirm" onClose={close}>
       <div className="form-stack">
         <dl className="detail-list card-l1 topup-quote" data-testid="pay-route-confirm">
-          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to">
-            <AddressLine address={quote.recipient} />
+          <Row label={t("pay.confirm.payTo")} testId="pay-route-confirm-to" address={!compact}>
+            {compact ? <AddressLine address={quote.recipient} /> : quote.recipient}
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
             <bdi dir="ltr">{pay.duffs(quote.amountDuffs)}</bdi>

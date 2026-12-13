@@ -437,7 +437,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     encryptedLocked: "Your wallet is encrypted and locked. Unlock it with the new passphrase.",
     /** `osKeyRetirementPending`: the passphrase is set, but deleting the data key from the OS
      * secret store (onboarding's "no passphrase" choice) has not finished. */
-    oldKeyNotRemoved: "Unlock with your passphrase to finish protecting this wallet.",
+    oldKeyNotRemoved: "This wallet still opens without your passphrase. Unlock with your passphrase to finish protecting it.",
     /** dash-qt `AskPassphraseDialog` after `changePassphrase`. */
     passphraseChanged: "Wallet passphrase was successfully changed.",
     sameAsOld: "The new passphrase is the same as the current one.",
