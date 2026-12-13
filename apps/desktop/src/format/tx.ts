@@ -12,7 +12,9 @@ export const TxTitle = {
   sentToYourself: "Sent to yourself",
   internalTransfer: "Internal transfer",
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
-  mixing: "CoinJoin",
+  get mixing() {
+    return t("components.history.coinjoin");
+  },
   coinJoinSend: "CoinJoin Send",
   masternodeReward: "Masternode reward",
   mined: "Mined",
