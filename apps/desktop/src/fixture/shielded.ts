@@ -532,8 +532,13 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const q = tipBalance(ctx, walletId, identity).quote;
     if (!q || q.credits !== credits) return raise("invalid_argument", "tip balance changed");
     spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));
-    dashpay(ctx.world, walletId, identity).tipCredits![identity] = "0";
+    const dp = dashpay(ctx.world, walletId, identity);
     const s = ctx.world.pending.shielded!;
+    if (s.next === "unknown") {
+      (dp.pendingTips ??= []).push(identity);
+      return { credits, balance: "0", to: s.address, state: "pending", unresolved: null, pendingReason: null };
+    }
+    dp.tipCredits![identity] = "0";
     s.balance = String(BigInt(s.balance) + BigInt(credits));
     return { credits, balance: "0", to: s.address, state: "done", unresolved: null, pendingReason: null };
   },

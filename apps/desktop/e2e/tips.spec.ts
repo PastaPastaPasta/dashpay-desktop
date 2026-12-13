@@ -157,21 +157,36 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(false);
   });
 
-  for (const kind of ["platform", "shielded", "routed"]) {
+  test(`a Shielded tip cannot fall back to a resumable Core payment · ${theme}`, async ({ page }) => {
+    await open(page, "pay", theme);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const s = f.world.pending.shielded!;
+      s.balance = "0";
+      s.unresolved.push({ activityId: "earlier", transition: "a".repeat(64), attempts: 1 });
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    });
+    await page.getByTestId("send-tip").click();
+    await page.getByTestId("tip-shielded").getByRole("button", { name: /Tip to/ }).click();
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-from-core").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-from-core-reason")).toContainText("Use your Shielded balance");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await shot(page, theme, "delayed-core");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter(c => ["shield_payment_quote", "shield_payment", "send_route_start"].includes(c))).toEqual([]);
+  });
+
+  for (const kind of ["platform", "shielded"]) {
     test(`a changed name at authorization stops the ${kind} tip · ${theme}`, async ({ page }) => {
       await open(page, "pay", theme);
       await page.getByTestId("send-tip").click();
-      const address = kind === "routed" ? "shielded" : kind;
-      await page.getByTestId("tip-" + address).getByRole("button", { name: /Tip to/ }).click();
-      await expect(page.getByTestId("pay-from-" + address).getByRole("radio")).toBeChecked();
-      if (kind === "routed") {
-        const core = page.getByTestId("pay-from-core").getByRole("radio");
-        await core.check();
-        await expect(core).toBeChecked();
-      }
+      await page.getByTestId("tip-" + kind).getByRole("button", { name: /Tip to/ }).click();
+      await expect(page.getByTestId("pay-from-" + kind).getByRole("radio")).toBeChecked();
       await page.getByTestId("pay-amount").fill("0.01");
       await page.getByTestId("pay-continue").click();
-      await page.getByTestId(kind === "platform" ? "platform-send-go" : kind === "shielded" ? "shielded-go" : "pay-route-go").click();
+      await page.getByTestId(kind === "platform" ? "platform-send-go" : "shielded-go").click();
       await page.evaluate(id => {
         window.__dwFixture!.world.dashpay.directory.find(u => u.username === "mallory")!.identity = id;
       }, IDENTITY.bob);
@@ -234,6 +249,27 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tip-sheet").getByRole("alert")).toContainText("It may still go through");
     await expect(page.getByTestId("tip-balance").getByRole("button")).toHaveCount(0);
     await shot(page, theme, "collect-error");
+  });
+
+  test(`the open sheet clears a pending collection without claiming success · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.next = "unknown"; });
+    await page.getByTestId("profile-tips").click();
+    const move = page.getByRole("button", { name: "Move tips" });
+    await move.click();
+    await page.getByTestId("tip-confirm").click();
+    await authorize(page);
+    const sheet = page.getByTestId("tip-sheet");
+    await expect(sheet).toContainText("Transfer pending");
+    await expect(move).toHaveCount(0);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.world.dashpay.pendingTips = [];
+      f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    });
+    await expect(move).toBeEnabled();
+    await expect(sheet).not.toContainText("Transfer pending");
+    await expect(sheet).not.toContainText("Tips sent");
   });
 
   test(`a pending collection stays visible · ${theme}`, async ({ page }) => {

@@ -1571,7 +1571,7 @@ fn relaunch_after_an_executed_spend(cut: &str) {
         .unwrap()
         .address;
     let sent =
-        engine.block_on(dp.shielded_send(to, 2 * NOTE_VALUE, None, "g".into(), false, false));
+        engine.block_on(dp.shielded_send(to, 2 * NOTE_VALUE, None, "g".into(), Default::default()));
     assert_eq!(
         sent.unwrap_err().code(),
         "shielded.insufficient_funds",

@@ -276,10 +276,13 @@ impl DashPay {
                 &session,
                 wallet,
                 &lib,
-                (&to, credits, false),
+                (&to, credits),
                 None,
                 &grant,
-                confirm_unrecorded,
+                crate::platform::ShieldedSendOptions {
+                    confirm_unrecorded,
+                    tip: false,
+                },
             )
             .await
         })

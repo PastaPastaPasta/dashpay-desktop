@@ -1683,10 +1683,10 @@ fn every_spend_through_the_library_is_unavailable_while_key_set_spends_are_off()
                             &s,
                             wallet,
                             &lib,
-                            (&to.0, to.1, false),
+                            (&to.0, to.1),
                             None,
                             "unknown",
-                            false,
+                            Default::default(),
                         )
                         .await)
                             .map(|_| ())

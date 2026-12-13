@@ -440,7 +440,7 @@ export function Pay({
   const routeSource = pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
   const routed = routeSource !== null;
   const routeRowWhy = !routed ? null
-    : tip && pair?.kind === "twoStep" ? t("dashpay.tips.directOnly")
+    : tip ? chosenReason(rows, routeSource) ?? t("dashpay.tips.changed")
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable

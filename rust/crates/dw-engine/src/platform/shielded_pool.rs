@@ -2139,17 +2139,12 @@ pub(super) async fn journal_pending(
     session: &NetworkSession,
     wallet: WalletId,
     account: u32,
-) -> Result<bool, ShieldedError> {
-    let artifacts = session
+) -> Result<bool, PlatformError> {
+    session
         .leases
-        .unarchived_shielded_artifacts(wallet)
+        .shielded_spend_pending(wallet, account)
         .await
-        .map_err(store_error)?;
-    Ok(artifacts.iter().any(|a| {
-        a.source_account == account
-            && a.status.holds()
-            && a.selected.iter().any(|(_, spent)| !spent)
-    }))
+        .map_err(store_error)
 }
 
 async fn spend_pending(
@@ -2167,20 +2162,20 @@ pub(crate) async fn send(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    (to, credits, tip): (&str, u64, bool),
+    (to, credits): (&str, u64),
     memo: Option<&str>,
     grant: &str,
-    confirmed: bool,
+    options: super::ShieldedSendOptions,
 ) -> Result<ShieldedSpendOutcome, ShieldedError> {
     unhooked(lib).await?;
     let memo = memo_field(memo)?;
     let address = shielded_address(lib.network(), to)?;
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
-    confirm_unrecorded(session, wallet, confirmed).await?;
+    confirm_unrecorded(session, wallet, options.confirm_unrecorded).await?;
     // Recovery deliberately stores no recipient. A previous transfer could pay
     // this identity even if it has since changed its published address.
-    if tip && spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+    if options.tip && spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
         return Err(ShieldedError::TipPending);
     }
     // Before the grant, so a refusal keeps it; `spend` quotes again under

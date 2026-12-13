@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
-import type { GrantRequest, NetworkInfo, ShieldedSpendQuote, TipChange, TipKindName } from "../../api/generated/types";
+import type { GrantRequest, NetworkInfo, ShieldedSpendQuote, TipBalance, TipChange, TipKindName } from "../../api/generated/types";
 import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { SHIELDED_COPY } from "../../shielded/flow";
@@ -54,6 +54,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
     queryFn: () => b.dashpayTipAddresses(walletId, identity, username ?? null),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
+  const client = useQueryClient();
   const balance = useQuery({
     queryKey: keys.tipBalance(walletId, identity),
     queryFn: () => b.dashpayTipBalance(walletId, identity),
@@ -94,7 +95,9 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
         if (review.action === "collect") {
           const outcome = await b.dashpayCollectTips(walletId, identity, review.quote.credits, g.id, review.warning);
           onMoveSettledNotify();
-          return t(outcome.state === "done" ? "dashpay.tips.collected" : "dashpay.tips.pending");
+          if (outcome.state === "done") return t("dashpay.tips.collected");
+          client.setQueryData<TipBalance>(keys.tipBalance(walletId, identity), current => current && { ...current, pending: true });
+          return "";
         }
         try {
           await b.dashpayUpdateTipAddress(walletId, identity, review.change, g.id);
@@ -188,7 +191,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
                 <section className="tip-address" data-testid="tip-balance">
                   <h3>{t("dashpay.tips.received")}</h3>
                   <p className="sheet-text">{funds ? t("dashpay.tips.available", { amount: fmt.credits(funds.spendable) }) : t(balance.isError ? "dashpay.tips.wait" : "dashpay.tips.loading")}</p>
-                  {funds?.pending && !result && <p role="status" className="sheet-text">{t("dashpay.tips.pending")}</p>}
+                  {balance.data?.pending && <p role="status" className="sheet-text">{t("dashpay.tips.pending")}</p>}
                   {funds && !funds.pending && !funds.quote && funds.spendable !== "0" && <p className="sheet-text">{t("dashpay.tips.dust")}</p>}
                   {funds?.quote && !funds.pending && <DashButton variant="tintedBlue" size="small" disabled={busy || balance.isFetching} onClick={() => {
                     setResult(""); setProblem(""); setReview({ action: "collect", quote: funds.quote!, warning: !!status.data?.unrecordedSpends.length });

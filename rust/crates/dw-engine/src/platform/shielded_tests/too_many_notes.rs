@@ -81,10 +81,10 @@ async fn spend(
             s,
             wallet,
             lib,
-            (&payee_text(), credits, false),
+            (&payee_text(), credits),
             None,
             grant,
-            false,
+            Default::default(),
         ))
         .await
         .map(|o| o.state),

@@ -5,7 +5,7 @@
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
 // and what Pay and Home say of a route in each state.
 
-import { verifyTip, TipChanged, type TipRecipient } from "../../dashpay/tips";
+import { TipChanged, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
@@ -17,7 +17,7 @@ import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { sendErrorText } from "./model";
 
-export type SendRouteApi = Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "dashpayTipAddresses">>;
+export type SendRouteApi = Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
 /** The least a step-2 grant leaves for its fee: the route's quoted fee is for a payment of a few
  * coins, and the Dash wallet may sign more. */
@@ -159,13 +159,12 @@ export class SendRouteFlow extends Model {
 
   start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
     return this.run("start", null, async () => {
-      if (tip && quote.source !== "core") throw new TipChanged();
+      if (tip) throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
       const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;
       try {
         const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, async (grant) => {
-          if (tip) await verifyTip(this.api, this.walletId, tip, quote.recipient);
           if (quote.source === "core") {
             submitted = true;
             return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);

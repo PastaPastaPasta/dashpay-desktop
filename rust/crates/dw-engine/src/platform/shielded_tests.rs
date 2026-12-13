@@ -2328,10 +2328,13 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), NOTE, true),
+            (&payee_text(), NOTE),
             None,
             &g,
-            true,
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: true,
+                tip: true,
+            },
         )
         .await
     });
@@ -2344,10 +2347,13 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), NOTE, true),
+            (&payee_text(), NOTE),
             None,
             &lease,
-            false,
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: false,
+                tip: true,
+            },
         )
         .await
     });
@@ -2375,10 +2381,10 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
                 &s,
                 wallet,
                 &*lib,
-                (&to, credits, false),
+                (&to, credits),
                 memo.as_deref(),
                 &g,
-                false,
+                Default::default(),
             )
             .await
         });
@@ -2395,10 +2401,10 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
             &s,
             wallet,
             &*lib,
-            (&to, NOTE, false),
+            (&to, NOTE),
             Some("thanks"),
             &l,
-            false,
+            Default::default(),
         )
         .await
     })
@@ -2436,10 +2442,10 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
                 &s,
                 wallet,
                 &*lib,
-                (&payee_text(), 1, false),
+                (&payee_text(), 1),
                 None,
                 &other,
-                false,
+                Default::default(),
             )
             .await,
         )
@@ -2478,10 +2484,10 @@ fn a_spend_quotes_again_under_the_hold_and_refuses_a_fee_above_its_grant() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), NOTE, false),
+                    (&payee_text(), NOTE),
                     None,
                     &l,
-                    false,
+                    Default::default(),
                 )
                 .await
             })
@@ -2548,10 +2554,10 @@ fn a_failed_spend_keeps_its_quote_and_maps_the_librarys_error() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &l,
-                    false,
+                    Default::default(),
                 )
                 .await
                 .map(drop),
@@ -3009,10 +3015,10 @@ fn an_unconfirmed_spend_stays_pending_until_a_scan_resolves_it() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &l,
-                    false,
+                    Default::default(),
                 )
                 .await
             }
@@ -3121,8 +3127,16 @@ fn a_refusal_while_shielded_syncs_is_not_synced_with_what_it_waits_for() {
                     "send" => {
                         let to = (payee_text(), credits);
                         wait_of(
-                            pool::send(&s, wallet, lib, (&to.0, to.1, false), None, &grant, false)
-                                .await,
+                            pool::send(
+                                &s,
+                                wallet,
+                                lib,
+                                (&to.0, to.1),
+                                None,
+                                &grant,
+                                Default::default(),
+                            )
+                            .await,
                         )
                     }
                     "unshield" => {
@@ -3276,10 +3290,10 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), credits, false),
+            (&payee_text(), credits),
             None,
             &l,
-            false,
+            Default::default(),
         )
         .await
     })
@@ -3314,10 +3328,10 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &g,
-                    false,
+                    Default::default(),
                 )
                 .await
             })
@@ -3337,10 +3351,13 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &l,
-                    true,
+                    crate::platform::ShieldedSendOptions {
+                        confirm_unrecorded: true,
+                        tip: false,
+                    },
                 )
                 .await
             }
@@ -3361,10 +3378,13 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
                 &s,
                 wallet,
                 &*lib,
-                (&payee_text(), credits, false),
+                (&payee_text(), credits),
                 None,
                 &l,
-                true,
+                crate::platform::ShieldedSendOptions {
+                    confirm_unrecorded: true,
+                    tip: false,
+                },
             )
             .await,
         )
@@ -4753,7 +4773,16 @@ fn the_spends_off_refusals_wait_for_no_pass() {
             refused!(dp.shield_mixed_quote()),
             refused!(dp.platform_shield_quote(super::WithdrawAmount::All)),
             refused!(dp.platform_shield(super::WithdrawAmount::All, String::new())),
-            refused!(dp.shielded_send(String::new(), 1, None, String::new(), true, false)),
+            refused!(dp.shielded_send(
+                String::new(),
+                1,
+                None,
+                String::new(),
+                crate::platform::ShieldedSendOptions {
+                    confirm_unrecorded: true,
+                    tip: false
+                }
+            )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
             refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
@@ -5806,8 +5835,7 @@ fn shielded_spends_respect_the_runtime_disable_override() {
                 CREDITS,
                 None,
                 grant.clone(),
-                false,
-                false,
+                Default::default(),
             ));
             let unshielded =
                 engine.block_on(dp.unshield_to_core(CREDITS, None, grant.clone(), false, None));
@@ -7156,10 +7184,10 @@ fn a_spend_is_refused_while_the_library_cannot_spend_from_the_key_set() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), NOTE, false),
+                    (&payee_text(), NOTE),
                     None,
                     &g,
-                    false,
+                    Default::default(),
                 )
                 .await
             })
@@ -7205,10 +7233,10 @@ fn a_spend_is_refused_while_the_library_cannot_spend_from_the_key_set() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), NOTE, false),
+            (&payee_text(), NOTE),
             None,
             &lease,
-            false,
+            Default::default(),
         )
         .await
     });
@@ -7427,10 +7455,10 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), NOTE, false),
+                    (&payee_text(), NOTE),
                     None,
                     &g,
-                    false,
+                    Default::default(),
                 )
                 .await
             })
@@ -7464,10 +7492,10 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), NOTE, false),
+                    (&payee_text(), NOTE),
                     None,
                     &g,
-                    false,
+                    Default::default(),
                 )
                 .await
             })
@@ -7485,10 +7513,10 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), NOTE, false),
+            (&payee_text(), NOTE),
             None,
             &lease,
-            false,
+            Default::default(),
         )
         .await
     });
@@ -7515,10 +7543,10 @@ fn a_spend_is_unavailable_while_key_set_spends_are_off() {
                         &s,
                         wallet,
                         &*lib,
-                        (&payee_text(), NOTE, false),
+                        (&payee_text(), NOTE),
                         None,
                         &g,
-                        false,
+                        Default::default(),
                     )
                     .await,
                 ),
@@ -7572,10 +7600,10 @@ fn a_failed_send_is_an_error_only_when_the_library_holds_nothing_of_it() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &lease,
-                    false,
+                    Default::default(),
                 )
                 .await
             }
@@ -7659,10 +7687,10 @@ fn a_failed_send_the_library_still_holds_armed_is_pending() {
                     &s,
                     wallet,
                     &*lib,
-                    (&payee_text(), credits, false),
+                    (&payee_text(), credits),
                     None,
                     &lease,
-                    false,
+                    Default::default(),
                 )
                 .await
             }

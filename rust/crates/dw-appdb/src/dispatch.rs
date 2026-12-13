@@ -2304,6 +2304,26 @@ impl DispatchJournal {
         self.read_shielded_artifacts(wallet, false)
     }
 
+    /// Unspent notes held by an unsettled artifact or a migrated disposition.
+    pub fn shielded_spend_pending(&self, wallet: &[u8; 32], account: u32) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM shielded_artifact a
+                JOIN shielded_artifact_note n ON n.wallet = a.wallet AND n.activity = a.activity
+                WHERE a.wallet = ?1 AND a.source_account = ?2 AND n.spent = 0
+                  AND a.status IN ('unclassified', 'registered', 'unresolved')
+             ) OR EXISTS (
+                SELECT 1 FROM shielded_drained_hold h
+                WHERE h.wallet = ?1 AND h.account = ?2 AND h.spent = 0
+                  AND h.origin IN ('unresolved', 'unreadable')
+                  AND NOT EXISTS (SELECT 1 FROM shielded_drained_release r
+                    WHERE r.wallet = h.wallet AND r.st_hash = h.st_hash AND r.released_at IS NOT NULL)
+             )",
+            params![&wallet[..], account],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Whether `wallet` has a shielded artifact that holds it
     /// ([`ArtifactStatus::holds`]).
     pub fn holds_shielded_artifacts(&self, wallet: &[u8; 32]) -> Result<bool> {

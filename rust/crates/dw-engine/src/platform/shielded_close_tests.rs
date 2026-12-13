@@ -1220,8 +1220,10 @@ fn marked_spend_after_a_relaunch(on: bool, want: impl Fn(bool) -> (&'static str,
             1_000,
             None,
             "g".into(),
-            confirmed,
-            false,
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: confirmed,
+                tip: false,
+            },
         ));
         let unshielded =
             engine.block_on(dp.unshield_to_core(1_000, None, "g".into(), confirmed, None));

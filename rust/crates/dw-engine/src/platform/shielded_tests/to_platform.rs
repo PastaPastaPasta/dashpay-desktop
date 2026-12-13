@@ -467,10 +467,10 @@ fn unshield_to_platform_reports_the_record_its_hook_armed() {
             &s,
             wallet,
             &*lib,
-            (&payee_text(), NOTE / 4, false),
+            (&payee_text(), NOTE / 4),
             None,
             &l,
-            false,
+            Default::default(),
         )
         .await
     });

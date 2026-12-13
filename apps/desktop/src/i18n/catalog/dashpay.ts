@@ -20,6 +20,7 @@ export const dashpay = {
     emptyProfile: "Add a name or message to your profile before removing its last address.",
     unsupported: "Tip addresses require Platform protocol version 14 or later.",
     failed: "Could not verify this profile. Check your connection and try again.",
+    shieldedOnly: "Use your Shielded balance for a Shielded tip. You can move funds there first in Transfer.",
     directOnly: "Use Dash wallet or Mixed for a Core tip so the address can be checked just before payment.",
     spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before sending another tip.",
     changed: "Could not verify this tip address again. Reopen the profile and check the address before sending.",

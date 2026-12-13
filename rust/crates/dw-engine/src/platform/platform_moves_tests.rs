@@ -3017,6 +3017,24 @@ fn a_held_tip_rechecks_its_original_binding_after_reload() {
     w.net.tick();
     w.activity();
     assert_eq!(w.moves()[0].tip.as_ref(), Some(&tip));
+    let retry = w.send_quote(one, &to).unwrap();
+    assert!(retry.retry_of.is_some());
+    let grant = w.f.grant(retry.credits);
+    w.bind(&retry.operation, &grant);
+    let other = super::super::TipBinding {
+        identity: "bob".into(),
+        username: Some("bob".into()),
+    };
+    assert_eq!(
+        w.pay_tip(&retry.operation, &grant, Some(other))
+            .unwrap_err()
+            .code(),
+        "credits.tip_changed"
+    );
+    assert!(w.f.unused(&grant));
+    assert_eq!(w.net.sent.lock().unwrap().len(), 1);
+    assert_eq!(w.moves()[0].tip.as_ref(), Some(&tip));
+
     *w.net.published_tip.lock().unwrap() = None;
     let retry = w.send_quote(one, &to).unwrap();
     assert!(retry.retry_of.is_some());
