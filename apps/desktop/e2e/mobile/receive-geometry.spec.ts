@@ -188,3 +188,60 @@ test("Request's amount is the shared amount row: in its track, one frame from em
   expectAmountInTrack(typed);
   expectSameAmountFrame(empty, typed);
 });
+
+test("B-78: the requests sit under the shared group title; a request is named by its note, its day under it", async ({ page }, info) => {
+  await openReceive(page, "fiat-testnet-dash-only", info.project.name);
+  await page.getByTestId("request-fold").tap();
+  await page.getByTestId("request-amount").tap();
+  await page.getByTestId("amount-key-2").tap();
+  await page.getByTestId("request-note").tap();
+  const note = page.getByTestId("request-note-sheet");
+  await note.getByTestId("request-message").fill("Lunch");
+  await note.getByTestId("request-note-done").tap();
+  await expect(note).toHaveCount(0);
+  await page.getByTestId("request-create").tap();
+  await page.getByTestId("request-qr").waitFor();
+  for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) {
+    await page.keyboard.press("Escape");
+    await settle(page);
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const row = page.getByTestId("requests-rows").locator(".request-row").first();
+  await expect(row.locator(".request-row-title")).toHaveText("Lunch");
+  await expect(row.locator(".request-row-note")).toHaveText(/\b\d{4}\b/);
+  const caption = page.locator("#requests-title");
+  const look = await caption.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { group: e.classList.contains("ph-group-title"), transform: s.textTransform, size: s.fontSize };
+  });
+  expect(look).toEqual({ group: true, transform: "none", size: "13px" });
+  // The caption's words start where the rows' titles do.
+  const textX = (l: import("@playwright/test").Locator) =>
+    l.evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect().x;
+    });
+  expect(Math.abs((await textX(caption)) - (await textX(row.locator(".request-row-title"))))).toBeLessThanOrEqual(1);
+});
+
+test("B-79: the request's Note row is a card on the canvas sheet, with no halo", async ({ page }, info) => {
+  await openReceive(page, "fiat-testnet-dash-only", info.project.name);
+  await page.getByTestId("request-fold").tap();
+  await page.getByTestId("request-note").waitFor();
+  await settle(page);
+  const group = page.getByTestId("request-note").locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ph-group ')][1]");
+  await expect(group).toHaveCount(1);
+  const look = await group.evaluate((g) => {
+    const fill = (e: Element | null): string => {
+      for (; e; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        if (c !== "rgba(0, 0, 0, 0)" && c !== "transparent") return c;
+      }
+      return "";
+    };
+    return { group: fill(g), under: fill(g.parentElement), shadow: getComputedStyle(g).boxShadow };
+  });
+  expect(look.shadow, "no halo").toBe("none");
+  expect(look.group, "the card stands on the sheet").not.toBe(look.under);
+});
