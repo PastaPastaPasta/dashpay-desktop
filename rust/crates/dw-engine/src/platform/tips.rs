@@ -20,7 +20,7 @@ use super::requests::{RequestNet, SdkRequests};
 use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{bounded, read_budget};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,11 +243,14 @@ impl DashPay {
     }
 
     /// The identity's dedicated tip address and what can be collected in one
-    /// transfer, within `READ_BUDGET` (`platform.timeout`).
+    /// transfer, within `READ_BUDGET` (`platform.timeout`). The pool's task
+    /// is not aborted past it: its first call may bind the wallet's
+    /// shielded accounts in the library, which must run to its end.
     pub async fn tip_balance(&self, identity: String) -> Result<TipBalance, ShieldedError> {
-        let (abort, registration) = AbortHandle::new_pair();
-        let read = pool::on_pool_keyset(&self.session, self.wallet_id, move |_, mut lib| {
-            abortable(registration, async move {
+        let read = pool::on_pool_keyset(
+            &self.session,
+            self.wallet_id,
+            move |_, mut lib| async move {
                 let address = lib.select_tip_account(&identity).await?;
                 let (spendable, quote) = pool::collection_quote(&lib).await?;
                 let pending = lib.pending_spend().await?;
@@ -257,9 +260,9 @@ impl DashPay {
                     spendable,
                     quote,
                 })
-            })
-        });
-        bounded(read_budget(&self.session), &abort, read).await
+            },
+        );
+        bounded(read_budget(&self.session), &AbortHandle::new_pair().0, read).await
     }
 
     /// Sweep to account zero only. The destination never comes from the renderer.
