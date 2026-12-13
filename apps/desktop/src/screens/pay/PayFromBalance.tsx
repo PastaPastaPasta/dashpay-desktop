@@ -19,6 +19,7 @@ import { useT } from "../../i18n";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
@@ -45,13 +46,16 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
 }) {
   const t = useT();
   const id = useId();
+  const compact = useCompact();
   const chosen = rows.find((r) => r.source === source);
+  // A phone says the Dash wallet's difference in From's row, under its figure; a window under the tiles.
+  const detailSaid = !compact && chosen?.detail && (chosen.reason === null || chosen.source === "core");
   return (
     <fieldset className="pay-from" data-testid="pay-from" disabled={disabled} aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
-      <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} />} testId="pay-from-fold" disabled={disabled}>
+      <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />} testId="pay-from-fold" disabled={disabled}>
         {(close) => (
       <div className="pay-from-list" data-count={rows.length}>
         {rows.map((r) => {
@@ -102,7 +106,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
           </span>
         )}
         {/* The Dash wallet's difference from Home's figure is said whether or not it can pay. */}
-        {chosen?.detail && (chosen.reason === null || chosen.source === "core") && (
+        {detailSaid && (
           <span className="pay-from-note" id={`${id}-${chosen.source}-detail`} data-testid={`pay-from-${chosen.source}-detail`}>
             {chosen.detail}
           </span>
@@ -130,13 +134,22 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
 }
 
 /** The picked source on the phone's From row: its name and balance. */
-function FromValue({ row }: { row: FromRow }) {
+/** The chosen source on a phone's From row: its name, its figure and, for the Dash wallet, what of Home's figure
+ * that leaves out. The row keeps that third line's room whatever is chosen, so nothing moves as it comes, goes
+ * or changes (compact-money.css). */
+function FromValue({ row, id }: { row: FromRow; id: string }) {
+  const detail = row.detail && (row.reason === null || row.source === "core") ? row.detail : null;
   return (
     <span className="pay-from-value" data-testid="pay-from-value">
       <span className="pay-from-value-name">{row.label}</span>
       {row.balance !== null && (
         <span className="pay-from-value-balance">
           <bdi dir="ltr">{row.balance}</bdi>
+        </span>
+      )}
+      {detail && (
+        <span className="pay-from-value-detail" id={id} data-testid={`pay-from-${row.source}-detail`} title={detail}>
+          {detail}
         </span>
       )}
     </span>

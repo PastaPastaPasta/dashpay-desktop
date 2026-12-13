@@ -67,7 +67,36 @@ test("Send: the Dash wallet's figure says what is still confirming", async ({ pa
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("compact-title").tap();
-  await expect(page.getByTestId("pay-from-said")).toHaveText("0.20 confirming");
+  // Under the figure in From's own row: the line under the row stays empty, so From and Options stay one card.
+  await expect(page.getByTestId("pay-from-fold").getByTestId("pay-from-core-detail")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("pay-from-said")).toBeEmpty();
+  const fold = page.getByTestId("pay-from-fold");
+  const options = page.getByTestId("pay-options-fold");
+  const rest = () => page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  const box = async () => (await rest(), Object.values((await fold.boundingBox())!).map(Math.round));
+  await rest();
+  const shown = (await fold.boundingBox())!;
+  const held = await box();
+  expect(Math.abs((await options.boundingBox())!.y - (shown.y + shown.height))).toBeLessThanOrEqual(1);
+  // The row keeps its height as the difference goes (every coin confirmed) and as the source changes.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, confirmations: Math.max(1, c.confirmations), instantLocked: true, spendable: true }));
+    const b = w.summary.balances!;
+    w.summary.balances = { ...b, confirmed: b.confirmed + b.unconfirmed, unconfirmed: 0 };
+    const network = f.world.launch.network.dirName;
+    const walletId = w.summary.walletId;
+    f.emit({ kind: "balances", network, walletId, balances: w.summary.balances });
+    f.emit({ kind: "historyChanged", network, walletId, txids: [] });
+  });
+  await expect(page.getByTestId("pay-from-core-detail")).toHaveCount(0);
+  await expect(fold).toContainText("30.39");
+  expect(await box()).toEqual(held);
+  await fold.tap();
+  await page.getByTestId("pay-from-shielded").tap();
+  await expect(fold).toContainText("Shielded");
+  expect(await box()).toEqual(held);
 });
 
 test("Top up: the Dash wallet source says what of Home's Dash it leaves out", async ({ page }) => {
