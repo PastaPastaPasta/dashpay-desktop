@@ -139,7 +139,7 @@ for (const theme of THEMES) {
     await page.getByTestId("gift-mode-fixed").click();
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary")).toContainText("5%");
-    await expect(page.getByTestId("gift-summary")).toContainText("-$1.25");
+    await expect(page.getByTestId("gift-summary")).toContainText("−$1.25");
     await expect(page.getByTestId("gift-summary")).toContainText("$23.75");
     await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 

@@ -913,7 +913,9 @@ export function SellFlow({
     if (converted !== null && converted !== amountText) setAmountText(converted);
   }, [converted, amountText, setAmountText]);
   const assetReady = !!asset?.nearAssetId && !asset.halted;
-  const units = useExternalUnits({ unit, shown: dash, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
+  // Typed and parsed in DASH to the duff (`dash`); the captions under the field in the short form.
+  const caption = display({ unit: "dash", decimalDigits: 2 }, network);
+  const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: spendable, pending, discreet, catalogPending, isMainnet: true });
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;

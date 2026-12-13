@@ -195,7 +195,8 @@ export function formatExternalAvailable(
   pricing: ExternalPricing,
   locale?: string,
 ): string {
-  const dashPart = shown.withUnit(availableDuffs);
+  // A caption beside the field: the short form, as the pending amount beside it is.
+  const dashPart = shown.briefLine(availableDuffs);
   if (unit === "dash" || availableDuffs <= 0) return dashPart;
   if (unit === "fiat" && pricing.fiatPrice) {
     const minor = duffsToFiatFloorMinor(availableDuffs, pricing.fiatPrice, pricing.fiatCurrency);

@@ -75,10 +75,12 @@ export function useDenominationSwitch() {
 }
 
 export function useExternalUnits({
-  unit, shown, pricing, assetReady, available, pending, discreet, catalogPending, isMainnet,
+  unit, shown, caption = shown, pricing, assetReady, available, pending, discreet, catalogPending, isMainnet,
 }: {
   unit: ExternalUnit;
   shown: Display;
+  /** How the captions under the field (what can go, what is pending) write Dash; `shown` by default. */
+  caption?: Display;
   pricing: ExternalPricing;
   assetReady: boolean;
   available: number | undefined;
@@ -116,13 +118,13 @@ export function useExternalUnits({
   const availableText = available !== undefined
     ? t("pay.external.available", {
       label: availableLabel(DEFAULT_ADVANCED.coins),
-      amount: formatExternalAvailable(available, unit, shown, pricing, locale),
+      amount: formatExternalAvailable(available, unit, caption, pricing, locale),
     })
     : null;
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: shown.briefLine(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefLine(pending) }) : null,
   };
 }
 
