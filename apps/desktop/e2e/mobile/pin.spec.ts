@@ -810,7 +810,7 @@ test.describe("PIN in sheets", () => {
     await page.getByTestId("vote-outcome-yes").tap();
     await enterPin(page, "vote-pin", "000000");
     await page.getByTestId("vote-send").tap();
-    await expect(page.getByTestId("vote-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Wrong PIN · \d+ tries left$/);
     await expect(page.getByTestId("vote-pin-status")).toBeVisible();
   });
 
@@ -1030,7 +1030,13 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-forgot")).toHaveCount(0);
     await expect(page.getByTestId("settings-biometric-row")).toHaveText("Face ID");
     await expect(page.getByTestId("settings-payments")).toContainText("Confirm every payment");
-    // The one rule, no timer: the limit is the total until the wallet locks or the user leaves.
+    // Every payment asks: no limit, so no rule under it.
+    await expect(page.getByTestId("settings-spend-limit-rule")).toHaveCount(0);
+  });
+
+  test("U3: with payments up to the limit allowed, the one rule says it, no timer", async ({ page }) => {
+    await openPhone(page, "funded-signing-window");
+    await fromMore(page, "settings-security");
     await expect(page.getByTestId("settings-spend-limit-rule")).toHaveText("In total, until you lock or leave the app.");
     await expect(page.getByTestId("settings-use-passphrase")).toBeHidden();
   });

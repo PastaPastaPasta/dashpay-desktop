@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
-import { PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
+import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
 
@@ -371,7 +371,8 @@ export function PinStatus({
   wrong?: boolean;
 }) {
   const t = useT();
-  const status = given ?? (attemptsLeft != null ? triesLeftText(t, attemptsLeft) : null);
+  // Before a try, only the last few are said (what the last one does); a wrong one says the count.
+  const status = given ?? (attemptsLeft != null && attemptsLeft <= FEW_PIN_TRIES ? triesLeftText(t, attemptsLeft) : null);
   // Beside a wait only the count (never a refusal's own line): the whole line stays one line.
   const wait = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
   const shown = wait && attemptsLeft != null ? t("lock.pin.waitAnd", { wait, left: t("lock.pin.triesLeft", { count: attemptsLeft }) }) : wait;
