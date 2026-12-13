@@ -14,10 +14,13 @@ async function receive(page: Page) {
 async function clearOf(page: Page) {
   const toast = page.locator(".toast").first();
   await expect(toast).toBeVisible();
+  // Its 200 ms entrance starts 6 px low: measured where it rests.
+  await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const t = (await toast.boundingBox())!;
   const blocks = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-testid="compact-topbar"] :is(button, a, h1, h2, img, svg, .compact-topbar-title), .tab-bar, .action-bar')]
-      .filter((e) => !e.closest('[aria-hidden="true"]') && getComputedStyle(e).visibility !== "hidden")
+    [...document.querySelectorAll('[data-testid="compact-topbar"] :is(button, a, h1, h2, img, svg, .compact-topbar-title), .tab-bar, .action-bar, .pay-footer, .sheet :is(button, h1, h2, input, [role="button"])')]
+      // Behind an open sheet the page is dimmed and inert: what is there is not being read or pressed.
+      .filter((e) => !e.closest('[aria-hidden="true"], [inert]') && getComputedStyle(e).visibility !== "hidden" && !(document.querySelector(".sheet-scrim") && !e.closest(".sheet")))
       .map((e) => ({ id: e.getAttribute("data-testid") ?? e.className.toString(), ...JSON.parse(JSON.stringify(e.getBoundingClientRect())) as DOMRect }))
       .filter((b) => b.width > 1 && b.height > 1),
   );
@@ -46,3 +49,20 @@ for (const os of ["ios", "android"] as const)
       await clearOf(page);
       if (process.env.DW_WRITE_SCREENSHOTS) await page.waitForTimeout(400).then(() => page.screenshot({ path: `test-results/toast-send-${os}-${theme}.png` }));
     });
+
+for (const os of ["ios", "android"] as const)
+  test(`with a sheet open, the toast covers none of the sheet's title or controls (${os})`, async ({ page }, info) => {
+    test.skip(info.project.name !== (os === "ios" ? "iphone-webkit" : "android-chromium"));
+    await openPhone(page, "funded", "light", ISLAND, os);
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("transfer-from").waitFor();
+    await receive(page);
+    await clearOf(page);
+    if (process.env.DW_WRITE_SCREENSHOTS) await page.waitForTimeout(400).then(() => page.screenshot({ path: `test-results/toast-sheet-${os}.png` }));
+    await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).first().tap();
+    await page.getByTestId("tab-activity").tap();
+    await page.locator("[data-txid]").first().tap();
+    await page.getByTestId("tx-detail").waitFor();
+    await receive(page);
+    await clearOf(page);
+  });

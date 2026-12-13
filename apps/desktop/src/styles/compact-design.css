@@ -373,7 +373,20 @@
 /* ------------------------------------------------------------------ toasts */
 
 /* A toast is a pill above the tab bar or the pinned action, on iOS as on Android (compact.css): at the top it
-   covered the header's logo, title and buttons, which the user is reading. */
+   covered the header's logo, title and buttons, which the user is reading. While a sheet is open its own
+   actions are at the foot and its title at its top, so the toast is a compact pill in the band the sheet
+   leaves above it (compact.css: the scrim's top padding, the safe area and 24px), over the dimmed page. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack.toast-stack {
+  top: calc(var(--safe-top) + 2px);
+  bottom: auto;
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast.toast {
+  padding: 1px var(--dw-space-m);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 [data-layout="compact"] :is(.toast, .toast-alert) {
   border-radius: var(--dw-radius-capsule);
   padding: var(--dw-space-sm) var(--dw-space-xl);

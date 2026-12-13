@@ -123,13 +123,15 @@ async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: bo
   const floor = o.sheet ? box.height : box.height - box.safeBottom;
   if (box.bottom > floor + 1) bad.push(`bottom ${box.bottom.toFixed(0)} > ${floor}`);
   // A toast covers nothing the user reads or presses in the header: its logo, title and buttons.
-  if (o.toast) bad.push(...(await el.evaluate((t) => coversHeader(t), undefined, GONE).catch(() => [])));
+  if (o.toast) bad.push(...(await el.evaluate((t) => coversHeader(t), undefined, GONE).catch((e: unknown) => (String(e).includes("coversHeader") ? ["gate helper coversHeader missing"] : []))));
   return bad;
 }
 
-/** In the page: what of the header's logo, title and buttons an element's box overlaps. */
+/** In the page: what of the header's logo, title and buttons an element's box overlaps, while no sheet is open. */
 declare function coversHeader(el: Element): string[];
 const COVERS_HEADER = `window.coversHeader = (el) => {
+  // Behind an open sheet the header is dimmed and inert: a toast in the band above the sheet may lie over it.
+  if (document.querySelector(".sheet-scrim")) return [];
   const r = el.getBoundingClientRect();
   const hit = (b) => b.width > 1 && b.height > 1 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
   return [...document.querySelectorAll('[data-testid="compact-topbar"] :is(button, a, h1, h2, img, svg, [role="img"], .compact-topbar-title)')]
