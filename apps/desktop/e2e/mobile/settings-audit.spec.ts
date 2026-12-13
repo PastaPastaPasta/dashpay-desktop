@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { fixtureUrl } from "../helpers";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
@@ -204,6 +205,7 @@ test("C-35: Report a problem's kind is a row of a group; its menu still drops ov
   expectGroupedRows(await groupedRows(page.getByTestId("contact-support")));
   await trigger.tap();
   await page.getByTestId("contact-support-kind-menu").waitFor();
+  expect(await horizontalOverflow(page), "the open menu stays inside the sheet").toEqual([]);
 });
 
 for (const theme of ["light", "dark"] as const)
@@ -243,3 +245,24 @@ for (const theme of ["light", "dark"] as const)
     expect(bg).not.toBe(grey);
     expect(ratio).toBeGreaterThanOrEqual(3);
   });
+
+test("a switch row without a glyph (a narrow desktop window's Updates) keeps its switch at the row's end", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // No ?device=: a computer's window, narrow enough for the compact layout.
+  await page.goto(fixtureUrl("funded", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("page-settings").waitFor();
+  await settle(page);
+  // The fixture has no glyph-less switch: a copy of one, its glyph taken out, in the same card.
+  const [input, title, inputEnd, rowEnd] = await page.locator(".page-settings .settings-card .checkbox-row.ph-item").first().evaluate((row) => {
+    const copy = row.cloneNode(true) as HTMLElement;
+    copy.querySelector(".more-row-icon")?.remove();
+    copy.removeAttribute("data-testid");
+    row.parentElement!.append(copy);
+    const box = copy.querySelector('input[type="checkbox"]')!.getBoundingClientRect();
+    return [box.x, copy.querySelector(".ph-item-title")!.getBoundingClientRect().x, box.right, copy.getBoundingClientRect().right];
+  });
+  expect(input, "the switch after the name").toBeGreaterThan(title);
+  expect(Math.abs(rowEnd - 16 - inputEnd), "the switch ends at the row's inset").toBeLessThanOrEqual(1);
+});
