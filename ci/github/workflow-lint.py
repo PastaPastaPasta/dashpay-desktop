@@ -37,16 +37,16 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(
-    r"(?:^|[;&|][ \t]*)(?:export[ \t]+)?"
+    r"(?:^|[;&|][ \t]*)[ \t]*(?:export[ \t]+)?"
     r"(?:(?:[A-Za-z_]\w*=[^\s;&|]+)[ \t]+)*"
     r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
     re.I | re.MULTILINE,
 )
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
-BREW_SIGNING_TOOLS = re.compile(
+BREW_PACKAGE_INSTALL = re.compile(
     r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
-    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]*\b(?:osslsigncode|gnupg)\b",
+    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]+",
     re.MULTILINE,
 )
 
@@ -94,16 +94,15 @@ def env_nodes(doc):
     if "env" in doc:
         yield doc["env"]
     jobs = doc.get("jobs")
-    if not isinstance(jobs, dict):
-        return
-    for job in jobs.values():
-        if not isinstance(job, dict):
-            continue
-        if "env" in job:
-            yield job["env"]
-        for step in job.get("steps") or []:
-            if isinstance(step, dict) and "env" in step:
-                yield step["env"]
+    if isinstance(jobs, dict):
+        for job in jobs.values():
+            if not isinstance(job, dict):
+                continue
+            if "env" in job:
+                yield job["env"]
+            for step in job.get("steps") or []:
+                if isinstance(step, dict) and "env" in step:
+                    yield step["env"]
     runs = doc.get("runs")
     if isinstance(runs, dict):
         for step in runs.get("steps") or []:
@@ -154,8 +153,8 @@ def signing_script_errors(root: pathlib.Path, script: str, seen: set[pathlib.Pat
             continue
         seen.add(path)
         text = path.read_text(encoding="utf-8")
-        if BREW_SIGNING_TOOLS.search(text.replace("\\\n", " ")):
-            errors.append(f"{path.relative_to(root)}: a signing helper installs osslsigncode or GnuPG with Homebrew")
+        if BREW_PACKAGE_INSTALL.search(text.replace("\\\n", " ")):
+            errors.append(f"{path.relative_to(root)}: a signing helper installs a package with Homebrew")
         errors.extend(signing_script_errors(root, text, seen))
     return errors
 
@@ -241,8 +240,8 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     for where, script in run_scripts(doc):
         if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
-        if path.name in SIGNING_WORKFLOWS and BREW_SIGNING_TOOLS.search(script.replace("\\\n", " ")):
-            errors.append(f"{rel}: {where}: use the pinned osslsigncode build and runner GnuPG")
+        if path.name in SIGNING_WORKFLOWS and BREW_PACKAGE_INSTALL.search(script.replace("\\\n", " ")):
+            errors.append(f"{rel}: {where}: do not install packages with Homebrew in a signing job")
         if path.name in SIGNING_WORKFLOWS:
             errors.extend(f"{rel}: {where}: {error}" for error in signing_script_errors(root, script))
     return errors

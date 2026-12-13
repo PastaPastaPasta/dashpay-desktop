@@ -96,7 +96,7 @@ expect pass "signing uses the shared installer" .github/workflows/release-sign.y
   "      - run: bash ci/github/install-signing-tools.sh"
 tree
 mkdir -p "$work/t/ci/github"
-printf '%s\n' 'brew install osslsigncode' > "$work/t/ci/github/install-signing-tools.sh"
+printf '%s\n' 'brew install jq' > "$work/t/ci/github/install-signing-tools.sh"
 printf '%s\n' '      - run: bash ci/github/install-signing-tools.sh' >> "$work/t/.github/workflows/release-sign.yml"
 if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
   echo "FAIL: signing helper installs unpinned tools: expected fail"; cat "$work/err"; fail=1
