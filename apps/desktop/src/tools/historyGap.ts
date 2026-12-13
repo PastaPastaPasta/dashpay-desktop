@@ -13,6 +13,9 @@ export const HistoryGapText = {
   get title() {
     return t("home.historyGap.title");
   },
+  get short() {
+    return t("home.historyGap.short");
+  },
   /** Names the wallet when there is one; a wallet the list does not have yet goes by its id. */
   body(gap: WalletHistoryGap, wallets: readonly WalletSummary[]): string {
     const height = String(gap.startHeight);

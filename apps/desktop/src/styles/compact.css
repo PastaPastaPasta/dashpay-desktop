@@ -381,34 +381,6 @@
   background: var(--dw-role-neutral-tint);
 }
 
-[data-layout="compact"] .money-action-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--compact-tap);
-  height: var(--compact-tap);
-  border-radius: 50%;
-  color: var(--dw-role-text-on-hero);
-}
-
-[data-layout="compact"] .money-action-icon .vicon {
-  width: 22px;
-  height: 22px;
-}
-
-[data-layout="compact"] .money-action-icon.is-send {
-  background: var(--dw-role-accent);
-}
-
-[data-layout="compact"] .money-action-icon.is-receive {
-  background: var(--dw-role-success);
-}
-
-[data-layout="compact"] .money-action-icon.is-scan {
-  background: var(--dw-role-text-primary);
-  color: var(--dw-role-card);
-}
-
 [data-layout="compact"] .money-action-text {
   display: flex;
   flex-direction: column;
@@ -693,10 +665,6 @@
   width: 100%;
   box-sizing: border-box;
   padding-top: var(--compact-under-card);
-}
-
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
-  padding-top: var(--dw-layout-section-gap);
 }
 
 [data-layout="compact"] .hero-band,

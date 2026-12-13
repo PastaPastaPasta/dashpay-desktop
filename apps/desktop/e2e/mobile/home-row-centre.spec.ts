@@ -36,3 +36,17 @@ for (const textScale of ["1", "1.3"])
         expect(Math.abs(r.label - r.cell), `${r.row}: label`).toBeLessThanOrEqual(0.5);
       }
     });
+
+test("with the balances hidden every balance row's label still sits on its centre line (A-01)", async ({ page }) => {
+  await openPhone(page, "fiat-testnet");
+  await page.getByTestId("hero-breakdown").waitFor();
+  await page.getByTestId("compact-discreet").tap();
+  await expect(page.getByTestId("hero-amount")).toContainText("••••");
+  await settle(page);
+  const rows = await centres(page);
+  expect(rows.length).toBe(3);
+  for (const r of rows) {
+    expect(Math.abs(r.icon - r.cell), `${r.row}: icon`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(r.label - r.cell), `${r.row}: label`).toBeLessThanOrEqual(0.5);
+  }
+});

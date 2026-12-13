@@ -105,8 +105,9 @@ for (const [scenario, after] of [
     expect(await history()).toBe(before);
   });
 
-test("hiding the balance and showing it again leaves no blank room where the hidden rows were", async ({ page }) => {
-  await openPhone(page, "fiat-testnet-dash-only");
+for (const scenario of ["fiat-testnet-dash-only", "fiat-testnet-shielded-only"])
+test(`${scenario}: hiding the balance and showing it again moves nothing and leaves no blank room`, async ({ page }) => {
+  await openPhone(page, scenario);
   await page.getByTestId("hero-amount").waitFor();
   await settle(page);
   const card = () => page.getByTestId("shortcut-card").evaluate((el) => Math.round(el.getBoundingClientRect().top));
@@ -114,6 +115,8 @@ test("hiding the balance and showing it again leaves no blank room where the hid
   const room = await page.getByTestId("hero-room").count();
   await page.getByTestId("hero-amount").tap();
   await expect(page.getByTestId("hero-amount")).toContainText("••••");
+  await settle(page);
+  expect(await card()).toBe(before);
   await page.getByTestId("hero-amount").tap();
   await expect(page.getByTestId("hero-amount")).not.toContainText("••••");
   await settle(page);
