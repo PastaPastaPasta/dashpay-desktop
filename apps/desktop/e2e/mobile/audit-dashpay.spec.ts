@@ -167,6 +167,18 @@ test.describe("DashPay design audit", () => {
     await expect(title).toHaveText("");
   });
 
+  test("C-20 My profile's Edit is the top bar's trailing action, as iOS puts it", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await fromMore(page, "profile");
+    const edit = page.getByTestId("compact-topbar").getByTestId("profile-edit");
+    await expect(edit).toHaveText("Edit");
+    await expect(edit).toHaveAccessibleName("Edit profile");
+    await expectReachable(page, edit);
+    await expect(page.getByTestId("profile-header").locator(".my-code-edit")).toHaveCount(0);
+    await edit.tap();
+    await expect(page.getByTestId("edit-profile-sheet")).toBeVisible();
+  });
+
   test("C-21 C-24 Edit Profile and Top up: one full-width primary, the sheet's × instead of Cancel, Back | Pay side by side", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await fromMore(page, "profile");
