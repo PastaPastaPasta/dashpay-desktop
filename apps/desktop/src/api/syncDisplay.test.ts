@@ -68,6 +68,24 @@ describe("overall sync progress", () => {
     expect(shown()).toBe(40);
   });
 
+  it("starts a fresh peak when the filter scan restarts lower", () => {
+    const reading = (headers: number, filters: number): SyncStatus => ({
+      ...status(false),
+      phases: [
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: 1000, done: false },
+        { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
+      ],
+    });
+    feedSync(owner, reading(1000, 800));
+    expect(shown()).toBe(90);
+    feedSync(owner, reading(900, 800));
+    expect(shown()).toBe(90);
+    feedSync(owner, reading(1000, 200));
+    expect(shown()).toBe(60);
+    feedSync(owner, reading(900, 210));
+    expect(shown()).toBe(60);
+  });
+
   it("never carries the peak past completion or a stop", () => {
     feedSync(owner, status(false));
     expect(shown()).toBe(99.9);

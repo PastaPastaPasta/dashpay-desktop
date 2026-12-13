@@ -85,6 +85,16 @@ export function showSyncForWallet(owner: object, walletId: string) {
   e.walletId = walletId;
 }
 
+const filtersHeight = (s: SyncStatus | null) => s?.phases?.find((p) => p.phase === "filters")?.currentHeight ?? null;
+
+/** The filters' height falls only when the scan restarts lower: a rescan, a new birth height, or a
+ * wallet added or given keys behind the scan. That is a new sync whatever started it. */
+function rewound(prev: SyncStatus | null, next: SyncStatus): boolean {
+  const before = filtersHeight(prev);
+  const after = filtersHeight(next);
+  return before !== null && after !== null && after < before;
+}
+
 /** Starts a read of `sync_status`: its reply is a reading as of now, and is dropped if an event or a
  * newer read was applied meanwhile. */
 export function readTicket(owner: object): number {
@@ -99,6 +109,7 @@ export function feedSync(owner: object, raw: SyncStatus, now: number = Date.now(
   const mine = ticket ?? ++e.issued;
   if (mine <= e.applied) return false;
   e.applied = mine;
+  if (rewound(e.raw, raw)) e.peak = null;
   e.raw = raw;
   e.news = settleSync(e.news, raw, now, NEWS_MS).settled;
   recompute(e, now);

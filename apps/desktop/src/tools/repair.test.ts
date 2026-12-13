@@ -106,7 +106,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     const reading = (height: number) => ({
       ...caughtUp(),
       caughtUp: false,
-      phases: [{ phase: "filters" as const, currentHeight: height, targetHeight: 100, done: false }],
+      phases: [{ phase: "filterHeaders" as const, currentHeight: height, targetHeight: 100, done: false }],
     });
     feedSync(api, reading(80));
     api.rescan.mockRejectedValueOnce(appError("rescan_in_progress"));
