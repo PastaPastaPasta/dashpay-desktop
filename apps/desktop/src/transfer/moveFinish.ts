@@ -15,10 +15,12 @@ export interface MoveFinishing {
   finishMove(id: string, remainingCredits: string, quiet: boolean): Promise<QuietFinish<ShieldedMoveOutcome>>;
 }
 
-/** A move Home names: `needsUser`, only the user's Finish runs the rest; `stopped`, it ended part way. */
+/** A move Home names: `needsUser`, only the user's Finish runs the rest; `waiting`, nothing runs it while
+ * a payment of unknown outcome lost its record (the engine refuses a finish then); `stopped`, it ended
+ * part way. */
 export interface MoveLine {
   id: string;
-  kind: "needsUser" | "stopped";
+  kind: "needsUser" | "waiting" | "stopped";
   moved: string;
   left: string;
   remaining: string;
@@ -34,6 +36,7 @@ export class MoveFinisher extends Model {
   private readonly entries = new Map<string, Entry>();
   private readonly stopped = new Map<string, MoveLine>();
   private moves: readonly ShieldedMoveView[] = [];
+  private unrecorded = false;
   private running: string | null = null;
 
   constructor(
@@ -46,16 +49,17 @@ export class MoveFinisher extends Model {
   /** The lines Home shows. */
   get lines(): MoveLine[] {
     const open = this.moves
-      .filter((m) => m.id !== null && m.state === "unfinished" && this.entries.get(m.id)?.needsUser)
-      .map((m): MoveLine => ({ id: m.id!, kind: "needsUser", moved: m.movedCredits, left: String(BigInt(m.credits) - BigInt(m.movedCredits)), remaining: m.remainingCredits }));
+      .filter((m) => m.id !== null && m.state === "unfinished" && (this.unrecorded || this.entries.get(m.id)?.needsUser))
+      .map((m): MoveLine => ({ id: m.id!, kind: this.unrecorded ? "waiting" : "needsUser", moved: m.movedCredits, left: String(BigInt(m.credits) - BigInt(m.movedCredits)), remaining: m.remainingCredits }));
     return [...open, ...this.stopped.values()];
   }
 
   /** A new read of the moves: an unfinished one is finished quietly when its turn comes. */
-  update(moves: readonly ShieldedMoveView[] | null | undefined, ready: boolean) {
+  update(moves: readonly ShieldedMoveView[] | null | undefined, ready: boolean, unrecorded = false) {
     this.moves = moves ?? [];
+    this.unrecorded = unrecorded;
     this.changed();
-    if (!ready || this.running !== null) return;
+    if (!ready || unrecorded || this.running !== null) return;
     for (const m of this.moves) {
       if (m.id === null || m.state !== "unfinished") continue;
       const e = this.entries.get(m.id) ?? { tries: 0, lastTry: 0, needsUser: false };
@@ -69,7 +73,7 @@ export class MoveFinisher extends Model {
   /** The user's Finish of `id`: it asks. */
   async byUser(id: string) {
     const m = this.moves.find((x) => x.id === id);
-    if (!m || this.running !== null) return;
+    if (!m || this.unrecorded || this.running !== null) return;
     await this.run(m, this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: true }, false);
   }
 

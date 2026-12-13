@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf, lastGrant, reconciles } from "./transfer";
+import { expectSameParts, partBoxes } from "./mobile/moneyGeometry";
 
 // Transfer ▸ Shielded → Dash wallet over more notes than one transition takes: Max is the whole balance
 // less every transition's fee, reviewed and authorised once, one row in Activity; a balance too split for
@@ -111,4 +112,21 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
   expect(await callsOf(page, "shielded_move_finish")).toBe(1);
   await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('the window: From with and without "X of Y", empty and after Max, moves no part of the sheet', async ({ page }) => {
+  const parts = { from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: '[data-testid="transfer-amount"]', go: '[data-testid="transfer-continue"]' };
+  const states = [];
+  for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
+    await open(page, scenario);
+    await openTransfer(page, "shieldedToCore");
+    await fontsReady(page);
+    states.push(await partBoxes(page.getByTestId("transfer-body"), parts));
+    await page.getByTestId("transfer-max").click();
+    await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    states.push(await partBoxes(page.getByTestId("transfer-body"), parts));
+    await page.keyboard.press("Escape");
+  }
+  await expect.poll(() => states.length).toBe(4);
+  for (const s of states.slice(1)) expectSameParts(states[0], s);
 });

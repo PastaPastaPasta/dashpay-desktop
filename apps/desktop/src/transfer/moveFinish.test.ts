@@ -40,6 +40,16 @@ describe("MoveFinisher", () => {
     expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150300000", false);
   });
 
+  it("while a payment of unknown outcome lost its record: no finish, no prompt, a line that says why", async () => {
+    const { f, flow } = setup([{ kind: "ran", outcome: outcome("done") }]);
+    f.update([unfinished], true, true);
+    expect(f.lines).toMatchObject([{ id: "m1", kind: "waiting" }]);
+    await f.byUser("m1");
+    expect(flow.finishMove).not.toHaveBeenCalled();
+    f.update([unfinished], true, false);
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150300000", true));
+  });
+
   it("a stop says what moved once, until seen", async () => {
     const { f } = setup([{ kind: "ran", outcome: outcome("stopped") }]);
     f.update([unfinished], true);

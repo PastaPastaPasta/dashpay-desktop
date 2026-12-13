@@ -43,6 +43,7 @@ import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow }
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { inFlightDuffs, LATE_MS, paysOther, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { moveFinisherFor } from "../transfer/moveFinish";
+import { ShieldedMoveNotices } from "./ShieldedMoveNotice";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -91,7 +92,9 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const shieldReady = s !== null && s.active && s.ready && !shieldedSyncing(s);
   useEffect(() => finisher.update({ shields, funds, shieldReady }), [finisher, shields, funds, shieldReady]);
   // A move out of Shielded left unfinished runs the rest by itself.
-  useEffect(() => mover.update(moves.isError ? null : moves.data, shieldReady), [mover, moves.data, moves.isError, shieldReady]);
+  // Not while a payment of unknown outcome lost its record: the engine refuses the finish then.
+  const unrecorded = (s?.unrecordedSpends.length ?? 0) > 0;
+  useEffect(() => mover.update(moves.isError ? null : moves.data, shieldReady, unrecorded), [mover, moves.data, moves.isError, shieldReady, unrecorded]);
   // Only a transfer still on its way changes by itself: one that failed, waits for the user or is
   // Checking waits for an action, and the events of that action read the lists again.
   const waiting = finisher.transfers.some((p) => p.state === "pending");
@@ -364,16 +367,6 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     });
   }
   lines.push(...routeLines);
-  for (const m of mover.lines.filter((l) => l.kind === "needsUser" || BigInt(l.moved) > 0n)) {
-    lines.push({
-      key: `shielded-move:${m.id}`,
-      id: `shielded-move-${m.kind}`,
-      text: BigInt(m.moved) > 0n ? t("transfer.shielded.error.movedPart", { moved: fmt.credits(m.moved), left: fmt.credits(m.left) }) : pendingText(fmt.credits(m.left)),
-      action: m.kind === "needsUser" ? S.card.finish : t("transfer.outcome.done"),
-      disabled: m.kind === "needsUser" && (shielded.running || shielded.quietRunning),
-      run: () => (m.kind === "needsUser" ? void mover.byUser(m.id) : mover.seen(m.id)),
-    });
-  }
   if (shielded.unseen) lines.push({ key: "shielded-unseen", id: "shielded-unseen", text: S.unseen, action: S.show, run: () => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute)) });
   if (fund.unseen) lines.push({ key: "platform-fund-unseen", id: "platform-fund-unseen", text: F.unseen, action: F.show, run: () => transfer.start("coreToPlatform") });
   if (move.unseen) lines.push({ key: "platform-move-unseen", id: "platform-move-unseen", text: M.unseen, action: M.show, run: () => transfer.start("platformToCore") });
@@ -383,6 +376,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     <>
       <GrantSheet grants={model.grants} />
       <ShieldedSheet flow={shielded} walletId={walletId} network={network} status={s} />
+      <ShieldedMoveNotices mover={mover} flow={shielded} network={network} />
       {lines.length > 0 && (
         <section className="platform-card card-l1 transfer-attention" data-testid="transfer-attention">
           {lines.map((l) => (

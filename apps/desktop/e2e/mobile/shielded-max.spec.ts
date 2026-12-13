@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { authorize, fontsReady, THEMES, type Theme } from "../helpers";
-import { openPhone } from "./phone";
+import { expectSameParts, partBoxes } from "./moneyGeometry";
+import { openPhone, settle } from "./phone";
 
 // The phone's Transfer: Max from Shielded over more notes than one transition takes fills the whole
 // balance less every transition's fee; To shows what arrives; the review shows the one fee; From says
@@ -19,8 +20,8 @@ async function shot(page: Page, info: TestInfo, name: string) {
   }
 }
 
-async function fromShielded(page: Page, scenario: string, theme: Theme, info: TestInfo) {
-  await openPhone(page, scenario, theme, "", info.project.name.startsWith("android") ? "android" : "ios");
+async function fromShielded(page: Page, scenario: string, theme: Theme, info: TestInfo, extra = "") {
+  await openPhone(page, scenario, theme, extra, info.project.name.startsWith("android") ? "android" : "ios");
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-from").tap();
   await page.getByTestId("transfer-picker-shielded").tap();
@@ -56,3 +57,32 @@ for (const theme of THEMES) {
     await shot(page, info, `${theme}-of`);
   });
 }
+
+/** The sheet's parts: the ends, the amount row, the fee line and Continue. */
+const PARTS = {
+  from: '[data-testid="transfer-from"]',
+  fromFigure: '[data-testid="transfer-from"] .transfer-end-balance',
+  to: '[data-testid="transfer-to"]',
+  amount: ".ph-amount-row",
+  go: '[data-testid="transfer-continue"]',
+};
+const sheet = (page: Page) => page.getByTestId("transfer-sheet");
+
+for (const scale of ["1", "1.3"])
+  test(`From with and without "X of Y", empty and after Max: no part of the sheet moves (text scale ${scale})`, async ({ page }, info) => {
+    const states: Record<string, Awaited<ReturnType<typeof partBoxes>>> = {};
+    for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
+      await fromShielded(page, scenario, "light", info, `&textScale=${scale}`);
+      await settle(page);
+      states[`${scenario} empty`] = await partBoxes(sheet(page), PARTS);
+      await page.getByTestId("transfer-max").tap();
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await settle(page);
+      states[`${scenario} max`] = await partBoxes(sheet(page), PARTS);
+    }
+    await expect(page.getByTestId("transfer-from")).toContainText(" of ");
+    const [first, ...rest] = Object.values(states);
+    // The figure's own box: as wide as its words, on the same line and height.
+    const frame = (s: (typeof states)[string]) => ({ ...s, fromFigure: s.fromFigure && { ...s.fromFigure, x: 0, width: 0 } });
+    for (const s of rest) expectSameParts(frame(first), frame(s));
+  });
