@@ -1,5 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { fromMore, openPhone, tab } from "./phone";
+import { expectGroupedRows, groupedRows } from "./listGeometry";
+import { fromMore, openPhone, settle, tab } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
 // grouped-list.spec.ts).
@@ -155,4 +157,32 @@ test("C-66: in Arabic the PIN pad still reads 1 2 3 from the left", async ({ pag
   const one = (await keys.getByTestId(/pin-key-1$/).first().boundingBox())!;
   const three = (await keys.getByTestId(/pin-key-3$/).first().boundingBox())!;
   expect(one.x).toBeLessThan(three.x);
+});
+
+test("C-62: the recovery phrase sheet keeps one height from the PIN to Done, and Done follows the words", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-security-recovery-phrase").tap();
+  const sheet = page.getByTestId("recovery-phrase");
+  await page.getByTestId("recovery-passphrase-pin-keys").waitFor();
+  await settle(page);
+  const before = (await sheet.boundingBox())!;
+  expect(before.height, "not the whole screen").toBeLessThan(page.viewportSize()!.height - 120);
+  await enterPin(page, "recovery-passphrase-pin", FIXTURE_PIN_DIGITS);
+  await page.getByTestId("recovery-words").waitFor();
+  await settle(page);
+  expect(await sheet.boundingBox()).toEqual(before);
+  const words = (await page.getByTestId("recovery-words").boundingBox())!;
+  const done = (await page.getByTestId("recovery-done").boundingBox())!;
+  expect(done.y - (words.y + words.height), "no void between the words and Done").toBeLessThanOrEqual(32);
+});
+
+test("C-35: Report a problem's kind is a row of a group; its menu still drops over the sheet", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "help-contact");
+  const trigger = page.getByTestId("contact-support-kind");
+  expect(await trigger.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+  expectGroupedRows(await groupedRows(page.getByTestId("contact-support")));
+  await trigger.tap();
+  await page.getByTestId("contact-support-kind-menu").waitFor();
 });

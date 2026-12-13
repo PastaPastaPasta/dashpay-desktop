@@ -306,6 +306,38 @@
   mask-composite: exclude;
 }
 
+/* ------------------------------------------------------------------ a dropdown as a row */
+
+/* A choice whose menu drops over the content (a few values, inside a sheet): a row of the group, its
+   name at the start, the value and the dropdown's chevron at the end; no field border. Markup:
+   `<div class="ph-group"><div class="ph-item ph-row ph-select-row"><span class="ph-item-title">Name</span><SelectMenu/></div></div>`. */
+/* Its menu drops over the content: the group does not clip it. */
+[data-layout="compact"] .ph-group:has(.ph-select-row) {
+  overflow: visible;
+}
+
+[data-layout="compact"] .ph-select-row .select-menu {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .ph-select-row .select-trigger {
+  width: auto;
+  min-height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .ph-select-row .dropdown-chevron {
+  color: var(--ph-chevron);
+  stroke: var(--ph-chevron);
+}
+
 /* ------------------------------------------------------------------ sort: an icon button with a menu */
 
 /* Sorting a list is a 44 pt tinted button with the glyph alone; a setting-like choice is a row. */
