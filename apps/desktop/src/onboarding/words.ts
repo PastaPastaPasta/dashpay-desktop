@@ -31,10 +31,14 @@ export function suggestions(prefix: string, limit = 5): string[] {
   return found.length === 1 && found[0] === lower ? [] : found;
 }
 
-/** Whether an English word starts with `prefix` (or is it): typing can still make it a word. */
-export function startsAWord(prefix: string): boolean {
-  const lower = prefix.toLowerCase();
-  return BIP39_ENGLISH.some((w) => w.startsWith(lower));
+const ENGLISH = new Set(BIP39_ENGLISH);
+
+/** The word being typed in an English phrase can no longer become a word: no English word starts
+ * with it, and every word before it is English (another language's phrase is never judged early). */
+export function deadEndWord(text: string): boolean {
+  const typed = partialWord(text).toLowerCase();
+  if (!typed || BIP39_ENGLISH.some((w) => w.startsWith(typed))) return false;
+  return text.toLowerCase().split(/\s+/u).filter(Boolean).slice(0, -1).every((w) => ENGLISH.has(w));
 }
 
 /** The word being typed: the last one, unless the text ends in whitespace. */
