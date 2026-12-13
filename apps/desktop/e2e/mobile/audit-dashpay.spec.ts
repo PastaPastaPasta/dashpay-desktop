@@ -116,6 +116,27 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("registration-repair")).toBeVisible();
   });
 
+  test("C-59 Join's About DashPay and Advanced are two rows of one plain group", async ({ page }, info) => {
+    await openPhone(page, "dashpay-no-identity", "dark", "", os(info.project.name));
+    await tab(page, "contacts");
+    const links = page.locator(".page-joinDashPay .join-links");
+    await links.scrollIntoViewIfNeeded();
+    await settle(page);
+    const rows = await groupedRows(links);
+    expect(rows.map((r) => r.id)).toEqual(["join-faq", "join-advanced"]);
+    expectGroupedRows(rows);
+    const fills = await links.locator(".ph-item").evaluateAll((list) => list.map((e) => getComputedStyle(e).backgroundColor));
+    for (const f of fills) expect(f, "no band of its own").toBe("rgba(0, 0, 0, 0)");
+    const advanced = page.getByTestId("join-advanced");
+    await advanced.evaluate((el) => {
+      let e: HTMLElement | null = el.parentElement;
+      while (e && !(e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+      const box = e ?? (document.scrollingElement as HTMLElement);
+      box.scrollTop = box.scrollHeight;
+    });
+    await expectReachable(page, advanced);
+  });
+
   test("C-64 while the username is created a phone shows no button that only leaves; the welcome has Go to wallet", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");
