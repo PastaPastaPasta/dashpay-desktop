@@ -158,15 +158,15 @@ export const onboarding = {
     /** The one reason, under the title: the recovery phrase is irreversibly at stake. */
     why: "Your recovery phrase is the only way back into this wallet.",
     now: "Back up now",
-    later: "Later",
   },
   showPhrase: {
     title: "Your recovery phrase",
     writtenDown: "I have saved my recovery phrase somewhere safe",
+    "writtenDown@mobile": "I've saved my phrase somewhere safe",
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
-    "title@mobile": "Advanced: add an extra recovery word",
+    "title@mobile": "Add an extra word",
     text: "Only if you know you need one. It is not the passphrase that unlocks the wallet.",
     "text@mobile": "Only if you know you need one.",
     warning: "If you lose this passphrase, you lose your funds: your recovery phrase alone won't restore this wallet.",
@@ -186,6 +186,7 @@ export const onboarding = {
   },
   verify: {
     title: "Verify your recovery phrase",
+    "title@mobile": "Verify your phrase",
     text: "Choose the words in the order of their numbers.",
     word: "Word {number}",
     words: "Words",
@@ -196,6 +197,7 @@ export const onboarding = {
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",
     "bip39Hint@mobile": "Only if the wallet was created with one.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
+    "coreCompat@mobile": "Dash Core phrase",
     scanFrom: "Scan the blockchain from",
     genesis: "The beginning (slowest, finds every transaction)",
     date: "The date the wallet was created",
@@ -210,6 +212,7 @@ export const onboarding = {
     /** Before the date field is touched: nothing is wrong yet. */
     datePick: "Choose the date the wallet was created.",
     firstBlockSlow: "This can take a long time. If this recovery phrase belongs to a watch-only wallet already in DashPay Desktop, sending from that wallet is unavailable until the scan finishes.",
+    "firstBlockSlow@mobile": "This can take a long time. A watch-only copy of this wallet can't send until it finishes.",
   },
   phrase: {
     wordCount: "Recovery phrases have 12, 15, 18, 21 or 24 words.",
@@ -241,6 +244,7 @@ export const onboarding = {
     title: "Recovery phrase",
     warning: "Keep these words secret.",
     writeDown: "Write these words down, in order, and keep them safe.",
+    "writeDown@mobile": "Write these words down in order.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",

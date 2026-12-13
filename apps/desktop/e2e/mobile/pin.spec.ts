@@ -630,11 +630,10 @@ test.describe("onboarding", () => {
     await backUpNow(page);
   });
 
-  test("a passphrase is under Advanced, and the PIN is one tap back", async ({ page }) => {
+  test("a passphrase is the quiet link under the keys, and the PIN is one tap back", async ({ page }) => {
     await openPhone(page, "no-wallet");
     await page.getByTestId("onboarding-create").tap();
-    await expect(page.getByTestId("onboarding-use-passphrase")).toBeHidden();
-    await page.getByTestId("onboarding-pin-advanced").tap();
+    await expect(page.getByTestId("onboarding-use-passphrase")).toHaveText("Use a passphrase instead");
     await page.getByTestId("onboarding-use-passphrase").tap();
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
     await expect(page.getByTestId("onboarding-passphrase-new")).not.toBeFocused();
