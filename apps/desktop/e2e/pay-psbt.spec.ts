@@ -135,6 +135,26 @@ for (const theme of THEMES) {
   });
 }
 
+test("switching tools during Trezor payment reanalysis cancels authorization", async ({ page }) => {
+  const errors = await open(page, "watch-only", "light");
+  await enter(page);
+  await page.getByTestId("pay-continue").click();
+  await page.getByTestId("pay-confirm-unsigned").click();
+  await expect(page.getByTestId("psbt-sign")).toHaveText("Sign on Trezor");
+  const release = await hold(page, "analyze_psbt");
+  const from = await callCount(page);
+  await page.getByTestId("psbt-sign").click();
+  await expect.poll(() => callsSince(page, from)).toContain("analyze_psbt");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" }));
+  await expect(page.getByTestId("tools-information")).toBeVisible();
+  await release();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+  expect((await callsSince(page, from)).filter((cmd) => SIGNS_OR_SENDS.includes(cmd))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("P15: after Advanced's unsigned review is cancelled, Review confirms a payment to send again", async ({ page }) => {
   await open(page, "funded", "light");
   await openPaySection(page, "pay-more-options");

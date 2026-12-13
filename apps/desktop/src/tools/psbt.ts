@@ -287,7 +287,8 @@ export class PsbtModel extends Model {
     if (!(device ? this.canSignOnDevice : this.canSign) || !a || !this.psbt || this.walletId === null) return;
     // `null` while the fee is unknown; the engine refuses to sign then (review H1).
     if (a.total === null) return this.#fail(PsbtText.noExternalAmount);
-    const { walletId, psbt } = this;
+    const { walletId, psbt, grants } = this;
+    const since = grants.epoch;
     this.#to("signing");
     try {
       if (device) {
@@ -299,8 +300,11 @@ export class PsbtModel extends Model {
           return this.#to("ready");
         }
       }
-      const signed = await this.grants.withGrant({ kind: "spend", maxDuffs: a.total }, walletId, (grant) =>
-        device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
+      const signed = await grants.withGrant(
+        { kind: "spend", maxDuffs: a.total },
+        walletId,
+        (grant) => device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id),
+        since,
       );
       if (signed) {
         // The signatures are kept even if reading them back fails; the old analysis is dropped

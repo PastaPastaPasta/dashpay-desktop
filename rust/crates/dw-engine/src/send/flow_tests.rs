@@ -7894,22 +7894,54 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
         .unwrap();
 }
 
-#[test]
-fn trezor_signing_discards_an_over_limit_signed_payment() {
+fn signed_trezor_payment(
+    fee: u64,
+) -> (
+    Fixture,
+    dw_psbt::PartiallySignedTransaction,
+    dw_psbt::PartiallySignedTransaction,
+) {
     let mut fixture = fixture_on(DashNetwork::Testnet, false);
     let software = fixture.wallet;
     let device = fixture.import_watch_only(&fixture.first_xpub()).unwrap();
     fixture.wallet = device;
     let prev = fixture.credit_with_prev(110, COIN);
-    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_920_000)]);
+    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - fee)]);
     fixture.wallet = software;
     let mut signed = fixture
         .sign_psbt(&payment, fixture.spend_grant(COIN))
         .unwrap();
     assert!(dw_psbt::finalize(&mut signed));
     fixture.wallet = device;
+    (fixture, payment, signed)
+}
+
+#[test]
+fn trezor_signing_discards_a_payment_completed_after_cancellation() {
+    let (fixture, payment, signed) = signed_trezor_payment(1_000);
+    let session = Arc::clone(&fixture.session);
     let result = fixture.engine.block_on(fixture.session.sign_device_payment(
-        device,
+        fixture.wallet,
+        payment,
+        fixture.spend_grant(COIN),
+        "payment".into(),
+        move |_, original, _, _, _| {
+            assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+            assert!(session.trezor_cancel("payment"));
+            Ok(signed)
+        },
+    ));
+    assert!(matches!(
+        result,
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+}
+
+#[test]
+fn trezor_signing_discards_an_over_limit_signed_payment() {
+    let (fixture, payment, signed) = signed_trezor_payment(1_920_000);
+    let result = fixture.engine.block_on(fixture.session.sign_device_payment(
+        fixture.wallet,
         payment,
         fixture.spend_grant(COIN),
         "payment".into(),
