@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
-import { fixtureUrl } from "../helpers";
+import { armed, fixtureUrl, pressAsItShows } from "../helpers";
 import { fromMore, openPhone, tab } from "./phone";
 
 // On a phone mixing is off by default, and a press on Mix that names an amount is the only consent:
@@ -26,8 +26,11 @@ const mixerMoves = (page: Page, patch: Record<string, unknown>) =>
 async function mix(page: Page, amount: string) {
   await page.getByTestId("mix-amount-amount").fill(amount);
   await page.getByTestId("mix-amount-start").tap();
-  // The first Mix shows how CoinJoin works, with its own Start mixing.
-  await page.getByTestId("coinjoin-explainer-start").tap();
+  // The first Mix shows how CoinJoin works, with its own Start mixing: armed, so the Mix tap cannot press it.
+  const start = page.getByTestId("coinjoin-explainer-start");
+  await start.waitFor();
+  await armed(start);
+  await start.tap();
 }
 
 test("a Mix the engine refuses leaves CoinJoin off and the target where it was", async ({ page }) => {
@@ -42,6 +45,22 @@ test("a Mix the engine refuses leaves CoinJoin off and the target where it was",
   expect(await enabled(page)).toBe(false);
   expect(await target(page)).toBe(before);
   await expect(title(page)).toHaveText("Mixing is off");
+});
+
+test("a double tap on Mix does not also press Start mixing under it", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "coinJoin");
+  await page.getByTestId("mix-amount-amount").fill("3");
+  const after = await pressAsItShows(page, "coinjoin-explainer-start", () => page.getByTestId("mix-amount-start").tap(), (go) => go.dispatchEvent("click"));
+  expect(after).toBeLessThan(600);
+  const start = page.getByTestId("coinjoin-explainer-start");
+  await armed(start);
+  await expect(start).toBeVisible();
+  expect(await starts(page)).toBe(0);
+  expect(await enabled(page)).toBe(false);
+  await start.tap();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  expect(await starts(page)).toBe(1);
 });
 
 test("Stop ends the run and turns CoinJoin off: the page says Mixing is off", async ({ page }) => {

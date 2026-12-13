@@ -76,7 +76,8 @@ export function MixAmountForm({
   // On a phone CoinJoin is off until its Mix: wherever this form is, Mix turns it on first, so it checks as if on.
   // Not for a watch-only wallet: it cannot mix, and the engine reports Disabled before WatchOnly.
   const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly ?? true;
-  const mayTurnOn = useOneMixButton() && !watchOnly;
+  const oneMix = useOneMixButton();
+  const mayTurnOn = oneMix && !watchOnly;
   const coinjoin = mayTurnOn && read?.unavailable?.kind === "disabled" ? { ...read, unavailable: null } : read;
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
@@ -149,6 +150,7 @@ export function MixAmountForm({
     >
       {explaining && (
         <CoinJoinExplainer
+          arm={oneMix}
           returnFocus={() => startButton.current}
           onClose={() => {
             markExplainerSeen(walletId);
