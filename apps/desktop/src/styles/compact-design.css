@@ -391,6 +391,11 @@
   white-space: nowrap;
 }
 
+/* Its row is as wide as the stack, not its text, so the pill's ellipsis has an edge to stop at. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-host {
+  max-inline-size: 100%;
+}
+
 /* An alert waiting under the sheet takes no room there, nor keeps a line for the toast under it. */
 [data-layout="compact"]:has(.sheet-scrim) .toast-alert.is-under-sheet {
   display: none;

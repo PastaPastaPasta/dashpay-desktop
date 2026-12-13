@@ -67,15 +67,27 @@ for (const os of ["ios", "android"] as const)
     await clearOf(page);
   });
 
-test("over a tall sheet at a large text size, a long toast stays one line in the band above it", async ({ page }, info) => {
+test("over a tall sheet at a large text size, a long toast stays one line in the band above it, on screen", async ({ page }, info) => {
   test.skip(info.project.name !== "android-chromium");
-  await openPhone(page, "funded", "light", `${ISLAND}&textScale=1.35`, "android");
+  // A payment to the other wallet, named in the toast: at a larger text size its words are wider than the screen.
+  await openPhone(page, "two-wallets", "light", `${ISLAND}&textScale=1.6`, "android");
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-from").waitFor();
-  await page.evaluate(() => window.__dwFixture!.receivePayment(123_456_789_012));
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const other = f.world.wallets[1].summary;
+    other.name = "Savings for the summer holidays";
+    f.receivePayment(123_456_789_012, other.walletId);
+  });
   await clearOf(page);
   const toast = page.locator(".toast").first();
   const box = (await toast.boundingBox())!;
-  const sheet = (await page.getByTestId("transfer-sheet").boundingBox())!;
+  const sheet = (await page.getByTestId("transfer-sheet").locator(".sheet").or(page.getByTestId("transfer-sheet")).first().boundingBox())!;
+  const view = page.viewportSize()!;
   expect(box.y + box.height).toBeLessThanOrEqual(sheet.y);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+  const line = await toast.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  expect(box.height).toBeLessThanOrEqual(line + 4);
+  expect(await toast.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });

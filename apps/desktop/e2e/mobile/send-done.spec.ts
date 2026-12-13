@@ -7,6 +7,7 @@ import { confirmSend, openPhone, tab } from "./phone";
 // the emptied form.
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 
 async function payAddress(page: Page) {
   await page.getByTestId("pay-address").fill(ADDRESS);
@@ -67,6 +68,40 @@ test("paid from the Platform balance on a contact's page, Done returns to that c
   await authorize(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await page.getByTestId("pay-balance-done").tap();
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+  await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
+});
+
+test("paid to a shielded address from Shielded, Done returns to Home", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").fill(SHIELDED);
+  await page.getByTestId("compact-title").tap();
+  await page.getByTestId("pay-amount").tap();
+  for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("shielded-go").tap();
+  await authorize(page);
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+  await page.getByTestId("shielded-done").tap();
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).toBeVisible();
+});
+
+test("closed by system back after a payment sent, the balance sheet returns to the contact too", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+  await page.getByTestId("contact-pay").tap();
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-platform").tap();
+  await page.getByTestId("pay-amount").tap();
+  for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("pay-balance-go").tap();
+  await authorize(page);
+  await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
+  await page.goBack();
   await expect(page.getByTestId("page-pay")).toHaveCount(0);
   await expect(page.locator("#contact-detail-name")).toHaveText("Bob Builder");
 });
