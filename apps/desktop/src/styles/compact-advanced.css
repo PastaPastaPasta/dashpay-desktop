@@ -93,26 +93,74 @@
   margin-top: var(--dw-space-xs);
 }
 
-/* Sort is a value on the row, not a boxed field: the label, then the choice in the accent colour. */
+/* Sorting a list is a 44 pt tinted button with the sort glyph, beside the search, opening its menu
+   (compact-list.css `ph-icon-button`, as Contacts has it; audit C-35). The search keeps its width
+   whether or not a sort is offered (Mine has none); the filter takes the next line. */
+[data-layout="compact"] .page-masternodes .mg-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--compact-tap);
+  align-items: center;
+  gap: var(--dw-space-m) var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar > .search-field {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar > .mg-toolbar-controls {
+  display: contents;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .segmented {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select {
   position: relative;
-  align-items: center;
+  grid-column: 2;
+  grid-row: 1;
+  gap: 0;
+  width: var(--compact-tap);
   min-height: var(--compact-tap);
-  font-size: var(--dw-type-subhead-size);
 }
 
-/* The choice in the label's own size: one row, one type size. */
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 22px;
+  height: 22px;
+  background: var(--dw-role-text-link);
+  pointer-events: none;
+  -webkit-mask: var(--rc-glyph-sort) center / contain no-repeat;
+  mask: var(--rc-glyph-sort) center / contain no-repeat;
+}
+
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger {
+  justify-content: center;
+  width: var(--compact-tap);
   min-height: var(--compact-tap);
-  padding-inline: var(--dw-space-s) var(--dw-space-xxs);
-  border-color: transparent;
-  background: transparent;
-  color: var(--dw-role-accent);
-  font-size: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
 }
 
-[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .dropdown-chevron {
-  color: var(--dw-role-accent);
+[data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger > * {
+  visibility: hidden;
 }
 
 /* In a details sheet, each of your masternodes is a two-line row: its name, then how it voted. */
@@ -497,17 +545,20 @@
   line-height: var(--dw-type-footnote-line);
 }
 
+/* Every bar is one length: the margin has a slot of its own at the line's end. */
 [data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-votebar {
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 3;
   align-self: center;
+  width: calc(100% - 7.5rem);
   margin-top: 0;
 }
 
 [data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-row-meta {
-  grid-column: 2;
+  grid-column: 1 / -1;
   grid-row: 3;
   justify-self: end;
+  max-width: 7rem;
   white-space: nowrap;
 }
 
@@ -670,4 +721,100 @@
 
 [data-layout="compact"] .mg-key-row-button > .ph-item-chevron {
   flex: none;
+}
+
+/* ------------------------------------------------------------------ Coin Selection's sort (audit C-35) */
+
+/* The list's sort is the same 44 pt tinted glyph button as Governance's and Contacts', at the list's
+   end; its words ("Sorted by Amount ↓") stay its name for a screen reader. */
+[data-layout="compact"] .page-tools .data-list-sort {
+  position: relative;
+  align-self: flex-end;
+  justify-content: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: transparent;
+  font-size: 0;
+}
+
+[data-layout="compact"] .page-tools .data-list-sort > :not(svg) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-layout="compact"] .page-tools .data-list-sort > svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--dw-role-text-link);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------ masternode groups (audit C-11) */
+
+/* A group's title is the small header above its card, as in Settings: the section is no card, its
+   list is. */
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group.card-l1 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .contacts-group-title {
+  margin: 0;
+  padding: 0 var(--dw-space-l);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+[data-layout="compact"] .page-masternodes .contacts-list > .tx-group > .mg-list {
+  overflow: hidden;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+}
+
+/* ------------------------------------------------------------------ footers and choices (audit C-24, C-26) */
+
+/* A masternode sheet's buttons sit at the sheet's gutter, not inset again; a one-step sheet's
+   primary leads the footer (compact-list.css `ph-footer`), a wizard's pair is side by side, equal. */
+[data-layout="compact"] .sheet .mg-sheet-footer {
+  padding-inline: 0;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer {
+  flex: 1 0 100%;
+  justify-content: stretch;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer:not(.is-pair) > .dash-button-filledBlue {
+  order: -1;
+}
+
+[data-layout="compact"] .mg-sheet-footer > .mg-actions.ph-footer > .dash-button {
+  min-height: var(--ph-button-large);
+}
+
+/* Every option of a masternode radio list is a card with a hairline; the chosen one's ring is the
+   accent, so picking one changes its colour, never its shape. */
+[data-layout="compact"] .mg-choice {
+  padding: var(--dw-space-s) var(--dw-space-m);
+  box-shadow: inset 0 0 0 1px var(--dw-role-separator);
+}
+
+[data-layout="compact"] .mg-choice:has(input:checked) {
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
 }

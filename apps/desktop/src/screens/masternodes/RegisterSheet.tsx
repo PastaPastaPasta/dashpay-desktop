@@ -693,7 +693,7 @@ export function RegisterSheet({
               {step !== "done" && <span className="mg-step-of">{t(`${R}.stepOf`, { step: String(proving ? count : index + 1), count: String(count) })}</span>}
               {reviewing && figures && <span className="mg-small mg-muted mg-note-line"> {d.collateral === "fund_new" ? t(`${R}.review.withCollateral`) : external ? t(`${R}.review.external`) : t(`${R}.review.onlyFee`)}</span>}
             </span>
-            <span className="mg-actions">
+            <span className="mg-actions ph-footer is-pair">
               {step === "done" ? (
                 <DoneActions proTxHash={op?.proTxHash ?? null} notSent={notSent} retryOff={busy || !credential.ready} id={id} onClose={onClose} />
               ) : (

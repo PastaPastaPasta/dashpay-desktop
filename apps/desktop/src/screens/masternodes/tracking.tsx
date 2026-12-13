@@ -41,7 +41,7 @@ export function SheetFooter({ onCancel, children }: { onCancel: () => void; chil
   return (
     <footer className="mg-sheet-footer">
       <span />
-      <span className="mg-actions">
+      <span className="mg-actions ph-footer">
         <DashButton type="button" variant="tintedGray" size="medium" onClick={onCancel}>
           {t("masternodes.myMasternodes.cancel")}
         </DashButton>
