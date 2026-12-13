@@ -470,7 +470,7 @@ fn unshield_to_platform_reports_the_record_its_hook_armed() {
             (&payee_text(), NOTE / 4),
             None,
             &l,
-            false,
+            Default::default(),
         )
         .await
     });

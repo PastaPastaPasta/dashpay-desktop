@@ -750,6 +750,7 @@ async fn open_any_network(
     let s = (engines.wait().await?)
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
+    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
     crate::shell::sleep::require_beats(&s);
     Ok(s)
 }
@@ -844,6 +845,7 @@ async fn open_window_network(
         .await?
         .open_network(network.clone(), settings.over(&state.launch))
         .await?;
+    s.set_retain_block_filters(crate::settings::read(&state.data_root).retain_block_filters);
     crate::shell::sleep::require_beats(&s);
     if chosen {
         start_window_spv(state, &s, network).await;

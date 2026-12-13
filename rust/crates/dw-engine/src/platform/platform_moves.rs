@@ -212,6 +212,8 @@ impl MoveKind {
 /// One move as recorded before it is signed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MoveRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tip: Option<super::TipBinding>,
     pub(crate) id: String,
     #[serde(default)]
     pub(crate) kind: MoveKind,
@@ -2698,7 +2700,7 @@ async fn pre_check(
     let refusal = |e: dpp::ProtocolError| refused(e, target.kind(), version, network);
     let probe = withdrawal::p2pkh_probe();
     let spend = match target {
-        Target::Platform(to) | Target::Cancel(to) => Spend::Transfer(to, credits),
+        Target::Platform(to, _) | Target::Cancel(to) => Spend::Transfer(to, credits),
         Target::Core(_) | Target::Contact => Spend::Withdrawal(script.unwrap_or(&probe)),
         Target::Identity(identity) => Spend::TopUp(identity),
         Target::Shielded(_) => {
@@ -2763,6 +2765,11 @@ pub(crate) type Proved = (u64, BTreeMap<PlatformAddress, Option<(u32, u64)>>);
 
 /// The network a move uses; tests script it.
 pub(crate) trait MoveNet: Send + Sync {
+    fn platform_tip(
+        &self,
+        session: &NetworkSession,
+        tip: &super::TipBinding,
+    ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
     /// The network's protocol version, as the SDK last proved it.
     fn version(&self) -> &'static PlatformVersion;
     /// [`Self::version`], asked of Platform once first when it is below
@@ -2863,6 +2870,15 @@ pub(crate) struct SdkMoves {
 }
 
 impl MoveNet for SdkMoves {
+    async fn platform_tip(
+        &self,
+        session: &NetworkSession,
+        tip: &super::TipBinding,
+    ) -> Result<Option<String>, PlatformError> {
+        let net = super::requests::SdkRequests(self.sdk.clone());
+        Ok(tip.resolve(session, &net).await?.platform)
+    }
+
     fn version(&self) -> &'static PlatformVersion {
         self.sdk.version()
     }
@@ -3762,7 +3778,7 @@ pub(crate) enum Target<'a> {
     /// One of the wallet's Core receiving addresses (a withdrawal).
     Core(&'a str),
     /// A Platform address, checked by [`recipient`] (a transfer).
-    Platform(PlatformAddress),
+    Platform(PlatformAddress, Option<&'a super::TipBinding>),
     /// A DashPay contact's Core address, reserved by the contact leg
     /// inside the same call, never given by the host (C-funding P4).
     Contact,
@@ -3781,7 +3797,7 @@ impl Target<'_> {
     fn kind(&self) -> MoveKind {
         match self {
             Target::Core(_) => MoveKind::ToCore,
-            Target::Platform(_) | Target::Cancel(_) => MoveKind::Transfer,
+            Target::Platform(..) | Target::Cancel(_) => MoveKind::Transfer,
             Target::Contact => MoveKind::ToContact,
             Target::Identity(_) => MoveKind::ToIdentity,
             Target::Shielded(_) => MoveKind::ToShielded,
@@ -3791,7 +3807,7 @@ impl Target<'_> {
     pub(crate) fn limits(&self, version: &PlatformVersion) -> Result<Limits, PlatformError> {
         match self {
             Target::Core(_) => Limits::at(version),
-            Target::Platform(_) | Target::Cancel(_) => Ok(Limits::transfer_at(version)),
+            Target::Platform(..) | Target::Cancel(_) => Ok(Limits::transfer_at(version)),
             Target::Contact => Limits::to_contact_at(version),
             Target::Identity(_) => Ok(Limits::top_up_at(version)),
             Target::Shielded(_) => Limits::shield_at(version),
@@ -3806,7 +3822,7 @@ impl Target<'_> {
     ) -> Result<Plan, CreditsError> {
         match self {
             Target::Core(_) | Target::Contact => plan(balances, amount, limits),
-            Target::Platform(_) | Target::Cancel(_) => transfer_plan(balances, amount, limits),
+            Target::Platform(..) | Target::Cancel(_) => transfer_plan(balances, amount, limits),
             Target::Identity(_) => return top_up_plan(balances, amount, limits),
             Target::Shielded(_) => return shield_plan(balances, amount, limits),
         }
@@ -4334,7 +4350,7 @@ pub(crate) async fn send_quote(
     sends_active(version)?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
     let seen = read(session, net, covered(&pool, &moves), true).await?;
-    let target = Target::Platform(address);
+    let target = Target::Platform(address, None);
     let limits = target.limits(version)?;
     let to = bech32m(&address, network);
     let balances = proved_balances(&pool, &seen, network);
@@ -4723,6 +4739,7 @@ pub(crate) async fn send(
     wallet_id: WalletId,
     operation: &str,
     grant: &str,
+    tip: Option<&super::TipBinding>,
 ) -> Result<PlatformSendOutcome, CreditsError> {
     if !(session.platform.send_ops).retries(operation, wallet_id) {
         address_sends_open(session.vault.network())?;
@@ -4733,7 +4750,7 @@ pub(crate) async fn send(
     sends_active(net.sends_version().await)?;
     let ask = (
         op.amount,
-        Target::Platform(address),
+        Target::Platform(address, tip),
         op.retry_of.as_deref(),
         Some(&op.plan),
     );
@@ -4852,7 +4869,7 @@ pub(crate) async fn run(
     // retry signs: anything else is the flag's refusal, never a new plan.
     let off = matches!(
         target,
-        Target::Core(_) | Target::Platform(_) | Target::Cancel(_)
+        Target::Core(_) | Target::Platform(..) | Target::Cancel(_)
     ) && address_sends_open(network).is_err();
     let flag = || {
         CreditsError::from(PlatformError::FeatureOff {
@@ -4860,7 +4877,7 @@ pub(crate) async fn run(
         })
     };
     // A retry of a send that landed pays nothing and signs nothing.
-    if let (Target::Platform(to), Some(id)) = (target, named) {
+    if let (Target::Platform(to, _), Some(id)) = (target, named) {
         match retry_decision(&moves, id, (&bech32m(&to, network), amount)) {
             Ok(Some(_)) | Err(CreditsError::Platform(PlatformError::InvalidArgument { .. }))
                 if off =>
@@ -4875,7 +4892,7 @@ pub(crate) async fn run(
     // A move that may still execute: the next one draws from its inputs only,
     // so it signs at the same nonces (checked below); a send beside it is
     // only its exact retry.
-    let retry_of = named.filter(|_| matches!(target, Target::Platform(_)));
+    let retry_of = named.filter(|_| matches!(target, Target::Platform(..)));
     let exit_of = named.filter(|_| matches!(target, Target::Core(_)));
     let cancel_of = named.filter(|_| matches!(target, Target::Cancel(_)));
     // The exit's quote was planned beside that record: once it no longer
@@ -4910,7 +4927,7 @@ pub(crate) async fn run(
     // Every spend that may sign, before anything is planned (#533).
     behind(&moves, &seen)?;
     let (held, planned) = match (target, named) {
-        (Target::Platform(_), Some(id)) => {
+        (Target::Platform(..), Some(id)) => {
             let held = (moves.iter()).find(|m| m.id == id);
             let planned =
                 (held.and_then(|h| h.replan(&balances))).ok_or(PlatformError::Unavailable)?;
@@ -4969,7 +4986,7 @@ pub(crate) async fn run(
                 return Err(flag());
             }
             if let (
-                Target::Platform(_) | Target::Contact | Target::Identity(_) | Target::Shielded(_),
+                Target::Platform(..) | Target::Contact | Target::Identity(_) | Target::Shielded(_),
                 Some(h),
             ) = (target, held)
             {
@@ -5031,7 +5048,7 @@ pub(crate) async fn run(
     // "Move to Dash wallet" would hold them with no way out (C1-7, C3-9,
     // #762).
     if matches!(target, Target::Identity(_) | Target::Shielded(_))
-        || (matches!(target, Target::Platform(_)) && retry_of.is_none())
+        || (matches!(target, Target::Platform(..)) && retry_of.is_none())
     {
         exit_possible(&planned, &balances, version)?;
     }
@@ -5057,7 +5074,7 @@ pub(crate) async fn run(
             to.to_owned(),
             withdrawal::expected_duffs(planned.credits(), version)?,
         ),
-        Target::Platform(address) | Target::Cancel(address) => (bech32m(&address, network), 0),
+        Target::Platform(address, _) | Target::Cancel(address) => (bech32m(&address, network), 0),
         // The leg names the address once it is reserved.
         Target::Contact => (
             String::new(),
@@ -5086,7 +5103,29 @@ pub(crate) async fn run(
     if matches!(target, Target::Contact) {
         id = format!("{id}-{:016x}", rand::random::<u64>());
     }
+    // A held payment can be retried from history or a fresh form after a restart.
+    let tip = if let Target::Platform(_, supplied) = target {
+        let original = held.and_then(|h| h.tip.as_ref());
+        if original.is_some() && supplied.is_some() && original != supplied {
+            return Err(CreditsError::TipChanged);
+        }
+        let binding = original.or(supplied);
+        if let Some(recipient) = binding
+            && net
+                .platform_tip(session, recipient)
+                .await
+                .map_err(|_| CreditsError::TipChanged)?
+                .as_deref()
+                != Some(to.as_str())
+        {
+            return Err(CreditsError::TipChanged);
+        }
+        binding.cloned()
+    } else {
+        None
+    };
     let mut record = MoveRecord {
+        tip,
         id,
         kind: target.kind(),
         inputs: (inputs.iter())
@@ -5173,7 +5212,7 @@ pub(crate) async fn run(
             Err(PlatformError::InvalidArgument { .. }) if off => return Err(flag()),
             script => Some(script?),
         },
-        Target::Platform(_)
+        Target::Platform(..)
         | Target::Cancel(_)
         | Target::Contact
         | Target::Identity(_)
@@ -5216,7 +5255,7 @@ pub(crate) async fn run(
         Target::Core(_) | Target::Identity(_) | Target::Cancel(_) | Target::Shielded(_) => {
             FlowKind::PlatformAddressMove
         }
-        Target::Platform(_) => FlowKind::PlatformAddressSend,
+        Target::Platform(..) => FlowKind::PlatformAddressSend,
         Target::Contact => FlowKind::ContactPayFromBalance,
     };
     let authority = match session.lease_for(&wallet_id, grant) {
@@ -5249,7 +5288,7 @@ pub(crate) async fn run(
     };
     let label = match target {
         Target::Core(_) => "move_to_core",
-        Target::Platform(_) => "platform_send",
+        Target::Platform(..) => "platform_send",
         Target::Contact => "contact_pay",
         Target::Identity(_) => "top_up_from_platform",
         Target::Cancel(_) => "platform_cancel",
@@ -5295,7 +5334,7 @@ pub(crate) async fn run(
     let strategy = planned.fee_strategy();
     let mut balance = None;
     let call = match (target, script) {
-        (Target::Platform(address) | Target::Cancel(address), _) => {
+        (Target::Platform(address, _) | Target::Cancel(address), _) => {
             let output = (address, planned.credits());
             leased(
                 &lease,

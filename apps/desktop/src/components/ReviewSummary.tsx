@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { device } from "../app/device";
 import { useT } from "../i18n";
@@ -6,38 +6,8 @@ import { Chevron } from "./adaptive";
 import { CopyValue, DetailRow } from "./detail";
 import { usePhoneAmount, type PhoneAmount } from "./phoneAmount";
 import { Sheet } from "./sheet";
+import { useDismiss, useMeasure } from "./sheetPopover";
 import "./transfer-summary.css";
-
-/** While `open`: Escape (wherever focus is, unless another dialog over this one has it) closes it and gives
- * focus back to `toggle`; a press or focus outside `anchor` closes it. Escape is captured before the sheet's
- * own, so the dialog stays. */
-function useDismiss(open: boolean, setOpen: (open: boolean) => void, anchor: RefObject<HTMLElement | null>, toggle: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: Event) => {
-      if (!anchor.current?.contains(e.target as Node)) setOpen(false);
-    };
-    // A clicked button keeps no focus in WebKit, so focus may be anywhere.
-    const escape = (e: KeyboardEvent) => {
-      const at = anchor.current;
-      if (e.isComposing || e.key !== "Escape" || !at || at.closest("[inert]")) return;
-      const dialog = e.target instanceof Element ? e.target.closest('[aria-modal="true"]') : null;
-      if (dialog && !dialog.contains(at)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setOpen(false);
-      toggle.current?.focus();
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("focusin", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("focusin", outside, true);
-      document.removeEventListener("keydown", escape, true);
-    };
-  }, [open, setOpen, anchor, toggle]);
-}
 
 /** The room from the visible top of `el`'s sheet body (or its parent) down to the inside of `el`'s top edge,
  * and the same room with the body scrolled to its top. A panel above `el` that covers the visible room covers it
@@ -50,24 +20,6 @@ function roomAbove(el: HTMLElement): { visible: number; laid: number } {
 }
 
 const roomStyle = (room: number) => ({ "--room": `${room}px` }) as CSSProperties;
-
-/** Runs `measure` after each render, when the sheet body around `at` or `content` resizes, when the body
- * scrolls and when the window resizes. */
-function useMeasure(measure: () => void, at: RefObject<HTMLElement | null>, content?: RefObject<HTMLElement | null>) {
-  useLayoutEffect(measure);
-  useEffect(() => {
-    const area = at.current?.closest(".sheet-body");
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    for (const el of [area, content?.current]) if (el) observer?.observe(el);
-    area?.addEventListener("scroll", measure, { passive: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      area?.removeEventListener("scroll", measure);
-      window.removeEventListener("resize", measure);
-    };
-  }, [measure, at, content]);
-}
 
 /** The height a Details panel gets at least, when its content is taller, before what is left scrolls. */
 const PANEL_MIN = 160;

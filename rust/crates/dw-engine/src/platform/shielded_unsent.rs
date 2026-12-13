@@ -73,18 +73,25 @@ pub(super) async fn journaled(
     }
 }
 
-/// The note-spending records of `subwallet` the hook is not answering for
+/// The note-spending records of `wallet` the hook is not answering for
 /// in this session.
 fn saved<S: ShieldedStore>(
     session: &NetworkSession,
     store: &S,
-    subwallet: SubwalletId,
-) -> Result<Vec<PendingRedrive>, S::Error> {
+    wallet: WalletId,
+) -> Result<Vec<(SubwalletId, PendingRedrive)>, S::Error> {
     let answering = (session.platform.shielded_dispatching.lock())
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    Ok((store.pending_redrives(subwallet)?.into_iter())
-        .filter(|r| !r.nullifiers.is_empty() && !answering.contains(&r.activity_id))
+    Ok((store.pending_redrives_for_wallet(wallet.0)?.into_iter())
+        .filter(|(id, r)| {
+            (id.account_index == SHIELDED_ACCOUNT
+                || platform_wallet::wallet::shielded::is_shielded_identity_account(
+                    id.account_index,
+                ))
+                && !r.nullifiers.is_empty()
+                && !answering.contains(&r.activity_id)
+        })
         .collect())
 }
 
@@ -94,9 +101,8 @@ async fn unjournaled(
     session: &NetworkSession,
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
-) -> Vec<PendingRedrive> {
-    let subwallet = SubwalletId::new(wallet.0, SHIELDED_ACCOUNT);
-    let records = match saved(session, &*coordinator.store().read().await, subwallet) {
+) -> Vec<(SubwalletId, PendingRedrive)> {
+    let records = match saved(session, &*coordinator.store().read().await, wallet) {
         Ok(records) => records,
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend records could not be read");
@@ -110,7 +116,7 @@ async fn unjournaled(
         return Vec::new();
     };
     (records.into_iter())
-        .filter(|r| !journaled.contains(&r.activity_id))
+        .filter(|(_, r)| !journaled.contains(&r.activity_id))
         .collect()
 }
 
@@ -185,9 +191,11 @@ pub(super) async fn holds(
     session: &NetworkSession,
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
+    account: u32,
 ) -> Vec<Hold> {
     (unjournaled(session, coordinator, wallet).await.into_iter())
-        .map(|r| Hold {
+        .filter(|(id, _)| id.account_index == account)
+        .map(|(_, r)| Hold {
             transition: transition_hash(&r.st_bytes),
             activity: r.activity_id,
             nullifiers: r.nullifiers,
@@ -204,14 +212,13 @@ pub(super) async fn keep_rows(
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
 ) {
-    let subwallet = SubwalletId::new(wallet.0, SHIELDED_ACCOUNT);
     let rowless = {
         let store = coordinator.store().read().await;
-        match saved(session, &*store, subwallet) {
+        match saved(session, &*store, wallet) {
             Ok(records) => (records.into_iter())
-                .filter(|r| {
+                .filter(|(subwallet, r)| {
                     !matches!(
-                        store.get_activity_by_entry_id(subwallet, &r.activity_id),
+                        store.get_activity_by_entry_id(*subwallet, &r.activity_id),
                         Ok(Some(_))
                     )
                 })
@@ -229,19 +236,19 @@ pub(super) async fn keep_rows(
         return;
     };
     let rowless: Vec<_> = (rowless.into_iter())
-        .filter(|r| !journaled.contains(&r.activity_id))
+        .filter(|(_, r)| !journaled.contains(&r.activity_id))
         .collect();
     if rowless.is_empty() {
         return;
     }
     let hashes = rowless
         .iter()
-        .map(|r| transition_hash(&r.st_bytes))
+        .map(|(_, r)| transition_hash(&r.st_bytes))
         .collect();
     let mut details = dispatch_activity(session, wallet, hashes).await;
     let now = crate::events::unix_now();
     let mut store = coordinator.store().write().await;
-    for record in rowless {
+    for (subwallet, record) in rowless {
         if !matches!(
             store.get_activity_by_entry_id(subwallet, &record.activity_id),
             Ok(None)
@@ -331,11 +338,10 @@ pub(super) async fn release(
     let mut failure = None;
     for &id in wallets {
         let wallet = WalletId(id);
-        let subwallet = SubwalletId::new(id, SHIELDED_ACCOUNT);
-        let records = saved(session, &*coordinator.store().read().await, subwallet);
+        let records = saved(session, &*coordinator.store().read().await, wallet);
         let candidates: Vec<_> = match records {
             Ok(records) => (records.into_iter())
-                .filter(|r| r.attempts == 0 && releasable(&r.st_bytes))
+                .filter(|(_, r)| r.attempts == 0 && releasable(&r.st_bytes))
                 .collect(),
             Err(e) => {
                 failure = Some(e.to_string());
@@ -349,29 +355,29 @@ pub(super) async fn release(
             continue;
         };
         let candidates: Vec<_> = (candidates.into_iter())
-            .filter(|r| !journaled.contains(&r.activity_id))
+            .filter(|(_, r)| !journaled.contains(&r.activity_id))
             .collect();
         let hashes = (candidates.iter())
-            .map(|r| transition_hash(&r.st_bytes))
+            .map(|(_, r)| transition_hash(&r.st_bytes))
             .collect();
         let Some(marked) = started(session, wallet, hashes).await else {
             continue;
         };
         let candidates: Vec<_> = (candidates.into_iter())
-            .filter(|r| marked.contains(&transition_hash(&r.st_bytes)))
+            .filter(|(_, r)| marked.contains(&transition_hash(&r.st_bytes)))
             .collect();
         if candidates.is_empty() {
             continue;
         }
         let nullifiers: Vec<_> = (candidates.iter())
-            .flat_map(|r| r.nullifiers.iter().copied())
+            .flat_map(|(_, r)| r.nullifiers.iter().copied())
             .collect();
         let reading = coordinator.read_held_nullifiers(&nullifiers).await;
         if reading.pass_id() != Some(pass) {
             continue;
         }
         let mut released = false;
-        for record in candidates {
+        for (subwallet, record) in candidates {
             if !(record.nullifiers.iter()).all(|n| reading.state(n) == HeldNullifierState::Unspent)
             {
                 continue;

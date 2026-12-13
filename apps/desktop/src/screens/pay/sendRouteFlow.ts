@@ -5,6 +5,7 @@
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
 // and what a payment's sheet says of it in each state.
 
+import { TipChanged, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
@@ -57,6 +58,7 @@ const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_bala
 /** A refusal of a route call, as the payment's sheet says it. `call`: the call refused. Step 1's are the
  * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
 export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
+  if (e instanceof TipChanged) return t("dashpay.tips.changed");
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -119,6 +121,25 @@ export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string |
   return t("pay.route.card.autoRefused", { reason: routeErrorText(v.auto.error, "finish", f) });
 }
 
+/** What the sheet that started a payment shows of it: on its way with nothing asked of the user,
+ * paid, or stopped with the words its card says. A stopped payment waits for the user (`resume`:
+ * Resume sends it now) or ended unpaid (`ended`). */
+export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "stopped"; text: string; resume: boolean; ended: boolean };
+
+/** Whether Resume is offered: the funds are ready and nothing sends them on its own. */
+export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && v.auto.kind !== "armed";
+
+export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgress {
+  if (v.state.kind === "sent") return { kind: "sent" };
+  const stopped = (text: string): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v) });
+  const refused = autoRefusalText(v, f);
+  if (refused !== null) return stopped(refused);
+  // Armed, and step 2 pays from what step 1 moved: nothing is asked of the user.
+  const short = v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs;
+  if (routeOpen(v) && v.auto.kind === "armed" && !short) return { kind: "sending" };
+  return stopped(routeText(v, f.duffs));
+}
+
 export type Busy = "start" | "finish" | "cancel" | "dismiss";
 
 /** A wallet's two-step payments: one call at a time, each under the grant it needs. */
@@ -126,6 +147,14 @@ export class SendRouteFlow extends Model {
   busy: Busy | null = null;
   /** The route the last call was for, which call it was, and its refusal; `null` when it ended well. */
   error: { id: string | null; call: Busy; error: unknown } | null = null;
+  /** The route the sheet that started it is showing: its card stays out of the way meanwhile. */
+  watched: string | null = null;
+  /** Start has its authorization and is sending. */
+  sending = false;
+  /** A paid route its sheet let go of while another call still ran: forgotten once that call ends,
+   * and kept out of the card until then. */
+  forgetting: string | null = null;
+  #forget: { view: SendRouteView; after: () => void } | null = null;
   readonly grants: GrantModel;
 
   constructor(
@@ -151,16 +180,40 @@ export class SendRouteFlow extends Model {
     } finally {
       this.busy = null;
       this.changed();
+      const later = this.#forget;
+      this.#forget = null;
+      if (later) void this.#forgetNow(later.view, later.after);
     }
   }
 
-  start(quote: PaymentQuote, confirmUnrecorded = false) {
+  async #forgetNow(v: SendRouteView, after: () => void) {
+    await this.dismiss(v);
+    this.forgetting = null;
+    this.changed();
+    after();
+  }
+
+  /** Forgets the paid route `v` (Dismiss) as soon as no call runs: at once, or when the running one
+   * ends. Start may still be settling its own records after the recipient was paid. `after` runs
+   * once it was tried; a refusal is kept for the route's card. One at a time: no payment can start
+   * while a call runs, so no second one is asked for before the first was tried. */
+  forgetWhenIdle(v: SendRouteView, after: () => void): void {
+    this.forgetting = v.id;
+    this.changed();
+    if (this.busy === null) void this.#forgetNow(v, after);
+    else this.#forget = { view: v, after };
+  }
+
+  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
     return this.run("start", null, async () => {
+      if (tip) throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
       const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;
       try {
-        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
+        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, async (grant) => {
+          this.sending = true;
+          this.changed();
           if (quote.source === "core") {
             submitted = true;
             return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
@@ -173,6 +226,8 @@ export class SendRouteFlow extends Model {
       } catch (error) {
         if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
         throw error;
+      } finally {
+        this.sending = false;
       }
     });
   }
@@ -198,6 +253,13 @@ export class SendRouteFlow extends Model {
 
   show(id: string | null) {
     this.shown = id;
+    this.changed();
+  }
+
+  /** The sheet shows route `id` on its way, or (`null`) let go of it. */
+  watch(id: string | null) {
+    if (this.watched === id) return;
+    this.watched = id;
     this.changed();
   }
 

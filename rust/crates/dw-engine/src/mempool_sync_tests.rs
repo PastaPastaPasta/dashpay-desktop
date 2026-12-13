@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use dashcore::{Address, Block, BlockHash, InstantLock, OutPoint, Transaction, TxIn, TxOut, Txid};
 use platform_wallet::PlatformWalletInfo;
@@ -203,7 +204,7 @@ fn reopen(engine: &Engine, session: Arc<NetworkSession>) -> Arc<NetworkSession> 
 
 /// Runs `op` on the session's wallet manager as dash-spv does, then hands
 /// the hub the events it emitted and waits for the store to have them.
-fn deliver<F>(engine: &Engine, session: &NetworkSession, id: WalletId, op: F)
+pub(crate) fn deliver<F>(engine: &Engine, session: &NetworkSession, id: WalletId, op: F)
 where
     F: for<'a> FnOnce(
             &'a mut platform_wallet::key_wallet_manager::WalletManager<PlatformWalletInfo>,
@@ -287,7 +288,7 @@ fn payment(to: &Address) -> Transaction {
     }
 }
 
-fn block_with(txs: Vec<Transaction>) -> Block {
+pub(crate) fn block_with(txs: Vec<Transaction>) -> Block {
     let mut block = Block {
         header: dashcore::blockdata::block::Header {
             version: dashcore::blockdata::block::Version::from_consensus(1),
@@ -303,7 +304,7 @@ fn block_with(txs: Vec<Transaction>) -> Block {
     block
 }
 
-fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
+pub(crate) fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
     let tx = tx.clone();
     deliver(engine, session, id, move |wm| {
         Box::pin(async move {
@@ -339,7 +340,7 @@ fn instant_lock(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Tr
 
 /// The scan reaches `height`, whose block holds `txs`, and commits its
 /// checkpoint there.
-fn mined(
+pub(crate) fn mined(
     engine: &Engine,
     session: &NetworkSession,
     id: WalletId,
@@ -395,6 +396,19 @@ fn rows(
 fn the_engine_asks_dash_spv_for_mempool_relay_while_syncing() {
     let (_dir, _engine, session, _id) = engine_wallet();
     assert!(session.spv_config().unwrap().mempool_during_sync);
+}
+
+#[test]
+fn filter_retention_applies_to_running_and_restarted_sync() {
+    let (_dir, _engine, session, _id) = engine_wallet();
+    let running = session.spv_config().unwrap();
+    assert!(!running.retain_filters.load(Ordering::Relaxed));
+    session.set_retain_block_filters(true);
+    assert!(running.retain_filters.load(Ordering::Relaxed));
+    let restarted = session.spv_config().unwrap();
+    assert!(restarted.retain_filters.load(Ordering::Relaxed));
+    session.set_retain_block_filters(false);
+    assert!(!restarted.retain_filters.load(Ordering::Relaxed));
 }
 
 /// Before the scan starts the balance is what the wallet knows, flagged as

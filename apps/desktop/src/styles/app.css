@@ -4555,6 +4555,36 @@ select.verbatim,
   margin-top: var(--dw-space-l);
 }
 
+/* A payment on its way or paid, in the sheet that sent it: one footprint for both, so nothing
+   moves when it lands. */
+.pay-route-progress-mark {
+  display: grid;
+  place-items: center;
+  width: calc(var(--dw-space-xxxl) + var(--dw-space-sm));
+  height: calc(var(--dw-space-xxxl) + var(--dw-space-sm));
+}
+
+.pay-route-progress-mark .spinner {
+  width: var(--dw-space-xxxl);
+  height: var(--dw-space-xxxl);
+  border-width: var(--dw-space-xxs);
+}
+
+.pay-route-progress > p {
+  margin: 0;
+}
+
+.pay-route-progress-text {
+  overflow-wrap: anywhere;
+}
+
+.pay-route-progress-note {
+  min-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 /* "Add note", "Add recipient" and "Advanced": one quiet row above the footer. A note and the
    advanced options fold open under it, so the row itself never moves. */
 .pay-options {
@@ -4832,6 +4862,7 @@ select.verbatim,
   margin-bottom: 0;
 }
 
+.pay-found .pay-banner > .dash-button,
 .pay-banner.is-updating > .dash-button {
   flex-shrink: 0;
 }
@@ -5326,7 +5357,9 @@ select.verbatim,
   inset: 0;
   z-index: var(--z-overlay);
   display: grid;
-  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  overflow-y: auto;
   color: var(--dw-role-text-on-hero);
   background-color: var(--dw-role-hero);
   background-image: linear-gradient(115deg, var(--dw-role-hero-edge), var(--dw-role-hero));
@@ -5359,30 +5392,77 @@ select.verbatim,
   color: var(--dw-role-text-primary);
 }
 
-.lock-column {
-  z-index: var(--z-raised);
+.lock-screen .sheet :focus-visible {
+  outline-color: var(--dw-role-text-link);
+}
+
+.lock-header {
+  z-index: var(--z-sticky);
   display: flex;
-  flex-direction: column;
+  min-height: calc(2 * var(--dw-space-xxl) + var(--dw-space-xxxl));
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--dw-space-m);
-  width: 360px; /* UX-SPEC §4.4: the field is 360 wide */
+  padding: var(--dw-space-xxl);
 }
 
 .lock-logo {
   display: block;
   width: 112px; /* brand-dash-logo is 223 × 60 @2x */
   height: 30px;
-  margin-bottom: var(--dw-space-s);
   background-color: var(--dw-role-text-on-hero);
 }
 
+.lock-header .lock-receive {
+  margin-inline-start: auto;
+  border-radius: var(--dw-radius-capsule);
+  background: color-mix(in srgb, var(--dw-role-hero-edge) 55%, transparent);
+}
+
+.lock-header .lock-receive.dash-button:hover:not(:disabled) {
+  background: var(--dw-role-hero-edge);
+}
+
+.lock-column {
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(360px, 100% - 2 * var(--dw-space-xxl));
+  margin: auto;
+  padding-block: var(--dw-space-xl) var(--dw-space-xxxl);
+  overflow-wrap: anywhere;
+}
+
+.lock-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lock-emblem {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(var(--dw-c-white-alpha20), var(--dw-c-white-alpha10));
+  box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20), 0 0 0 var(--dw-space-s) var(--dw-c-white-alpha10);
+}
+
 .lock-title {
-  font-size: var(--dw-type-title2-size);
-  font-weight: var(--dw-type-title2-weight);
-  line-height: var(--dw-type-title2-line);
+  margin-block: var(--dw-space-xxl);
+  text-align: center;
+  font-size: var(--dw-type-title1-size);
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
 }
 
 .lock-prompt {
+  margin-bottom: var(--dw-space-xl);
   /* iOS draws whiteAlpha80; UX-SPEC §2.1a raises hero secondary text to AA. */
   color: color-mix(in srgb, var(--dw-role-text-on-hero) calc(var(--dw-opacity-hero-secondary-text) * 100%), transparent);
   font-size: var(--dw-type-subhead-size);
@@ -5395,22 +5475,62 @@ select.verbatim,
   flex-direction: column;
   gap: var(--dw-space-m);
   width: 100%;
-  margin-top: var(--dw-space-s);
 }
 
 .lock-field {
-  height: 48px; /* callout line 21 + 2 × 13.5 padding, iOS field height */
+  min-width: 0;
+  height: 52px;
   padding: 0 var(--dw-space-l);
-  border: 0;
+  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
   border-radius: var(--dw-radius-text-field);
-  background: var(--dw-c-white);
-  color: var(--dw-c-black);
+  background: color-mix(in srgb, var(--dw-role-hero-edge) 75%, transparent);
+  color: inherit;
   font: inherit;
   font-size: var(--dw-type-callout-size);
 }
 
+.lock-field:focus-visible {
+  outline-offset: -2px;
+}
+
 .lock-field::placeholder {
-  color: var(--dw-c-gray400);
+  color: color-mix(in srgb, var(--dw-role-text-on-hero) 80%, transparent);
+}
+
+.lock-form .lock-action {
+  min-height: 52px;
+  color: var(--dw-role-hero-edge);
+  transition: filter var(--dw-motion-hover);
+}
+
+.lock-screen .lock-form .dash-button.lock-action:disabled {
+  background: var(--dw-c-white-alpha15);
+  color: var(--dw-role-text-on-hero);
+}
+
+.lock-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--dw-space-xxs) var(--dw-space-m);
+}
+
+.lock-check,
+.lock-forgot {
+  min-height: 32px;
+}
+
+.lock-forgot {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: var(--dw-space-xxs);
+}
+
+.lock-forgot:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */
@@ -5419,7 +5539,8 @@ select.verbatim,
 }
 
 .lock-error {
-  min-height: var(--dw-type-footnote-line);
+  min-height: calc(3 * var(--dw-type-footnote-line));
+  text-align: center;
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
@@ -8055,22 +8176,25 @@ button.bell-row-open:focus-visible {
 }
 
 .transfer-ends {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--dw-space-xs);
 }
 
-.transfer-end {
-  position: relative;
-  width: 100%;
+.transfer-end-anchor {
+  display: contents;
+}
+
+.transfer-end,
+.transfer-picker-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--dw-space-xxs);
   min-width: 0;
   padding: var(--dw-space-sm) var(--dw-space-m);
-  padding-inline-end: calc(var(--dw-space-m) + 12px + var(--dw-space-xs));
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-field-fill);
@@ -8079,14 +8203,39 @@ button.bell-row-open:focus-visible {
   text-align: start;
 }
 
+/* A phone's end is its dropdown's trigger: room for the chevron it draws. */
+:where(:root[data-layout="compact"]) .transfer-end {
+  position: relative;
+  width: 100%;
+  padding-inline-end: calc(var(--dw-space-m) + 12px + var(--dw-space-xs));
+}
+
 .transfer-end[aria-expanded="true"] {
   border-color: var(--dw-role-accent);
 }
 
 .transfer-end-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-caption2-size);
   line-height: var(--dw-type-caption2-line);
+}
+
+/* A window's end draws its own chevron (a phone's dropdown has DropdownChevron). */
+:where(:root:not([data-layout="compact"])) .transfer-end-label::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+:where(:root:not([data-layout="compact"])) .transfer-end[aria-expanded="true"] .transfer-end-label::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .transfer-end-pool {
@@ -8136,6 +8285,28 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
 }
 
+/* A window's anchored list: room for choices when an unavailable route has only a hint below the buttons. */
+:where(:root:not([data-layout="compact"])) .transfer-ends + .field-hint:last-child {
+  min-block-size: 6rem;
+}
+
+.transfer-picker {
+  position: absolute;
+  inset-block-start: calc(100% + var(--dw-space-xs));
+  inset-inline: 0;
+  z-index: var(--z-popover);
+  max-height: calc(var(--room) - var(--dw-space-s));
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: var(--dw-space-xs);
+  list-style: none;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card-raised);
+  box-shadow: var(--dw-shadow-floating);
+}
+
 .dropdown-option[aria-disabled="true"] .dropdown-option-icon {
   opacity: 0.5;
 }
@@ -8149,6 +8320,23 @@ button.bell-row-open:focus-visible {
   inset-inline-end: var(--dw-space-m);
   top: 50%;
   translate: 0 -50%;
+}
+
+.transfer-picker-item {
+  width: 100%;
+  gap: var(--dw-space-xxxs);
+  padding-block: var(--dw-space-xxs);
+  border-color: transparent;
+  background: transparent;
+}
+
+.transfer-picker-item[aria-pressed="true"] {
+  background: var(--dw-role-accent-tint);
+}
+
+/* A source with nothing to move or explain is listed but not offered. */
+.transfer-picker-item:disabled {
+  opacity: 0.5;
 }
 
 .transfer-amount-row {
@@ -8866,6 +9054,25 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   overflow-wrap: anywhere;
+}
+
+.tip-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+.tip-address h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.tip-address .sheet-actions:empty {
+  display: none;
 }
 
 .profile-edit {

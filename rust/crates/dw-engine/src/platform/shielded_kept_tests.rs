@@ -460,6 +460,7 @@ fn outcomes_let_go_only_a_spend_with_no_start_mark() {
 
     use super::shielded_kept::Outcomes;
     let artifact = |id: u8, status: ArtifactStatus| ShieldedArtifact {
+        source_account: 0,
         activity: [id; 32],
         origin: ArtifactOrigin::Dispatched,
         st_hash: Some([id + 50; 32]),

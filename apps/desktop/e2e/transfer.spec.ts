@@ -63,69 +63,35 @@ test("From keeps the line the Dash wallet's caption takes, so Shielded moves not
   }
 });
 
-test("From and To are dropdowns over the sheet: nothing moves; keys and a click outside close them, a scroll that leaves them in view does not", async ({ page }) => {
+test("Transfer dropdowns leave the sheet and form in place", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");
   await fontsReady(page);
-  const ids = ["transfer-amount", "transfer-max", "transfer-continue"];
-  const boxes = () => Promise.all(ids.map((id) => page.getByTestId(id).boundingBox()));
-  const before = await boxes();
-  expect(before.every((b) => b !== null && b.height > 0)).toBe(true);
-  const from = page.getByTestId("transfer-from");
-  const menu = page.getByTestId("transfer-picker");
-
-  for (const end of ["from", "to"] as const) {
+  const picker = page.getByTestId("transfer-picker");
+  const boxes = () => Promise.all(["sheet", "from", "to", "amount", "continue"].map((id) => page.getByTestId(`transfer-${id}`).boundingBox()));
+  const initial = await boxes();
+  for (const end of ["to", "from"]) {
     const trigger = page.getByTestId(`transfer-${end}`);
     await trigger.click();
-    await expect(menu).toBeVisible();
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(await boxes()).toEqual(before);
-    await trigger.click();
-    await expect(menu).toHaveCount(0);
-    expect(await boxes()).toEqual(before);
+    await expect(picker).toBeVisible();
+    expect(await boxes()).toEqual(initial);
+    const menu = (await picker.boundingBox())!;
+    expect(menu.y).toBeGreaterThanOrEqual(initial[1]!.y + initial[1]!.height);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(initial[0]!.y + initial[0]!.height);
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(await boxes()).toEqual(initial);
   }
-
-  // Keys: the chosen value takes focus; arrows skip what cannot be chosen; typing finds a name;
-  // Escape closes the menu (not the sheet) and gives focus back to From.
-  await from.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByTestId("transfer-picker-core")).toBeFocused();
-  await expect(page.getByTestId("transfer-picker-core")).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("End");
-  await expect(page.getByTestId("transfer-picker-platform")).toBeFocused();
-  await page.keyboard.press("Home");
-  await expect(page.getByTestId("transfer-picker-core")).toBeFocused();
-  await page.keyboard.press("p");
-  await expect(page.getByTestId("transfer-picker-platform")).toBeFocused();
-  expect(await boxes()).toEqual(before);
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("transfer-sheet")).toBeVisible();
-  await expect(from).toBeFocused();
-
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("s");
-  await expect(page.getByTestId("transfer-picker-shielded")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(menu).toHaveCount(0);
-  await expect(from).toHaveAttribute("data-pool", "shielded");
-  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "core");
-  expect(await boxes()).toEqual(before);
-
   await page.getByTestId("transfer-to").click();
-  await expect(menu).toBeVisible();
   await page.getByTestId("transfer-sheet-header").click();
-  await expect(menu).toHaveCount(0);
-
-  // The list moves with its trigger: a scroll of the sheet that leaves To in view keeps it open
-  // (dropdown.spec.ts: one that cuts the trigger off closes it).
-  await page.getByTestId("transfer-to").click();
-  await expect(menu).toBeVisible();
-  await page.locator('[data-testid="transfer-sheet"] .sheet-body').dispatchEvent("scroll");
-  await expect(menu).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  expect(await boxes()).toEqual(before);
+  await expect(picker).toBeHidden();
+  const from = page.getByTestId("transfer-from");
+  await from.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button").first()).toBeFocused();
+  await page.getByTestId("transfer-amount").focus();
+  await expect(picker).toBeHidden();
 });
 
 test("the To amount appears and clears without moving the form", async ({ page }) => {

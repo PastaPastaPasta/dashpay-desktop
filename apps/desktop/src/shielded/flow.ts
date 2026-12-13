@@ -6,6 +6,7 @@
 // applied is finished with `resume`. One flow per wallet, kept while the app runs, so the sheet can
 // close while the call runs and reopen to its result (as withdraw does).
 
+import { verifyTip, TipChanged, type TipRecipient } from "../dashpay/tips";
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant, GrantRequest, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
 import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
@@ -25,7 +26,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 export type ShieldedApi = Pick<
   Backend,
   "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
->;
+> & Partial<Pick<Backend, "dashpayTipAddresses">>;
 
 /** What a sheet is for: the moves, Pay's send from Shielded (`send`), and finishing a lock that was not
  * applied. `toPlatform` moves to the wallet's own Platform receive address. */
@@ -36,7 +37,7 @@ export type ShieldedRequest =
   /** `all`: a Core Max, everything in the Dash wallet's account 0 with the fee out of it (`duffs`
    * is what its quote said the lock would be). */
   | { kind: "add"; duffs: number; all?: boolean }
-  | { kind: "send"; credits: string; to: string; memo: string | null }
+  | { kind: "send"; tip?: TipRecipient; credits: string; to: string; memo: string | null }
   /** `to`: the Dash address Pay sends to; without it, the wallet's next receive address (Transfer). */
   | { kind: "out"; credits: string; to?: string }
   | { kind: "toPlatform"; credits: string }
@@ -272,6 +273,11 @@ export const SHIELDED_COPY = {
   get fundingUnknown() {
     return t("transfer.shielded.fundingUnknown");
   },
+  /** A shield refused while an earlier lock of the wallet is committed and still to be sent
+   * (`platform.will_be_sent`): it clears once that lock lands, or Tools ▸ Repair settles its step. */
+  get fundingWillBeSent() {
+    return t("transfer.shielded.fundingWillBeSent");
+  },
   get close() {
     return t("transfer.shielded.close");
   },
@@ -367,6 +373,7 @@ export function tooManyNotesText(e: unknown, credits: (c: string) => string): st
 /** A shielded refusal, by code. `credits` shows a credit figure as Dash, `duffs` a duff figure. `max`:
  * the refusal of a Core Max. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
+  if (e instanceof TipChanged) return t("dashpay.tips.changed");
   const held = platformHoldText(e);
   if (held) return held;
   if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
@@ -396,6 +403,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       return t("transfer.shielded.error.coinsLocked");
     case SHIELDED_CODES.unrecordedSpend:
       return SHIELDED_COPY.unrecorded.refused;
+    case SHIELDED_CODES.tipPending:
+      return t("dashpay.tips.spendPending");
     case SHIELDED_CODES.spendRefused:
       return t("transfer.shielded.error.spendRefused");
     case SHIELDED_CODES.storeClosed:
@@ -417,6 +426,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
     case "platform.broadcast_unknown":
       if (kind === "add") return SHIELDED_COPY.fundingUnknown;
       return kind === "toPlatform" ? t("transfer.shielded.error.toPlatformUnknown") : moveErrorText(e, credits);
+    case "platform.will_be_sent":
+      return kind === "add" ? SHIELDED_COPY.fundingWillBeSent : moveErrorText(e, credits);
     default:
       return moveErrorText(e, credits);
   }
@@ -784,7 +795,8 @@ export class ShieldedFlow extends Model {
     this.changed();
     try {
       const purpose = request.kind === "resume" && request.paymentPlan ? { kind: "shieldPayment" as const, maxDuffs: 1, plan: request.paymentPlan } : platformOp(grant);
-      const got = await this.grants.withGrant(purpose, this.walletId, (g: AuthGrant) => {
+      const got = await this.grants.withGrant(purpose, this.walletId, async (g: AuthGrant) => {
+        if (request.kind === "send" && request.tip) await verifyTip(this.api, this.walletId, request.tip, request.to);
         ran = true;
         this.step = "running";
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -868,7 +880,7 @@ export class ShieldedFlow extends Model {
       case "resume":
         return { kind: "shield", outcome: await this.api.resumeShield(this.walletId, r.txid, grant) };
       case "send":
-        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded) };
+        return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, !!r.tip) };
       case "out":
         return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to ?? null, grant, confirmUnrecorded, this.progressId) };
       case "toPlatform":

@@ -278,12 +278,29 @@ async fn remember(wallet: &PlatformWallet, identity: Identifier, properties: &Pr
 }
 
 /// A document write's refusal as the `PlatformError` it wraps.
-fn platform(e: ContactError) -> PlatformError {
+pub(super) fn platform(e: ContactError) -> PlatformError {
     e.platform()
         .cloned()
         .unwrap_or_else(|| PlatformError::Internal {
             detail: e.to_string(),
         })
+}
+
+pub(super) enum Change {
+    Profile(ProfileEdit),
+    Tip(super::TipChange),
+}
+
+impl From<ProfileEdit> for Change {
+    fn from(edit: ProfileEdit) -> Self {
+        Self::Profile(edit)
+    }
+}
+
+impl From<super::TipChange> for Change {
+    fn from(change: super::TipChange) -> Self {
+        Self::Tip(change)
+    }
 }
 
 /// `DashPay::update_profile` (m4 §2.7; the steps of the design's "Update").
@@ -292,17 +309,22 @@ pub(super) async fn update(
     session: &Arc<NetworkSession>,
     wallet: &PlatformWallet,
     (wallet_id, identity): (WalletId, &str),
-    edit: ProfileEdit,
+    change: impl Into<Change>,
     grant: String,
 ) -> Result<(), PlatformError> {
     let identity = identifier(identity).map_err(platform)?;
-    let edit = normalized(edit, limits())?;
-    // A candidate of this wallet's with a URL (DP4-02), before any I/O.
-    let avatar = match &edit.avatar {
-        AvatarChange::Set { candidate } => {
-            Some(session.platform.avatars.published(wallet_id, candidate)?)
+    let (edit, avatar) = match change.into() {
+        Change::Profile(edit) => {
+            let edit = normalized(edit, limits())?;
+            let avatar = match &edit.avatar {
+                AvatarChange::Set { candidate } => {
+                    Some(session.platform.avatars.published(wallet_id, candidate)?)
+                }
+                _ => None,
+            };
+            (Change::Profile(edit), avatar)
         }
-        AvatarChange::Keep | AvatarChange::Remove => None,
+        tip => (tip, None),
     };
     // Refreshes the spent balance once the write lock is released.
     let _refresh = session.after_spend(wallet_id, identity);
@@ -318,11 +340,34 @@ pub(super) async fn update(
     let index = index.ok_or_else(|| PlatformError::InvalidArgument {
         detail: "the wallet only watches this identity; it cannot publish".into(),
     })?;
-    let current = net.profile_document(identity).await?;
+    let (current, scope) = super::trust::scoped(net.profile_document(identity)).await;
+    let current = current?;
     let held = (current.as_ref())
         .map(|d| d.properties.clone())
         .unwrap_or_default();
-    let mut wanted = merged(Some(&held), &edit);
+    let needs_proof = matches!(edit, Change::Tip(_))
+        || super::tips::PAYMENT_FIELDS
+            .iter()
+            .any(|field| held.contains_key(field.property_name()));
+    if needs_proof && !scope.verified() {
+        return Err(PlatformError::ProofInvalid);
+    }
+    let (mut wanted, baseline) = match &edit {
+        Change::Profile(edit) => (merged(Some(&held), edit), edit.baseline.as_ref()),
+        Change::Tip(change) => (
+            change
+                .apply(
+                    session,
+                    wallet,
+                    wallet_id,
+                    (index, &me),
+                    current.as_ref(),
+                    net.profile_schema().await?.as_ref(),
+                )
+                .await?,
+            None,
+        ),
+    };
     if let Some(avatar) = avatar {
         set_avatar(&mut wanted, avatar);
     }
@@ -335,7 +380,7 @@ pub(super) async fn update(
     // Changed since it was read (D23): the cache follows Platform, and the
     // caller gets what it now shows.
     let now = shown(&held);
-    if !matches(edit.baseline.as_ref(), now.as_ref()) {
+    if !matches(baseline, now.as_ref()) {
         remember(wallet, identity, &held).await;
         return Err(ProfileError::Conflict {
             current: now.map(Box::new),
@@ -346,7 +391,9 @@ pub(super) async fn update(
     if wanted.is_empty() {
         return Err(ProfileError::Empty.into());
     }
-    check_contract(net.profile_schema().await?.as_ref())?;
+    if matches!(edit, Change::Profile(_)) {
+        check_contract(net.profile_schema().await?.as_ref())?;
+    }
     let (lease, permit, signer) = prepare_signer(
         net,
         session,
@@ -382,8 +429,9 @@ pub(super) async fn update(
     // Signed, so it may have landed (D9): Platform's document decides, and a
     // failed read decides nothing.
     tracing::info!(identity = %identity.to_string(Encoding::Base58), "profile write failed: {e}");
-    match net.profile_document(identity).await {
-        Ok(Some(d)) if d.properties == wanted => {
+    let (read, scope) = super::trust::scoped(net.profile_document(identity)).await;
+    match read {
+        Ok(Some(d)) if d.properties == wanted && (!needs_proof || scope.verified()) => {
             remember(wallet, identity, &wanted).await;
             Ok(())
         }

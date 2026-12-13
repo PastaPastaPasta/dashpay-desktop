@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
@@ -17,6 +17,7 @@ import { FiatLine, useFiat } from "../fiat/rates";
 import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
+import { useDismiss, useMeasure } from "../components/sheetPopover";
 import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { useCoreGap } from "../payments/coreGap";
@@ -192,6 +193,16 @@ type Caption = { anchor: (el: HTMLSpanElement | null) => void; tucked: boolean }
 
 function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null; caption?: Caption }) {
   const tr = useT();
+  const pickerId = useId();
+  const anchor = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const open = t.picking === end;
+  const dismiss = useCallback(() => {
+    if (t.picking === end) t.togglePicker(end);
+  }, [t, end]);
+  const compact = useCompact();
+  // The window's anchored list; a phone's dropdown closes itself.
+  useDismiss(open && !compact, dismiss, anchor, toggle);
   const movesId = useId();
   const pendingId = useId();
   const pool = t[end];
@@ -206,7 +217,6 @@ function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
-  const compact = useCompact();
   const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
     const amount = p === "mixing" ? undefined : endBalance(p, pools);
     return {
@@ -239,55 +249,85 @@ function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel
       ),
     };
   });
+  const describedBy = gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined;
+  const ariaLabel = shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown });
+  // The end's words: the same in a window's anchored list and in a phone's dropdown.
+  const body = (
+    <>
+      <span className="transfer-end-label">{T[end]}</span>
+      <span className="transfer-end-pool">{T.pools[pool]}</span>
+      <span className="transfer-end-balance">
+        {shown !== null && <bdi dir="ltr">{shown}</bdi>}
+      </span>
+      {end === "from" && caption && <span ref={caption.anchor} hidden />}
+      {gap !== null ? (
+        <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
+          {gap}
+        </span>
+      ) : (
+        pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
+      )}
+      {/* From keeps the line the Dash wallet's difference takes, so nothing moves as it comes or goes or as From changes. */}
+      {gap === null && end === "from" && !tucked && !(fromMixed && pools.mixed?.mixing) && (
+        <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
+          {"\u00a0"}
+        </span>
+      )}
+      {fromMixed && pools.mixed?.mixing && (
+        <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
+      )}
+      {fromMixed && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
+    </>
+  );
+  // A phone: the app's dropdown over the sheet. A window: main's list anchored under the end, inside
+  // the dialog however short it is.
+  if (compact)
+    return (
+      <Dropdown
+        className={`transfer-end-menu transfer-end-menu-${end}`}
+        open={t.picking === end}
+        onOpenChange={(open) => t.setPicking(open ? end : null)}
+        value={pool}
+        options={options}
+        onPick={(p) => t.pick(end, p, pools)}
+        label={T.pick[end]}
+        testId="transfer-picker"
+        align={end === "from" ? "start" : "end"}
+        holdFocus={keypad}
+        pressProps={keepsKeypad}
+        triggerProps={{
+          className: "transfer-end",
+          "data-testid": `transfer-${end}`,
+          "data-pool": pool,
+          "aria-describedby": describedBy,
+          "aria-label": ariaLabel,
+        }}
+        trigger={
+          <>
+            {body}
+            <DropdownChevron className="transfer-end-chevron" />
+          </>
+        }
+      />
+    );
   return (
-    <Dropdown
-      className={`transfer-end-menu transfer-end-menu-${end}`}
-      open={t.picking === end}
-      onOpenChange={(open) => t.setPicking(open ? end : null)}
-      value={pool}
-      options={options}
-      onPick={(p) => t.pick(end, p, pools)}
-      label={T.pick[end]}
-      testId="transfer-picker"
-      align={end === "from" ? "start" : "end"}
-      holdFocus={keypad}
-      pressProps={keepsKeypad}
-      triggerProps={{
-        className: "transfer-end",
-        "data-testid": `transfer-${end}`,
-        "data-pool": pool,
-        "aria-describedby": gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined,
-        "aria-label": shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown }),
-      }}
-      trigger={
-        <>
-          <span className="transfer-end-label">{T[end]}</span>
-          <span className="transfer-end-pool">{T.pools[pool]}</span>
-          <span className="transfer-end-balance">
-            {shown !== null && <bdi dir="ltr">{shown}</bdi>}
-          </span>
-          {end === "from" && caption && <span ref={caption.anchor} hidden />}
-          {gap !== null ? (
-            <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
-              {gap}
-            </span>
-          ) : (
-            pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
-          )}
-          {/* From keeps the line the Dash wallet's difference takes, so nothing moves as it comes or goes or as From changes. */}
-          {gap === null && end === "from" && !tucked && !(fromMixed && pools.mixed?.mixing) && (
-            <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
-              {"\u00a0"}
-            </span>
-          )}
-          {fromMixed && pools.mixed?.mixing && (
-            <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
-          )}
-          {fromMixed && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
-          <DropdownChevron className="transfer-end-chevron" />
-        </>
-      }
-    />
+    <div ref={anchor} className="transfer-end-anchor">
+      <button
+        ref={toggle}
+        type="button"
+        className="transfer-end"
+        data-testid={`transfer-${end}`}
+        data-pool={pool}
+        aria-expanded={open}
+        aria-controls={open ? pickerId : undefined}
+        aria-describedby={describedBy}
+        aria-label={ariaLabel}
+        onClick={() => t.togglePicker(end)}
+      >
+        {body}
+      </button>
+      {open && <Picker t={t} end={end} pools={pools} fmt={fmt} id={pickerId} />}
+    </div>
   );
 }
 
@@ -348,6 +388,42 @@ function MixedMoves({ pools, fmt, testId, id }: { pools: Pools; fmt: (d: number)
     <span className="field-hint" data-testid={testId} id={id}>
       {tr("transfer.mixedMoves", { amount: fmt(pools.mixed.movable) })}
     </span>
+  );
+}
+
+function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; id: string }) {
+  const list = useRef<HTMLUListElement>(null);
+  const measure = useCallback(() => {
+    const el = list.current;
+    const body = el?.closest(".sheet-body");
+    if (el && body) el.style.setProperty("--room", `${body.getBoundingClientRect().bottom - el.getBoundingClientRect().top}px`);
+  }, []);
+  useMeasure(measure, list);
+  return (
+    <ul ref={list} className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
+      {listedPools(pools, end, t.from).map((pool) => {
+        // Each balance with its amount, in both lists (Mixing has none of its own).
+        const amount = pool === "mixing" ? undefined : endBalance(pool, pools);
+        return (
+          <li key={pool}>
+            <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} disabled={end === "from" && !offeredAsSource(pool, pools)} onClick={() => t.pick(end, pool, pools)}>
+              <span className="transfer-end-pool">{T.pools[pool]}</span>
+              {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
+                <span data-testid="transfer-picker-platform-chip">
+                  <Chip>{MAINNET_OFF_COPY.chip}</Chip>
+                </span>
+              )}
+              {amount !== undefined && (
+                <span className="transfer-end-balance">
+                  <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+                </span>
+              )}
+              {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

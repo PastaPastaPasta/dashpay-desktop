@@ -28,6 +28,7 @@ import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
 import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
@@ -476,6 +477,9 @@ function NetworkCard() {
   const { network } = useLaunch();
   const node = useNodeInfo();
   const picker = useNetworkPicker();
+  const { prefs, save, problem } = useSavePrefs();
+  const hint = useId();
+  const compact = useCompact();
   return (
     <SettingsCard title={t("settings.general.network")} testId="settings-network">
       {/* A phone has the picker alone: it names the network it runs. */}
@@ -492,6 +496,20 @@ function NetworkCard() {
       </dl>
       </RegularOnly>
       <NetworkPicker state={picker} testId="settings-network-choice" row />
+      <SwitchRow
+        icon="sync"
+        tone="gray"
+        data-testid="settings-retain-filters"
+        checked={prefs.retainBlockFilters}
+        aria-describedby={compact ? undefined : hint}
+        onChange={(e) => void save({ retainBlockFilters: e.target.checked })}
+      >
+        {t("settings.general.retainFilters")}
+      </SwitchRow>
+      <RegularOnly>
+        <Hint id={hint}>{t("settings.general.retainFiltersHint")}</Hint>
+      </RegularOnly>
+      <Problem text={problem} testId="settings-retain-filters-error" />
     </SettingsCard>
   );
 }

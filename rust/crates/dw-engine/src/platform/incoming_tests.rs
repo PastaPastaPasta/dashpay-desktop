@@ -33,6 +33,7 @@ fn core() -> ScriptBuf {
 fn mv(kind: MoveKind, id: &str, inputs: &[(&str, u64, u64)]) -> MoveRecord {
     let given: u64 = inputs.iter().map(|(_, c, _)| c).sum();
     MoveRecord {
+        tip: None,
         id: id.into(),
         kind,
         inputs: (inputs.iter().enumerate())
@@ -808,6 +809,7 @@ fn a_withdrawal_with_no_artifact_never_pays() {
         at: 0,
         selected: Vec::new(),
         published: Vec::new(),
+        source_account: 0,
     };
     let may = |confirmed, artifacts: Option<&[ShieldedArtifact]>| {
         shielded_kept::may_still_pay(confirmed, &id, artifacts)

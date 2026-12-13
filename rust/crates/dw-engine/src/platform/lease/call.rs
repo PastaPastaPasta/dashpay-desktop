@@ -863,12 +863,16 @@ impl CallPermit {
     /// the spend may be, and the permit keeps its quote. None once the
     /// permit ended.
     pub(crate) fn shielded_keys(&self) -> Result<OrchardKeySet, LeaseError> {
+        self.shielded_account_keys(dw_vault::SHIELDED_ACCOUNT)
+    }
+
+    pub(crate) fn shielded_account_keys(&self, account: u32) -> Result<OrchardKeySet, LeaseError> {
         let key = self.lease.call_shielded_spend_key()?;
         let count = self.signatures();
         let Some(signing) = count.begin() else {
             return Err(LeaseError::Locked);
         };
-        match key.keys() {
+        match key.account_keys(account) {
             Ok(keys) => {
                 signing.released();
                 Ok(keys)

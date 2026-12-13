@@ -4,14 +4,15 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use dash_sdk::SdkBuilder;
 use dash_sdk::dapi_grpc::tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use dash_sdk::sdk::AddressList;
-use dash_spv::{ClientConfig, DevnetConfig};
+use dash_spv::chain::CheckpointManager;
+use dash_spv::{ClientConfig, DevnetConfig, EventHandler};
 use dashcore::Txid;
 use dpp::version::PlatformVersion;
 use dw_appdb::{APP_DB_FILE, APP_DB_LOCK_FILE, AppDb};
@@ -474,6 +475,7 @@ pub struct NetworkSession {
     /// registers wallets external-signable, so this is the only key material.
     pub(crate) vault: Vault,
     pub(crate) spv_peers: Vec<SocketAddr>,
+    retain_filters: Arc<AtomicBool>,
     pub(crate) hub: Arc<SessionHub>,
     /// Admission of operations vs close (review M1).
     pub(crate) gate: OpGate,
@@ -1091,6 +1093,7 @@ impl NetworkSession {
             trust,
             vault,
             spv_peers,
+            retain_filters: Arc::default(),
             hub: Arc::clone(&hub),
             gate: OpGate::default(),
             #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
@@ -1529,6 +1532,11 @@ impl NetworkSession {
         self.rt.spawn(fut).await?
     }
 
+    /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.
+    pub fn set_retain_block_filters(&self, enabled: bool) {
+        self.retain_filters.store(enabled, Ordering::Relaxed);
+    }
+
     /// The configuration dash-spv is started with: storage under
     /// `<network dir>/spv` and restricted to the configured peers when any
     /// were given. Plain regtest nodes cannot answer QRInfo, which can stall
@@ -1539,6 +1547,7 @@ impl NetworkSession {
         let mut config = ClientConfig::new(self.network.core_network())
             .with_storage_path(self.data_dir.join(SPV_DIR))
             .with_user_agent(crate::tools::USER_AGENT);
+        config.retain_filters = Arc::clone(&self.retain_filters);
         configure_spv_masternodes(&mut config, || std::env::var_os("DWD_REGTEST_MASTERNODES"));
         // A payment and its InstantSend lock reach the wallet while the
         // filters still sync, not only once they are done.
@@ -1563,9 +1572,27 @@ impl NetworkSession {
         // Owner-only before dash-spv creates it with the umask's mode.
         create_owned_dir(&self.data_dir, Path::new(SPV_DIR))?;
         let spv = manager.spv_arc();
-        spv.start(config).await?;
+        if let Some(checkpoint) = CheckpointManager::for_network(config.network)
+            .checkpoints()
+            .last()
+            && manager.list_wallet_ids_blocking().is_empty()
+            && self.live()?.store.unloaded().is_empty()
+        {
+            spv.start(config.clone().with_start_height(checkpoint.height()))
+                .await?;
+            // The run loop rebuilds the filter scanner. Restore its normal floor for older imports.
+            if let Err(error) = spv.update_config(config).await {
+                spv.stop().await?;
+                return Err(error.into());
+            }
+        } else {
+            spv.start(config).await?;
+        }
         self.hub.begin_rebroadcast_holds();
         self.hub.set_spv_running(true);
+        if let Some(progress) = spv.sync_progress().await {
+            self.hub.on_progress(&progress);
+        }
         spv.spawn_run_loop();
         // E0-04 H6 part 2: the catch-up's resume pass, spawned.
         self.leases.spv_started();

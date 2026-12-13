@@ -8,6 +8,18 @@ export const THEMES: Theme[] = ["light", "dark"];
 export const SCREENS = ["overview", "transactions", "txDetail", "unlock"] as const;
 export type Screen = (typeof SCREENS)[number];
 
+export async function lockEnrolled(page: Page, legacy = false) {
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((old) => {
+    const world = window.__dwFixture!.world;
+    world.deviceProvider = "Touch ID";
+    world.lastPassphraseAt = Math.floor(Date.now() / 1000);
+    world.lock = { ...world.lock, quickUnlockEnrolled: true, legacyQuickUnlock: old };
+  }, legacy);
+  await page.getByTestId("toolbar-lock").click();
+  await page.getByTestId("lock-field").waitFor();
+}
+
 /** Opens the fixture app's `funded` wallet and shows `screen`. */
 export async function show(page: Page, screen: Screen, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme));

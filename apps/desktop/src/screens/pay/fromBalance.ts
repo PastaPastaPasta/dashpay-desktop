@@ -50,6 +50,7 @@ export interface FromInputs {
   mixedHeld?: number;
   recipientPool?: "platform" | "shielded";
   directAddress?: boolean;
+  tip?: boolean;
   /** The typed address's kind, once read: every source can be picked for it, and a pair this form
    * does not send says which move comes first (sendMatrix.ts). */
   dest?: SendDest;
@@ -132,6 +133,8 @@ export function fromRows(i: FromInputs): FromRow[] {
   const routed = (source: PaySource): { reason: string | null; next?: FromRow["next"] } => {
     if (!i.directAddress || i.dest === undefined) return { reason: null };
     const route = pairRoute(source, i.dest);
+    if (i.tip && route.kind === "coreToShielded") return { reason: t("dashpay.tips.shieldedOnly") };
+    if (i.tip && route.kind === "twoStep") return { reason: t("dashpay.tips.directOnly") };
     const reason = pairNote(route, LABEL[source]);
     return reason === null ? { reason } : { reason, next: nextMove(route) };
   };

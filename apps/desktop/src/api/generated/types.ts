@@ -1204,7 +1204,7 @@ export type CredentialSpec = { "kind": "passphrase", passphrase: string, } | { "
  */
 export type CreditLevelName = "ok" | "low" | "empty";
 
-export type CreditsCode = "credits.funding_insufficient" | "credits.below_minimum" | "credits.coins_locked" | "credits.top_up_pending" | "credits.withdrawal_out_of_range" | "credits.withdrawal_landed" | "credits.move_pending" | "credits.recipient_invalid" | "credits.send_out_of_range" | "credits.quote_changed" | "credits.fund_pending" | "credits.too_many_inputs" | "credits.coins_changed" | "credits.mixing_active" | "credits.move_running" | "credits.preflight_refused" | "credits.rules_unsupported";
+export type CreditsCode = "credits.funding_insufficient" | "credits.below_minimum" | "credits.coins_locked" | "credits.top_up_pending" | "credits.withdrawal_out_of_range" | "credits.withdrawal_landed" | "credits.move_pending" | "credits.recipient_invalid" | "credits.send_out_of_range" | "credits.quote_changed" | "credits.tip_changed" | "credits.fund_pending" | "credits.too_many_inputs" | "credits.coins_changed" | "credits.mixing_active" | "credits.move_running" | "credits.preflight_refused" | "credits.rules_unsupported";
 
 /**
  * Pixels of the source image.
@@ -5010,7 +5010,7 @@ export type ShieldedCheckName = "poolActive" | "featureOn" | "denomination" | "b
 
 export type ShieldedCheckState = { check: ShieldedCheckName, ready: boolean, };
 
-export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
+export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
 
 export type ShieldedDirection = "in" | "out" | "selfTransfer";
 
@@ -5448,6 +5448,16 @@ export type ThemeName = "light" | "dark";
  */
 export type TimedHistoryRows = { engineMicros: number, page: HistoryRows, };
 
+export type TipAddresses = { revision: string, core: string | null, platform: string | null, shielded: string | null, };
+
+export type TipBalance = { address: string, pending: boolean, spendable: string, quote: ShieldedSpendQuote | null, };
+
+export type TipBinding = { identity: string, username: string | null, };
+
+export type TipChange = { revision: string, kind: TipKindName, address: string | null, };
+
+export type TipKindName = "core" | "platform" | "shielded";
+
 export type TokenBalance = { tokenId: string, source: TokenSourceName,
 /**
  * The token as its contract configures it; `null` when it is
@@ -5848,6 +5858,10 @@ autoLockSecs: number | null,
  * A new payment starts with "Subtract fee from amount" checked (QT-137).
  */
 subtractFeeByDefault: boolean,
+/**
+ * Keep downloaded block filters when adding an older wallet.
+ */
+retainBlockFilters: boolean,
 /**
  * Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
  * MG-10 Q5): the Masternodes sidebar item and route, On unless the user

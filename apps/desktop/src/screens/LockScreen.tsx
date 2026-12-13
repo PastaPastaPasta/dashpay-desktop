@@ -136,6 +136,18 @@ function LockReportBody({ report }: { report: LockOutcome }) {
   );
 }
 
+function DeviceIcon({ provider }: { provider: string }) {
+  return (
+    <svg className="lock-icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      {provider === "Touch ID" ? (
+        <path d="M4.5 6a9.5 9.5 0 0 1 17 5.8M2 15c.5-1.6.1-3.8.8-6M5 18c1.2-2.4.6-4.3 1-7a6.1 6.1 0 0 1 12.1.9c0 3 .5 4.2 1.5 6M8 20.5c1.3-2.5 1.4-5.6 1.4-8.4a2.7 2.7 0 0 1 5.4 0c0 3.5.6 6.1 1.8 8.4M12 12v2.2m-.2 3.1c-.1 1.6-.4 3.2-1 4.7" />
+      ) : (
+        <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M8.5 9v1m7-1v1M8 14a4.5 4.5 0 0 0 8 0" />
+      )}
+    </svg>
+  );
+}
+
 export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
   const t = useT();
   // Auto lock while mixing (dw-engine `auto_lock_vault`): locked, and mixing goes on.
@@ -187,14 +199,17 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const keyboardWaits = device.info.mobile;
   // No attempt is taken during a wait, nor after eight failures; then Forgot passphrase is
   // the way on.
-  const { blocked, disabled } = model;
+  const { blocked, disabled, working } = model;
+  // A window's one primary action (main #2227): Touch ID or Windows Hello while nothing is typed, else Unlock.
+  const quick = enrolled && !mixingOnly && !passphrase && !blocked && !working ? provider : null;
+  const action = quick ? t("settings.security.deviceUse", { provider: quick }) : t(working ? "lock.unlocking" : "lock.unlock");
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (covered) return;
+    if (covered || working || root.current?.querySelector('[aria-modal="true"]')) return;
     if (!blocked && !keyboardWaits) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, covered, disabled, keyboardWaits]);
+  }, [blocked, covered, disabled, keyboardWaits, working]);
 
   /** "Use passphrase instead": the field, focused within the tap, the one focus iOS types into. */
   const typePassphrase = () => {
@@ -444,9 +459,27 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       data-unlock={deviceLock ? "device" : biometric ? "biometric" : "passphrase"}
       inert={covered}
     >
+      {!compact && (
+        <div className="lock-header">
+          <DashLogo className="lock-logo" />
+          <NetworkCapsule network={network} />
+          {walletId && <QuickReceiveButton walletId={walletId} />}
+        </div>
+      )}
       <div className="lock-column" data-testid="lock-column">
-        <DashLogo className="lock-logo" />
-        <NetworkCapsule network={network} />
+        {compact ? (
+          <>
+            <DashLogo className="lock-logo" />
+            <NetworkCapsule network={network} />
+          </>
+        ) : (
+          <div className="lock-emblem" aria-hidden="true">
+            <svg className="lock-icon" width="36" height="36" viewBox="0 0 24 24">
+              <rect x="4.5" y="10" width="15" height="11" rx="3" />
+              <path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14.5v2" />
+            </svg>
+          </div>
+        )}
         {welcome && (
           <span className="compact-only lock-hero" aria-hidden="true">
             <MethodGlyph method={unlockMethod(deviceUnlock)} />
@@ -455,9 +488,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         <h1 id="lock-title" className="lock-title">
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
-        <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
-          {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
-        </p>
+        {/* A window says how to unlock to assistive tech only (main #2227); a phone, and a scan's answer, aloud. */}
+        {(compact || scanned) && (
+          <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
+            {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
+          </p>
+        )}
         {mixingContinues && (
           <p className="lock-prompt" role="status" data-testid="lock-mixing-continues">
             {t("lock.mixingContinues")}
@@ -481,6 +517,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </div>
         ) : (
         <form className="lock-form" onSubmit={submit} data-testid="lock-form" data-typing={fieldShown || undefined}>
+          {!compact && <span id="lock-hint" className="sr-only">{t("lock.prompt")}</span>}
           {fieldShown && (
             <>
               <input
@@ -494,9 +531,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 enterKeyHint="go"
                 autoFocus={!keyboardWaits}
                 value={passphrase}
-                disabled={blocked || model.working}
+                disabled={blocked || working}
                 aria-invalid={model.message !== null && !hidden}
-                aria-describedby={model.message && !hidden ? "lock-error" : undefined}
+                aria-describedby={model.message && !hidden ? "lock-error" : compact ? undefined : "lock-hint"}
                 onChange={(e) => setPassphrase(e.target.value)}
                 {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
               />
@@ -513,60 +550,90 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               </button>
             </>
           )}
-          <label className="check-row lock-check">
-            <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
-            {t("lock.mixingOnly")}
-          </label>
-          <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={hidden || undefined}>
-            {line}
-          </p>
-          {fieldShown && (
-            <DashButton
-              type="submit"
-              variant={biometric ? "tintedWhite" : "filledWhiteBlue"}
-              size="large"
-              fill
-              disabled={model.working || passphrase.length === 0 || blocked}
-              data-testid="lock-submit"
-            >
-              {model.working ? t("lock.unlocking") : t("lock.unlock")}
-            </DashButton>
-          )}
-          {biometric && (
-            <DashButton
-              variant={typing ? "tintedWhite" : "filledWhiteBlue"}
-              size="large"
-              fill
-              disabled={model.working || blocked}
-              data-testid="lock-biometric"
-              onClick={() => void promptUnlock()}
-            >
-              {compact && <BiometricGlyph />}
-              {biometricLabel(t)}
-            </DashButton>
-          )}
-          {biometric && !typing && (
-            <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={typePassphrase}>
-              {t("lock.device.usePassphrase")}
-            </DashButton>
-          )}
-          {enrolled && provider && !mixingOnly && !disabled && (
-            <DashButton type="button" variant="tintedWhite" fill size="large" data-testid="lock-device" disabled={model.working || blocked}
-              onClick={() => { setPassphrase(""); void model.device(() => backend.quickUnlock()); }}>
-              {t("settings.security.deviceUse", { provider })}
-            </DashButton>
+          {compact ? (
+            <>
+            <label className="check-row lock-check">
+              <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
+              {t("lock.mixingOnly")}
+            </label>
+            <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={hidden || undefined}>
+              {line}
+            </p>
+            {fieldShown && (
+              <DashButton
+                type="submit"
+                variant={biometric ? "tintedWhite" : "filledWhiteBlue"}
+                size="large"
+                fill
+                disabled={model.working || passphrase.length === 0 || blocked}
+                data-testid="lock-submit"
+              >
+                {model.working ? t("lock.unlocking") : t("lock.unlock")}
+              </DashButton>
+            )}
+            {biometric && (
+              <DashButton
+                variant={typing ? "tintedWhite" : "filledWhiteBlue"}
+                size="large"
+                fill
+                disabled={model.working || blocked}
+                data-testid="lock-biometric"
+                onClick={() => void promptUnlock()}
+              >
+                {compact && <BiometricGlyph />}
+                {biometricLabel(t)}
+              </DashButton>
+            )}
+            {biometric && !typing && (
+              <DashButton variant="tintedWhite" data-testid="lock-use-passphrase" onClick={typePassphrase}>
+                {t("lock.device.usePassphrase")}
+              </DashButton>
+            )}
+            </>
+          ) : (
+            <>
+              <DashButton
+                type={quick ? "button" : "submit"}
+                className="lock-action"
+                variant="filledWhiteBlue"
+                size="large"
+                fill
+                disabled={blocked || working || (!quick && !passphrase)}
+                data-testid={quick ? "lock-device" : "lock-submit"}
+                onClick={quick ? () => void model.device(() => backend.quickUnlock()) : undefined}
+              >
+                {quick && <DeviceIcon provider={quick} />}
+                {action}
+              </DashButton>
+              <div className="lock-options">
+                <label className="check-row lock-check">
+                  <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || working} onChange={(e) => setMixingOnly(e.target.checked)} />
+                  {t("lock.mixingOnly")}
+                </label>
+                {model.canRecover && (
+                  <button type="button" className="lock-forgot" data-testid="lock-forgot" onClick={onForgot}>
+                    {t("lock.forgot")}
+                  </button>
+                )}
+              </div>
+              <p id="lock-error" className="lock-error" role="alert" data-testid="lock-error" data-faded={hidden || undefined}>
+                {line}
+              </p>
+            </>
           )}
         </form>
         )}
-        <div className="lock-links">
-          {(model.canRecover || keyLost) && (
-            <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
-              {deviceLock ? t("lock.device.restore") : t("lock.forgot")}
-            </DashButton>
-          )}
-          {walletId && <QuickReceiveButton walletId={walletId} />}
-          {!compact && scanToPay}
-        </div>
+        {compact ? (
+          <div className="lock-links">
+            {(model.canRecover || keyLost) && (
+              <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
+                {deviceLock ? t("lock.device.restore") : t("lock.forgot")}
+              </DashButton>
+            )}
+          </div>
+        ) : (
+          scanToPay && <div className="lock-links">{scanToPay}</div>
+        )}
         <LockReportNotice />
         {/* A phone's thumb zone: receive, or scan a payment that waits for the unlock. */}
         <div className="compact-only lock-quick" data-testid="lock-quick">
@@ -639,7 +706,10 @@ function QuickReceiveButton({ walletId, tile = false }: { walletId: string; tile
           <span>{t("lock.quickReceive.button")}</span>
         </button>
       ) : (
-        <DashButton variant="tintedWhite" className="regular-only" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
+        <DashButton variant="tintedWhite" className="lock-receive" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
+          <svg className="lock-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 3h6v6H3zM3 15h6v6H3zM15 3h6v6h-6zM14 14h3v3h-3zM21 14v3m-7 4h3m4 0h.01" />
+          </svg>
           {t("lock.quickReceive.button")}
         </DashButton>
       )}

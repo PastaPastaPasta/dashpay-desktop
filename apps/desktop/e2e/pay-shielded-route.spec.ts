@@ -138,7 +138,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(DASH_ADDRESS);
     await authorize(page, page.getByTestId("pay-route-go"));
-    await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-auto", "armed");
+    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sent");
     const withdrawal = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0]);
     expect(withdrawal.kind).toBe("withdrawal");
     expect(withdrawal.counterparty).not.toBe(DASH_ADDRESS);

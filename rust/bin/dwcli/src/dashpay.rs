@@ -992,6 +992,7 @@ fn credits_params(e: &CreditsError) -> Value {
         CreditsError::BelowMinimum { min, .. } => json!({"min": min}),
         CreditsError::CoinsLocked
         | CreditsError::QuoteChanged
+        | CreditsError::TipChanged
         | CreditsError::CoinsChanged
         | CreditsError::MixingActive
         | CreditsError::MoveRunning
@@ -1021,6 +1022,7 @@ fn shielded_params(e: &ShieldedError) -> Value {
         ShieldedError::NotSynced { reason } => json!({"reason": reason}),
         ShieldedError::CoinsLocked
         | ShieldedError::UnrecordedSpend
+        | ShieldedError::TipPending
         | ShieldedError::SpendRefused
         | ShieldedError::MixingActive
         | ShieldedError::NothingToMove
@@ -1840,8 +1842,16 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 return Ok(json!({"quote": quote}));
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
-            let outcome =
-                ctx.block_on(dp.shielded_send(to, credits, memo, grant, confirm_unrecorded))?;
+            let outcome = ctx.block_on(dp.shielded_send(
+                to,
+                credits,
+                memo,
+                grant,
+                dw_engine::platform::ShieldedSendOptions {
+                    confirm_unrecorded,
+                    tip: false,
+                },
+            ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }
         ShieldedCmd::Unshield {

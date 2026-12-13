@@ -156,6 +156,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: reached through `Masternodes::untrack` and `detach_key` (MG-03 D8, MG-00 D22)",
     ),
     (
+        "Vault::shielded_tip_address",
+        "internal: the engine verifies the identity master key and its dedicated Orchard address before publishing or collecting tips",
+    ),
+    (
         "Vault::shielded_viewing_key",
         "internal: the engine binds the Orchard account's viewing key from it, prompt-free, at the Platform start or the first shielded call (m4 §2.13); never a host's",
     ),
