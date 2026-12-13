@@ -9,7 +9,8 @@
 // - Where it counts: in Home's Dash row on a phone while the mixer is idle (Home folds CoinJoin into Dash); while it
 //   mixes, and always in a window, Home shows CoinJoin's money in its own Mixing and Mixed rows, so it is no part
 //   of Dash and no Dash figure's difference names it.
-// - The action: "Return to wallet", which opens the CoinJoin page, where its move card frees them.
+// - The action: "Return to wallet", beside the figure. A screen frees them in place, over what was typed
+//   (components/CoinJoinFree); `run` opens the CoinJoin page, where its move card frees them, for a screen with none.
 
 import type { CoinJoinStatus } from "../api/generated/types";
 import { navigate } from "../app/ui";

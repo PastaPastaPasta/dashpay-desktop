@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone } from "./phone";
+import { authorize } from "../helpers";
+import { openPhone, tab } from "./phone";
 
 // Coins mixing left on the CoinJoin account have one name ("in CoinJoin"), one figure (payments/coinJoinMoney:
-// free + held after a round), and one action ("Return to wallet", the CoinJoin page), the same wherever they are
-// said: under Send's From, in Send's From list, under Transfer's From. A Mixed source with nothing to send is not
-// listed. No number under "in CoinJoin" differs from another at the same moment.
+// free + held after a round), and one action ("Return to wallet", which frees them over the screen), the same
+// wherever they are said: in Send's From card, in Send's From list, beside Transfer's From. A Mixed source with
+// nothing to send is not listed. No number under "in CoinJoin" differs from another at the same moment.
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const inCoinJoin = (text: string) => [...text.matchAll(/([\d.]+) in CoinJoin/g)].map((m) => m[1]);
@@ -63,6 +64,26 @@ test("Return to wallet on Send keeps what was typed: the coins are freed over th
   await expect(page.getByTestId("pay-amount")).toHaveValue(/0[.,]1/);
 });
 
+test("paying a contact, Return to wallet runs over Send: its passphrase sends the return, not Send's review", async ({ page }) => {
+  await openPhone(page, "coinjoin-held-dashpay", "light", "&unlock=passphrase");
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-group-contacts").getByTestId("contact-row").first().tap();
+  await page.getByTestId("contact-pay").tap();
+  await expect(page.getByTestId("page-pay")).toBeVisible();
+  await page.getByTestId("pay-amount").tap();
+  for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-from-coinjoin-free").tap();
+  await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(1);
+  await page.getByTestId("return-to-core-confirm").tap();
+  await authorize(page);
+  await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-outcome", "done");
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await page.getByTestId("return-to-core-close").tap();
+  await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount")).toHaveValue(/0[.,]1/);
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+});
+
 test("where Send's figure spends CoinJoin's denominations itself, it names no other figure for them", async ({ page }) => {
   await openPhone(page, "coinjoin-move");
   await page.getByTestId("hero").waitFor();
@@ -72,7 +93,7 @@ test("where Send's figure spends CoinJoin's denominations itself, it names no ot
   expect(transferSays).toHaveLength(1);
   await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).first().tap();
   await send(page);
-  const sendSays = inCoinJoin(await page.getByTestId("pay-from-fold").innerText());
+  const sendSays = inCoinJoin(await page.getByTestId("pay-from").innerText());
   // Either the same figure, or none: never a second number under the same name.
   if (sendSays.length) expect(sendSays).toEqual(transferSays);
 });

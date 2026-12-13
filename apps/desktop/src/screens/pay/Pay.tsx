@@ -873,7 +873,6 @@ export function Pay({
             {!external && (
               <section className="pay-section">
                 <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
-                {compact && freeCoinJoin.sheets}
               </section>
             )}
             {amountUnderFrom && amountFields}
@@ -1060,6 +1059,8 @@ export function Pay({
       {contact === null && <RouteLines walletId={walletId} network={network} />}
       {contact === null && <RouteSheet walletId={walletId} network={network} />}
       {contact === null && <TransferSheet walletId={walletId} network={network} />}
+      {/* A contact payment mounts no Transfer sheet: the CoinJoin flows Return to wallet starts are mounted here, outside the form. */}
+      {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
           quote={routeConfirm}
