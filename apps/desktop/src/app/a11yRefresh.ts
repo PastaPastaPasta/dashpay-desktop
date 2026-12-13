@@ -1,16 +1,27 @@
 // Android's WebView (Chromium 133 seen) does not send the accessibility tree of a subtree whose
 // `inert` is removed: after a sheet or dialog closes, the tree TalkBack and the other accessibility
 // clients read holds the screen's root with nothing under it until something else changes it (a
-// touch). Hiding that
-// subtree for two frames makes Chromium serialize it again.
+// touch). Changing the element's role for two frames makes Chromium build that subtree again; unlike
+// `aria-hidden` it hides nothing, so focus restored inside it (a sheet's opener) is neither blocked
+// nor lost.
 
 import { device } from "./device";
 
-/** Rebuilds `el`'s accessibility subtree: `aria-hidden` for two frames, unless it already had one. */
+const MARK = "data-dw-a11y-refresh";
+
+/** Rebuilds `el`'s accessibility subtree: another role for two frames, then its own again. */
 export function refreshSubtree(el: Element, frame: (run: () => void) => void = requestAnimationFrame) {
-  if (el.hasAttribute("aria-hidden")) return;
-  el.setAttribute("aria-hidden", "true");
-  frame(() => frame(() => el.getAttribute("aria-hidden") === "true" && el.removeAttribute("aria-hidden")));
+  if (el.hasAttribute(MARK)) return;
+  const role = el.getAttribute("role");
+  el.setAttribute(MARK, "");
+  el.setAttribute("role", role === null ? "none" : "generic");
+  frame(() =>
+    frame(() => {
+      el.removeAttribute(MARK);
+      if (role === null) el.removeAttribute("role");
+      else el.setAttribute("role", role);
+    }),
+  );
 }
 
 /** The elements whose `inert` came off in `records` (and stays off). */

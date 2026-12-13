@@ -26,20 +26,25 @@ describe("a11y refresh (Android WebView)", () => {
     expect(inertLifted(records)).toEqual([lifted]);
   });
 
-  it("hides the subtree for two frames, and leaves an aria-hidden it did not set", () => {
+  it("gives the element another role for two frames, then its own again", () => {
     const frames: (() => void)[] = [];
     const frame = (run: () => void) => void frames.push(run);
-    const el = element();
-    refreshSubtree(el, frame);
-    expect(el.getAttribute("aria-hidden")).toBe("true");
+    const plain = element();
+    refreshSubtree(plain, frame);
+    expect(plain.getAttribute("role")).toBe("none");
+    refreshSubtree(plain, frame);
+    expect(frames).toHaveLength(1);
     frames.shift()!();
-    expect(el.getAttribute("aria-hidden")).toBe("true");
+    expect(plain.getAttribute("role")).toBe("none");
     frames.shift()!();
-    expect(el.hasAttribute("aria-hidden")).toBe(false);
+    expect(plain.hasAttribute("role")).toBe(false);
+    expect(plain.hasAttribute("aria-hidden")).toBe(false);
 
-    const hidden = element({ "aria-hidden": "true" });
-    refreshSubtree(hidden, frame);
-    expect(frames).toHaveLength(0);
-    expect(hidden.getAttribute("aria-hidden")).toBe("true");
+    const dialog = element({ role: "dialog" });
+    refreshSubtree(dialog, frame);
+    expect(dialog.getAttribute("role")).toBe("generic");
+    frames.shift()!();
+    frames.shift()!();
+    expect(dialog.getAttribute("role")).toBe("dialog");
   });
 });
