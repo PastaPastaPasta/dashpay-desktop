@@ -37,7 +37,7 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(
-    r"(?:^|[;&|][ \t]*[ \t]*|\b(?:then|do|else|env|sudo(?:[ \t]+-\w+)*|make)[ \t]+)"
+    r"(?:^|[;&|][ \t]*[ \t]*|\b(?:then|do|else|env|sudo(?:[ \t]+-\w+)*|make)\s+)"
     r"(?:export[ \t]+)?(?:[A-Za-z_]\w*=[^\s;&|]+[ \t]+)*"
     r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
     re.I | re.MULTILINE,
