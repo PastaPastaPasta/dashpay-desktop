@@ -161,12 +161,18 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
 
 describe("mix an amount: the move", () => {
   const wallets = (...ids: string[]) => ids.map((walletId) => ({ walletId, watchOnly: false }) as WalletSummary);
-  const api = (over: Partial<MixAmountApi> = {}): MixAmountApi => {
-    let stored = settings();
+  /** `stored`: the network's settings the fake keeps, read back by the tests. */
+  let stored = settings();
+  const api = (over: Partial<MixAmountApi> = {}, initial: Partial<CoinJoinSettings> = {}): MixAmountApi => {
+    stored = { ...settings(), ...initial };
     return {
       coinjoinSettings: vi.fn(async () => stored),
+      setCoinjoinSettings: vi.fn(async (next: CoinJoinSettings) => {
+        stored = next;
+        return null;
+      }),
       coinjoinLimits: vi.fn(async () => LIMITS),
-      coinjoinStatus: vi.fn(async () => status()),
+      coinjoinStatus: vi.fn(async () => (stored.enabled ? status() : status({ unavailable: { kind: "disabled" } }))),
       setMixingTarget: vi.fn(async (_walletId: string, targetAmountDash: number) => {
         stored = { ...stored, targetAmountDash };
         return null;
@@ -294,30 +300,71 @@ describe("mix an amount: the move", () => {
     expect([flow.text, flow.started, flow.problem, flow.busy]).toEqual(["", false, null, false]);
   });
 
-  it("a phone's one control turns CoinJoin on first, then starts; a refused turn-on says why and never starts", async () => {
-    const order: string[] = [];
-    const a = api({ startMixing: vi.fn(async () => (order.push("start"), null)) });
-    const flow = typed(a, "3");
-    const turnOn = vi.fn(async () => void order.push("on"));
-    await expect(flow.startTurningOn(turnOn, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
-    expect(order).toEqual(["on", "start"]);
+  // A phone that never mixed: CoinJoin off, the engine's default 1000 target.
+  const phoneOff = { enabled: false, targetAmountDash: 1000 };
 
-    const b = api();
-    const refused = typed(b, "3");
-    await expect(refused.startTurningOn(async () => Promise.reject(new Error("no")), 3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
-    expect(b.setMixingTarget).not.toHaveBeenCalled();
-    expect(b.startMixing).not.toHaveBeenCalled();
-    expect(refused.problem).not.toBeNull();
-    expect(refused.busy).toBe(false);
+  it("a phone's press sets the target, then turns CoinJoin on, then starts", async () => {
+    const order: string[] = [];
+    const a = api({}, phoneOff);
+    const set = a.setMixingTarget as ReturnType<typeof vi.fn>;
+    const on = a.setCoinjoinSettings as ReturnType<typeof vi.fn>;
+    set.mockImplementation(async (_w: string, targetAmountDash: number) => ((stored = { ...stored, targetAmountDash }), order.push("target"), null));
+    on.mockImplementation(async (next: CoinJoinSettings) => ((stored = next), order.push(next.enabled ? "on" : "off"), null));
+    (a.startMixing as ReturnType<typeof vi.fn>).mockImplementation(async () => (order.push("start"), null));
+    const flow = typed(a, "3");
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(true);
+    expect(order).toEqual(["target", "on", "start"]);
+    expect(stored).toMatchObject({ enabled: true, targetAmountDash: 3 });
   });
 
-  it("with CoinJoin already on, it only starts; with no amount entered, it does nothing", async () => {
-    const a = api();
+  for (const code of ["coinjoin.vault_locked", "coinjoin.restored", "coinjoin.move_running", "coinjoin.spv_not_running", "coinjoin.insufficient_funds"] as const)
+    it(`a phone's press the engine refuses (${code}) leaves CoinJoin off and the target where it was`, async () => {
+      const a = api({ startMixing: vi.fn(async () => Promise.reject(appError(code))) }, phoneOff);
+      const flow = typed(a, "3");
+      await expect(flow.start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(false);
+      expect(stored).toMatchObject({ enabled: false, targetAmountDash: 1000 });
+      expect(flow.problem).not.toBeNull();
+      expect(flow.busy).toBe(false);
+    });
+
+  it("a phone's press the fresh re-check refuses writes nothing: CoinJoin stays off, the target stays", async () => {
+    const a = api({}, phoneOff);
+    const flow = typed(a, "1");
+    // Under the engine's 2-Dash floor: refused before anything is written.
+    await expect(flow.start(COIN, 5 * COIN, fmt, true)).resolves.toBe(false);
+    expect(a.setMixingTarget).not.toHaveBeenCalled();
+    expect(a.setCoinjoinSettings).not.toHaveBeenCalled();
+    expect(a.startMixing).not.toHaveBeenCalled();
+    expect(stored).toMatchObject({ enabled: false, targetAmountDash: 1000 });
+  });
+
+  it("a phone's press the fresh re-check finds stopping, or another wallet's mix refuses, leaves CoinJoin off", async () => {
+    const a = api({ coinjoinStatus: vi.fn(async () => status({ state: "stopping", unavailable: { kind: "disabled" } })) }, phoneOff);
+    await expect(typed(a, "3").start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(false);
+    expect(a.setCoinjoinSettings).not.toHaveBeenCalled();
+    expect(stored).toMatchObject({ enabled: false, targetAmountDash: 1000 });
+    const b = api({ setMixingTarget: vi.fn(async () => Promise.reject(appError("coinjoin.mixing_active"))) }, phoneOff);
+    await expect(typed(b, "3").start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(false);
+    expect(b.setCoinjoinSettings).not.toHaveBeenCalled();
+    expect(b.startMixing).not.toHaveBeenCalled();
+    expect(stored).toMatchObject({ enabled: false, targetAmountDash: 1000 });
+  });
+
+  it("a refused turn-on puts the target back and never starts", async () => {
+    const a = api({ setCoinjoinSettings: vi.fn(async () => Promise.reject(new Error("no"))) }, phoneOff);
     const flow = typed(a, "3");
-    await expect(flow.startTurningOn(null, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
-    expect(a.startMixing).toHaveBeenCalledTimes(1);
-    const turnOn = vi.fn(async () => undefined);
-    await expect(typed(api(), "").startTurningOn(turnOn, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
-    expect(turnOn).not.toHaveBeenCalled();
+    await expect(flow.start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(false);
+    expect(a.startMixing).not.toHaveBeenCalled();
+    expect(stored).toMatchObject({ enabled: false, targetAmountDash: 1000 });
+  });
+
+  it("a desktop (or a phone already on) never touches the on setting, failed or not", async () => {
+    const a = api({ startMixing: vi.fn(async () => Promise.reject(appError("coinjoin.vault_locked"))) });
+    await expect(typed(a, "3").start(3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    expect(a.setCoinjoinSettings).not.toHaveBeenCalled();
+    expect(stored.enabled).toBe(true);
+    const b = api({}, { enabled: true });
+    await expect(typed(b, "3").start(3 * COIN, 5 * COIN, fmt, true)).resolves.toBe(true);
+    expect(b.setCoinjoinSettings).not.toHaveBeenCalled();
   });
 });

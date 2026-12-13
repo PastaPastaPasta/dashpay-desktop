@@ -34,7 +34,10 @@ export const settings = {
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
-    /** Settings ▸ Advanced: proposals and votes loaded from the network (on by default). */
+    governanceAskTitle: "Load governance data?",
+    governanceAskText: "Also load proposals and votes from the network? Governance data is off for this network.",
+    governanceTurnOn: "Turn on",
+    /** Settings ▸ Advanced on a phone: proposals and votes loaded from the network (on by default there). */
     governanceData: "Governance data",
     resetCard: "Reset",
     resetOptions: "Reset options",

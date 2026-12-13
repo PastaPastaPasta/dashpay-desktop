@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openTransfer } from "../helpers";
+import { armed, openTransfer } from "../helpers";
 import { fromMore, openPhone, settle } from "./phone";
 
 // The CoinJoin page on a phone: nothing jammed under the top bar, Max on the amount's line, only
@@ -36,6 +36,8 @@ test("Stop leaves no Mixing started under the amount", async ({ page }) => {
   await fromMore(page, "coinJoin");
   await page.getByTestId("mix-amount-amount").fill("3");
   await page.getByTestId("mix-amount-start").tap();
+  await page.getByTestId("coinjoin-explainer-start").waitFor();
+  await armed(page.getByTestId("coinjoin-explainer-start"));
   await page.getByTestId("coinjoin-explainer-start").tap();
   await expect(page.getByTestId("mix-amount-line")).toHaveText("Mixing started.");
   await page.getByTestId("coinjoin-action").tap();
@@ -62,6 +64,8 @@ test("on a phone, Mix from Transfer turns CoinJoin on too: no screen sends anyon
   await expect(page.getByTestId("mix-amount-line")).not.toContainText("turned off");
   await page.getByTestId("mix-amount-start").tap();
   const explainer = page.getByTestId("coinjoin-explainer-start");
-  if (await explainer.isVisible().catch(() => false)) await explainer.tap();
+  await explainer.waitFor();
+  await armed(explainer);
+  await explainer.tap();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(true);
 });

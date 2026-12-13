@@ -93,6 +93,7 @@ function flows() {
     coinjoinLimits: vi.fn(),
     coinjoinStatus: vi.fn(),
     setMixingTarget: vi.fn(),
+    setCoinjoinSettings: vi.fn(),
     startMixing: vi.fn(),
     listWallets: vi.fn(),
   };

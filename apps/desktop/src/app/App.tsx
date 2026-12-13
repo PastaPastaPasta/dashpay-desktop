@@ -85,6 +85,7 @@ import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
+import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, ui, useUi, type Route } from "./ui";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
@@ -175,6 +176,7 @@ function WalletChrome({
   useHistoryGapReads(sync.raw?.running === true, (wallets.data ?? []).map((w) => `${w.walletId}:${w.birthHeight}`).join(","));
   const dashpay = useDashPayShell(wallet?.walletId);
   const walletDashPay = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
+  usePhoneMixingGuard((wallets.data ?? []).filter((w) => !w.watchOnly).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
   useRegistrationAlert(wallet?.walletId, dashpay.status, dashpay.main?.names);
   const open = (row: TxRow) => ui.set({ detail: row.txid });

@@ -161,6 +161,8 @@ test("acceptance: mixing starts and stops from the page", async ({ page }) => {
   await expect(page.getByTestId("coinjoin-action")).toHaveText("Start mixing");
   expect(await calls(page)).toEqual(["start_mixing", "stop_mixing"]);
   expect(await page.evaluate((w) => window.__dwFixture!.world.coinjoin.mixers[w].stopReason, FIXTURE_WALLET_ID)).toBe("userRequested");
+  // A desktop's Stop leaves CoinJoin on (a phone's turns it off).
+  expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(true);
   expect(errors).toEqual([]);
 });
 

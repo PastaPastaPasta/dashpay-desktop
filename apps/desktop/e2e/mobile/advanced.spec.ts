@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { trackPageErrors } from "../helpers";
+import { armed, trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, pickDate, settle } from "./phone";
 
 // The expert screens as phone screens: Governance's rows and stacked sheets, Repair by date with
@@ -247,6 +247,8 @@ test("CoinJoin is off on a phone until its Mix button: that one button turns it 
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
   await page.getByTestId("mix-amount-start").tap();
+  await page.getByTestId("coinjoin-explainer-start").waitFor();
+  await armed(page.getByTestId("coinjoin-explainer-start"));
   await page.getByTestId("coinjoin-explainer-start").tap();
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
   await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");

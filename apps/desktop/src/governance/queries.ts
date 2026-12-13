@@ -13,6 +13,7 @@ import { showToast } from "../components/toast";
 import { bannedCount } from "../masternodes/model";
 import { inProgress as opsInProgress } from "../masternodes/operations";
 import { useMasternodeOperations, useMasternodes } from "../masternodes/queries";
+import { device } from "../app/device";
 import { badgeCount, GovText, governanceErrorText, inProgress, SUPERBLOCK_CHOICES } from "./model";
 import { governanceTurnedOff, rememberTurnedOff } from "./turnedOff";
 
@@ -127,13 +128,14 @@ function useGovernanceSyncEnabled() {
   return useQuery({ queryKey: [...g, "syncEnabled"], queryFn: () => b.governanceSyncEnabled() });
 }
 
-/** Governance data, on by default (the owner's rule: do it, let people turn it off): opening Masternodes turns
- * it on once it reads off, unless the person turned it off themselves. */
+/** Governance data, on by default on a phone (the owner's rule: do it, let people turn it off): opening
+ * Masternodes turns it on once it reads off, unless the person turned it off themselves. A desktop asks. */
 export function useGovernanceByDefault(network: string) {
+  const phone = device.info.mobile;
   const enabled = useGovernanceSyncEnabled();
   const { turnOn } = useTurnOnGovernance();
   // The engine's setting, not the sync's phase: a sync not yet running reads disabled too.
-  const off = enabled.data === false;
+  const off = phone && enabled.data === false;
   // Once per visit: a refused turn-on says so in its toast and is not sent again in a loop.
   const tried = useRef(false);
   useEffect(() => {
