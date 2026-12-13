@@ -30,10 +30,15 @@ test("an iPhone's tab bar floats as a capsule over the home indicator; Android's
 
 test("an iPhone's pages end clear of the floating bar, and pinned bars reach the screen's foot", async ({ page }) => {
   await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
-  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   const bar = await box(page, "tab-bar");
-  const last = (await page.getByTestId("page-home").locator(".page-column > :visible").last().boundingBox())!;
-  expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+  // Home's parts may still arrive after the first scroll: scroll to the end again each look.
+  await expect
+    .poll(async () => {
+      await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      const last = (await page.getByTestId("page-home").locator(".page-column > :visible").last().boundingBox())!;
+      return last.y + last.height <= bar.y;
+    })
+    .toBe(true);
   await page.getByTestId("tab-contacts").tap();
   const action = page.locator(".action-bar").first();
   if (await action.count()) {
