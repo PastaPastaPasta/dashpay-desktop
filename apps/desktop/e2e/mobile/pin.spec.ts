@@ -297,7 +297,7 @@ test.describe("lock screen", () => {
     await home(page);
   });
 
-  test("Quick Receive and Scan to pay sit above the pad, apart from it, on a small phone", async ({ page }) => {
+  test("Quick Receive and Scan to pay sit below the pad, apart from it, on a small phone", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await lockToPad(page);
     const keys = (await page.getByTestId("lock-pin-keys").boundingBox())!;
@@ -305,7 +305,7 @@ test.describe("lock screen", () => {
       const box = (await page.getByTestId(id).boundingBox())!;
       expect(box.y + box.height, id).toBeLessThanOrEqual(640);
       expect(box.height, id).toBeGreaterThanOrEqual(44);
-      if (!id.startsWith("lock-pin")) expect(box.y + box.height, id).toBeLessThanOrEqual(keys.y);
+      if (!id.startsWith("lock-pin")) expect(box.y, id).toBeGreaterThanOrEqual(keys.y + keys.height);
     }
   });
 
@@ -320,11 +320,11 @@ test.describe("lock screen", () => {
 
   test("the dots sit at the optical middle, and Forgot PIN? clears a Face ID badge in the screen's centre", async ({ page }) => {
     await lockToPad(page);
-    const brand = (await page.locator(".pin-lock-brand").boundingBox())!;
+    const brand = (await page.getByTestId("lock-brand").boundingBox())!;
     const dots = (await page.getByTestId("lock-pin-dots").boundingBox())!;
-    const tiles = (await page.getByTestId("lock-quick").boundingBox())!;
+    const pad = (await page.getByTestId("lock-pin-keys").boundingBox())!;
     const above = dots.y - (brand.y + brand.height);
-    const below = tiles.y - (dots.y + dots.height);
+    const below = pad.y - (dots.y + dots.height);
     expect(above).toBeLessThanOrEqual(below);
     expect(above).toBeGreaterThan(below * 0.4);
     // A Face ID iPhone (812 pt tall or more) draws its 156 pt badge in the middle of the screen;
