@@ -863,7 +863,7 @@ async fn run(
                 ran.unresolved = spent.unresolved;
                 ran.pending_reason = spent.pending_reason;
             }
-            Err(e) if refused_first => return Err(e),
+            Err(e) if refused_first && written.is_ok() => return Err(e),
             Err(e) => ran.stopped = Some(e.code().to_owned()),
         }
         if !go_on || written.is_err() {
@@ -924,8 +924,27 @@ async fn settle_free(
     Ok(after)
 }
 
+/// What the record's notes say of each transition, without the notes now:
+/// for an outcome whose read of them failed after a transition went.
+fn noted_states(record: &MoveRecord) -> Vec<StepState> {
+    (record.steps.iter())
+        .map(|s| match s.noted {
+            StepNote::Done => StepState::Done,
+            StepNote::Sending | StepNote::Pending => StepState::Pending,
+            StepNote::Planned | StepNote::Refused { .. } => StepState::Ready,
+        })
+        .collect()
+}
+
 async fn outcome(lib: &impl ShieldedLib, ran: Ran) -> Result<ShieldedMoveOutcome, ShieldedError> {
-    let states = states_of(lib, &ran.record).await?;
+    let states = match states_of(lib, &ran.record).await {
+        Ok(states) => states,
+        Err(e) if ran.record.steps.iter().any(|s| s.noted == StepNote::Done) => {
+            tracing::warn!(error = %e, "a shielded move's notes could not be read after it ran");
+            noted_states(&ran.record)
+        }
+        Err(e) => return Err(e),
+    };
     let version = pool::priced_gate(lib).await.ok();
     let balance = match ran.balance {
         Some(b) => b,
@@ -1136,18 +1155,24 @@ pub(crate) async fn views(
     wallet: WalletId,
     lib: &impl ShieldedLib,
 ) -> Result<Vec<ShieldedMoveView>, ShieldedError> {
+    // Settled only while no move or spend of the wallet runs: one that
+    // runs may hand a transition off between its note and its reservation.
+    // Best effort: a record that cannot be settled reads as it is.
+    let lock = pool::wallet_lock(session, wallet);
+    let idle = lock.try_lock().ok();
     let mut all = records(session, wallet).await?;
     if all.is_empty() {
         return Ok(Vec::new());
     }
-    // Settled only while no move or spend of the wallet runs: one that
-    // runs may hand a transition off between its note and its reservation.
-    let lock = pool::wallet_lock(session, wallet);
-    if let Ok(_idle) = lock.try_lock() {
+    if idle.is_some() {
         for r in all.iter_mut() {
-            *r = settle_free(session, wallet, lib, r.clone()).await?;
+            match settle_free(session, wallet, lib, r.clone()).await {
+                Ok(settled) => *r = settled,
+                Err(e) => tracing::warn!(error = %e, "a shielded move record was not settled"),
+            }
         }
     }
+    drop(idle);
     let (free, spent) = note_sets(lib).await?;
     let version = pool::priced_gate(lib).await.ok();
     Ok((all.iter())

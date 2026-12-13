@@ -362,7 +362,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     });
   }
   lines.push(...routeLines);
-  for (const m of mover.lines) {
+  for (const m of mover.lines.filter((l) => l.kind === "needsUser" || BigInt(l.moved) > 0n)) {
     lines.push({
       key: `shielded-move:${m.id}`,
       id: `shielded-move-${m.kind}`,
