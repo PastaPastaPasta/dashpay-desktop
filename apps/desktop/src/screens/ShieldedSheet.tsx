@@ -1,7 +1,7 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
 // shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
-import { useId, useState } from "react";
+import { useId, useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
@@ -368,9 +368,19 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
 /** Pay from Shielded: the confirm, progress and outcome of a send Pay's Review opened (the moves
  * between the wallet's own balances are Transfer's, TransferSheet.tsx). The flow's passphrase sheet
  * is always here, whichever sheet asks. */
-export function ShieldedSheet({ flow, walletId, network, status }: { flow: ShieldedFlow; walletId: string; network: NetworkInfo; status: ShieldedStatus | null }) {
+export function ShieldedSheet({ flow, walletId, network, status, onSentDone }: { flow: ShieldedFlow; walletId: string; network: NetworkInfo; status: ShieldedStatus | null; onSentDone?: () => void }) {
   const t = useT();
   useModel(flow);
+  // A payment sent from Shielded, its sheet then closed (Done, the close button, back, a drag): `onSentDone`.
+  const sent = flow.open && flow.kind === "send" && flow.result?.kind === "spend" && flow.result.outcome.state === "done";
+  const wasSent = useRef(false);
+  useEffect(() => {
+    if (sent) wasSent.current = true;
+    else if (!flow.open && wasSent.current) {
+      wasSent.current = false;
+      onSentDone?.();
+    }
+  });
   if (!flow.open || flow.kind !== "send" || flow.step === "form") return <GrantSheet grants={flow.grants} />;
   return (
     <>

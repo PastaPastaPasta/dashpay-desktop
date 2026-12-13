@@ -396,7 +396,7 @@ export function Pay({
   // While the mixer is idle a normal payment spends CoinJoin's coins too: its figure (`maxSpendable`) holds
   // them, so they are not part of the difference; said once that figure is read, not from the stand-in.
   const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
-  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
+  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
@@ -1065,7 +1065,7 @@ export function Pay({
           }}
         />
       )}
-      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} />
+      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} onSentDone={leaveFinishedFlow} />
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
           chooseSaved(address, name);
