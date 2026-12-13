@@ -27,6 +27,100 @@ pub(crate) struct Demo {
     _dir: tempfile::TempDir,
 }
 
+impl Drop for Demo {
+    /// The test's app ends with it: its engine shuts down and its state leaves the app, which drops
+    /// the engine with its runtime and event thread. Dropping the `App` alone keeps them: the app's
+    /// own threads and tasks hold its handle, and through it `AppState`, for the life of the test
+    /// process, and macOS refuses new threads once a process has a few thousand.
+    fn drop(&mut self) {
+        let handle = self.app.handle().clone();
+        if let Some(state) = handle.try_state::<crate::state::AppState>() {
+            // A test may leave the engine waiting at one of its seams: the drop below closes the
+            // sessions in the background then.
+            let _ = tauri::async_runtime::block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), state.shutdown_engine())
+                    .await
+            });
+        }
+        // The test's commands have all returned and its engine is shut down: nothing holds a
+        // `State<AppState>` across this.
+        #[allow(deprecated)]
+        drop(handle.unmanage::<crate::state::AppState>());
+    }
+}
+
+/// The threads of this process (Linux and macOS; `None` elsewhere).
+fn live_threads() -> Option<usize> {
+    if cfg!(target_os = "linux") {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("Threads:"))
+            .and_then(|n| n.trim().parse().ok())
+    } else if cfg!(target_os = "macos") {
+        let out = std::process::Command::new("ps")
+            .args(["-M", "-p", &std::process::id().to_string()])
+            .output()
+            .ok()?;
+        Some(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .count()
+                .saturating_sub(1),
+        )
+    } else {
+        None
+    }
+}
+
+const ALONE: &str = "DW_DEMO_THREADS_ALONE";
+
+/// Demos end their engines' threads: six built and dropped leave the process with about the
+/// threads it had after the first (whose runtime starts the app's shared pools). Counted in a
+/// process of its own, where no other test runs.
+#[test]
+fn a_dropped_demo_leaves_no_threads_behind() {
+    if live_threads().is_none() {
+        return;
+    }
+    if std::env::var_os(ALONE).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ipc_tests::a_dropped_demo_leaves_no_threads_behind",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    drop(Demo::new());
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let after_one = live_threads().unwrap();
+    for _ in 0..5 {
+        drop(Demo::new());
+    }
+    // The engines' runtimes shut down on a thread of their own, just after the drop.
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    let mut now = live_threads().unwrap();
+    while now > after_one + 4 && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        now = live_threads().unwrap();
+    }
+    assert!(
+        now <= after_one + 4,
+        "{after_one} threads after one demo, {now} after six"
+    );
+}
+
 /// Unreachable local endpoints: nothing leaves the machine.
 pub(crate) fn offline_settings() -> Value {
     json!({
