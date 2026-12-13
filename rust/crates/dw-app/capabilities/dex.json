@@ -6,6 +6,8 @@
   "local": true,
   "permissions": [
     "allow-dex-assets",
+    "allow-dex-preview-assets",
+    "allow-dex-preview-quote",
     "allow-dex-quote",
     "allow-dex-sell-max",
     "allow-dex-orders",

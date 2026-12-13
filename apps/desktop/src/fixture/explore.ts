@@ -358,12 +358,12 @@ function merchant(id: string, at: Coord | null): MerchantDetail | null {
 
 function atms(q: AtmQuery): AtmPage {
   checkPage(q.offset, q.limit, q.radiusKm, q.at);
-  const radius = q.radiusKm ?? 32;
+  // As dw-explore: no radius, no bound (every ATM, nearest first).
   const found = ATMS.filter((a) => {
     if (q.text.trim() && !matches(`${a.name} ${a.manufacturer}`, q.text)) return false;
     if (q.filter === "buy" && a.kind === "sell") return false;
     if (q.filter === "sell" && a.kind === "buy") return false;
-    return !q.at || kmBetween(q.at, a.coord) <= radius;
+    return !q.at || q.radiusKm === null || kmBetween(q.at, a.coord) <= q.radiusKm;
   }).map(
     (a): AtmSummary => ({
       id: a.id,
@@ -391,6 +391,8 @@ const PLACES: (Place & { postcodes: string[] })[] = [
   { label: "Hoboken, New Jersey", coord: { lat: 40.7440, lon: -74.0324 }, postcodes: ["07030"] },
   { label: "Jersey City, New Jersey", coord: { lat: 40.7178, lon: -74.0431 }, postcodes: ["07302", "07306"] },
   { label: "Philadelphia, Pennsylvania", coord: { lat: 39.9526, lon: -75.1652 }, postcodes: ["19103"] },
+  // Far from every fixture place: as Chicago is from the live directory's nearest ATM.
+  { label: "Chicago, Illinois", coord: { lat: 41.8867, lon: -87.676 }, postcodes: ["60601"] },
 ];
 
 function places(text: string): Place[] {

@@ -1,5 +1,5 @@
 // Buy Dash: one answer to "how do I get Dash?". The keyless swap that runs in this app comes first
-// (on mainnet: it swaps no test coins); then card and bank providers, each opened on its own site in the browser with the wallet's
+// (a preview off mainnet); then card and bank providers, each opened on its own site in the browser with the wallet's
 // receiving address copied to paste there; Dash ATMs; and on testnet, the faucet. No partner
 // credentials: what happens in the browser is between the user and the provider.
 
@@ -45,16 +45,14 @@ export function BuyDashTab({ wallet, network, onAtms }: { wallet: WalletSummary;
 
   return (
     <div className="explore-buy" data-testid="explore-buy">
-      {!testnet && (
-        <section className="explore-buy-hero card-l1" aria-labelledby="explore-buy-swap">
-          <div className="explore-buy-hero-text">
-            <h2 id="explore-buy-swap">{t("explore.buy.swapTitle")}</h2>
-          </div>
-          <DashButton variant="filledBlue" size="large" data-testid="explore-buy-swap" onClick={() => navigate("swap")}>
-            {t("explore.buy.swapAction")}
-          </DashButton>
-        </section>
-      )}
+      <section className="explore-buy-hero card-l1" aria-labelledby="explore-buy-swap">
+        <div className="explore-buy-hero-text">
+          <h2 id="explore-buy-swap">{t("explore.buy.swapTitle")}</h2>
+        </div>
+        <DashButton variant="filledBlue" size="large" data-testid="explore-buy-swap" onClick={() => navigate("swap")}>
+          {t("explore.buy.swapAction")}
+        </DashButton>
+      </section>
 
       {testnet && (
         <section className="explore-buy-card card-l1" data-testid="explore-buy-faucet">

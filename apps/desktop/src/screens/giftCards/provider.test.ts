@@ -135,7 +135,7 @@ describe("gift card provider offers", () => {
     const html = render(createElement(ProviderOfferPicker, {
       catalogs, offers: [], selected: "ctx", cents: null, currency: "USD", onSelect: () => undefined,
     }));
-    expect(text(html)).toContain("Up to 5% off");
+    expect(text(html)).toContain("Save up to 5%");
     expect(text(html)).toContain("Save 3.5%");
   });
 

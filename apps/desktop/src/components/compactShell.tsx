@@ -204,7 +204,7 @@ type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; 
 
 /** The tab bar's centre: moving your own Dash first, then where to spend and buy it, one tap each.
  * A product this build lacks is left out; what decides it is known before the sheet opens. */
-export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap: boolean; onClose: () => void }) {
+export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
@@ -227,7 +227,7 @@ export function MoneySheet({ walletId, swap, onClose }: { walletId: string; swap
     { id: "stores", icon: "store", tone: "accent", title: t("explore.tabs.spend"), run: () => openExplore("spend") },
     { id: "atms", icon: "atm", tone: "success", title: t("explore.tabs.atms"), run: () => openExplore("atms") },
     { id: "buy", icon: "buyDash", tone: "accent", title: t("explore.tabs.buy"), run: () => openExplore("buy") },
-    ...(swap ? [{ id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") }] : []),
+    { id: "swap", icon: "swap" as const, tone: "neutral" as const, title: t("shell.mobile.money.swap"), run: () => navigate("swap") },
   ];
   const go = (run: () => void) => () => {
     onClose();

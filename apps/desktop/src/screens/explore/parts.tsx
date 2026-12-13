@@ -9,9 +9,10 @@ import { DashButton } from "../../components/basics";
 import { Dropdown, DropdownChevron } from "../../components/Dropdown";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { discountText, distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
+import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
 import { useMerchantLogo, usePlaces } from "../../explore/queries";
 import { useT } from "../../i18n";
+import { formatDiscountBps } from "../giftCards/model";
 
 // ------------------------------------------------------------------ icons
 
@@ -98,7 +99,7 @@ export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<Merch
     <span className="explore-badges">
       {m?.payment === "dash" && <span className="explore-badge is-dash">{t("explore.merchant.dash")}</span>}
       {(gift || m?.payment === "giftCard") && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
-      {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: discountText(saving) })}</span>}
+      {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: formatDiscountBps(saving) })}</span>}
     </span>
   );
 }

@@ -64,10 +64,8 @@ export function kmApart(a: { lat: number; lon: number }, b: { lat: number; lon: 
   return Math.sqrt(x * x + y * y) * 111.32;
 }
 
-/** The points within `radiusKm` of `at`; else the nearest one, so the view always shows a place. */
+/** The points within `radiusKm` of `at`. None near leaves the view on the chosen place itself, not
+ * stretched to a far one (Chicago's nearest ATM is in Michigan). */
 export function nearOf<T extends { at: { lat: number; lon: number } }>(points: readonly T[], at: { lat: number; lon: number }, radiusKm = 25): T[] {
-  if (points.length === 0) return [];
-  const within = points.filter((p) => kmApart(at, p.at) <= radiusKm);
-  if (within.length) return within;
-  return [points.reduce((best, p) => (kmApart(at, p.at) < kmApart(at, best.at) ? p : best))];
+  return points.filter((p) => kmApart(at, p.at) <= radiusKm);
 }

@@ -5,14 +5,14 @@
 // card starts from the merchant; My gift cards sits beside the filters.
 
 import { useDeferredValue, useMemo, useState } from "react";
-import type { ExploreSort, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
-import { useCachedLogos, useGiftCardNames, useMerchants, useTerritories } from "../../explore/queries";
+import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { FavoriteStar } from "../giftCards/FavoriteStar";
@@ -237,7 +237,6 @@ export function SpendTab({
                   selected={split && r.key === selected}
                   onOpen={() => open(r)}
                   distance={distance(r.directory?.nearest?.distanceKm)}
-                  sort={filters.sort}
                 />
               ))}
             </ul>
@@ -255,7 +254,6 @@ export function SpendTab({
               selected={split && r.key === selected}
               onOpen={() => open(r)}
               distance={distance(r.directory?.nearest?.distanceKm)}
-              sort={filters.sort}
             />
           ))}
         </ul>
@@ -274,6 +272,10 @@ export function SpendTab({
     setScope("all");
     setFilters({ ...filters, payment: "any", territory: null });
   };
+  // PiggyCards lists its cards only once signed in: where the directory says it sells this one (on
+  // mainnet, where it works), the store page offers it one sign-in away.
+  const placeDetail = useMerchant(net, catalog.piggySupported && !catalog.piggySignedIn ? (buying?.place?.merchantId ?? null) : null, at);
+  const joinOffers = placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
   const buyPane = buying && (
     <GiftBuyPane
       key={buyRun}
@@ -283,6 +285,7 @@ export function SpendTab({
       onClose={() => setBuying(null)}
       onOtherStore={otherStore}
       details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} />}
+      signInOffers={joinOffers}
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
@@ -320,9 +323,8 @@ export function SpendTab({
   );
 }
 
-function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, sort }: {
+function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: {
   net: string;
-  sort: ExploreSort;
   row: StoreRow;
   wallet: WalletSummary;
   catalog: ReturnType<typeof useGiftCatalog>;
@@ -344,7 +346,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, so
         <span className="explore-row-text">
           <span className="explore-row-title">{row.name}</span>
           <span className="explore-row-sub">{line}</span>
-          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row, sort)} />
+          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}

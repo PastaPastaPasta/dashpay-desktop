@@ -4967,6 +4967,22 @@ export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<De
 }
 
 /**
+ * Dash DEX's assets with live prices on a network where swaps don't run (testnet): read only,
+ * no wallet, so its swap screens can be explored up to the review.
+ */
+export function dexPreviewAssets(): Promise<DexCatalog> {
+  return invoke<DexCatalog>("dex_preview_assets");
+}
+
+/**
+ * A dry quote for that preview: an example address stands in for the wallet's, and nothing is
+ * issued, kept or sent.
+ */
+export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
+  return invoke<DexQuote>("dex_preview_quote", { request });
+}
+
+/**
  * Quotes the largest Sell deposit the wallet can fund, including its network fee.
  * Supplying a limit requests a live quote for the actual destination, up to that amount.
  */
@@ -5813,6 +5829,8 @@ export type CommandArgs = {
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_preview_assets: {  };
+  dex_preview_quote: { request: DexQuoteRequest };
   dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
@@ -6412,6 +6430,8 @@ export type CommandResults = {
   explore_open_buy: null;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
+  dex_preview_assets: DexCatalog;
+  dex_preview_quote: DexQuote;
   dex_sell_max: DexQuote | null;
   dex_orders: Array<DexOrder>;
   dex_refresh_order: DexOrder;
@@ -7013,6 +7033,8 @@ export const COMMANDS: Record<CommandName, string> = {
   explore_open_buy: "explore",
   dex_assets: "dex",
   dex_quote: "dex",
+  dex_preview_assets: "dex",
+  dex_preview_quote: "dex",
   dex_sell_max: "dex",
   dex_orders: "dex",
   dex_refresh_order: "dex",

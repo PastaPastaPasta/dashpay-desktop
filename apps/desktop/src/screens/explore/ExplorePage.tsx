@@ -18,7 +18,8 @@ import { Page, Tabs } from "../Routes";
 import { AtmsTab } from "./Atms";
 import { BuyDashTab } from "./BuyDash";
 import { giftCardsOn } from "./giftAutoOn";
-import { EXPLORE_ICONS, Glyph20 } from "./parts";
+import { warmMap } from "./map/MapBox";
+import { EXPLORE_ICONS, Glyph20, useExploreSpot } from "./parts";
 import { SpendTab } from "./Spend";
 import "./explore.css";
 
@@ -36,6 +37,11 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   // "Choose another store" from an order: Stores opens again showing every merchant (once).
   const [reopen, setReopen] = useState<{ run: number; everything: boolean } | null>(null);
   const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
+  // With a place chosen a map shows next: its code and tile host warm up while the page settles.
+  const placed = useExploreSpot() !== null;
+  useEffect(() => {
+    if (placed) warmMap();
+  }, [placed]);
   const setTab = (next: ExploreTabId) => {
     lastTab = next;
     setTabState(next);

@@ -113,6 +113,7 @@ export function PurchasePane({
   onClose,
   onOrderCreated,
   details,
+  signInOffers = [],
 }: {
   merchant: UnifiedMerchant;
   wallet: WalletSummary;
@@ -127,6 +128,9 @@ export function PurchasePane({
   onOrderCreated: (created: CreatedOrder) => void;
   /** Where the merchant is (its places, directions), under the purchase. */
   details?: ReactNode;
+  /** A seller one sign-in away (PiggyCards before its account, on mainnet), offered beside the live
+   * ones; its price shows once signed in (the directory's figure can be stale). */
+  signInOffers?: readonly { provider: "piggy" }[];
 }) {
   const t = useT();
   const b = useBackend();
@@ -297,6 +301,8 @@ export function PurchasePane({
   const [fixedCents, setFixedCents] = useState<number | null>(null);
   const [customInput, setCustomInput] = useState("");
   const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
+  const [joining, setJoining] = useState(false);
+  const joinable = piggySignedIn || !piggyAccount ? [] : signInOffers.filter((o) => o.provider === "piggy");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [quotedShort, setQuotedShort] = useState<Shortfall | null>(null);
@@ -543,6 +549,14 @@ export function PurchasePane({
               onSelect={pickProvider}
             />
           )}
+          {joinable.map((o) => (
+            <button key={o.provider} type="button" className="gift-offer is-join" data-testid={`gift-offer-${o.provider}-join`} aria-expanded={joining} onClick={() => setJoining(true)}>
+              <span className="gift-offer-body">
+                <ProviderIdentity provider={o.provider} />
+                <span className="gift-offer-values">{t("giftCards.joinToBuy")}</span>
+              </span>
+            </button>
+          ))}
           {hasFixed && hasRange && (
             <div className="segmented" role="group" aria-label={t("giftCards.value", { currency })} data-testid="gift-amount-mode">
               <button
@@ -876,7 +890,7 @@ export function PurchasePane({
         />
       )}
 
-      {authNeeded === "piggy" && piggyAccount && !piggySignedIn && (
+      {(authNeeded === "piggy" || (joining && joinable.length > 0)) && piggyAccount && !piggySignedIn && (
         <PiggyAccountPanel
           walletId={wallet.walletId}
           status={piggyAccount}

@@ -462,26 +462,18 @@ test("an in-flight retry remains visible if its quote expires", async ({ page })
 });
 
 for (const network of ["testnet", "regtest"]) {
-  test(`the ${network} opt-in never opens the production PiggyCards account`, async ({ page }) => {
+  test(`on ${network} PiggyCards and Bitrefill, which work on mainnet only, are not offered and never contacted`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", "light", `&network=${network}`));
     await expect(page.getByTestId("sidebar-home")).toBeVisible();
     await page.getByTestId("sidebar-settings").click();
-    await expect(piggyToggle(page)).not.toBeChecked();
-    await piggyToggle(page).check();
-    // PiggyCards works on mainnet only: Stores lists its gift cards nowhere else, and CardsRelay's
-    // test cards wait for their own switch, so My gift cards shows on neither network.
+    await expect(page.getByTestId("settings-gift-cards")).toBeVisible();
+    await expect(piggyToggle(page)).toHaveCount(0);
+    await expect(page.getByTestId("settings-gift-cards-bitrefill")).toHaveCount(0);
     await toStores(page);
     await expect(page.getByTestId("explore-merchants")).toBeVisible();
-    await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
-    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
-    await page.getByTestId("sidebar-settings").click();
-    await piggyToggle(page).uncheck();
-    // Settings were already chosen here once: nothing turns on by itself again.
-    await toStores(page);
-    await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
-    await page.getByTestId("sidebar-settings").click();
-    await expect(ctxToggle(page)).not.toBeChecked();
-    expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls).not.toContain("gift_card_account");
+    expect(calls.filter((c) => c.startsWith("bitrefill_gift"))).toEqual([]);
   });
 }
 

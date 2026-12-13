@@ -203,7 +203,6 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const [support, setSupport] = useState(false);
   const q = useDeferredValue(query).trim().toLocaleLowerCase();
   const section = useOpenSection();
-  const mainnet = launch.network.kind === "mainnet";
   // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced.
   const level = section === "tools" ? "advanced" : section;
   const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : t("shell.mobile.more.help");
@@ -256,7 +255,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const coinJoin: Row = { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") };
   const everyday: Row[] = [
     ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-    ...(mainnet ? [swap] : []),
+    swap,
     coinJoin,
     { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
     { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
@@ -294,8 +293,6 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
           : { id: "joinDashPay", title: t("routes.joinDashPay"), about: t("shell.mobile.more.profileJoin"), icon: ICONS.profile, run: () => navigate("joinDashPay") },
         ...usernames,
         ...everyday.filter((r) => !r.section),
-        // Swap works on mainnet only: search still finds it, and says so.
-        ...(mainnet ? [] : [{ ...swap, hint: t("shell.mobile.more.mainnetOnly") }]),
         ...status,
         ...expert.filter((r) => !r.section),
         ...(explore

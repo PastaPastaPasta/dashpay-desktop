@@ -36,11 +36,6 @@ export function radiusSteps(unit: DistanceUnit): { km: number; shown: number }[]
 
 const DEFAULT_RADIUS_STEP = 2;
 
-/** A discount in hundredths of a percent as a short percentage: 280 → "2.8%". */
-export function discountText(bps: number, locale?: string): string {
-  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(bps / 10_000);
-}
-
 export interface SpendFilters {
   payment: PaymentFilter;
   sort: ExploreSort;
@@ -71,9 +66,13 @@ export function merchantQuery(text: string, scope: MerchantScope, f: SpendFilter
   };
 }
 
-export function atmQuery(text: string, filter: AtmFilter, at: { lat: number; lon: number } | null, offset: number): AtmQuery {
-  return { text: text.trim(), filter, at: at ? { lat: at.lat, lon: at.lon } : null, radiusKm: null, sort: "distance", offset, limit: PAGE };
+/** ATMs near the chosen place, within `radiusKm` of it (`null`: anywhere, nearest first). */
+export function atmQuery(text: string, filter: AtmFilter, at: { lat: number; lon: number } | null, offset: number, radiusKm: number | null = null): AtmQuery {
+  return { text: text.trim(), filter, at: at ? { lat: at.lat, lon: at.lon } : null, radiusKm: at ? radiusKm : null, sort: "distance", offset, limit: PAGE };
 }
+
+/** How far "near" reaches by default, the same for Stores and ATMs. */
+export const nearRadiusKm = (unit: DistanceUnit): number => radiusSteps(unit)[DEFAULT_RADIUS_STEP].km;
 
 /** The initials a merchant without a logo shows. */
 export function monogram(name: string): string {

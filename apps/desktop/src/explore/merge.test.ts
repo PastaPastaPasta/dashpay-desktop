@@ -64,10 +64,22 @@ describe("mergeStoreRows", () => {
     expect(mergeStoreRows([dir("Target Optical")], true, [gift("target", "Target")], q()).rows.find((r) => r.directory)?.gift).toBeNull();
   });
 
-  it("sorted by saving, a directory row shows the directory's figure, the one it is sorted by", () => {
-    const { rows } = mergeStoreRows([dir("Hudson Market", { discountBps: 300 })], true, [gift("hudson market", "Hudson Market", 900)], q({ sort: "discount" }));
-    expect(rowDiscount(rows[0], "discount")).toBe(300);
-    expect(rowDiscount(rows[0], "name")).toBe(900);
+  it("shows only the saving the store page sells, never the directory's, and sorts by it", () => {
+    // The directory's 9.5% is a provider's that is off: the live offer is 4.8%.
+    const adidas = dir("adidas", { discountBps: 950 });
+    const { rows } = mergeStoreRows([adidas, dir("Bean", { discountBps: 100 })], true, [gift("adidas", "adidas", 480), gift("bean", "Bean", 600)], q({ sort: "discount" }));
+    expect(rows.map((r) => [r.name, rowDiscount(r)])).toEqual([
+      ["Bean", 600],
+      ["adidas", 480],
+    ]);
+    // A page that is not the last: a row whose shown saving is lower than the directory's waits for
+    // its place, so a later page never puts a row above those already shown.
+    const page1 = mergeStoreRows([adidas, dir("Paragon", { discountBps: 800 })], false, [gift("adidas", "adidas", 480), gift("paragon", "Paragon", 800)], q({ sort: "discount" }));
+    expect(page1.rows.map((r) => r.name)).toEqual(["Paragon"]);
+    const page2 = mergeStoreRows([adidas, dir("Paragon", { discountBps: 800 }), dir("Bean", { discountBps: 0, payment: "dash" })], false, [gift("adidas", "adidas", 480), gift("paragon", "Paragon", 800)], q({ sort: "discount" }));
+    expect(page2.rows.map((r) => r.name)).toEqual(["Paragon", "adidas", "Bean"]);
+    // No live offer: no saving, whatever the directory says.
+    expect(rowDiscount(mergeStoreRows([dir("Gone", { discountBps: 950 })], true, [], q()).rows[0])).toBe(0);
   });
 
   it("places provider-only merchants in name order, and holds the later ones until the last page", () => {

@@ -1122,10 +1122,32 @@ test("Reopening Sell does not show a payment result from a previous visit interr
   expect(await calls("dex_sell_broadcast")).toBe(0);
 });
 
-test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
+test("on testnet Swap is a preview: the pair, live quotes and the review, its last step off with one line", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();
-  await expect(page.getByTestId("dex-unavailable")).toBeVisible();
-  await page.getByTestId("dex-network-settings").click();
-  await expect(page.getByTestId("settings-network")).toBeVisible();
+  const calls = (command: string) => page.evaluate((name) => window.__dwFixture!.calls.filter((c) => c === name).length, command);
+  await expect(page.getByTestId("dex-portal")).toBeVisible();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+  await page.getByTestId("dex-sell-next-dest").click();
+  await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await page.getByTestId("dex-sell-next-review").click();
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
+  await expect(page.getByTestId("dex-sell-confirm")).toBeDisabled();
+  await expect(page.getByTestId("dex-preview-note")).toHaveText("Swaps run on mainnet.");
+  await expect(page.getByTestId("dex-sell-deposit-shown")).toHaveCount(0);
+  // Only the preview's dry quotes: no live quote, no deposit, nothing prepared or kept.
+  expect(await calls("dex_preview_quote")).toBeGreaterThan(0);
+  for (const command of ["dex_quote", "dex_prepare_sell_draft", "dex_sell_broadcast", "dex_record_sell_order"]) expect(await calls(command)).toBe(0);
+
+  await page.getByRole("button", { name: "All swaps" }).first().click();
+  await page.getByTestId("dex-start-buy").click();
+  await page.getByTestId("dex-buy-amount").fill("0.01");
+  await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+  await page.getByTestId("dex-buy-next-refund").click();
+  await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+  await expect(page.getByTestId("dex-buy-create-order")).toBeDisabled();
+  await expect(page.getByTestId("dex-preview-note")).toHaveText("Swaps run on mainnet.");
+  expect(await calls("dex_quote")).toBe(0);
 });

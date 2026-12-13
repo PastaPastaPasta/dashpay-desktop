@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { isAppError } from "../../api/backend";
+import { isAppError, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
-import { keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
+import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
-import { navigate, openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
+import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
@@ -271,26 +271,42 @@ function DexAddress({ value, testId }: { value: string | null | undefined; testI
 }
 
 export function DexPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
-  const t = useT();
-  // The network picker: Settings ▸ General in a window, Settings ▸ Advanced on a phone.
-  const networkTab = useCompact() ? "advanced" : "general";
   return (
     <Page route="swap">
-      {network.kind === "mainnet" ? (
-        <DexMainnet wallet={wallet} network={network} />
-      ) : (
-        <section className="card-l1 dex-panel" data-testid="dex-unavailable">
-          <h2>{t("dex.unavailable")}</h2>
-          <DashButton variant="tintedBlue" data-testid="dex-network-settings" onClick={() => navigate("settings", { settingsTab: networkTab })}>
-            {t("dex.networkSettings")}
-          </DashButton>
-        </section>
-      )}
+      {network.kind === "mainnet" ? <DexMainnet wallet={wallet} network={network} /> : <DexPreview wallet={wallet} network={network} />}
     </Page>
   );
 }
 
-function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+/** Swaps run on mainnet only (dw-app refuses every other network). Elsewhere the same screens run
+ * on a preview: the assets and live prices, dry quotes for example addresses, no orders; the last
+ * step of each swap is shown and disabled. */
+function DexPreview({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
+  const b = useBackend();
+  const preview = useMemo(() => previewBackend(b), [b]);
+  return (
+    <BackendContext.Provider value={preview}>
+      <DexMainnet wallet={wallet} network={network} preview />
+    </BackendContext.Provider>
+  );
+}
+
+function previewBackend(b: Backend): Backend {
+  const refused = () => Promise.reject(new Error("Swaps run on mainnet."));
+  const overrides: Partial<Backend> = {
+    dexAssets: () => b.dexPreviewAssets(),
+    dexQuote: (_walletId, request) => b.dexPreviewQuote({ ...request, dry: true }),
+    dexSellMax: () => Promise.resolve(null),
+    dexOrders: () => Promise.resolve([]),
+    dexRefreshOrder: refused,
+    dexPrepareSellDraft: refused,
+    dexSellBroadcast: refused,
+    dexRecordSellOrder: refused,
+  };
+  return new Proxy(b, { get: (target, key, receiver) => (key in overrides ? overrides[key as keyof Backend] : Reflect.get(target, key, receiver)) });
+}
+
+function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummary; network: NetworkInfo; preview?: boolean }) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -474,6 +490,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         key={handoffs}
         wallet={wallet}
         network={network}
+        preview={preview}
         assets={assets}
         catalogPending={catalog.isLoading}
         nearError={nearError}
@@ -531,6 +548,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     return (
       <BuyFlow
         walletId={walletId}
+        preview={preview}
         assets={assets}
         catalogPending={catalog.isLoading}
         nearError={nearError}
@@ -832,9 +850,12 @@ export function SellFlow({
   prefillBanner,
   onBackToPortal,
   onLeave,
+  preview = false,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
+  /** Swaps don't run on this network: Review shows a dry quote and cannot send. */
+  preview?: boolean;
   assets: DexAsset[];
   catalogPending: boolean;
   nearError: string | null;
@@ -951,7 +972,7 @@ export function SellFlow({
   useEffect(() => {
     if (pinned && pinned !== reviewed) setReviewed(pinned);
   }, [pinned, reviewed]);
-  const quote: DexQuote | null = pinned?.quote ?? null;
+  const quote: DexQuote | null = preview ? (liveQuote.data ?? null) : (pinned?.quote ?? null);
   const requested = prefillBanner?.externalAmount && resolveCatalogAsset(assets, prefillBanner.assetId, prefillBanner) === asset
     ? prefillBanner.externalAmount : null;
 
@@ -1280,19 +1301,23 @@ export function SellFlow({
                 )}
                 <DetailRow label={t("dex.sell.estimatedTime")}>{fmtDuration(quote.estimatedSeconds)}</DetailRow>
                 <DetailRow label={t("dex.order.destination")}>
-                  <DexAddress value={pinned?.toAddress} testId="dex-sell-dest-shown" />
+                  <DexAddress value={preview ? destination : pinned?.toAddress} testId="dex-sell-dest-shown" />
                 </DetailRow>
-                <DetailRow label={t("dex.sell.depositAddress")}>
-                  <DexAddress value={pinned?.depositAddress} testId="dex-sell-deposit-shown" />
-                </DetailRow>
+                {!preview && (
+                  <DetailRow label={t("dex.sell.depositAddress")}>
+                    <DexAddress value={pinned?.depositAddress} testId="dex-sell-deposit-shown" />
+                  </DetailRow>
+                )}
                 {pinned?.memo && (
                   <DetailRow label={t("dex.sell.depositMemo")}>
                     <span className="dex-mono">{pinned.memo}</span>
                   </DetailRow>
                 )}
-                <DetailRow label={t("dex.sell.networkFee")}>
-                  {txProblem ? "—" : estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
-                </DetailRow>
+                {!preview && (
+                  <DetailRow label={t("dex.sell.networkFee")}>
+                    {txProblem ? "—" : estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
+                  </DetailRow>
+                )}
               </div>
 
               {requested && Number(quote.minToAmount ?? quote.expectedToAmount) < Number(requested) && (
@@ -1302,13 +1327,14 @@ export function SellFlow({
               )}
               {exactOutput && <div className="dex-banner dex-banner-info">{t("dex.sell.fixedReceive")}</div>}
 
-              {txProblem && <p className="form-problem" role="alert">{txProblem}</p>}
+              {txProblem && !preview && <p className="form-problem" role="alert">{txProblem}</p>}
               {!quoteIsLive && (
                 <p className="form-problem" role="alert" data-testid="dex-sell-quote-expired">{t("dex.sell.quoteExpired")}</p>
               )}
             </>
           )}
 
+          {preview && <p className="field-hint dex-preview-note" data-testid="dex-preview-note">{t("dex.previewNote")}</p>}
           <ActionBar className="dex-actions">
             <div className="dex-actions-end">
               <DashButton variant="tintedGray" disabled={sheets.held || sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
@@ -1318,7 +1344,7 @@ export function SellFlow({
               ref={confirmBtn}
               variant="filledBlue"
               data-testid="dex-sell-confirm"
-              disabled={!quote || !quoteIsLive || !spec || !ready || txProblem !== null || !estimate.data || wallet.watchOnly || sent !== null}
+              disabled={preview || !quote || !quoteIsLive || !spec || !ready || txProblem !== null || !estimate.data || wallet.watchOnly || sent !== null}
               onClick={() => {
                 if (!spec || !estimate.data || !quote || sentRef.current || !quoteLive(quote.expiresAt, Date.now())) return;
                 const confirmed = {
@@ -1393,8 +1419,11 @@ export function BuyFlow({
   onRefreshOrder,
   refreshOk,
   onBackToPortal,
+  preview = false,
 }: {
   walletId: string;
+  /** Swaps don't run on this network: the deposit address is never asked for. */
+  preview?: boolean;
   assets: DexAsset[];
   catalogPending: boolean;
   nearError: string | null;
@@ -1613,13 +1642,14 @@ export function BuyFlow({
 
           <div className="dex-banner dex-banner-warn">{t("dex.buy.refundWarning")}</div>
           {createError && <p className="form-problem" role="alert">{createError}</p>}
+          {preview && <p className="field-hint dex-preview-note" data-testid="dex-preview-note">{t("dex.previewNote")}</p>}
 
           <ActionBar className="dex-actions">
             <DashButton variant="tintedGray" disabled={creating} onClick={() => setStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
               variant="filledBlue"
               data-testid="dex-buy-create-order"
-              disabled={creating || refundError !== null}
+              disabled={preview || creating || refundError !== null}
               onClick={() => void handleCreateOrder()}
             >
               {creating ? t("dex.buy.creatingOrder") : t("dex.buy.createOrder")}

@@ -286,6 +286,7 @@ export function GiftBuyPane({
   onClose,
   onOtherStore,
   details,
+  signInOffers,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
@@ -294,6 +295,8 @@ export function GiftBuyPane({
   onOtherStore?: () => void;
   /** Where the merchant is, under its purchase (Stores' directory). */
   details?: ReactNode;
+  /** Sellers one sign-in away, from the directory (PurchasePane). */
+  signInOffers?: readonly { provider: "piggy" }[];
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
@@ -335,6 +338,7 @@ export function GiftBuyPane({
       onClose={onClose}
       onOrderCreated={created}
       details={details}
+      signInOffers={signInOffers}
     />
   );
 }

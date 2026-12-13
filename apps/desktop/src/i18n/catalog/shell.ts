@@ -39,8 +39,6 @@ export const shell = {
       coinJoinSettings: "CoinJoin settings",
       /** The hub's list of power-user features, pushed over it. */
       advanced: "Advanced",
-      /** A search result that works on mainnet only, on another network. */
-      mainnetOnly: "Mainnet only",
       /** What a More row is for: the words search finds it by, and the line under it where its name alone would mislead. */
       hints: {
         swap: "Trade Dash for other coins",

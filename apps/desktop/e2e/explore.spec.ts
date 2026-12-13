@@ -47,7 +47,8 @@ for (const theme of THEMES) {
     const rows = page.getByTestId("explore-merchant-row");
     await expect(rows.first()).toContainText("Ironside Hardware");
     await expect(rows.first()).toContainText("Gift card");
-    await expect(rows.first()).toContainText("Save 2.8%");
+    // No provider that is on sells its cards here: the directory's 2.8% is not offered as a saving.
+    await expect(rows.first()).not.toContainText("Save");
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Ironside Hardware");
     await rows.filter({ hasText: "Taqueria Sol" }).click();
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Taqueria Sol");
@@ -81,9 +82,14 @@ test("search, scope and filters narrow the list, and a PiggyCards merchant offer
   await page.getByTestId("explore-filter-sort").getByRole("button", { name: "Discount" }).click();
   await page.getByTestId("explore-filter-apply").click();
   await expect(page.getByTestId("explore-filters")).toContainText("2");
-  await expect(page.getByTestId("explore-merchant-row").first()).toContainText("Paragon Cinemas");
+  // First the best saving that can be had here (CTX's), not the directory's 8% for PiggyCards, which
+  // lists its cards to its account holders only.
+  await expect(page.getByTestId("explore-merchant-row").first()).toContainText("Corner Roast Coffee");
+  await expect(page.getByTestId("explore-merchant-row").first()).toContainText("Save 6.5%");
+  await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Paragon Cinemas" })).not.toContainText("Save");
   await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "Cloudline VPN" })).toHaveCount(0);
-  // PiggyCards sells it but lists its cards only to its account holders: the card offers the sign-in.
+  // Its card offers the sign-in, one tap away.
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Paragon Cinemas" }).click();
   await page.getByTestId("explore-detail-pane").getByTestId("explore-piggy-sign-in").click();
   await expect(page.getByTestId("gift-accounts-drawer").getByTestId("piggy-account-panel")).toBeVisible();
 });
@@ -191,10 +197,10 @@ test("Buy Dash copies the receiving address before opening a provider in the bro
   await expect(page.getByText(/Your Dash address is copied/)).toBeVisible();
 });
 
-test("testnet's Buy Dash offers the faucet, and no swap (it runs on mainnet only)", async ({ page }) => {
+test("testnet's Buy Dash offers the faucet and the Swap preview", async ({ page }) => {
   await openExplore(page, "dark", "testnet");
   await page.getByTestId("explore-tabs").getByRole("tab", { name: "Buy Dash" }).click();
-  await expect(page.getByTestId("explore-buy-swap")).toHaveCount(0);
+  await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
   // Each provider shows its own mark.
   await expect(page.getByTestId("explore-buy-providers").locator("img.is-provider-logo")).toHaveCount(4);
   await page.getByTestId("explore-buy-faucet").getByRole("button").click();
@@ -210,10 +216,9 @@ test("gift cards turn on by themselves the first time Stores opens, and no provi
   await expect(page.getByTestId("explore-my-cards")).toBeVisible();
   await expect.poll(giftCalls).toContain("ctx_gift_card_merchants");
   await page.getByTestId("sidebar-settings").click();
-  await expect(page.getByTestId("settings-gift-cards-piggycards")).toBeChecked();
-  await expect(page.getByTestId("settings-gift-cards-ctx")).toBeChecked();
+  for (const id of ["piggycards", "ctx", "bitrefill", "cardsrelay"]) await expect(page.getByTestId(`settings-gift-cards-${id}`)).toBeChecked();
   // Turned off in Settings, they stay off.
-  for (const id of ["piggycards", "ctx", "bitrefill"]) await page.getByTestId(`settings-gift-cards-${id}`).uncheck();
+  for (const id of ["piggycards", "ctx", "bitrefill", "cardsrelay"]) await page.getByTestId(`settings-gift-cards-${id}`).uncheck();
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-scope")).toBeVisible();
   await expect(page.getByTestId("explore-my-cards")).toHaveCount(0);
@@ -264,3 +269,23 @@ for (const theme of THEMES) {
     await shot("11-my-gift-cards");
   });
 }
+
+// A store's saving is the one its page sells: the list never shows the directory's figure for a
+// provider that is off or not signed in, and the page offers that provider one sign-in away.
+test("a store's saving is one it sells; PiggyCards, before its sign-in, is offered on the store page", async ({ page }) => {
+  await openExplore(page);
+  await download(page);
+  await page.getByTestId("explore-scope-all").click();
+  const hudson = page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" });
+  // CTX sells it at 5% (the directory says 4.5%, PiggyCards 3%): the list says CTX's.
+  await expect(hudson).toContainText("Save 5%");
+  await hudson.click();
+  const buying = page.getByTestId("gift-purchase-pane");
+  await expect(buying).toBeVisible();
+  const join = buying.getByTestId("gift-offer-piggy-join");
+  await expect(join).toContainText("PiggyCards");
+  await expect(join).toContainText("Sign in for its price");
+  await expect(join).not.toContainText("%");
+  await join.click();
+  await expect(buying.getByTestId("piggy-account-panel")).toBeVisible();
+});

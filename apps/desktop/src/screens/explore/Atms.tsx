@@ -6,7 +6,7 @@ import type { AtmFilter, AtmSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { atmQuery } from "../../explore/model";
+import { atmQuery, distanceUnit, nearRadiusKm } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
@@ -24,9 +24,16 @@ export function AtmsTab({ net }: { net: string }) {
   const [placeOpen, setPlaceOpen] = useState(false);
   const [chosen, setChosen] = useState<number | null>(null);
   const distance = useDistance();
-  const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0), true);
-  const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  const [radiusKm] = useState(() => nearRadiusKm(distanceUnit()));
+  // Near the chosen place: the list, the count and the map all within the same reach of it; with
+  // none there, the nearest few beyond, said as such.
+  const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0, radiusKm), true);
+  const near = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const total = list.data?.pages[0]?.total ?? 0;
+  const noneNear = !!spot && !list.isPending && total === 0 && !query.trim();
+  const beyond = useAtms(net, atmQuery("", filter, spot?.at ?? null, 0), noneNear);
+  const nearest = useMemo(() => (noneNear ? (beyond.data?.pages[0]?.items ?? []).slice(0, 3) : []), [noneNear, beyond.data]);
+  const items = near.length > 0 ? near : nearest;
   const split = !compact;
   const selectedId = chosen ?? (split ? (items[0]?.id ?? null) : null);
   const selected = items.find((a) => a.id === selectedId) ?? null;
@@ -42,6 +49,26 @@ export function AtmsTab({ net }: { net: string }) {
     setFilterState(f);
   };
 
+  const row = (a: AtmSummary) => (
+    <button type="button" className="explore-row" aria-current={(split && a.id === selectedId) || undefined} data-testid="explore-atm-row" onClick={() => setChosen(a.id)}>
+      <span className="explore-logo is-row is-atm" aria-hidden="true">
+        <Glyph20>{EXPLORE_ICONS.atm}</Glyph20>
+      </span>
+      <span className="explore-row-text">
+        <span className="explore-row-title">{a.name}</span>
+        <span className="explore-row-sub">{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</span>
+        <span className="explore-badges">
+          <AtmBadge kind={a.kind} />
+          {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
+        </span>
+      </span>
+      <span className="explore-row-end">
+        {a.distanceKm != null && <span className="explore-row-distance">{distance(a.distanceKm)}</span>}
+        <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
+      </span>
+    </button>
+  );
+
   let body;
   if (list.isError)
     body = (
@@ -53,12 +80,26 @@ export function AtmsTab({ net }: { net: string }) {
       </div>
     );
   else if (list.isPending) body = <SkeletonRows />;
-  else if (items.length === 0)
+  else if (near.length === 0)
     body = (
-      <div className="explore-empty card-l1" data-testid="explore-atms-empty">
-        <h3>{t("explore.list.emptyTitle")}</h3>
-        <p className="explore-muted">{t("explore.list.emptyAtms")}</p>
-      </div>
+      <>
+        <div className="explore-empty card-l1" data-testid="explore-atms-empty">
+          <h3>{t("explore.list.emptyTitle")}</h3>
+          <p className="explore-muted">{noneNear ? t("explore.list.emptyAtmsNear", { distance: distance(radiusKm) ?? "" }) : t("explore.list.emptyAtms")}</p>
+        </div>
+        {nearest.length > 0 && (
+          <section aria-labelledby="explore-atms-nearest">
+            <h3 id="explore-atms-nearest" className="explore-section-title">
+              {t("explore.list.nearest")}
+            </h3>
+            <ul className="explore-list card-l1" role="list" data-testid="explore-atms-nearest">
+              {nearest.map((a) => (
+                <li key={a.id}>{row(a)}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </>
     );
   else
     body = (
@@ -66,23 +107,7 @@ export function AtmsTab({ net }: { net: string }) {
         <ul className="explore-list card-l1" role="list" data-testid="explore-atms" aria-busy={list.isFetching}>
           {items.map((a) => (
             <li key={a.id}>
-              <button type="button" className="explore-row" aria-current={(split && a.id === selectedId) || undefined} data-testid="explore-atm-row" onClick={() => setChosen(a.id)}>
-                <span className="explore-logo is-row is-atm" aria-hidden="true">
-                  <Glyph20>{EXPLORE_ICONS.atm}</Glyph20>
-                </span>
-                <span className="explore-row-text">
-                  <span className="explore-row-title">{a.name}</span>
-                  <span className="explore-row-sub">{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</span>
-                  <span className="explore-badges">
-                    <AtmBadge kind={a.kind} />
-                    {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
-                  </span>
-                </span>
-                <span className="explore-row-end">
-                  {a.distanceKm != null && <span className="explore-row-distance">{distance(a.distanceKm)}</span>}
-                  <Glyph20 className="explore-chevron">{EXPLORE_ICONS.chevron}</Glyph20>
-                </span>
-              </button>
+              {row(a)}
             </li>
           ))}
         </ul>

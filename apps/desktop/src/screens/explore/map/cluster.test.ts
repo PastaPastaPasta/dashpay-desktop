@@ -50,8 +50,8 @@ describe("nearOf", () => {
   it("keeps what is within the radius and drops far places", () => {
     expect(nearOf([p("a", 40.76, -73.98), p("far", 34.05, -118.24)], at).map((x) => x.id)).toEqual(["a"]);
   });
-  it("falls back to the nearest place when none is close", () => {
-    expect(nearOf([p("la", 34.05, -118.24), p("chi", 41.88, -87.63)], at).map((x) => x.id)).toEqual(["chi"]);
+  it("keeps nothing when none is close: the view stays on the chosen place", () => {
+    expect(nearOf([p("la", 34.05, -118.24), p("chi", 41.88, -87.63)], at)).toEqual([]);
     expect(nearOf([], at)).toEqual([]);
   });
   it("measures roughly in kilometres", () => {
