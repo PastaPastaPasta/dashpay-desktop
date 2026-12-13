@@ -103,7 +103,7 @@ const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
   information: "list",
   console: "console",
   peers: "peers",
-  repair: "sync",
+  repair: "bandage",
   addressBook: "addressBook",
   signVerify: "signVerify",
   psbt: "document",

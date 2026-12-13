@@ -72,8 +72,9 @@
 /* ------------------------------------------------------------------ the row */
 
 /* A grouped-list row: [glyph tile] title (and its note) · value · chevron or control. It takes this
-   look inside a grouped list (`ph-group`; Settings' cards and More's groups are groups too). */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item {
+   look inside a grouped list (`ph-group`; Settings' cards and More's groups are groups too; another
+   page's `.settings-card` is not, until it adopts `ph-group`). */
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item {
   position: relative;
   display: flex;
   flex-direction: row;
@@ -98,25 +99,25 @@
 }
 
 /* Rows in a card that pads its content (a Settings group) still reach the card's edges. */
-[data-layout="compact"] .settings-card .ph-item.ph-item {
+[data-layout="compact"] .page-settings .settings-card .ph-item.ph-item {
   width: calc(100% + 2 * var(--ph-row-inset));
   max-width: none;
   margin-inline: calc(-1 * var(--ph-row-inset));
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item[data-pressed]:not(:disabled) {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item[data-pressed]:not(:disabled) {
   background: var(--ph-pressed);
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item:disabled {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item:disabled {
   color: var(--dw-role-text-tertiary);
 }
 
 /* The hairline above every row but a group's first, from the text's start to the card's edge. The
    row before it may sit in a wrapper of its own (a list item); both must be inside the group. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item ~ .ph-item::before,
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item::before,
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item::before {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item ~ .ph-item::before,
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item::before,
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item::before {
   content: "";
   position: absolute;
   top: 0;
@@ -125,19 +126,19 @@
   pointer-events: none;
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item ~ .ph-item:has(> .more-row-icon)::before,
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item:has(> .more-row-icon)::before,
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item:has(> .more-row-icon)::before {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item ~ .ph-item:has(> .more-row-icon)::before,
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item:has(> .more-row-icon)::before,
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item:has(> .more-row-icon)::before {
   inset-inline-start: var(--ph-row-text);
 }
 
 /* A card nested in a group (Settings ▸ Wallets' wallet and Remove cards) is a group of its own: its
    first row has no hairline, whatever came before it. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group, .settings-wallet-actions, .settings-wallet-danger) > .ph-item:not(.ph-item ~ .ph-item, :has(.ph-item) ~ .ph-item)::before {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group, .settings-wallet-actions, .settings-wallet-danger) > .ph-item:not(.ph-item ~ .ph-item, :has(.ph-item) ~ .ph-item)::before {
   content: none;
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item > .more-row-icon {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item > .more-row-icon {
   flex: none;
   width: var(--ph-row-icon);
   height: var(--ph-row-icon);
@@ -145,7 +146,7 @@
 
 /* The title takes the room and never narrower than its longest word, so a value beside it is cut
    rather than printed over it; a note under it is one footnote line. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-title {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item-title {
   flex: 1 1 auto;
   min-width: min-content;
   font-size: var(--dw-type-body-size);
@@ -153,14 +154,14 @@
   line-height: var(--dw-type-body-line);
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-note {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item-note {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
 /* The value now: body size, secondary, at the end, cut rather than wrapped. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-value {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item-value {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 55%;
@@ -174,7 +175,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-chevron {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item-chevron {
   flex: none;
   width: 18px;
   height: 18px;
@@ -183,16 +184,16 @@
 }
 
 /* A row that acts in place with no glyph (Restore defaults): its name in the link colour. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-link .ph-item-title {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item.is-link .ph-item-title {
   color: var(--dw-role-text-link);
 }
 
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-link:disabled .ph-item-title {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item.is-link:disabled .ph-item-title {
   color: var(--dw-role-text-tertiary);
 }
 
 /* A row whose name says it destroys something: red, no glyph, no chevron. */
-[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-destructive .ph-item-title {
+[data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item.is-destructive .ph-item-title {
   color: var(--dw-role-danger);
 }
 
@@ -277,14 +278,15 @@
 }
 
 /* A screen's own `.search-field` (a label around the glass and the input) takes the same look, and
-   its clear (`.search-clear`) the same mark; the engine's own cancel glyph never shows. */
+   its clear (`.search-clear`) the same mark, in place of the engine's own cancel glyph. A field with
+   no clear of its own keeps the engine's until it adopts SearchField. */
 [data-layout="compact"] .search-field {
   height: var(--ph-tap);
   border-color: transparent;
   background: var(--dw-role-neutral-tint);
 }
 
-[data-layout="compact"] .search-field input::-webkit-search-cancel-button {
+[data-layout="compact"] .search-field:has(> .search-clear) input::-webkit-search-cancel-button {
   display: none;
   appearance: none;
 }
