@@ -299,6 +299,16 @@ test("a pending two-step payment's sheet marks its headline amount", async ({ pa
   expect(await duffs("route-sheet-fee")).toBe(cap - v.amountDuffs);
 });
 
+test("an armed two-step payment's sheet shows no Finish bound: the engine sends step 2 under its own grant", async ({ page }, info) => {
+  await openPhone(page, "two-step-ready-armed", "light", "", os(info.project.name));
+  await page.locator('[data-txid="route:route-1"]').tap();
+  const sheet = page.getByTestId("route-sheet");
+  await expect(sheet.getByTestId("route-sheet-amount")).toBeVisible();
+  await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
+  await expect(sheet.locator(".review-summary-total")).toHaveCount(0);
+  await expect(sheet.getByTestId("route-sheet-fee")).toHaveCount(0);
+});
+
 test("B-16, D-18: on a small phone with the keypad up, the form fades under the footer and Options scrolls clear of it", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openSend(page, info.project.name);
