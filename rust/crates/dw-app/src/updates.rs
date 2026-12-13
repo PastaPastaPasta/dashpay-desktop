@@ -852,42 +852,42 @@ pub(crate) fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
-/// The body at `url`, at most `cap` bytes, within [`CHECK_TIMEOUT`]. A 404
-/// is `app.update_not_published`, any other failure `app.update_check`.
+/// The body at `url`, at most `cap` bytes, with no more than
+/// [`CHECK_TIMEOUT`] between response bytes. A 404 is
+/// `app.update_not_published`, any other failure `app.update_check`.
 pub(crate) async fn fetch_small(
     client: &reqwest::Client,
     url: &str,
     cap: usize,
 ) -> Result<Vec<u8>, AppError> {
     let failed = |e: String| AppError::app(AppCode::UpdateCheck, e);
-    let fetch = async {
-        let mut response = client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| failed(e.to_string()))?;
-        match response.status() {
-            reqwest::StatusCode::NOT_FOUND => {
-                return Err(AppError::app(
-                    AppCode::UpdateNotPublished,
-                    "the stable release has no signed update manifest",
-                ));
-            }
-            s if !s.is_success() => return Err(failed(format!("{url}: {s}"))),
-            _ => {}
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| failed(e.to_string()))? {
-            if body.len() + chunk.len() > cap {
-                return Err(failed(format!("{url}: more than {cap} bytes")));
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(body)
-    };
-    tokio::time::timeout(CHECK_TIMEOUT, fetch)
+    let mut response = tokio::time::timeout(CHECK_TIMEOUT, client.get(url).send())
         .await
-        .unwrap_or_else(|_| Err(failed("the update check timed out".into())))
+        .map_err(|_| failed("the update check timed out".into()))?
+        .map_err(|e| failed(e.to_string()))?;
+    match response.status() {
+        reqwest::StatusCode::NOT_FOUND => {
+            return Err(AppError::app(
+                AppCode::UpdateNotPublished,
+                "the stable release has no signed update manifest",
+            ));
+        }
+        s if !s.is_success() => return Err(failed(format!("{url}: {s}"))),
+        _ => {}
+    }
+    let mut body = Vec::new();
+    loop {
+        let chunk = tokio::time::timeout(CHECK_TIMEOUT, response.chunk())
+            .await
+            .map_err(|_| failed("the update check timed out".into()))?
+            .map_err(|e| failed(e.to_string()))?;
+        let Some(chunk) = chunk else { break };
+        if body.len() + chunk.len() > cap {
+            return Err(failed(format!("{url}: more than {cap} bytes")));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// A manifest, its signature or a download that is refused. A manifest
