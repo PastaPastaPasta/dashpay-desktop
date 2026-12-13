@@ -293,6 +293,13 @@ export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
 }
 
+/** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. A Shielded
+ * or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
+  return row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":") ? "recvWithAddress" : row.txType;
+}
+
 /** A payment to yourself or an internal move (the icon and chip). */
 export function isInternal(type: TxTypeName): boolean {
   return type === "sendToSelf" || type === "platformTransfer";

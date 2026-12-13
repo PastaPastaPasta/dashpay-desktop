@@ -486,7 +486,7 @@ export function decorateActivityRow(
     return { tag: SOURCE_TAG.shielded };
   }
   if (row.txType === "assetLock" && row.platformFund) {
-    const transfer = { internalTransfer: true, tag: SOURCE_TAG.platform };
+    const transfer = { tag: SOURCE_TAG.platform };
     if (isProblem(row.status) || row.status.dropped) return transfer;
     if (row.platformFund.state === "pending") {
       return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
