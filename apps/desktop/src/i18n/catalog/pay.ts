@@ -79,7 +79,6 @@ export const pay = {
     leaseRevoked: "The wallet locked during the payment.",
     unlockAndRetry: "Unlock the wallet and try again.",
     storage: "The payment could not be recorded in this wallet.",
-    lockedBeforeSend: "The wallet locked before the payment was sent. Nothing was sent.",
     noRetryHere: "The payment may have been sent, and it can no longer be retried here.",
   },
   /** Notices on the Pay form: the payment waits on the wallet, nothing went wrong. */
@@ -413,6 +412,26 @@ export const pay = {
     reviewAgain: "Review again",
     sendingTitle: "Sending payment",
     sendingText: "The payment is being sent. Its result shows here.",
+    /** Under "Payment not sent", by the engine's reason (B-29): what happened and what to do. */
+    notSent: {
+      noPeers: "No connection to the Dash network. Try again once connected.",
+      rejected: "The Dash network refused this payment. You can change it and send again.",
+      preparedSpent: "Its coins were spent meanwhile. Review the payment again.",
+      cancelled: "The payment was cancelled. You can send it again.",
+      heldUntilRestart: "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.",
+      /** The payment's handle was closed before it was sent (a lock or a network switch). */
+      closed: "The wallet closed this payment. Send it again.",
+      storage: "This wallet could not record the payment. Try again.",
+      contactLocked: "Another payment to this contact may have been sent. Try again once it's settled.",
+      locked: "The wallet locked first. Unlock it and try again.",
+      requestExpired: "This payment request has expired.",
+      requestPaid: "This wallet has already sent a payment for this request.",
+      requestChanged: "The payment request is no longer open. Open its link again.",
+      general: "Go back and try again.",
+    },
+    /** The engine's code for a payment that was not sent, under Details. */
+    errorCode: "Error code",
+    copyError: "Copy error code",
   },
   contact: {
     watchOnly: "A watch-only wallet cannot pay contacts.",

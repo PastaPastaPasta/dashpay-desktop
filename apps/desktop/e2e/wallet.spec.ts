@@ -473,7 +473,10 @@ test.describe("Pay", () => {
     await review(page);
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toContainText("The network rejected the transaction: bad-txns-inputs-missingorspent.");
+    // B-29: one sentence under the title, never the title again; the node's reason under Details.
+    await expect(page.getByTestId("pay-result-text")).toHaveText("The Dash network refused this payment. You can change it and send again.");
+    await page.getByTestId("pay-result-error-toggle").click();
+    await expect(page.getByTestId("pay-result-error-code")).toContainText("send.broadcast_rejected: bad-txns-inputs-missingorspent");
     await page.getByTestId("pay-result-back").click();
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.5");
     // The result replaced the confirm sheet; closing it still returns focus to the form.
