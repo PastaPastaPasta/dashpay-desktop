@@ -5181,6 +5181,10 @@ autoLockSecs: number | null,
  */
 subtractFeeByDefault: boolean,
 /**
+ * Keep downloaded block filters when adding an older wallet.
+ */
+retainBlockFilters: boolean,
+/**
  * Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
  * MG-10 Q5): the Masternodes sidebar item and route, On unless the user
  * picks otherwise. Auto shows it when the wallet holds masternode keys, a

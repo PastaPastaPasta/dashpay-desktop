@@ -50,6 +50,8 @@ pub struct UiSettings {
     pub auto_lock_secs: Option<u32>,
     /// A new payment starts with "Subtract fee from amount" checked (QT-137).
     pub subtract_fee_by_default: bool,
+    /// Keep downloaded block filters when adding an older wallet.
+    pub retain_block_filters: bool,
     /// Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
     /// MG-10 Q5): the Masternodes sidebar item and route, On unless the user
     /// picks otherwise. Auto shows it when the wallet holds masternode keys, a
@@ -101,6 +103,7 @@ impl Default for UiSettings {
             autohide_balance: false,
             auto_lock_secs: None,
             subtract_fee_by_default: false,
+            retain_block_filters: false,
             masternodes_item: MasternodesItem::On,
             masternodes_tab: MasternodesTab::MyMasternodes,
             pre_release_notice_dismissed: false,
@@ -298,6 +301,9 @@ mod tests {
     fn a_missing_file_reads_as_the_defaults() {
         let dir = root();
         assert_eq!(read(dir.path()), UiSettings::default());
+        assert!(!read(dir.path()).retain_block_filters);
+        std::fs::write(path(dir.path()), r#"{"decimalDigits":4}"#).unwrap();
+        assert!(!read(dir.path()).retain_block_filters);
     }
 
     #[test]
@@ -310,6 +316,7 @@ mod tests {
             autohide_balance: true,
             auto_lock_secs: Some(300),
             subtract_fee_by_default: true,
+            retain_block_filters: true,
             masternodes_item: MasternodesItem::Off,
             masternodes_tab: MasternodesTab::Names,
             pre_release_notice_dismissed: true,
