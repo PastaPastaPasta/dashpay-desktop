@@ -8,14 +8,20 @@ pub(crate) const ACCOUNT: &str = "tpubDDKn3FtHc74CaRrRbi1WFdJNaaenZkDWqq9NsEhcaf
 
 pub(crate) struct Emulator {
     channel: UdpSocket,
-    approve: bool,
+    reject_on: Option<Model>,
     cancel_at: Option<Prompt>,
     hidden: bool,
 }
 
 impl Emulator {
     pub fn new(approve: bool) -> Self {
-        Self::at_port(Self::port(), approve)
+        let mut link = Self::at_port(Self::port());
+        if !approve {
+            let mut probe = Wire::new(Self::at_port(Self::port()));
+            let features: proto::Features = probe.call(55, proto::Empty {}, 17).unwrap();
+            link.reject_on = Some(Model::check(&features, false).unwrap());
+        }
+        link
     }
 
     fn port() -> u16 {
@@ -24,12 +30,12 @@ impl Emulator {
             .unwrap_or(24524)
     }
 
-    fn at_port(port: u16, approve: bool) -> Self {
+    fn at_port(port: u16) -> Self {
         let channel = UdpSocket::bind("127.0.0.1:0").unwrap();
         channel.connect(("127.0.0.1", port)).unwrap();
         Self {
             channel,
-            approve,
+            reject_on: None,
             cancel_at: None,
             hidden: false,
         }
@@ -48,7 +54,7 @@ impl Link for Emulator {
                     #[prost(string, required, tag = "3")]
                     matrix: String,
                 }
-                let mut debug = Wire::new(Self::at_port(Self::port() + 1, true));
+                let mut debug = Wire::new(Self::at_port(Self::port() + 1));
                 let state: DebugState = debug.call(101, proto::Empty {}, 102)?;
                 "1234"
                     .chars()
@@ -73,10 +79,11 @@ impl Link for Emulator {
             std::thread::sleep(Duration::from_millis(150));
             let mut decision = [0; 64];
             decision[..10].copy_from_slice(b"?##\x00\x64\x00\x00\x00\x02\x08");
-            decision[10] = self.approve.into();
+            decision[10] = self.reject_on.is_none().into();
             let destination = ("127.0.0.1", Self::port() + 1);
             debug.send_to(&decision, destination).unwrap();
-            if !self.approve {
+            // Only Model T asks for confirmation after rejecting a message.
+            if self.reject_on == Some(Model::Touch) {
                 std::thread::sleep(Duration::from_millis(250));
                 decision[10] = 1;
                 debug.send_to(&decision, destination).unwrap();
