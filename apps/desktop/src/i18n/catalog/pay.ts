@@ -417,7 +417,7 @@ export const pay = {
       noPeers: "No connection to the Dash network. Try again once connected.",
       rejected: "The Dash network refused this payment. You can change it and send again.",
       preparedSpent: "Its coins were spent meanwhile. Review the payment again.",
-      cancelled: "The payment was cancelled. You can send it again.",
+      cancelled: "The payment was cancelled. Review it and send it again.",
       heldUntilRestart: "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.",
       /** The payment's handle was closed before it was sent (a lock or a network switch). */
       closed: "The wallet closed this payment. Send it again.",
@@ -425,7 +425,7 @@ export const pay = {
       contactLocked: "Another payment to this contact may have been sent. Try again once it's settled.",
       locked: "The wallet locked first. Unlock it and try again.",
       requestExpired: "This payment request has expired.",
-      requestPaid: "This wallet has already sent a payment for this request.",
+      requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
       requestChanged: "The payment request is no longer open. Open its link again.",
       general: "Go back and try again.",
     },
