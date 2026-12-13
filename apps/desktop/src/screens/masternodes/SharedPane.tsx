@@ -149,7 +149,7 @@ function ShareBar({ legend, shown }: { legend: LegendEntry[]; shown: Display }) 
       <ul className="sh-legend" data-testid="sh-detail-legend">
         {legend.map((l) => (
           <li key={l.index} className={l.mine ? "is-mine" : undefined}>
-            {t(l.mine ? `${P}.legendMine` : `${P}.legend`, { label: l.label, amount: shown.withUnit(l.amount) })}
+            {t(l.mine ? `${P}.legendMine` : `${P}.legend`, { label: l.label, amount: shown.briefLine(l.amount) })}
           </li>
         ))}
       </ul>

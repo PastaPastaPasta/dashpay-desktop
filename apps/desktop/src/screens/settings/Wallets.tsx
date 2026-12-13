@@ -360,7 +360,7 @@ function useFundedAmount(row: WalletRow, network: NetworkInfo) {
   const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
   const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
   if (total <= 0) return null;
-  return <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
+  return <AmountText text={discreet ? shown.masked() : shown.brief(total)} unitName={shown.name} glyph={false} />;
 }
 
 function XpubSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: () => void }) {

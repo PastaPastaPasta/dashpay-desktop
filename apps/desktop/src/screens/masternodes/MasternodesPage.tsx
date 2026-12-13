@@ -267,7 +267,7 @@ function ClockCard({ info, shown, synced }: { info: GovernanceInfo; shown: Displ
   const rows = useProposals("current", "", synced).data;
   const clock = clockView(info, now);
   const budget = budgetView(info, synced ? rows : undefined);
-  const amount = (duffs: number) => <AmountText text={shown.compact(duffs)} unitName={shown.name} />;
+  const amount = (duffs: number) => <AmountText text={shown.brief(duffs)} unitName={shown.name} />;
   return (
     <section className="mg-clock card-l1" data-testid="governance-clock">
       <div>
@@ -474,7 +474,7 @@ function ProposalRowButton({
 }) {
   const t = useT();
   const you = youSummary(nodes);
-  const ask = { amount: <AmountText text={shown.compact(row.paymentAmount)} unitName={shown.name} />, payments: paymentsSuffix(row.paymentsRequested) };
+  const ask = { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} />, payments: paymentsSuffix(row.paymentsRequested) };
   const margin = marginText(row, info.passingThreshold);
   return (
     <button type="button" className="mg-row mg-row-wide" aria-current={current ? "true" : undefined} data-testid={`proposal-row-${row.name}`} onClick={onSelect}>

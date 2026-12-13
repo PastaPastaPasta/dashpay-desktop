@@ -19,7 +19,7 @@ export const ko: Record<string, Message> = {
   "transfer.outcome.platformFeePaid": "지불한 Platform 수수료: {fee}",
   "transfer.outcome.withdrawalMined": "Dash Platform이 전송을 확인했습니다. 출금 거래가 블록에 포함되면 입금됩니다.",
   "transfer.outcome.addedToShielded": "Shielded에 약 {amount}이 추가되었습니다.",
-  "transfer.outcome.movedToPlatform": "Platform으로 이동함",
+  "transfer.outcome.movedToPlatform": "충전",
   "transfer.outcome.addedToPlatform": "Platform 잔액에 {amount}이 추가되었습니다.",
   "transfer.outcome.balance": "새 잔액: {balance}",
   "transfer.outcome.refreshing": "잔액을 백그라운드에서 업데이트하고 있습니다.",
