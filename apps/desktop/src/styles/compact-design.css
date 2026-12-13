@@ -382,9 +382,22 @@
 }
 
 [data-layout="compact"]:has(.sheet-scrim) .toast.toast {
+  max-inline-size: 100%;
+  overflow: hidden;
   padding: 1px var(--dw-space-m);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An alert waiting under the sheet takes no room there, nor keeps a line for the toast under it. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-alert.is-under-sheet {
+  display: none;
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack.has-alert .toast-host {
+  min-block-size: 0;
 }
 
 [data-layout="compact"] :is(.toast, .toast-alert) {
