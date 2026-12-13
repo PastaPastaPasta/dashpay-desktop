@@ -120,7 +120,6 @@ export function fiatText(duffs: number, price: string, currency: string, locale?
   return formatMinor(minor, currency, locale);
 }
 
-/** The currency's name in the locale, or its code. */
 export { currencyName } from "./currencies";
 
 /** The currency prices start in: the saved one, else the system region's (`Backend.regionLocale`),

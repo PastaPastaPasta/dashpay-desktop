@@ -244,7 +244,6 @@ export function ChoiceSheet<T>({
                 if (!on) onPick(c.value);
               }}
             >
-              {/* A label in another script keeps its own direction inside a row aligned with the rest. */}
               <span className="choice-option-label">
                 {c.lang || c.dir ? (
                   <bdi lang={c.lang} dir={c.dir ?? "auto"}>

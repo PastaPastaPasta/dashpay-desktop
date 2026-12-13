@@ -135,6 +135,7 @@ const NAMES: Record<string, string> = {
   SEK: "Swedish Krona",
   SGD: "Singapore Dollar",
   SHP: "St. Helena Pound",
+  SLE: "Sierra Leonean Leone",
   SLL: "Sierra Leonean Leone (1964—2022)",
   SOS: "Somali Shilling",
   SRD: "Surinamese Dollar",
@@ -157,17 +158,20 @@ const NAMES: Record<string, string> = {
   USD: "US Dollar",
   UYU: "Uruguayan Peso",
   UZS: "Uzbekistani Som",
+  VED: "Venezuelan Digital Bolívar",
   VES: "Venezuelan Bolívar",
   VND: "Vietnamese Dong",
   VUV: "Vanuatu Vatu",
   WST: "Samoan Tala",
   XAF: "Central African CFA Franc",
   XCD: "East Caribbean Dollar",
+  XCG: "Caribbean Guilder",
   XOF: "West African CFA Franc",
   XPF: "CFP Franc",
   YER: "Yemeni Rial",
   ZAR: "South African Rand",
   ZMW: "Zambian Kwacha",
+  ZWG: "Zimbabwean Gold",
   ZWL: "Zimbabwean Dollar (2009–2024)",
 };
 
@@ -178,7 +182,8 @@ const SHARED: Record<string, string> = {
   XAF: "CFA",
   XCD: "$",
   XOF: "CFA",
-  XPF: "₣",
+  XCG: "Cg",
+  XPF: "CFP",
 };
 
 /** The currency's name in the app's language, else in English, else its code. */
@@ -187,7 +192,7 @@ export function currencyName(code: string, locale?: string): string {
     const name = new Intl.DisplayNames(locale ? [locale] : undefined, { type: "currency", fallback: "none" }).of(code);
     if (name && name !== code) return name;
   } catch {
-    // An unknown locale or code: the bundled name.
+    return NAMES[code] ?? code;
   }
   return NAMES[code] ?? code;
 }
@@ -204,15 +209,15 @@ export function currencyMark(code: string, os: DeviceOs): CurrencyMark {
   return { kind: "symbol", text: currencySymbol(code) };
 }
 
-/** The currency's narrow symbol ("$", "₹"), or its code where it has none. */
+/** The currency's narrow symbol ("$", "₹"), or the generic currency sign where it has none. */
 function currencySymbol(code: string): string {
   try {
     const part = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(1).find((p) => p.type === "currency");
-    if (part) return part.value;
+    if (part && part.value !== code) return part.value;
   } catch {
-    // Not a currency Intl knows.
+    return "¤";
   }
-  return code;
+  return "¤";
 }
 
 /** Every code with a bundled name (tests walk the whole list). */

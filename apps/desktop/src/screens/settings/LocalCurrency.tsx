@@ -128,7 +128,9 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
                   {mark.text}
                 </span>
                 <span className="currency-choice-text">
-                  <span className="currency-choice-name">{r.name}</span>
+                  <span className="currency-choice-name">
+                    <bdi>{r.name}</bdi>
+                  </span>
                   <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
                 </span>
                 <span className="currency-choice-code">{r.code}</span>

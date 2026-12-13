@@ -626,7 +626,7 @@
 
 /* Long values (hashes, keys, signatures) wrap anywhere instead of running off the card. */
 [data-layout="compact"] .page-tools :is(.tool-value, .mono, .console-text, .console-json) {
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 [data-layout="compact"] .page-tools .console-json {

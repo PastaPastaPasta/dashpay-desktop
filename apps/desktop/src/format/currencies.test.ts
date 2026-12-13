@@ -58,11 +58,13 @@ describe("currencies the sources quote", () => {
     expect(currencyMark("EUR", "android")).toEqual({ kind: "symbol", text: "€" });
     expect(currencyMark("XOF", "android")).toEqual({ kind: "symbol", text: "CFA" });
     expect(currencyMark("USD", "windows")).toEqual({ kind: "symbol", text: "$" });
+    // No symbol of its own: the generic currency sign, never the code again beside the code.
+    expect(currencyMark("AED", "windows")).toEqual({ kind: "symbol", text: "¤" });
     for (const code of quoted) expect(currencyMark(code, "windows").kind, code).toBe("symbol");
   });
 
   it("names a currency in the app's language when the webview knows it", () => {
     expect(currencyName("USD", "de")).toBe("US-Dollar");
-    expect(currencyName("EUR", "ar")).not.toBe("EUR");
+    expect(currencyName("EUR", "ar")).not.toBe("Euro");
   });
 });
