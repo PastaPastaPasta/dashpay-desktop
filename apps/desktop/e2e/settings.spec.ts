@@ -101,6 +101,8 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-reset-sheet")).toContainText("Confirm options reset");
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
+    // The early-release notice already acknowledged is not asked again.
+    await expect(page.getByTestId("pre-release-notice")).toHaveCount(0);
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
@@ -232,10 +234,14 @@ test.describe("Security", () => {
   test("IOS009_deleteAllWithTypedSentence", async ({ page }) => {
     const errors = await settings(page, "security", "two-wallets");
     await page.getByTestId("settings-wipe").click();
+    // Continue stays off until the sentence is typed as shown.
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
     await page.getByTestId("settings-wipe-sentence").fill("I accept");
-    await page.getByTestId("settings-wipe-continue").click();
-    await expect(page.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
+    await page.getByTestId("settings-wipe-sentence").press("Enter");
+    await expect(page.getByTestId("settings-wipe-passphrase-field")).toHaveCount(0);
     await page.getByTestId("settings-wipe-sentence").fill(SecurityText.wipeAcceptPhrase);
+    await expect(page.getByTestId("settings-wipe-continue")).toBeEnabled();
     await page.getByTestId("settings-wipe-continue").click();
     await page.getByTestId("settings-wipe-passphrase-field").fill(PASS);
     await page.getByTestId("settings-wipe-passphrase-submit").click();

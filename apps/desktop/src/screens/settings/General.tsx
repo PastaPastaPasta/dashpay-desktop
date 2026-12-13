@@ -8,7 +8,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
-import { DEFAULT_PREFS } from "../../app/ui";
+import { DEFAULT_PREFS, useUi } from "../../app/ui";
 import { governanceTurnedOff, useGovernanceSwitch, useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
@@ -297,9 +297,11 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
   const t = useT();
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  // The early-release notice once acknowledged is not an option: Reset leaves it acknowledged.
+  const noticeSeen = useUi((s) => s.prefs.preReleaseNoticeDismissed);
   // A failed save keeps the sheet open with the problem.
   const reset = () =>
-    void save(DEFAULT_PREFS).then((saved) => {
+    void save({ ...DEFAULT_PREFS, preReleaseNoticeDismissed: noticeSeen }).then((saved) => {
       if (!saved) return;
       setResetting(false);
       setResetDone(true);
@@ -308,8 +310,7 @@ function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "sav
     <>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
-        <Problem text={device.info.mobile ? problem : null} testId="settings-reset-error" />
-        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => (device.info.mobile ? reset() : setResetting(true))}>
+        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
           {t("settings.general.resetOptions")}
         </ActionOnPhone>
       </SettingsCard>
