@@ -14,7 +14,7 @@ function look(page: Page) {
     const digits = (t: string | null | undefined) => (t ?? "").replace(/[^\d.]/g, "");
     return {
       card: top('[data-testid="shortcut-card"]'),
-      dashpay: top('[data-testid="home-dashpay-card"], .page-overview .page-column > :first-child'),
+      dashpay: Math.round([...document.querySelectorAll<HTMLElement>(".page-overview .page-column > *")].find((e) => e.getBoundingClientRect().height > 0)?.getBoundingClientRect().top ?? -1),
       history: top('[data-testid="history-header"]'),
       amount: top('[data-testid="hero-amount"]'),
       rows,
@@ -104,3 +104,19 @@ for (const [scenario, after] of [
     await settle(page);
     expect(await history()).toBe(before);
   });
+
+test("hiding the balance and showing it again leaves no blank room where the hidden rows were", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dash-only");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  const card = () => page.getByTestId("shortcut-card").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const before = await card();
+  const room = await page.getByTestId("hero-room").count();
+  await page.getByTestId("hero-amount").tap();
+  await expect(page.getByTestId("hero-amount")).toContainText("••••");
+  await page.getByTestId("hero-amount").tap();
+  await expect(page.getByTestId("hero-amount")).not.toContainText("••••");
+  await settle(page);
+  await expect(page.getByTestId("hero-room")).toHaveCount(room);
+  expect(await card()).toBe(before);
+});

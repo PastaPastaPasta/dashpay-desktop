@@ -87,7 +87,7 @@
 
 /* What a page or sheet scrolls to the bar above it fades into the bar over its last pixels, never cut
    at the bar's edge (`data-scrolled`, app/press.ts). */
-[data-layout="compact"] :is(.page, .sheet-body)[data-scrolled] {
+[data-layout="compact"] :is(.page, .sheet-body)[data-scrolled]:not(.page-activity, :has(.pushed-pane, .sheet-search, .explore-map)) {
   -webkit-mask-image: linear-gradient(to bottom, transparent, var(--dw-c-primary-background) var(--ph-edge-fade, 16px));
   mask-image: linear-gradient(to bottom, transparent, var(--dw-c-primary-background) var(--ph-edge-fade, 16px));
 }

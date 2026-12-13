@@ -305,18 +305,25 @@ export function rowsWithFigures<T extends { pool: Pool }>(rows: readonly T[], po
   return rows.filter(({ pool }) => known(pools[pool]));
 }
 
-/** The balances under the total that may still get a row: in the wallet, with no figure yet. */
+/** The balances under the total still being read for the first time: they may get a row soon. A
+ * read that failed gets none until it is read again; the total says it is not final meanwhile. */
 export function poolsAwaitingFigure(pools: HomeBalance["pools"]): Pool[] {
-  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && (pools[pool] === "loading" || pools[pool] === "failed"));
+  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "loading");
 }
 
-/** How many rows of room Home's band keeps under the total: what the strip would hold were every
- * awaited balance to get its row (Dash's own row joins the first other), and never fewer than it
- * kept already (`kept`), so a row that arrives fills room the band has, and one that never does
- * leaves its room until Home is shown again. `shown`: the strip's rows now (0 with no strip). */
+/** A balance under the total whose read failed with no figure to show. */
+export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
+  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "failed");
+}
+
+/** How many rows of room Home's band keeps under the total. While balances are awaited: what the
+ * strip would hold were each to get its row (Dash's own row joins the first other), and never fewer
+ * than it kept already (`kept`), so a row that arrives fills room the band has, and one that never
+ * does leaves its room until Home is shown again. With nothing awaited, the room does not grow: the
+ * strip's own rows, or what was kept. `shown`: the strip's rows now (0 with no strip). */
 export function roomRows(shown: number, awaited: number, kept: number): number {
-  const full = awaited === 0 ? shown : Math.max(shown, 1) + awaited;
-  return Math.max(full, kept);
+  if (awaited === 0) return Math.max(shown, kept);
+  return Math.max(Math.max(shown, 1) + awaited, kept);
 }
 
 /** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`

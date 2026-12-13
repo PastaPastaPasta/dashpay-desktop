@@ -29,7 +29,7 @@ import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -245,7 +245,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
   // the balance says it is syncing, for as long as that lasts.
-  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp);
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || (shown.phone && poolsUnread(home.pools).length > 0));
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -491,8 +491,10 @@ function useRoomRows(shown: number, awaited: number): number {
     },
     [],
   );
-  kept.current = roomRows(shown, awaited, kept.current);
-  return kept.current;
+  // Only balances still being read grow the room: rows that come and go otherwise (discreet mode, a
+  // pool no longer busy) keep none.
+  if (awaited > 0) kept.current = roomRows(shown, awaited, kept.current);
+  return Math.max(shown, kept.current);
 }
 
 /** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
@@ -577,21 +579,27 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
   const phone = device.info.mobile;
   const card = homeCard(inputs) ?? (phone && inputs.status === undefined && !inputs.statusError ? lookingCard() : null);
-  const room = useKeptRoom(phone);
+  const room = useKeptRoom(phone, card !== null);
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  if (!card) return room.spacer;
+  if (!card)
+    return (
+      <>
+        {room.mark}
+        {room.spacer}
+      </>
+    );
   // A phone offers joining as one row it can put away, and says it is looking in a row of that same
   // build, so one becomes the other in place; the card stays a window's.
   const join = card.state === "join";
   const looking = card.state === "looking";
   return (
     <>
-      {room.spacer}
+      {room.mark}
       <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
       {looking && <HomeLookingRow title={card.title} />}
       {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
@@ -609,38 +617,45 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   );
 }
 
-/** Keeps where History starts on Home from moving up while Home is on screen: a card above it that
- * goes away (a DashPay card resolved to nothing) leaves its height as an empty spacer, which goes
- * when Home is shown again. */
-function useKeptRoom(on: boolean): { spacer: ReactNode } {
-  const marker = useRef<HTMLSpanElement>(null);
-  const kept = useRef(0);
+/** Holds History where it was while Home is on screen once the DashPay card above it goes (a state
+ * resolved to nothing): an empty spacer takes the card's place, sized in the same layout pass so
+ * nothing is drawn moved; shown again, Home lets it go. A phone only. */
+function useKeptRoom(on: boolean, present: boolean): { mark: ReactNode; spacer: ReactNode } {
+  const mark = useRef<HTMLSpanElement>(null);
+  const anchor = useRef<number | null>(null);
+  const tries = useRef(0);
   const [pad, setPad] = useState(0);
   useLayoutEffect(
     () => () => {
-      kept.current = 0;
+      anchor.current = null;
+      tries.current = 0;
       setPad(0);
     },
     [],
   );
   useLayoutEffect(() => {
-    const el = marker.current;
+    const el = mark.current;
     if (!on || !el || typeof el.closest !== "function") return;
     const column = el.closest(".page-column");
     const history = column?.querySelector('[data-testid="history-header"]');
     if (!column || !history) return;
-    const at = history.getBoundingClientRect().top - column.getBoundingClientRect().top - pad;
-    kept.current = Math.max(kept.current, at);
-    const need = Math.max(0, Math.round(kept.current - at));
-    if (need !== pad) setPad(need);
+    const offset = history.getBoundingClientRect().top - column.getBoundingClientRect().top;
+    if (present) {
+      anchor.current = offset;
+      tries.current = 0;
+      if (pad !== 0) setPad(0);
+      return;
+    }
+    // A few corrections at most: the spacer's own margins settle in one.
+    const diff = anchor.current === null ? 0 : anchor.current - offset;
+    if (Math.abs(diff) > 0.5 && tries.current < 3) {
+      tries.current += 1;
+      setPad((p) => Math.max(0, Math.round(p + diff)));
+    }
   });
   return {
-    spacer: (
-      <>
-        <span ref={marker} hidden />
-        {pad > 0 && <div className="home-kept-room" aria-hidden="true" style={{ blockSize: pad }} />}
-      </>
-    ),
+    mark: on && <span ref={mark} className="home-kept-mark" aria-hidden="true" />,
+    spacer: pad > 0 && <div className="home-kept-room" aria-hidden="true" style={{ blockSize: pad }} />,
   };
 }
 

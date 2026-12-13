@@ -1014,6 +1014,7 @@
   overflow: visible;
   margin-top: var(--dw-space-m);
   border-radius: var(--ph-radius-card);
+  background: none;
 }
 
 /* The strip's tint is each row's own, so a row fading under the bar takes its tint with it. */
@@ -1809,6 +1810,12 @@
 /* A total and a balance that still hold a figure from an earlier session read as not final yet. */
 [data-layout="compact"] .page-overview :is(.hero-amount[data-provisional] .amount, .breakdown-cell[data-provisional] .breakdown-amounts) {
   opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+/* The marks Home measures a card between: no size of their own. */
+[data-layout="compact"] .page-overview .home-kept-mark {
+  display: block;
+  height: 0;
 }
 
 /* Room for the balance rows still to come: the band keeps their height and shows nothing there. */

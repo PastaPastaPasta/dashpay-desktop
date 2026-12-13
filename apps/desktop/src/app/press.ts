@@ -36,11 +36,17 @@ export function watchPresses(root: Document | HTMLElement = document): () => voi
     current = null;
   };
   const down = (e: PointerEvent) => {
-    if (e.pointerType !== "touch" || !e.isPrimary) return;
+    if (!e.isPrimary) return;
     cancel();
     clearFlash();
     const el = pressable(e.target);
     if (!el) return;
+    // A mouse or a pen does not scroll by dragging: it presses at once, as :active did.
+    if (e.pointerType !== "touch") {
+      el.setAttribute("data-pressed", "");
+      current = { el, x: e.clientX, y: e.clientY, id: e.pointerId, timer: null };
+      return;
+    }
     const press = { el, x: e.clientX, y: e.clientY, id: e.pointerId, timer: null as ReturnType<typeof setTimeout> | null };
     press.timer = setTimeout(() => {
       press.timer = null;
@@ -60,7 +66,22 @@ export function watchPresses(root: Document | HTMLElement = document): () => voi
     el.setAttribute("data-pressed", "");
     flash = { el, timer: setTimeout(clearFlash, TAP_FLASH_MS) };
   };
+  // Space and Enter press a focused control as a finger does.
+  let keyed: HTMLElement | null = null;
+  const keyDown = (e: KeyboardEvent) => {
+    if (e.key !== " " && e.key !== "Enter") return;
+    const el = pressable(e.target);
+    if (!el || keyed === el) return;
+    keyed = el;
+    el.setAttribute("data-pressed", "");
+  };
+  const keyUp = () => {
+    keyed?.removeAttribute("data-pressed");
+    keyed = null;
+  };
   const opts = { capture: true, passive: true } as const;
+  root.addEventListener("keydown", keyDown as EventListener, opts);
+  root.addEventListener("keyup", keyUp, opts);
   root.addEventListener("pointerdown", down as EventListener, opts);
   root.addEventListener("pointermove", move as EventListener, opts);
   root.addEventListener("pointerup", up as EventListener, opts);
@@ -70,6 +91,9 @@ export function watchPresses(root: Document | HTMLElement = document): () => voi
   return () => {
     cancel();
     clearFlash();
+    keyUp();
+    root.removeEventListener("keydown", keyDown as EventListener, opts);
+    root.removeEventListener("keyup", keyUp, opts);
     root.removeEventListener("pointerdown", down as EventListener, opts);
     root.removeEventListener("pointermove", move as EventListener, opts);
     root.removeEventListener("pointerup", up as EventListener, opts);

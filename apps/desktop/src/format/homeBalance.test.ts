@@ -24,6 +24,7 @@ import {
   platformBusy,
   POOL_ROWS,
   poolsAwaitingFigure,
+  poolsUnread,
   roomRows,
   rowFigures,
   rowsWithFigures,
@@ -560,7 +561,8 @@ describe("a phone's balance rows while balances are still read", () => {
   });
 
   it("names the balances still awaiting a figure", () => {
-    expect(poolsAwaitingFigure(pools("loading", "failed"))).toEqual(["shielded", "platform"]);
+    expect(poolsAwaitingFigure(pools("loading", "failed"))).toEqual(["shielded"]);
+    expect(poolsUnread(pools("loading", "failed"))).toEqual(["platform"]);
     expect(poolsAwaitingFigure(pools(1, "loading"))).toEqual(["platform"]);
     expect(poolsAwaitingFigure({ ...pools(1, 2), mixing: "loading" })).toEqual(["mixing"]);
   });
@@ -574,6 +576,9 @@ describe("a phone's balance rows while balances are still read", () => {
     expect(roomRows(2, 0, 3)).toBe(3);
     expect(roomRows(2, 0, 0)).toBe(2);
     // Nothing to await and no strip: no room.
+    expect(roomRows(0, 0, 0)).toBe(0);
+    // Rows that go with nothing awaited (discreet mode put away, a pool no longer busy) keep no room.
+    expect(roomRows(3, 0, 0)).toBe(3);
     expect(roomRows(0, 0, 0)).toBe(0);
   });
 });
