@@ -65,7 +65,8 @@ export function CopyValue({ value, label, action, mono = false, display, truncat
   const compact = useCompact();
   const copied = suffix ? `${value}${suffix}` : value;
   const shown = display ?? copied;
-  const asLine = line && compact;
+  // A phone shows every long value one way: one line, its middle elided (AddressLine).
+  const asLine = compact && (line || truncate);
   return (
     <span className={asLine ? "copy-value copy-value-line" : "copy-value"}>
       {asLine ? <AddressLine address={truncate ? copied : shown} mono={mono} /> : truncate ? <Identifier value={value} mono={mono} suffix={suffix} /> : <span className={mono ? "mono" : undefined}>{ltr ? <bdi dir="ltr">{shown}</bdi> : shown}</span>}

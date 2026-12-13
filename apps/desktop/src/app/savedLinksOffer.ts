@@ -6,9 +6,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Backend } from "../api/backend";
+import { layoutClass } from "./layout";
 import { liveLinkCount, offerReady, offerTarget } from "./savedLinks";
 import { navigate, ui } from "./ui";
-import { layoutClass } from "./layout";
 
 export function useSavedLinksOffer(backend: Backend, s: { hasWallet: boolean; locked: boolean; covered: boolean }) {
   const [pending, setPending] = useState(true);

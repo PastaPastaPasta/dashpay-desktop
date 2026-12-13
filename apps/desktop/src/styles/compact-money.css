@@ -2137,6 +2137,31 @@
   justify-content: flex-start;
 }
 
+/* Measured into its box (AddressLine): the cut is drawn at the seam with the tail, in the line's
+   own font, so the ellipsis never leaves a gap. */
+[data-layout="compact"] .address-line-head[data-cut] {
+  position: relative;
+  text-overflow: clip;
+  -webkit-text-fill-color: transparent;
+}
+
+[data-layout="compact"] .address-line-head[data-cut]::before {
+  content: attr(data-cut);
+  /* Drawn only: the whole value stays the one thing a screen reader says. */
+  content: attr(data-cut) / "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* In a transaction's facts an identifier is a value like the others: the row's own font and size. */
+[data-layout="compact"] [data-testid="tx-detail"] :is(.detail-value, .io-row) .address-line {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 [data-layout="compact"] .address-line-head {
   min-width: 0;
   overflow: hidden;
@@ -2195,22 +2220,22 @@
 
 /* In dark, a transaction's sheet and Transfer's are the sheet surface and their groups one step up
    (the shell's three levels); in light they stay the canvas with white groups. */
-[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"], [data-testid="sync-sheet"], [data-testid="balance-info-sheet"]) {
   background: var(--ph-surface-sheet);
   --ph-sheet-surface: var(--ph-surface-sheet);
 }
 
-[data-layout="compact"][data-theme="dark"] :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+[data-layout="compact"][data-theme="dark"] :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends, [data-testid="sync-sheet"] .detail-list, [data-testid="balance-info-sheet"] .exact-balances) {
   background: var(--ph-surface-raised);
 }
 
 @media (prefers-color-scheme: dark) {
-  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"]) {
+  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="tx-detail"], [data-testid="transfer-sheet"], [data-testid="sync-sheet"], [data-testid="balance-info-sheet"]) {
     background: var(--ph-surface-sheet);
     --ph-sheet-surface: var(--ph-surface-sheet);
   }
 
-  [data-layout="compact"]:not([data-theme="light"]) :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends) {
+  [data-layout="compact"]:not([data-theme="light"]) :is([data-testid="tx-detail"] :is(.card-l1, .tx-detail-links, .tx-actions > .sheet-actions), [data-testid="transfer-sheet"] .transfer-ends, [data-testid="sync-sheet"] .detail-list, [data-testid="balance-info-sheet"] .exact-balances) {
     background: var(--ph-surface-raised);
   }
 }

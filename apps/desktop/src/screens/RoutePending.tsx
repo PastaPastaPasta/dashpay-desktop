@@ -257,6 +257,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           text={tr("pay.route.cancelAsk.text")}
           confirm={tr("pay.route.cancelAsk.confirm")}
           testId="pay-route-cancel-ask"
+          destructive
           confirmTestId="pay-route-cancel-yes"
           onConfirm={() => {
             setAsking(false);

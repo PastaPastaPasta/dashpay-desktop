@@ -63,11 +63,14 @@ describe("saved links", () => {
     expect(offerTarget([link(3, "payment")], true)).toBe("sheet");
     expect(offerTarget([], true)).toBeNull();
     expect(offerTarget([], false)).toBeNull();
-    // A phone's Home offers invitations on a card of its own; any other link still opens the sheet.
-    expect(offerTarget([link(4, "invitation")], false, true)).toBeNull();
-    expect(offerTarget([link(4, "invitation"), link(5, "payment")], false, true)).toBe("sheet");
-    expect(offerTarget([link(4, "invitation"), link(5, "invitation")], false, true)).toBe("sheet");
-    expect(offerTarget([link(4, "invitation")], true, true)).toEqual({ claim: link(4, "invitation").id });
+  });
+
+  it("A-53: on a phone an invitation alone opens nothing; Home's card shows it", () => {
+    const link = (n: number, kind: StashedLinkKindName) => ({ id: String(n).padStart(32, "0"), kind, stashedAt: n, expiresAt: n + 1 });
+    expect(offerTarget([link(1, "invitation")], false, true)).toBeNull();
+    expect(offerTarget([link(1, "invitation"), link(2, "payment")], false, true)).toBe("sheet");
+    expect(offerTarget([link(1, "invitation")], true, true)).toEqual({ claim: link(1, "invitation").id });
+    expect(offerTarget([link(1, "invitation")], false)).toBe("sheet");
   });
 
   it("DP5-03 D12: a Remove refused for a claim's hold says so; other refusals as they are", () => {

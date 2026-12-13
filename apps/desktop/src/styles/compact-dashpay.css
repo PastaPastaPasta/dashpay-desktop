@@ -1487,28 +1487,8 @@
   box-shadow: none;
 }
 
-/* One step between every group of the page, the days' groups included. */
-[data-layout="compact"] .page-notifications .notifications,
-[data-layout="compact"] .page-notifications .notifications .bell-days {
-  gap: var(--ph-group-gap);
-}
-
 [data-layout="compact"] .page-notifications .notifications .ph-section + .ph-section {
   margin-top: 0;
-}
-
-/* Rows after a group's first sit under a hairline from the text's start. */
-[data-layout="compact"] .notifications .bell-row + .bell-row {
-  position: relative;
-}
-
-[data-layout="compact"] .notifications .bell-row + .bell-row::before {
-  content: "";
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: calc(var(--dw-space-l) + 44px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
-  pointer-events: none;
 }
 
 [data-layout="compact"] .notifications .bell-row-open {
@@ -2230,4 +2210,68 @@
     background: ButtonText;
     forced-color-adjust: none;
   }
+}
+
+/* Notifications as Activity draws history (A-48, A-49): each list's title over its card at the rows'
+   inset, a day a list of its own, one step between lists, hairlines from the text to the card's
+   edge, and the page's first title a full step under the bar. */
+[data-layout="compact"] .page-notifications .notifications {
+  gap: var(--ph-group-gap);
+  padding-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-group-gap);
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .page-notifications .notifications :is(.bell-section, .bell-days > .bell-section) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-days > .bell-section + .bell-section {
+  border-top: 0;
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-section-title {
+  margin: 0;
+  padding: 0 var(--ph-row-inset);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-rows {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  list-style: none;
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-row + .bell-row {
+  position: relative;
+  border-top: 0;
+}
+
+[data-layout="compact"] .page-notifications .notifications .bell-row + .bell-row::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: calc(var(--dw-space-l) + 44px + var(--dw-space-m)) 0;
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
+  pointer-events: none;
 }
