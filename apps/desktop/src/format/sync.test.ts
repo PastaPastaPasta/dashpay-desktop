@@ -32,6 +32,22 @@ describe("syncPercent", () => {
   });
 });
 
+describe("syncPercent at the targets", () => {
+  it("is no figure once every phase with a height is at its target while the engine is not caught up yet", () => {
+    const at: SyncStatus = {
+      ...base,
+      phases: [
+        { phase: "headers", currentHeight: 100, targetHeight: 100, done: true },
+        { phase: "filters", currentHeight: 100, targetHeight: 100, done: false },
+        { phase: "masternodes", currentHeight: null, targetHeight: null, done: false },
+      ],
+    };
+    expect(syncPercent(at)).toBeNull();
+    expect(syncPercent({ ...at, phases: [at.phases[0], { phase: "filters", currentHeight: 98, targetHeight: 100, done: false }] })).toBeNull();
+    expect(syncPercent({ ...at, phases: [at.phases[0], { phase: "filters", currentHeight: 50, targetHeight: 100, done: false }] })).toBe(75);
+  });
+});
+
 describe("syncState", () => {
   it("names the state without the percentage", () => {
     expect(syncState(undefined)).toBe("Connecting…");
@@ -67,10 +83,10 @@ describe("DEC1058_statusDoesNotFlap", () => {
     expect(out.every((o) => o.percent === null)).toBe(true);
   });
 
-  it("syncing from the start shows its progress, and never 100.0% before it is caught up", () => {
+  it("syncing from the start shows its progress, and no figure once the heights are in but it is not caught up", () => {
     const out = run([[{ ...syncing, phases: phases(0) }, 0], [{ ...syncing, phases: phases(500) }, 1000], [{ ...syncing, phases: phases(1000, 1000, true) }, 2000], [synced, 3000]]);
     expect(out.map((o) => o.text)).toEqual(["Synchronizing with network…", "Synchronizing with network…", "Synchronizing with network…", "Up to date"]);
-    expect(out.map((o) => o.percent)).toEqual([0, 50, 99.9, null]);
+    expect(out.map((o) => o.percent)).toEqual([0, 50, null, null]);
   });
 
   it("a synced wallet that fell behind syncs again, and offline shows", () => {

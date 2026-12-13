@@ -11,7 +11,7 @@ import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 const OUT = process.env.DW_SETTINGS_SHOTS;
 const FILTER = process.env.DW_SETTINGS_FILTER;
 
-type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) => Promise<void>; scroll?: boolean; fullSizeOnly?: boolean };
+type Shot = { name: string; scenario?: string; extra?: string; go: (page: Page) => Promise<void>; scroll?: boolean; fullSizeOnly?: boolean; trimmedIcu?: boolean };
 
 const settings = (tab: string) => async (p: Page) => {
   await fromMore(p, `settings-${tab}`);
@@ -59,6 +59,39 @@ const SHOTS: Shot[] = [
     go: async (p) => {
       await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
       await p.getByTestId("settings-currency-search").fill("eur");
+    },
+  },
+  {
+    name: "03d-currency-every",
+    scenario: "fiat-every-currency",
+    go: async (p) => {
+      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "03e-currency-shared",
+    scenario: "fiat-every-currency",
+    go: async (p) => {
+      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await p.getByTestId("settings-currency-search").fill("cfa");
+    },
+  },
+  {
+    name: "03f-language-search",
+    go: async (p) => {
+      await open("general", "settings-language-row", "settings-language-row-sheet")(p);
+      await p.getByTestId("settings-language-row-sheet-search").fill("a");
+    },
+  },
+  { name: "03g-language-arabic-app", extra: "&lang=ar", go: open("general", "settings-language-row", "settings-language-row-sheet") },
+  {
+    name: "03h-currency-trimmed-icu",
+    scenario: "fiat-every-currency",
+    trimmedIcu: true,
+    go: async (p) => {
+      await open("general", "settings-currency-fold", "settings-currency-fold-sheet")(p);
+      await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
     },
   },
   { name: "04-advanced", scenario: "fiat", go: settings("advanced") },
@@ -148,6 +181,17 @@ for (const shot of SHOTS.filter((s) => !FILTER || s.name.includes(FILTER)))
     test(`settings ${shot.name} (${theme})`, async ({ page }, info) => {
       const variants = VARIANTS.filter((v) => v.project === info.project.name && (v.size === null || (theme === "light" && !shot.fullSizeOnly)));
       test.skip(variants.length === 0, "shot from iphone-chromium and android-chromium");
+      // Android's WebView ships trimmed ICU: Intl names only common currencies and regions there.
+      if (shot.trimmedIcu)
+        await page.addInitScript(() => {
+          const Real = Intl.DisplayNames;
+          const known = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "BRL", "KWD", "US", "GB", "JP", "CH", "BR", "KW"]);
+          (Intl as { DisplayNames: unknown }).DisplayNames = class extends Real {
+            of(code: string) {
+              return known.has(code) ? super.of(code) : this.resolvedOptions().fallback === "none" ? undefined : code;
+            }
+          };
+        });
       for (const v of variants) {
         if (v.size) await page.setViewportSize(v.size);
         await openPhone(page, shot.scenario ?? "funded", theme, shot.extra ?? "", v.os);

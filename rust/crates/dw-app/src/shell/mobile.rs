@@ -751,7 +751,8 @@ impl NativeDevice for Phone {
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,
                 maps: true,
-                paste_text: cfg!(target_os = "ios").then_some(true),
+                // Read by the plugin: an Android web view refuses the clipboard.
+                paste_text: Some(true),
                 // iOS only: Android reads the clipboard without asking.
                 paste_button: cfg!(target_os = "ios").then_some(true),
                 app_settings: Some(true),

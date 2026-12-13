@@ -1665,6 +1665,11 @@
   display: none;
 }
 
+/* Except a balance never read on this install: it says the total leaves it out. */
+[data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing][data-uncounted] .breakdown-subtitle {
+  display: block;
+}
+
 [data-layout="compact"] .breakdown-sync {
   margin-inline-start: var(--dw-space-xs);
   vertical-align: -1px;

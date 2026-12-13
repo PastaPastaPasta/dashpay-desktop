@@ -8,6 +8,7 @@ import type { AppError } from "../api/generated/commands";
 import type { CurrencyRate, RatesSettings, RatesView } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { World } from "./scenarios";
+import { NAMED_CURRENCIES } from "../format/currencies";
 import { FIXTURE_NOW, secs } from "./wallet";
 
 const FRESH_SECS = 1800;
@@ -142,6 +143,13 @@ export function ctxPrices(agoSecs: number): CurrencyRate[] {
   ].map(([code, price]) => ({ code, price, rateAt: t, source: "ctx" }));
 }
 
+/** CTX's prices plus one for every other currency the sources quote (the picker's whole list). */
+function everyPrice(agoSecs: number): CurrencyRate[] {
+  const listed = ctxPrices(agoSecs);
+  const more = NAMED_CURRENCIES.filter((code) => !listed.some((r) => r.code === code)).map((code, i) => ({ ...listed[0], code, price: (10 + i * 37.31).toFixed(4) }));
+  return [...listed, ...more];
+}
+
 /** The window opened on Mainnet, the network saved for the next start too. */
 export function onMainnet(w: World): World {
   w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
@@ -203,6 +211,8 @@ export function ratesScenarios<T>(base: (t: T) => World) {
     "fiat-unavailable": (t: T) => priced(base(t), { cached: [], lastAttemptAt: at(60), lastAttemptFailed: true, lastSuccessAt: null, serves: null }),
     /** "Show values in local currency" off: no request and no fiat. */
     "fiat-off": (t: T) => priced(base(t), { settings: { enabled: false, currency: "USD", disclosed: true }, cached: [], lastAttemptAt: null, lastSuccessAt: null }),
+    /** Every currency the sources quote: the picker's full list. */
+    "fiat-every-currency": (t: T) => priced(base(t), { cached: everyPrice(120), serves: everyPrice(120) }),
     /** Yen, which has no minor unit. */
     "fiat-jpy": (t: T) => priced(base(t), { settings: { enabled: true, currency: "JPY", disclosed: true } }),
     /** A 0.1 install opened on mainnet: Home asks once before any request. */

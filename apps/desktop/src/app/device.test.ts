@@ -141,6 +141,19 @@ describe("nativeBridge", () => {
     expect(unable.screenBright).toBeUndefined();
     expect(unable.locate).toBeUndefined();
   });
+  it("reads the clipboard through a phone's plugin (Android's web view refuses it), never on a computer", () => {
+    const android = nativeBridge(fromNative({ os: "android", mobile: true, capabilities: { ...capabilities, pasteText: true } }, {}));
+    expect(typeof android.pasteText).toBe("function");
+    expect(typeof android.pasteHint).toBe("function");
+    expect(android.pasteButton).toBeUndefined();
+    const ios = nativeBridge(fromNative({ os: "ios", mobile: true, capabilities: { ...capabilities, pasteText: true, pasteButton: true } }, {}));
+    expect(typeof ios.pasteButton).toBe("function");
+    expect(typeof ios.pasteText).toBe("function");
+    const webView = { clipboard: { readText: async () => "" } } as unknown as Pick<Navigator, "clipboard">;
+    const computer = nativeBridge(fromNative({ os: "linux", mobile: false, capabilities }, webView));
+    expect(computer.pasteText).toBeUndefined();
+    expect(computer.pasteHint).toBeUndefined();
+  });
 });
 
 describe("setTextScale", () => {

@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -181,6 +183,35 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("value", args.value ?: ""))
   }
 
+  /** Whether the clipboard holds text, from its description alone: no read, so no "pasted" toast. */
+  @Command
+  fun pasteHint(invoke: Invoke) {
+    activity.runOnUiThread {
+      val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
+      val description = board?.primaryClipDescription
+      val hasText = description != null &&
+        (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))
+      invoke.resolve(JSObject().put("hasText", hasText))
+    }
+  }
+
+  /**
+   * The clipboard's text, read on the user's tap while the app is in front (Android 10+ allows
+   * no other read; 12+ shows its "pasted" toast). No text: no `text`, as on iOS; an image or a
+   * file (a `content:` or `file:` item) is not text, and is never opened. The web view's own
+   * `navigator.clipboard.readText` is refused in an Android web view.
+   */
+  @Command
+  fun pasteText(invoke: Invoke) {
+    activity.runOnUiThread {
+      val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
+      val item = board?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+      val text = item?.text?.toString()
+        ?: item?.uri?.takeIf { it.scheme !in setOf("content", "file", "android.resource") }?.toString()
+      invoke.resolve(if (text.isNullOrEmpty()) JSObject() else JSObject().put("text", text))
+    }
+  }
+
   /** Whether the activity is resumed (shell::mobile's Auto-Lock in the background). */
   @Command
   fun foreground(invoke: Invoke) {
@@ -239,7 +270,25 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     ret.put("camera", activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
     // The web view does not follow the system font size by itself: the renderer scales its type.
     ret.put("textScale", activity.resources.configuration.fontScale.toDouble())
+    biometricKind()?.let { ret.put("biometricKind", it) }
     invoke.resolve(ret)
+  }
+
+  /**
+   * What the phone's biometric reads, from its hardware: "fingerprint" or "face" where it has only
+   * that one; nothing (the renderer names it generically) where it has both, iris, or none, since
+   * Android does not say which one a strong-biometric prompt will offer.
+   */
+  private fun biometricKind(): String? {
+    val pm = activity.packageManager
+    val fingerprint = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+    val face = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm.hasSystemFeature(PackageManager.FEATURE_FACE)
+    val iris = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm.hasSystemFeature(PackageManager.FEATURE_IRIS)
+    return when {
+      fingerprint && !face && !iris -> "fingerprint"
+      face && !fingerprint && !iris -> "face"
+      else -> null
+    }
   }
 
   @Command
