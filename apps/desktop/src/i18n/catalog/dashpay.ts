@@ -447,8 +447,6 @@ export const dashpay = {
       title: "Creating your username",
       close: "You can leave this screen.",
       home: "Let me know when it's done",
-      /** The same button on a phone that shows no notifications: Home shows the progress. */
-      ok: "OK",
       readFailed: "Could not read the registration's progress. It goes on; Home shows it.",
       authorize: "Paused. Confirm to finish creating {username}.",
       unlock: "Unlock the wallet to finish creating {username}.",
@@ -456,6 +454,8 @@ export const dashpay = {
     },
     recovery:
       "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
+    /** A phone's actions (Open Repair) say the rest. */
+    "recovery@mobile": "Your funds are safe.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the fee" },
     stopped: { title: "Registration stopped" },
     done: {

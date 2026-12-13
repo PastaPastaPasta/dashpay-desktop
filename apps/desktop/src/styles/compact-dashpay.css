@@ -925,11 +925,20 @@
   box-shadow: none;
 }
 
+/* A screen with nothing to press draws no action bar (its hairline would cut the page). */
+[data-layout="compact"] .registration-actions:empty {
+  display: none;
+}
+
+/* The step's number is for a screen reader: the page's title and the step's own title already
+   lead, and Back says there was a step before. */
 [data-layout="compact"] .page-joinDashPay .registration-step {
-  color: var(--dw-role-text-link);
-  font-size: var(--dw-type-footnote-medium-size);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [data-layout="compact"] .page-joinDashPay .registration-title {
@@ -970,7 +979,7 @@
   pointer-events: none;
 }
 
-/* The first rule a typed name breaks, a cross in a red dot, on a line kept while empty. */
+/* The first rule a typed name breaks: a cross in a red dot. */
 [data-layout="compact"] .registration-rules {
   min-block-size: max(20px, var(--dw-type-subhead-line));
   font-size: var(--dw-type-subhead-size);
@@ -1003,15 +1012,31 @@
   mask-image: var(--rc-glyph-cross);
 }
 
-/* The network's answer as a pill under the field: green when free, red when taken. */
+/* One status line under the field, the same place and look for every answer: the first rule the
+   name breaks, else the network's answer; a dot (a tick or a cross) and coloured text. Empty, the
+   line keeps its place. */
+[data-layout="compact"] .registration-rules:not(:has(li)) {
+  display: none;
+}
+
+[data-layout="compact"] .registration-rules:has(li) + .registration-availability {
+  display: none;
+}
+
 [data-layout="compact"] .registration-availability {
-  align-self: start;
-  min-height: 32px;
-  padding: var(--dw-space-xs) var(--dw-space-m);
-  border-radius: var(--dw-radius-capsule);
-  font-size: var(--dw-type-subhead-medium-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-subhead-medium-line);
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-block-size: max(20px, var(--dw-type-subhead-line));
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .registration-availability::before {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  content: "";
 }
 
 [data-layout="compact"] .registration-availability:empty {
@@ -1019,12 +1044,19 @@
 }
 
 [data-layout="compact"] .registration-availability[data-tone="ok"] {
-  background: var(--dw-role-success-tint);
   color: var(--dw-role-success-text);
 }
 
-[data-layout="compact"] .registration-availability[data-tone="problem"] {
-  background: var(--dw-role-danger-tint);
+[data-layout="compact"] .registration-availability[data-tone="ok"]::before {
+  background: var(--dw-role-success-text);
+  -webkit-mask: var(--rc-glyph-check) center / 14px no-repeat;
+  mask: var(--rc-glyph-check) center / 14px no-repeat;
+}
+
+[data-layout="compact"] .registration-availability[data-tone="problem"]::before {
+  background: var(--dw-role-danger);
+  -webkit-mask: var(--rc-glyph-cross) center / 14px no-repeat;
+  mask: var(--rc-glyph-cross) center / 14px no-repeat;
 }
 
 [data-layout="compact"] .registration-contested {
