@@ -31,6 +31,12 @@ export function suggestions(prefix: string, limit = 5): string[] {
   return found.length === 1 && found[0] === lower ? [] : found;
 }
 
+/** Whether an English word starts with `prefix` (or is it): typing can still make it a word. */
+export function startsAWord(prefix: string): boolean {
+  const lower = prefix.toLowerCase();
+  return BIP39_ENGLISH.some((w) => w.startsWith(lower));
+}
+
 /** The word being typed: the last one, unless the text ends in whitespace. */
 export function partialWord(text: string): string {
   if (!text || /\s$/u.test(text)) return "";
