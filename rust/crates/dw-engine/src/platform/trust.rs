@@ -466,6 +466,44 @@ impl TrustProvider {
         }
     }
 
+    /// A Platform quorum's key only when SPV verified the quorum, in every
+    /// mode and whatever the toggle: never the trusted service's answer, and
+    /// no wait for SPV. For a signature that lets money move on it alone
+    /// (`send::payout`).
+    pub(crate) async fn spv_verified_key(
+        &self,
+        quorum_type: u32,
+        quorum_hash: [u8; 32],
+        height: u32,
+    ) -> Option<[u8; 48]> {
+        if !dash_context_provider::is_platform_quorum_type(self.network.core_network(), quorum_type)
+        {
+            return None;
+        }
+        let quorum = (quorum_type, quorum_hash);
+        if let Some(key) = guard(&self.cache).get(&quorum) {
+            return Some(*key);
+        }
+        let lookup = self
+            .attached
+            .get()?
+            .spv
+            .lookup(quorum_type, quorum_hash, height);
+        match bounded(lookup, self.spv_lookup_timeout).await {
+            SpvAnswer::Verified(key) => {
+                self.remember(quorum, key);
+                Some(key)
+            }
+            _ => None,
+        }
+    }
+
+    /// Tests: SPV verified this quorum (`quorum_hash` in display order).
+    #[cfg(test)]
+    pub(crate) fn hold_verified(&self, quorum_type: u32, quorum_hash: [u8; 32], key: [u8; 48]) {
+        self.remember((quorum_type, quorum_hash), key);
+    }
+
     /// The `ContextProvider` lookup. Blocking: it may wait for SPV, the
     /// trusted service and app.sqlite.
     pub(crate) fn quorum_public_key(

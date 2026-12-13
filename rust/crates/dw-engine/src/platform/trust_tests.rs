@@ -842,6 +842,45 @@ fn nothing_is_served_before_attach() {
     assert!(trust.quorum_public_key(A.0, A.1, 1).is_err());
 }
 
+/// The key a signature may move money on alone (`send::payout`): SPV's
+/// verified one and nothing else, in every mode and under the toggle, with
+/// the trusted service never asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_spv_verified_key_is_never_the_trusted_services() {
+    for (mode, toggled) in [
+        (TrustMode::Enforcing, false),
+        (TrustMode::Degraded, false),
+        (TrustMode::Degraded, true),
+    ] {
+        let r = rig(mode);
+        r.trust.set_trusted_only(toggled);
+        r.trusted.set(A, REAL);
+        r.trusted.set(B, REAL);
+        r.trusted.set(C, REAL);
+        // Held unverified, judged invalid, absent or unanswered: no key.
+        r.spv.set(A, SpvAnswer::Held(REAL));
+        r.spv.set(B, SpvAnswer::Invalid);
+        for q in [A, B, C] {
+            assert_eq!(r.trust.spv_verified_key(q.0, q.1, 1000).await, None);
+        }
+        assert_eq!(r.trusted.calls(), 0, "{mode:?} toggled {toggled}");
+        // Verified: SPV's key, though the service holds another, kept for
+        // the next lookup.
+        r.trusted.set(A, FORGED);
+        r.spv.set(A, SpvAnswer::Verified(REAL));
+        let asked = r.spv.calls();
+        assert_eq!(r.trust.spv_verified_key(A.0, A.1, 1000).await, Some(REAL));
+        assert_eq!(r.trust.spv_verified_key(A.0, A.1, 1000).await, Some(REAL));
+        assert_eq!(r.spv.calls(), asked + 1);
+        assert_eq!(r.trusted.calls(), 0);
+        // Another quorum type signs no Platform payout: not even looked up.
+        r.spv.set((1, A.1), SpvAnswer::Verified(REAL));
+        let asked = r.spv.calls();
+        assert_eq!(r.trust.spv_verified_key(1, A.1, 1000).await, None);
+        assert_eq!(r.spv.calls(), asked);
+    }
+}
+
 /// Design §4 on the engine's multi-thread runtime: a scope is verified only
 /// when it made lookups and every one was SPV-verified.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

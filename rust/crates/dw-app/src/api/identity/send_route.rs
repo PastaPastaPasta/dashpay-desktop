@@ -402,7 +402,33 @@ pub(crate) async fn views(
 ) -> Result<Vec<SendRouteView>, AppError> {
     let evidence = evidence(session, dashpay, wallet).await?;
     let views = session.route_views(wallet, &evidence).await?;
+    if wakes_auto_finish_on_read(&views, std::time::Instant::now()) {
+        tauri::async_runtime::spawn(auto_finish(Arc::clone(session)));
+    }
     Ok(views.into_iter().map(Into::into).collect())
+}
+
+/// The least time between two automatic passes that reads wake: a route
+/// that stays ready and armed while it waits (no signing window, no peer)
+/// is read as often as its card is.
+const READ_WAKE_GAP: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether a read of the routes at `now` wakes the automatic step 2: one is
+/// ready and armed, and no read woke it within [`READ_WAKE_GAP`]. Its funds
+/// can become ready with no engine event to wake it (SPV verified the
+/// quorum that signed step 1's payout after the payout came), and a pass
+/// that finds nothing to send does nothing.
+fn wakes_auto_finish_on_read(views: &[RouteView], now: std::time::Instant) -> bool {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if !(views.iter()).any(|v| v.state == RouteState::Ready && v.auto == RouteAuto::Armed) {
+        return false;
+    }
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if last.is_some_and(|at| now.saturating_duration_since(at) < READ_WAKE_GAP) {
+        return false;
+    }
+    *last = Some(now);
+    true
 }
 
 async fn view_of(
@@ -619,6 +645,51 @@ mod tests {
             assert!(!wakes_auto_finish(&sync(0)));
             assert!(wakes_auto_finish(&sync(2)));
         }
+    }
+
+    #[test]
+    fn a_read_wakes_the_automatic_step2_only_for_a_ready_armed_route() {
+        let view = |state: RouteState, auto: RouteAuto| RouteView {
+            record: dw_engine::RouteRecord {
+                id: "r".into(),
+                source: RouteSource::Shielded,
+                recipient: "y".into(),
+                amount_duffs: 1_000,
+                fee_per_kb: 1_000,
+                own_address: "x".into(),
+                step1_credits: "2000000".into(),
+                step1_fee_credits: "1000".into(),
+                step1_expected_duffs: 2_000,
+                step2_fee_duffs: 1_000,
+                created_at: 0,
+                step1: RouteStep1::Sent { reference: None },
+                cancelled: false,
+                arrived: false,
+                auto: true,
+            },
+            state,
+            auto,
+            arrived_duffs: 0,
+            step1_known: true,
+        };
+        let start = std::time::Instant::now();
+        for quiet in [
+            view(RouteState::Moving, RouteAuto::Armed),
+            view(RouteState::Ready, RouteAuto::Off),
+            view(RouteState::Ready, RouteAuto::AwaitingPassphrase),
+            view(RouteState::Sent { txid: "t".into() }, RouteAuto::Armed),
+        ] {
+            assert!(!wakes_auto_finish_on_read(&[quiet], start));
+        }
+        assert!(!wakes_auto_finish_on_read(&[], start));
+        let waiting = [
+            view(RouteState::Moving, RouteAuto::Armed),
+            view(RouteState::Ready, RouteAuto::Armed),
+        ];
+        assert!(wakes_auto_finish_on_read(&waiting, start));
+        // Read again while it waits: one pass per gap, not one per read.
+        assert!(!wakes_auto_finish_on_read(&waiting, start + READ_WAKE_GAP / 2));
+        assert!(wakes_auto_finish_on_read(&waiting, start + READ_WAKE_GAP));
     }
 
     #[test]

@@ -1998,9 +1998,7 @@ struct Facts {
     unlock_minable: bool,
 }
 
-/// Blocks after its request height within which Core still mines an asset
-/// unlock (Dash Core `HEIGHT_DIFF_EXPIRING`, evo/assetlocktx.cpp).
-const ASSET_UNLOCK_EXPIRY: u32 = 48;
+use crate::send::payout::EXPIRY as ASSET_UNLOCK_EXPIRY;
 
 /// Whether `tx`, out of a block (`!mined`), is an asset unlock that a block
 /// after `tip` may still mine. Platform signed it and burnt the credits it

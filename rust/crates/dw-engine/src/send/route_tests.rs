@@ -194,6 +194,11 @@ impl Fixture {
             Arc::clone(&draft),
             grant,
         ))?;
+        Ok(self.sent_tx(id))
+    }
+
+    /// The transaction step 2 was marked sent with.
+    fn sent_tx(&self, id: &str) -> Transaction {
         let txid = self
             .engine
             .block_on(self.session.invoice_payment(route_key(self.wallet, id)))
@@ -207,7 +212,7 @@ impl Fixture {
             )
             .unwrap()
             .expect("step 2's sent mark holds its transaction");
-        Ok(dashcore::consensus::deserialize(&hex::decode(raw).unwrap()).unwrap())
+        dashcore::consensus::deserialize(&hex::decode(raw).unwrap()).unwrap()
     }
 }
 
@@ -1494,4 +1499,353 @@ fn an_automatic_step2_with_no_peers_stays_armed_and_pays_once_they_connect() {
     assert!(sent(&f.auto(), &record.id));
     assert!(f.auto().is_empty());
     assert_eq!(refusal(f.finish(&record.id)), "sent");
+}
+
+/// The public key of the Platform quorum that signs the tests' payouts.
+const QUORUM: [u8; 48] = [0x9a; 48];
+
+/// The tests' stand-in for the quorum's signature over `digest`: the wallet
+/// holds no BLS secret to sign with, and `send::payout`'s own tests check
+/// the real signature of a payout Core mined.
+fn stand_in_signature(digest: [u8; 32], key: [u8; 48]) -> [u8; 96] {
+    use dashcore::hashes::sha256;
+    let mut signature = [0; 96];
+    for (n, part) in signature.chunks_mut(32).enumerate() {
+        let preimage = [&[n as u8][..], &key[..], &digest[..]].concat();
+        part.copy_from_slice(sha256::Hash::hash(&preimage).as_byte_array());
+    }
+    signature
+}
+
+fn stand_in_check(payout: &crate::send::payout::PayoutSignature, key: [u8; 48]) -> bool {
+    let (digest, signature) = payout.parts();
+    signature == stand_in_signature(digest, key)
+}
+/// The Core height Platform signs them at.
+const REQUESTED: u32 = 5;
+
+/// That quorum's hash as the payload carries it.
+fn quorum_hash() -> [u8; 32] {
+    std::array::from_fn(|i| i as u8 + 1)
+}
+
+/// Step 1's payout of `value` to `address` as Platform signs it: an asset
+/// unlock (no inputs) with the quorum's signature.
+fn payout(address: &str, index: u64, value: u64, version: u8) -> (Transaction, [u8; 48]) {
+    use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
+    use dashcore::blockdata::transaction::special_transaction::asset_unlock::request_info::AssetUnlockRequestInfo;
+    use dashcore::blockdata::transaction::special_transaction::asset_unlock::unqualified_asset_unlock::AssetUnlockBasePayload;
+    use dashcore::sml::llmq_type::network::NetworkLLMQExt;
+    let address = (address.parse::<dashcore::Address<_>>().unwrap())
+        .require_network(dashcore::Network::Regtest)
+        .unwrap();
+    let mut tx = Transaction {
+        version: 3,
+        lock_time: 0,
+        input: Vec::new(),
+        output: vec![TxOut {
+            value,
+            script_pubkey: address.script_pubkey(),
+        }],
+        special_transaction_payload: Some(TransactionPayload::AssetUnlockPayloadType(
+            AssetUnlockPayload {
+                base: AssetUnlockBasePayload {
+                    version,
+                    index,
+                    fee: 190,
+                },
+                request_info: AssetUnlockRequestInfo {
+                    request_height: REQUESTED,
+                    quorum_hash: dashcore::QuorumHash::from_byte_array(quorum_hash()),
+                },
+                quorum_sig: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+            },
+        )),
+    };
+    let quorum_type = dashcore::Network::Regtest.platform_type();
+    let (digest, _) = (crate::send::payout::PayoutSignature::of(&tx, quorum_type).unwrap()).parts();
+    if let Some(TransactionPayload::AssetUnlockPayloadType(p)) = &mut tx.special_transaction_payload
+    {
+        p.quorum_sig = stand_in_signature(digest, QUORUM).into();
+    }
+    (tx, QUORUM)
+}
+
+impl Fixture {
+    /// SPV verified the quorum that signs the tests' payouts, and this
+    /// session checks their stand-in signature.
+    fn quorum_verified(&self, key: [u8; 48]) {
+        *self.session.route_auto.payout_check.lock().unwrap() = Some(stand_in_check);
+        use dashcore::sml::llmq_type::network::NetworkLLMQExt;
+        let quorum_type = dashcore::Network::Regtest.platform_type();
+        // SPV's lookup takes the hash in display order.
+        let mut display = quorum_hash();
+        display.reverse();
+        (self.session.trust).hold_verified(u32::from(quorum_type.index()), display, key);
+    }
+
+    /// A peer relays `tx`: the wallet holds it in no block.
+    fn relayed(&self, tx: &Transaction) -> OutPoint {
+        crate::mempool_sync_tests::mempool(&self.engine, &self.session, self.wallet, tx);
+        OutPoint::new(tx.txid(), 0)
+    }
+
+    /// A route whose step 1 went out, with nothing at its address yet.
+    fn moving_route(&self) -> RouteRecord {
+        let own = self.own_address();
+        let (record, running) = self.begin(&own).unwrap();
+        self.note(&record.id, RouteStep1::Sent { reference: None });
+        drop(running);
+        record
+    }
+}
+
+/// A block of someone else's payment at `height`: the wallet's tip moves.
+fn tip_at(f: &Fixture, height: u32, mut txs: Vec<Transaction>) {
+    txs.push(Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: OutPoint::new(Txid::from_byte_array([height as u8; 32]), 7),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: 1_000,
+            script_pubkey: dashcore::ScriptBuf::new(),
+        }],
+        special_transaction_payload: None,
+    });
+    crate::mempool_sync_tests::mined(&f.engine, &f.session, f.wallet, height, txs);
+}
+
+fn spent(tx: &Transaction) -> Vec<OutPoint> {
+    tx.input.iter().map(|i| i.previous_output).collect()
+}
+
+#[test]
+fn a_signed_payout_readies_the_route_before_a_block_and_step2_spends_it_whole() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 1, EXPECTED, 1);
+    f.quorum_verified(key);
+    let coin = f.relayed(&tx);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    assert_eq!(view.arrived_duffs, EXPECTED);
+    let paid = f.finish(&record.id).unwrap();
+    // The payout's coin alone, the exact amount to the recipient, and no
+    // change: what step 1 moved for the fee is the fee.
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+}
+
+#[test]
+fn a_payout_in_no_block_is_never_noted_as_arrived() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 8, EXPECTED, 1);
+    f.quorum_verified(key);
+    let coin = f.relayed(&tx);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    assert!(
+        !view.record.arrived,
+        "ready on a signature a restart forgets"
+    );
+    // A restart: SPV has verified no quorum yet, so the payout is a coin in
+    // no block like any other. The route waits, it does not read ready with
+    // nothing it could spend.
+    let f = f.reopen();
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    f.quorum_verified(key);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    let paid = f.finish(&record.id).unwrap();
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+}
+
+#[test]
+fn a_wallet_behind_the_chain_does_not_take_an_old_payout_for_a_fresh_one() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 9, EXPECTED, 1);
+    f.quorum_verified(key);
+    f.relayed(&tx);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    // The peers' best header is past half the payout's window, though the
+    // wallet has processed no block that far.
+    let mut headers = dash_spv::BlockHeadersProgress::default();
+    headers.update_target_height(REQUESTED + 24);
+    headers.update_tip_height(1);
+    headers.set_state(dash_spv::SyncState::Syncing);
+    let mut progress = dash_spv::SyncProgress::default();
+    progress.update_headers(headers);
+    f.session.hub.pin_progress(&progress);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Moving
+    );
+}
+
+#[test]
+fn a_payout_waits_until_spv_verified_the_quorum_that_signed_it() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 2, EXPECTED, 1);
+    f.relayed(&tx);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    f.quorum_verified(key);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+}
+
+#[test]
+fn a_payout_no_verified_quorum_signed_waits_for_its_block() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    // A peer's own transaction under the verified quorum's name: the
+    // signature is not that quorum's.
+    let (mut forged, key) = payout(&record.own_address, 3, EXPECTED, 1);
+    f.quorum_verified(key);
+    forged.output[0].value += 1;
+    f.relayed(&forged);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+    assert!(!view.record.arrived);
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    // A plain payment to the address in no block is not a payout either.
+    f.credit_at(&record.own_address, 60, EXPECTED, false);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Moving
+    );
+}
+
+#[test]
+fn a_signed_payout_late_in_its_window_waits_for_its_block() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 4, EXPECTED, 1);
+    f.quorum_verified(key);
+    let coin = f.relayed(&tx);
+    // Half the window has passed: Platform may sign the withdrawal again
+    // under another txid before a block mines this one.
+    tip_at(&f, REQUESTED + 24, vec![]);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Moving
+    );
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    // Its block came after all: the funds are ready as any confirmed coin.
+    tip_at(&f, REQUESTED + 25, vec![tx]);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+    let paid = f.finish(&record.id).unwrap();
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+}
+
+#[test]
+fn a_signed_payout_with_a_stable_txid_is_ready_whatever_its_window() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 5, EXPECTED, 2);
+    f.quorum_verified(key);
+    f.relayed(&tx);
+    tip_at(&f, REQUESTED + 48, vec![]);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+}
+
+#[test]
+fn a_signed_payout_short_of_the_payment_and_its_fee_waits_for_its_block() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    // The amount without a fee for the payment: step 2 could not spend it
+    // on its own, and no coin selection adds a coin in no block to others.
+    let (tx, key) = payout(&record.own_address, 6, AMOUNT + 100, 1);
+    f.quorum_verified(key);
+    f.relayed(&tx);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+}
+
+#[test]
+fn one_authorization_pays_from_the_signed_payout_before_a_block() {
+    let fixture = fixture(true);
+    let record = authorized_route(&fixture, true);
+    let (tx, key) = payout(&record.own_address, 7, EXPECTED, 1);
+    fixture.quorum_verified(key);
+    let coin = fixture.relayed(&tx);
+    let outcome = fixture.auto();
+    assert!(sent(&outcome, &record.id), "{outcome:?}");
+    let paid = fixture.sent_tx(&record.id);
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+    assert!(fixture.auto().is_empty());
+}
+
+#[test]
+fn step2_leaves_no_change_of_the_fee_step1_moved_for_it() {
+    // Confirmed funds, with and without the Start's own authorization.
+    let f = fixture(false);
+    let (record, coin) = f.ready_route();
+    let paid = f.finish(&record.id).unwrap();
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+
+    let fixture = fixture(true);
+    let record = authorized_route(&fixture, false);
+    let coin = fixture.credit_at(&record.own_address, 42, EXPECTED, true);
+    assert!(sent(&fixture.auto(), &record.id));
+    let paid = fixture.sent_tx(&record.id);
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 1, "{paid:?}");
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+}
+
+#[test]
+fn funds_beyond_the_fee_step1_moved_come_back_as_change() {
+    let f = fixture(false);
+    let own = f.own_address();
+    let (record, running) = f.begin(&own).unwrap();
+    f.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    // More arrived than the quote said: the fee stays the payment's own,
+    // never the surplus.
+    let coin = f.credit_at(&own, 43, EXPECTED + 50_000, true);
+    let paid = f.finish(&record.id).unwrap();
+    assert_eq!(spent(&paid), vec![coin]);
+    assert_eq!(paid.output.len(), 2, "{paid:?}");
+    assert_eq!(paid_to(&paid, FOREIGN), AMOUNT);
+    let out: u64 = paid.output.iter().map(|o| o.value).sum();
+    assert!(
+        EXPECTED + 50_000 - out < 1_000,
+        "fee {}",
+        EXPECTED + 50_000 - out
+    );
 }

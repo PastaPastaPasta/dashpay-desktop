@@ -489,10 +489,11 @@ impl TxDraft {
                     }
                     (ChangeTarget::Auto, None) => r.plan.inputs[0].address.clone(),
                 };
-                // A CoinJoin payment has no change: its remainder is fee, so
-                // it is built from the plan as `prepare` builds it, not by
-                // key-wallet's builder, which would make that remainder change.
-                let tx = if r.coinjoin {
+                // A CoinJoin payment, or one of coins spent whole, has no
+                // change: its remainder is fee, so it is built from the plan
+                // as `prepare` builds it, not by key-wallet's builder, which
+                // would make that remainder change.
+                let tx = if r.no_change {
                     Transaction {
                         version: 2,
                         lock_time: 0,
