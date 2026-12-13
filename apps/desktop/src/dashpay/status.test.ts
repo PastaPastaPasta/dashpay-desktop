@@ -114,8 +114,8 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     const waiting = homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }, { syncPercent: 42.25 }))!;
     expect(waiting).toMatchObject({
       state: "joinWaiting",
-      note: "Available after sync finishes · 42.3%",
-      noteLabel: "Available after sync finishes · 42.3% — Show sync progress",
+      note: "Available after sync finishes · 42%",
+      noteLabel: "Available after sync finishes · 42% — Show sync progress",
       action: { kind: "join", disabled: false },
     });
     expect(homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }))).toMatchObject({

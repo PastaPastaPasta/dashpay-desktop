@@ -508,19 +508,6 @@
 
 /* ------------------------------------------------------------------ the money sheet */
 
-/* Its actions are a list in the settings pattern: a tile per action in the action's colour. */
-[data-layout="compact"] .money-action-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-}
-
-/* Transfer stays inside the wallet: a tint, where Send's tile is solid. */
-[data-layout="compact"] .money-action-icon.is-transfer {
-  background: var(--ph-tint-button);
-  color: var(--ph-tint-button-text);
-}
-
 [data-layout="compact"] .money-action-title {
   font-size: var(--ph-body-size);
   font-weight: var(--ph-weight-semibold);
@@ -598,6 +585,18 @@
 
 [data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule) > .hero-sync {
   background: color-mix(in srgb, var(--dw-role-network-capsule) calc(var(--dw-opacity-network-capsule) * 100%), transparent);
+}
+
+[data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule) > .hero-sync[data-pressed] {
+  background: color-mix(in srgb, var(--dw-role-network-capsule) 70%, var(--dw-c-primary-background));
+}
+
+/* The pill names the network it stands in for, as the capsule did. */
+[data-layout="compact"] .hero-band > .hero > .hero-sync[data-network]::before {
+  content: attr(data-network);
+  font-size: var(--dw-type-caption2-size);
+  font-weight: 700;
+  letter-spacing: 1.2px;
 }
 
 [data-layout="compact"] .hero-sync {
@@ -1032,6 +1031,11 @@
 
 [data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)[data-pressed]::before {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+}
+
+/* Filters that are on tint the filter button's disc. */
+[data-layout="compact"] .filter-button[data-active]::before {
+  background: var(--dw-role-accent-tint);
 }
 
 [data-layout="compact"] :is(.compact-icon-button, .overflow-button, .filter-button) > :is(svg, .vicon) {
@@ -1702,7 +1706,8 @@
   padding: 0 var(--dw-space-l) var(--dw-space-s);
 }
 
-[data-layout="compact"] .home-notice > .home-join-open:not(button) {
+/* A notice with nothing to put away ends where its card does: its own inset and rounded corners. */
+[data-layout="compact"] .home-notice > .home-join-open:not(:has(~ .home-join-dismiss)) {
   border-radius: var(--ph-radius-card);
   padding-inline-end: var(--dw-space-l);
 }
@@ -1915,6 +1920,7 @@
 [data-layout="compact"] .page-overview .home-frequent .pay-frequent-chips > li {
   display: flex;
   flex: 1 0 68px;
+  justify-content: center;
 }
 
 [data-layout="compact"] .page-overview .home-frequent .pay-frequent-chip {
@@ -2232,6 +2238,11 @@
   font-size: var(--ph-subhead-size);
   line-height: var(--ph-subhead-line);
   text-align: center;
+}
+
+/* A failure over rows that did load is a line above them, not a card of rows' height. */
+[data-layout="compact"] .page-overview [data-testid="history-error"]:not(:last-child) {
+  min-height: 0;
 }
 
 [data-layout="compact"] .page-overview [data-testid="history-loading"] {

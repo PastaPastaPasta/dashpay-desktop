@@ -6188,6 +6188,12 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
+.settings-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
 .settings-row-value {
   min-width: 0;
   overflow-wrap: anywhere;
