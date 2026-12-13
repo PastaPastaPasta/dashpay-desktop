@@ -99,8 +99,7 @@ async function shieldedSent(page: Page) {
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("shielded-go").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("shielded-go"));
   await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
 }
 
