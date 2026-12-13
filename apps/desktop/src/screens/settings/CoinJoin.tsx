@@ -6,7 +6,6 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
-import { useCompact } from "../../app/layout";
 import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
 import type { VectorName } from "../../components/icons/vector";
 import { device } from "../../app/device";
@@ -50,7 +49,6 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
   const settings = useCoinJoinSettings();
   const limits = useCoinJoinLimits();
   const t = useT();
-  const compact = useCompact();
   const oneMix = useOneMixButton();
   if (!settings.data || !limits.data)
     return (
@@ -62,7 +60,7 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
     <>
       {/* A phone says what CoinJoin holds once, on the CoinJoin page with its way back, and turns
           mixing on there: this page keeps the knobs (screen-level phone branch). */}
-      {!compact && <HeldCoinsCard network={network} />}
+      {!oneMix && <HeldCoinsCard network={network} />}
       <CoinJoinForm current={settings.data} limits={limits.data} onOff={!oneMix} />
     </>
   );

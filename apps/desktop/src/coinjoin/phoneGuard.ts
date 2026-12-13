@@ -86,20 +86,25 @@ export function usePhoneMixingGuard(walletIds: readonly string[]) {
   const work = ready ? phoneGuardWork(settings.data, read, Date.now(), phoneStartedAt(), statuses.length - read.length) : null;
   const due = work !== null && (work.stop.length > 0 || work.turnOff);
   const signature = due ? `${work.stop.join(",")}:${work.turnOff}:${read.map((s) => `${s.walletId}=${s.state}`).join(",")}:${attempt}` : null;
+  // A change seen while a pass runs is taken once it ends; a failed pass tries again after a while.
+  const dirty = useRef(false);
+  const retry = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(retry.current), []);
   useEffect(() => {
     if (signature === null) return;
     if (running.current) {
-      const t = window.setTimeout(() => setAttempt((n) => n + 1), 1_000);
-      return () => window.clearTimeout(t);
+      dirty.current = true;
+      return;
     }
     running.current = true;
-    let retry: number | undefined;
+    dirty.current = false;
+    window.clearTimeout(retry.current);
     void runPhoneGuard(b).then(async (ok) => {
-      running.current = false;
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
-      if (!ok) retry = window.setTimeout(() => setAttempt((n) => n + 1), PHONE_GUARD_RETRY_MS);
+      running.current = false;
+      if (dirty.current) setAttempt((n) => n + 1);
+      else if (!ok) retry.current = window.setTimeout(() => setAttempt((n) => n + 1), PHONE_GUARD_RETRY_MS);
     });
-    return () => window.clearTimeout(retry);
   }, [signature, b, client]);
   const heldUntil = work?.heldUntil ?? null;
   useEffect(() => {
