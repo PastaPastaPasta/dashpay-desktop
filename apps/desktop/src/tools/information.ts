@@ -4,7 +4,8 @@
 
 import type { Backend } from "../api/backend";
 import type { LaunchInfo, MasternodeCounts, NodeSummary, NetworkInfo, NodeWarning, WarningCodeName } from "../api/generated/types";
-import { messageTable, t } from "../i18n";
+import { formatLocale, messageTable, t } from "../i18n";
+import { numberFormat } from "../i18n/core";
 import { failureText, Model } from "../onboarding/model";
 
 export const NONE = "—";
@@ -21,8 +22,10 @@ export interface InfoRow {
   missing?: true;
   /** A computer's detail a phone leaves out (the build's network user agent). */
   computerOnly?: true;
-  /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test"). */
+  /** The value as a phone words it, where dash-qt's own differs ("Testnet" for "test", "1,352,000"). */
   phoneValue?: string;
+  /** A hash: a phone shows it on one line, its middle elided, with a copy button. */
+  copy?: true;
 }
 
 export interface InfoSection {
@@ -121,9 +124,12 @@ export function informationSections(launch: LaunchInfo, info: NodeSummary, timeZ
       id: "block-chain",
       title: t("tools.information.sections.blockChain"),
       rows: [
-        row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
+        {
+          ...row(t("tools.information.rows.blockHeight"), info.tipHeight === null ? NONE : String(info.tipHeight)),
+          ...(info.tipHeight === null ? {} : { phoneValue: numberFormat(formatLocale(undefined)).format(info.tipHeight) }),
+        },
         row(t("tools.information.rows.lastBlockTime"), info.tipTime === null ? NONE : dateText(info.tipTime, timeZone)),
-        row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE),
+        { ...row(t("tools.information.rows.lastBlockHash"), info.tipHash ?? NONE), ...(info.tipHash ? { copy: true as const } : {}) },
       ],
     },
     {

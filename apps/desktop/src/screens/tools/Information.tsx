@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { device } from "../../app/device";
-import { DetailRow } from "../../components/detail";
+import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -41,7 +41,11 @@ export function InformationTab() {
             <dl className="detail-list">
               {section.rows.map((r) => (
                 <DetailRow key={r.title} label={r.title}>
-                  <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : mobile && r.phoneValue ? r.phoneValue : r.value}</span>
+                  {r.copy && mobile ? (
+                    <CopyValue value={r.value} label={r.title} line mono />
+                  ) : (
+                    <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : mobile && r.phoneValue ? r.phoneValue : r.value}</span>
+                  )}
                   {r.note && <span className="field-hint tool-note">{r.note}</span>}
                 </DetailRow>
               ))}

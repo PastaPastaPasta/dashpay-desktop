@@ -343,7 +343,7 @@
 
 /* Masternode keys: each keypair a three-line row (its number, its address, what it matches), the
    separators between them dropped. */
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxxs);
@@ -352,12 +352,12 @@
   line-height: 0;
 }
 
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child > span {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child > span {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .mg-key-row > .mg-notice-row > span:first-child > :is(.mono, .mg-muted) {
+[data-layout="compact"] :is(.mg-key-row, .mg-key-row-button) > .mg-notice-row > span:first-child > :is(.mono, .mg-muted) {
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -573,4 +573,101 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ Tools' groups (audit C-48) */
+
+/* A tool's card is a group: its title is the small header above the card (compact-list.css
+   `ph-group-title`), any action of the card at the header's end. */
+[data-layout="compact"] .page-tools .tool-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-tools .tool-section-head > .ph-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-tools .tool-section-head > .card-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+/* The groups keep the list's one step between them: the stack's gap, not the section's margin too. */
+[data-layout="compact"] .page-tools .tool-stack:has(> .ph-section) {
+  gap: var(--ph-group-gap);
+}
+
+[data-layout="compact"] .page-tools .tool-stack > .ph-section + .ph-section {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ Console and PSBT (audit C-52) */
+
+/* The console's log is as tall as what it holds; the page scrolls, the command line stays pinned. */
+[data-layout="compact"] .page-tools .console-log {
+  height: auto;
+  min-height: 0;
+}
+
+/* A PSBT's outputs: each address on a line of its own, whole or elided in its middle. */
+[data-layout="compact"] .page-tools .psbt-lines .address-line {
+  display: flex;
+}
+
+/* Its one step full width; Copy and Share a pair under it (compact-list.css `ph-footer`). */
+[data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions.psbt-footer {
+  display: flex;
+}
+
+/* ------------------------------------------------------------------ the marketplace's view (audit C-53) */
+
+[data-layout="compact"] .marketplace-toolbar .segmented {
+  flex: 1 1 100%;
+}
+
+[data-layout="compact"] .marketplace-toolbar .segmented > .segment {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ masternode keys (audit C-54) */
+
+/* The roles share the width equally. */
+[data-layout="compact"] [data-testid="mn-keys-roles"] {
+  width: 100%;
+}
+
+[data-layout="compact"] [data-testid="mn-keys-roles"] > .segment {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: var(--dw-space-xxs);
+}
+
+/* A keypair is one tappable row with a chevron, no Show pill. */
+[data-layout="compact"] .mg-key-row-button {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .mg-key-row-button > .mg-notice-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .mg-key-row-button > .ph-item-chevron {
+  flex: none;
 }

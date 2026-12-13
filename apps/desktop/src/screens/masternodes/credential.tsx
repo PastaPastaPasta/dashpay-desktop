@@ -342,7 +342,7 @@ function PinStep({ c, testId }: { c: Credential; testId: string }) {
           verifying
         />
       </div>
-      <DashButton variant="plainBlue" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={entry.busy} onClick={back}>
+      <DashButton variant="tintedGray" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={entry.busy} onClick={back}>
         {t("shell.mobile.back")}
       </DashButton>
     </div>

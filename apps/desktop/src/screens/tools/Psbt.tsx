@@ -6,6 +6,8 @@ import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
+import { AddressLine } from "../../components/AddressLine";
 import { openFile } from "../../app/files";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -22,6 +24,7 @@ import { PasteButton } from "../../components/PasteButton";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   // Amounts in the display unit (U-04 D4); General changes it on another route, which remounts this.
   const shown = useDisplay(network);
@@ -84,7 +87,10 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             void model.loadText(pasted);
           }}
         >
-          <label htmlFor={`${id}-paste`}>{t("tools.psbt.pasteLabel")}</label>
+          {/* A phone's group title already names the field (audit C-52). */}
+          <label htmlFor={`${id}-paste`} className={compact ? "sr-only" : undefined}>
+            {t("tools.psbt.pasteLabel")}
+          </label>
           <textarea
             id={`${id}-paste`}
             className="tool-field tool-message mono"
@@ -117,9 +123,20 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           }
         >
           <ul className="psbt-lines" data-testid="psbt-lines">
-            {model.lines.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
+            {compact
+              ? [
+                  // A phone keeps each address on one line of its own (audit C-52).
+                  ...model.outputs.map((o, i) => (
+                    <li key={`o${i}`}>
+                      {t.rich(o.own ? "tools.psbt.sendsOwn" : "tools.psbt.sends", {
+                        amount: o.amount,
+                        to: o.address ? <AddressLine address={o.address} mono /> : t("tools.psbt.unknownAddress"),
+                      })}
+                    </li>
+                  )),
+                  ...model.restLines.map((line, i) => <li key={`r${i}`}>{line}</li>),
+                ]
+              : model.lines.map((line, i) => <li key={i}>{line}</li>)}
           </ul>
           {model.status && (
             <p className="placeholder-note" data-testid="psbt-status">
@@ -131,6 +148,31 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
               {model.notice}
             </p>
           )}
+          {compact ? (
+            // A phone: the one step the PSBT is at (Broadcast once it can go, else Sign), then Copy and
+            // Share as text actions (audit C-52).
+            <div className="tool-actions ph-footer psbt-footer">
+              {model.canBroadcast ? (
+                <DashButton variant="filledBlue" size="large" data-testid="psbt-broadcast" onClick={() => void model.broadcast()}>
+                  {step === "broadcasting" ? t("tools.psbt.broadcasting") : t("tools.psbt.broadcastButton")}
+                </DashButton>
+              ) : (
+                <DashButton variant="filledBlue" size="large" data-testid="psbt-sign" disabled={trezor ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(trezor)}>
+                  {trezor ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
+                </DashButton>
+              )}
+              <div className="ph-footer is-pair psbt-more">
+                <DashButton variant="tintedGray" size="large" data-testid="psbt-copy" disabled={busy || !model.psbt} data-copied={copied || undefined} onClick={() => void copy(model.psbt!).then((ok) => ok && model.copied())}>
+                  {copied ? <CopiedLabel /> : t("tools.psbt.copyToClipboard")}
+                </DashButton>
+                {share && (
+                  <DashButton variant="tintedGray" size="large" data-testid="psbt-share" disabled={busy || !model.psbt} onClick={() => void device.share({ text: model.psbt! })}>
+                    {t("tools.psbt.share")}
+                  </DashButton>
+                )}
+              </div>
+            </div>
+          ) : (
           <div className="tool-actions">
             <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={trezor ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(trezor)}>
               {trezor ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
@@ -160,6 +202,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
               )
             )}
           </div>
+          )}
           <Outcome ok text={model.message} testId="psbt-message" reserved />
         </ToolCard>
       )}

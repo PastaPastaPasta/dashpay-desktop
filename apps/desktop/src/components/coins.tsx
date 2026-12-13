@@ -7,7 +7,7 @@ import { DataList, type DataColumn } from "./DataList";
 import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
-import { t as tNow, useT } from "../i18n";
+import { formatLocale, t as tNow, useT } from "../i18n";
 import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, columnTitle, type CoinColumn, type CoinGroup, type CoinSort } from "../tools/coins";
 import { AmountText } from "./basics";
@@ -39,6 +39,13 @@ function status(u: Utxo): string {
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+/** A coin's date as the app words dates on a phone ("Oct 6, 5:45 AM"; the year when not this one). */
+const coinPhoneDate = (u: Utxo) => {
+  if (u.timestamp === null) return "—";
+  const at = new Date(u.timestamp * 1000);
+  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return at.toLocaleString(formatLocale(undefined), { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
 
 function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
   const t = useT();
@@ -139,7 +146,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
         { id: "label", header: columnTitle("label"), cell: coinLabel, phone: "subtitle", sortable: true },
         { id: "address", header: columnTitle("address"), className: "mono", cellProps: (u) => ({ title: u.address }), cell: (u) => shortAddress(u.address), sortable: true },
         { id: "rounds", header: columnTitle("rounds"), numeric: true, cell: (u) => u.coinjoinRounds ?? "—", sortable: true },
-        { id: "date", header: columnTitle("date"), cell: coinDate, phone: "trailingSub", sortable: true },
+        { id: "date", header: columnTitle("date"), cell: coinDate, phoneCell: coinPhoneDate, phone: "trailingSub", sortable: true },
         conf,
         statusColumn,
         { id: "actions", header: t("tools.coins.columns.actions"), headerHidden: true, className: "coin-actions", cell: (u) => detail.actions(u), phone: "none" },
