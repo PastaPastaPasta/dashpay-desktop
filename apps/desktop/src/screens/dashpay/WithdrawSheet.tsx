@@ -130,7 +130,7 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
         {toProblem}
       </p>
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" type="button" data-testid="withdraw-cancel" onClick={() => flow.close()}>
+        <DashButton variant="tintedGray" size="large" type="button" data-testid="withdraw-cancel" data-dismiss onClick={() => flow.close()}>
           {C.form.cancel}
         </DashButton>
         <DashButton variant="filledBlue" size="large" type="submit" data-testid="withdraw-next" disabled={!ready}>
@@ -261,7 +261,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
                     {C.confirm.back}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="withdraw-close" onClick={() => flow.close()}>
+                <DashButton variant="filledBlue" size="large" data-testid="withdraw-close" data-dismiss onClick={() => flow.close()}>
                   {C.close}
                 </DashButton>
               </div>

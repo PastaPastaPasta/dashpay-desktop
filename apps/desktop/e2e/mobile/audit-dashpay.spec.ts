@@ -1,5 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
-import { expectReachable, fromMore, openPhone, settle, tab } from "./phone";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { armed } from "../helpers";
+import { expectOnePad } from "./geometry";
+import { expectReachable, fromMore, openPhone, settle, tab, tapPin } from "./phone";
+import { expectWhole } from "./reach";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 
@@ -352,3 +355,75 @@ async function titlesAbove(page: Page) {
     expect(p.title).toBeLessThanOrEqual(p.card);
   }
 }
+
+/** Opens the balance row's Withdraw or Top up sheet on My profile. */
+async function balanceSheet(page: Page, row: "profile-top-up" | "profile-withdraw") {
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId(row).tap();
+}
+
+async function confirm(target: Locator) {
+  await expect(target).toBeVisible({ timeout: 20_000 });
+  await armed(target);
+  await expect(target).toBeEnabled({ timeout: 20_000 });
+  await target.tap();
+}
+
+test.describe("DashPay sheets after the shared sheet rules", () => {
+  test("B-91 Withdraw: the form and a refusal close by the × alone; Back stays where it does something else", async ({ page }, info) => {
+    await openPhone(page, "dashpay-withdraw-lost", "light", "&unlock=pin-nobio", os(info.project.name));
+    await balanceSheet(page, "profile-withdraw");
+    const sheet = page.getByTestId("withdraw-sheet");
+    await expect(page.getByTestId("withdraw-next")).toBeVisible();
+    await expect(page.getByTestId("withdraw-cancel")).toBeHidden();
+    await expect(sheet.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    await expectReachable(page, sheet.locator(".sheet-close"));
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("profile-withdraw").tap();
+    await page.getByTestId("withdraw-next").tap();
+    await expect(page.getByTestId("withdraw-back")).toBeVisible();
+    await confirm(page.getByTestId("withdraw-go"));
+    await tapPin(page, "grant-sheet-pin");
+    await expect(page.getByTestId("withdraw-refusal")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("withdraw-close")).toBeHidden();
+    await expect(sheet.locator(".sheet-actions")).toBeHidden();
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("profile-withdraw-unconfirmed")).toBeVisible();
+  });
+
+  const STEPS: Record<string, (page: Page) => Promise<void>> = {
+    Withdraw: async (page) => {
+      await balanceSheet(page, "profile-withdraw");
+      await page.getByTestId("withdraw-next").tap();
+      await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+      await confirm(page.getByTestId("withdraw-go"));
+    },
+    "Top up": async (page) => {
+      await balanceSheet(page, "profile-top-up");
+      await page.getByTestId("topup-next").tap();
+      await expect(page.getByTestId("topup-quote")).toBeVisible();
+      await confirm(page.getByTestId("topup-pay"));
+    },
+    "Edit profile": async (page) => {
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-edit").tap();
+      await page.getByTestId("edit-profile-name").fill("Alice L.");
+      await confirm(page.getByTestId("edit-profile-save"));
+    },
+  };
+  for (const [name, go] of Object.entries(STEPS))
+    test(`${name}: its PIN step is the one pad, whole with its Cancel, at the smallest phone and text ×1.3`, async ({ page }, info) => {
+      const ios = os(info.project.name) === "ios";
+      if (ios) await page.setViewportSize({ width: 375, height: 667 });
+      await openPhone(page, "dashpay-registered", "light", `&unlock=pin-nobio&textScale=1.3${ios ? "&safeTop=20" : "&safeTop=24&safeBottom=16"}`, os(info.project.name));
+      await go(page);
+      await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+      await settle(page);
+      await expectOnePad(page, "grant-sheet-pin");
+      await expectWhole(page.getByTestId("grant-sheet-pin"));
+      await expectWhole(page.getByTestId("grant-sheet-cancel"));
+    });
+});
