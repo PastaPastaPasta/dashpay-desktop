@@ -59,7 +59,7 @@ for (const theme of THEMES) {
     expect(colours.canvas).not.toBe("rgba(0, 0, 0, 0)");
   });
 
-  test(`at every scroll offset nothing in Home's band is cut by the bar, and the bar is opaque (${theme})`, async ({ page }) => {
+  test(`at every scroll offset nothing in Home's band or its action card is cut by the bar, and the bar is opaque (${theme})`, async ({ page }) => {
     // Fifty offsets, each looked at after two frames.
     test.setTimeout(120_000);
     await openPhone(page, "catching-up-payment", theme, "&safeTop=47&safeBottom=34");
@@ -72,7 +72,7 @@ for (const theme of THEMES) {
       await frames(page);
       const cut = await page.getByTestId("page-home").evaluate((el) => {
         const edge = el.getBoundingClientRect().top;
-        const parts = el.querySelectorAll<HTMLElement>(".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held");
+        const parts = el.querySelectorAll<HTMLElement>(".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held, [data-testid='shortcut-card']");
         const out: string[] = [];
         for (const p of parts) {
           const r = p.getBoundingClientRect();
