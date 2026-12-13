@@ -114,6 +114,10 @@
   mask-image: linear-gradient(to bottom, transparent, currentColor 24%, currentColor 64%, transparent 85%);
 }
 
+[data-layout="compact"] .phone-lock[data-unlock="biometric"] .lock-engraving {
+  mask-image: linear-gradient(to bottom, transparent 24%, currentColor 41%, currentColor 64%, transparent 85%);
+}
+
 [data-layout="compact"] .phone-pin > :not(.lock-engraving),
 [data-layout="compact"] .phone-dial-face {
   position: relative;
