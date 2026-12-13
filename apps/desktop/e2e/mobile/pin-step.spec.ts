@@ -116,6 +116,79 @@ test.describe("the PIN step", () => {
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize" || c === "governance_vote").length)).toBe(0);
   });
 
+  test("the vote cast is the choice the step opened on: No, Back, then Yes votes Yes, once", async ({ page }) => {
+    await voteSheet(page, "");
+    const before = await page.evaluate(() => JSON.stringify(window.__dwFixture!.world.governance.votes));
+    await page.getByTestId("vote-outcome-no").tap();
+    await page.getByTestId("vote-send").tap();
+    await pinStep(page, "vote");
+    await page.getByTestId("vote-pin-back").tap();
+    await page.getByTestId("vote-outcome-yes").tap();
+    await expect(page.getByTestId("vote-outcome-yes")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("vote-send").tap();
+    await pinStep(page, "vote");
+    await enterPin(page, "vote-pin", PIN);
+    await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
+    // What the fixture recorded: every vote this press cast.
+    const cast = await page.evaluate((before) => {
+      const was = JSON.parse(before) as Record<string, Record<string, { outcome: string; time: number }>>;
+      const now = window.__dwFixture!.world.governance.votes as Record<string, Record<string, { outcome: string; time: number }>>;
+      return Object.entries(now).flatMap(([hash, byNode]) => Object.entries(byNode).filter(([mn, v]) => JSON.stringify(was[hash]?.[mn]) !== JSON.stringify(v)).map(([, v]) => v.outcome));
+    }, before);
+    expect(cast.length).toBeGreaterThan(0);
+    expect(cast.every((o) => o === "yes"), `cast ${cast.join(",")}`).toBe(true);
+    const counts = await page.evaluate(() => ({ authorize: window.__dwFixture!.calls.filter((c) => c === "authorize").length, vote: window.__dwFixture!.calls.filter((c) => c === "governance_vote").length }));
+    expect(counts).toEqual({ authorize: 1, vote: 1 });
+  });
+
+  test("Create a proposal: its PIN step's line is the review's total, as the review words it", async ({ page }) => {
+    await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("governance-create").tap();
+    await page.getByTestId("create-name").fill("desktop-translations");
+    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+    await page.getByTestId("create-continue").tap();
+    await page.getByTestId("create-amount").fill("10");
+    await page.getByTestId("create-continue").tap();
+    const total = page.getByTestId("create-review-total");
+    await expect(total).toBeVisible();
+    const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
+    expect(shown).toMatch(/^You pay 1\.00000227 tDASH$/);
+    await page.getByTestId("create-pay").tap();
+    await pinStep(page, "create");
+    await expect(page.getByTestId("create-pin-line")).toHaveText(shown);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
+  });
+
+  test("a shared masternode's Sign: its sheet does not close while the PIN is checked, and the PIN's grant signs", async ({ page }) => {
+    await openPhone(page, "sh-participant-combined", "light", "&unlock=pin-nobio");
+    await fromMore(page, "masternodes");
+    await page.getByTestId("mn-page-more").tap();
+    await page.getByTestId("mn-page-more-shared").tap();
+    await page.getByTestId("sh-in-progress").getByRole("button").first().tap();
+    await expect(page.getByTestId("sh-session")).toBeVisible();
+    await page.getByTestId("sh-sign").tap();
+    const sheet = page.getByTestId("sh-sign-confirm");
+    await expect(sheet).toBeVisible();
+    await page.getByTestId("sh-sign-go").tap();
+    await pinStep(page, "sh-sign-credential");
+    // The PIN's answer is held: it is being checked.
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("authorize"));
+    await enterPin(page, "sh-sign-credential-pin", PIN);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(1);
+    const close = sheet.locator(".sheet-close");
+    if (await close.isVisible()) await close.tap({ force: true });
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await expect(sheet).toBeVisible();
+    await expect(page.getByTestId("sh-sign-credential-pin-step")).toBeVisible();
+    await release.evaluate((f) => f());
+    await expect(sheet).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByTestId("sh-row-sendSigned")).toBeVisible();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "mn_shared_sign").length)).toBe(1);
+  });
+
   test("a masternode operation's sheet closes from its PIN step and sends nothing; Back leaves no refusal behind", async ({ page }) => {
     await openPhone(page, "mn-list", "light", "&unlock=pin-nobio");
     await fromMore(page, "masternodes");

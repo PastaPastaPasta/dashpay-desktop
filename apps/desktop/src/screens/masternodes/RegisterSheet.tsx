@@ -301,7 +301,7 @@ export function RegisterSheet({
 
   const close = () => {
     // The PIN step can be left by closing: the press waiting on it ends with it.
-    if (busy && !credential.stepOpen) return;
+    if (busy && !(credential.stepOpen && !credential.answering)) return;
     // Nothing was sent before Prove; a prepared External is saved, and Sent is done.
     if (step !== "type" && step !== "prove" && step !== "done" && !askDiscard) return setAskDiscard(true);
     onClose();
@@ -571,9 +571,10 @@ export function RegisterSheet({
           <DetailRow label={t(`${R}.review.fee`)} testId="reg-prove-fee">
             {amount(op.fee)}
           </DetailRow>
-          <DetailRow label={t(`${R}.review.total`)} testId="reg-prove-debit">
-            {amount(op.debit)}
-          </DetailRow>
+          <div className="detail-row review-summary-total" data-testid="reg-prove-debit">
+            <dt className="detail-label">{t(`${R}.review.total`)}</dt>
+            <dd className="detail-value">{amount(op.debit)}</dd>
+          </div>
         </dl>
         {needsNewMessage ? (
           <div className="mg-notice mg-notice-warning" role="alert" data-testid="reg-inputs-spent">
@@ -792,9 +793,10 @@ function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amoun
         <DetailRow label={t(`${R}.review.fee`)} testId="reg-review-fee">
           {t.rich(`${R}.review.feeValue`, { fee: amount(p.fee) })}
         </DetailRow>
-        <DetailRow label={t(`${R}.review.total`)} testId="reg-review-total">
-          {amount(p.totalDebit)}
-        </DetailRow>
+        <div className="detail-row review-summary-total" data-testid="reg-review-total">
+          <dt className="detail-label">{t(`${R}.review.total`)}</dt>
+          <dd className="detail-value">{amount(p.totalDebit)}</dd>
+        </div>
         <DetailRow label={t(`${R}.review.then`)}>{t(self ? `${R}.review.thenSelf` : `${R}.review.thenHosted`)}</DetailRow>
       </dl>
     </>

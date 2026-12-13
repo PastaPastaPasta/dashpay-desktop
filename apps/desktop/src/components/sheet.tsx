@@ -63,22 +63,20 @@ if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
 }
 
-/** The button of the last press, while it is still on the page. */
-export function lastPressedButton(): HTMLButtonElement | null {
-  // Only a press that could have asked: an older one (a step opened from the keyboard) names nothing.
-  if (!lastPress || performance.now() - lastPress.at >= OPENED_BY_PRESS_MS) return null;
-  const el = lastPress.el.closest("button");
-  return el?.isConnected ? el : null;
-}
+/** A review's total: what leaves the wallet with every fee, its row holding the review's own words
+ * for it (`.detail-label`: "Total", "Total, up to") and its figure (`.detail-value`). A fees
+ * breakdown's sum (`FeeParts`) is not one. */
+const totalRows = (panel: HTMLElement) => [...panel.querySelectorAll(".review-summary-total")].filter((row) => !row.closest(".review-fee-sheet-parts"));
 
-/** A PIN step's one line above its dots: a figure the user already saw, never new words. The press
- * that opened it, when its label carries a figure ("Buy for 0.50 tDASH"), else the review's headline
- * amount as the review formatted it; `""` when there is neither (the title says it). */
-export function stepLine(panel: HTMLElement | null, pressed: HTMLButtonElement | null): string {
-  const label = pressed && panel?.contains(pressed) ? (pressed.textContent ?? "").replace(/\s+/g, " ").trim() : "";
-  if (/\d/.test(label)) return label;
-  const amount = panel?.querySelector(".review-summary-amount")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-  return amount;
+/** A PIN step's one line above its dots: the review's total, its words and its figure as the review
+ * draws them ("Total, up to 1.85 tDASH"); `""` when the review has no total row, or one without both
+ * (the title says it). Read once, as the grant is asked for. */
+export function stepLine(panel: HTMLElement | null): string {
+  const rows = panel ? totalRows(panel) : [];
+  if (rows.length !== 1) return "";
+  const text = (part: string) => rows[0].querySelector(part)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  const [label, figure] = [text(".detail-label"), text(".detail-value")];
+  return label && figure ? `${label} ${figure}` : "";
 }
 
 /** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:
