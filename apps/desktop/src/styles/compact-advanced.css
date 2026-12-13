@@ -444,3 +444,133 @@
   padding-top: 0;
   margin-bottom: var(--dw-space-l);
 }
+
+/* ------------------------------------------------------------------ status chips (audit C-31) */
+
+/* A masternode's, a proposal's or a name's status is one chip spec in every tone: a dot, then the
+   label, on the tone's tint (the success chip's, MG-00 D24). A fact chip (the node's kind, "Your
+   username") has no dot. */
+[data-layout="compact"] .chip.mg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .chip.mg-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[data-layout="compact"] .chip.mg-status.chip-success::before {
+  background: var(--dw-role-success);
+}
+
+/* ------------------------------------------------------------------ proposal rows (audit C-34) */
+
+/* Three lines: the name and its status; the ask and your vote (which moves under the ask, whole,
+   when both do not fit); the vote bar and its margin. */
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] {
+  row-gap: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-s);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-line > :is(.mg-row-sub, .mg-row-you) {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"] .mg-row-you {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-votebar {
+  grid-column: 1;
+  grid-row: 3;
+  align-self: center;
+  margin-top: 0;
+}
+
+[data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-row-meta {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ a masternode's details (audit C-32) */
+
+/* The state leads: a banned node's notice comes straight under its name, before the actions. */
+[data-layout="compact"] .detail-pane-sheet .mg-pane > :not(:first-child) {
+  order: 2;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane > .mn-banned-notice {
+  order: 1;
+}
+
+/* The actions are one row: the buttons fill it, More at its end, as on the page's header. */
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions > .mg-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-layout="compact"] .detail-pane-sheet .mg-pane-actions > .mg-menu-anchor > .dash-button {
+  min-height: var(--compact-tap);
+}
+
+/* ------------------------------------------------------------------ contenders (audit C-36) */
+
+/* A contender is shortened one way, named or not: "Alice (8ZtW…R97P)" and "4EfA…iSeF" in the same
+   face, so the two marks read as one. */
+[data-layout="compact"] .mg-identity.mono {
+  font-family: inherit;
+}
+
+/* ------------------------------------------------------------------ the vote sheet (audit C-27, C-28) */
+
+/* Yes, No and Abstain are three choices, each a card of its own: none reads as switched off before
+   one is picked; the picked one takes the accent. */
+[data-layout="compact"] .sheet .segmented.mg-outcomes {
+  gap: var(--dw-space-s);
+  padding: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .sheet .segmented.mg-outcomes > .segment {
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-card);
+  box-shadow: inset 0 0 0 1px var(--dw-role-separator);
+  color: var(--dw-role-text-primary);
+}
+
+[data-layout="compact"] .sheet .segmented.mg-outcomes > .segment[aria-checked="true"] {
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 0 0 0 2px var(--dw-role-text-link);
+  color: var(--dw-role-text-link);
+}
+
+/* The proposal's name is the title, on one line; the line under it is its status and margin. */
+[data-layout="compact"] [data-testid="vote-sheet"] .sheet-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

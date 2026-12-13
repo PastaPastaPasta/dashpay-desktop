@@ -190,7 +190,7 @@ function NameVoteForm({
             <label key={key} className="mg-choice" data-testid={`name-choice-${key}`}>
               <input type="radio" name="name-choice" value={key} checked={sameChoice(choice, o.choice)} disabled={busy} onChange={() => setChoice(o.choice)} />
               <span className="mg-choice-text">
-                <span className={o.identity && !o.named ? "mono" : "verbatim"} title={o.identity ?? undefined}>
+                <span className={o.identity && !o.named ? "mg-identity mono" : "mg-identity verbatim"} title={o.identity ?? undefined}>
                   {o.title}
                 </span>
                 <span className="mg-muted mg-small">{t("masternodes.names.sheet.choiceLine", { note: t(`masternodes.names.sheet.choiceNote.${o.choice.kind}`), count: o.votes })}</span>

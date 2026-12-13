@@ -1,0 +1,117 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { FIXTURE_NOW } from "../../src/fixture/wallet";
+import { OFFICE } from "../../src/fixture/masternodes";
+import { fromMore, openPhone, settle } from "./phone";
+
+// Masternodes and Governance on a phone, as a designer reads them (audit C-27, C-28, C-31, C-32,
+// C-33, C-34, C-36): each test is the audit's own measurement.
+
+async function masternodes(page: Page, scenario: string, tab?: string, extra = "") {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await openPhone(page, scenario, "light", extra);
+  await fromMore(page, "masternodes");
+  await page.getByTestId("page-masternodes").waitFor();
+  if (tab) await page.getByTestId(`masternodes-tabs-${tab}`).tap();
+}
+
+const box = async (l: Locator) => (await l.boundingBox())!;
+
+test("every status chip is one spec: a dot, then the label (C-31)", async ({ page }) => {
+  for (const [scenario, tab] of [["mn-list", undefined], ["governance", "governance"]] as const) {
+    await masternodes(page, scenario, tab);
+    await settle(page);
+    const chips = await page.locator(".page-masternodes .chip.mg-status").evaluateAll((els) =>
+      els.filter((e) => e.getBoundingClientRect().height > 0).map((e) => ({ text: e.textContent, dot: getComputedStyle(e, "::before").width })),
+    );
+    expect(chips.length).toBeGreaterThan(2);
+    for (const c of chips) expect(c.dot, c.text ?? "").toBe("6px");
+  }
+});
+
+test("a banned masternode's sheet leads with why, offers no dead Vote, and keeps More beside its action (C-32)", async ({ page }) => {
+  await masternodes(page, "mn-list");
+  await page.getByTestId(`mn-row-${OFFICE}`).tap();
+  const sheet = page.getByTestId("mn-detail-sheet");
+  await sheet.waitFor();
+  await settle(page);
+  await expect(sheet.getByTestId("mn-vote")).toHaveCount(0);
+  const notice = await box(sheet.getByTestId("mn-banned"));
+  const change = await box(sheet.getByTestId("mn-change-keys"));
+  const more = await box(sheet.getByTestId("mn-more"));
+  expect(notice.y + notice.height).toBeLessThanOrEqual(change.y);
+  expect(Math.abs(more.y + more.height / 2 - (change.y + change.height / 2))).toBeLessThanOrEqual(1);
+});
+
+test("Track a masternode has one button: Find, then Track (C-33)", async ({ page }) => {
+  await masternodes(page, "mn-list");
+  await page.getByTestId("mn-page-more").tap();
+  await page.getByRole("menuitem", { name: /Track/ }).first().tap();
+  const sheet = page.getByTestId("mn-track-sheet");
+  await sheet.waitFor();
+  await expect(sheet.locator('button[type="submit"]')).toHaveCount(1);
+  await expect(sheet.getByTestId("mn-track-find")).toHaveAttribute("type", "submit");
+  const field = await box(sheet.getByTestId("mn-track-query"));
+  const footer = await box(sheet.locator(".mg-sheet-footer"));
+  expect(field.width).toBeGreaterThanOrEqual(footer.width - 2 * 16 - 1);
+});
+
+for (const scale of [1, 1.3])
+  test(`a proposal row is three lines, nothing wrapping into an orphan, text ×${scale} (C-34)`, async ({ page }) => {
+    await masternodes(page, "governance", "governance", scale === 1 ? "" : `&textScale=${scale}`);
+    await page.getByTestId("proposal-list").scrollIntoViewIfNeeded();
+    await settle(page);
+    const rows = await page.locator('[data-testid^="proposal-row-"]').evaluateAll((els) =>
+      els.map((e) => {
+        const line = (sel: string) => {
+          const el = e.querySelector(sel);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { h: r.height, lh: parseFloat(getComputedStyle(el).lineHeight) };
+        };
+        return { id: (e as HTMLElement).dataset.testid, h: e.getBoundingClientRect().height, sub: line(".mg-row-sub"), you: line(".mg-row-you") };
+      }),
+    );
+    expect(rows.length).toBeGreaterThan(3);
+    const wide = page.viewportSize()!.width >= 390;
+    for (const r of rows) {
+      // The audit's target on the iPhone; a narrower phone may move your vote under the ask, whole.
+      if (scale === 1 && wide) expect(r.h, r.id).toBeLessThanOrEqual(82);
+      expect(r.sub!.h, `${r.id} ask`).toBeLessThanOrEqual(r.sub!.lh + 1);
+      if (r.you) expect(r.you.h, `${r.id} you`).toBeLessThanOrEqual(r.you.lh + 1);
+    }
+  });
+
+test("a contender is shortened in one face, named or not (C-36)", async ({ page }) => {
+  await masternodes(page, "names-vote-mixed", "names");
+  await page.getByTestId("name-row-a11ce").tap();
+  await page.getByTestId("name-vote").tap();
+  const sheet = page.getByTestId("name-vote-sheet");
+  await sheet.waitFor();
+  const faces = await sheet.locator(".mg-identity").evaluateAll((els) => [...new Set(els.map((e) => getComputedStyle(e).fontFamily))]);
+  expect(faces).toHaveLength(1);
+});
+
+for (const scale of [1, 1.3])
+  test(`the vote sheet: its choices read as choices, its header never overlaps, text ×${scale} (C-27, C-28)`, async ({ page }) => {
+    await masternodes(page, "governance", "governance", scale === 1 ? "" : `&textScale=${scale}`);
+    await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+    await page.getByTestId("proposal-vote").tap();
+    const sheet = page.getByTestId("vote-sheet");
+    await sheet.waitFor();
+    await settle(page);
+    // Unpicked, each outcome is an outlined card of its own, not a segment of a grey track.
+    const looks = await page.getByTestId("vote-outcome").evaluate((group) => ({
+      track: getComputedStyle(group).backgroundColor,
+      cards: [...group.children].map((c) => ({ ring: getComputedStyle(c).boxShadow, gapAfter: c.nextElementSibling ? c.nextElementSibling.getBoundingClientRect().left - c.getBoundingClientRect().right : null })),
+    }));
+    expect(looks.track).toBe("rgba(0, 0, 0, 0)");
+    for (const c of looks.cards) {
+      expect(c.ring).toContain("inset");
+      if (c.gapAfter !== null) expect(Math.abs(c.gapAfter)).toBeGreaterThanOrEqual(6);
+    }
+    const title = await box(sheet.locator(".sheet-title"));
+    const summary = await box(sheet.locator(".mg-vote-summary"));
+    expect(title.y + title.height).toBeLessThanOrEqual(summary.y);
+    const lh = await sheet.locator(".sheet-title").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
+    expect(title.height).toBeLessThanOrEqual(lh + 1);
+  });
