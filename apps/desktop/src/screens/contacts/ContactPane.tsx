@@ -395,7 +395,9 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
         <Icon id={item.direction === "sent" ? "txSent" : "txReceived"} size={30} className="tx-row-icon" />
         <span className="tx-row-text">
           <span className="tx-row-title">{row.title}</span>
-          <span className="tx-row-subtitle">{row.pending ? t("contacts.activity.pending") : at ? (byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)) : ""}</span>
+          <span className="tx-row-subtitle">
+            <span className="tx-row-time">{row.pending ? t("contacts.activity.pending") : at ? (byDay ? timeOfDay(at, ctx.locale) : detailDate(at, ctx.locale)) : ""}</span>
+          </span>
         </span>
         <span className="tx-row-trailing">
           <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />

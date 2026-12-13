@@ -31,6 +31,7 @@ import {
   trailingStatus,
   txChip,
   txIcon,
+  txNoteLine,
   txTitle,
   weekday,
   type HistoryBucket,
@@ -109,17 +110,20 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
     (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
   const body = (
     <>
-      {leading}
-      {letters !== null && !decor?.leading && (
-        <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
-          <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
-        </span>
-      )}
+      <span className="tx-row-lead">
+        {leading}
+        {letters !== null && !decor?.leading && (
+          <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
+            <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
+          </span>
+        )}
+      </span>
       <span className="tx-row-text">
         <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{decor?.titleNode ?? title}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
+          {!decor?.title && txNoteLine(row) && <span className="tx-row-note">{txNoteLine(row)}</span>}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (

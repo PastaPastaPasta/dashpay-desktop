@@ -119,7 +119,13 @@ export function contactLetters(c: TxCounterparty | undefined): string | null {
 /** Label first, then the DashPay contact's name (DP3-02), then the type title. Never the raw
  * address. A row's title comes only from here (U-03 D14). */
 export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">): string {
-  return row.label || contactName(row.counterparty) || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+  return contactName(row.counterparty) || row.label || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+}
+
+/** A contact payment's note: under its title (the contact), beside the time; `null` otherwise. */
+export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string | null {
+  const note = row.label?.trim() || null;
+  return note !== null && contactName(row.counterparty) !== null ? note : null;
 }
 
 /** Who a payment is with, in the activity row's words: the DashPay contact (`contactName`),

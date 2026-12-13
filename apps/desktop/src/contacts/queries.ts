@@ -59,11 +59,11 @@ const searchKey = (walletId: string, identity: string) => ["userSearch", walletI
 
 /** DPNS usernames starting with `prefix` (D6), each with the `nextRead` number taken when they
  * arrived (DP2-08 D38). The hits' relations are the main identity's, so it is part of the key (D21). */
-export const networkSearchQuery = (b: Pick<Backend, "searchUsers">, walletId: string, identity: string, prefix: string | null) =>
+export const networkSearchQuery = (b: Pick<Backend, "searchUsers">, walletId: string, identity: string, prefix: string | null, limit = NETWORK_LIMIT) =>
   queryOptions({
-    queryKey: [...searchKey(walletId, identity), prefix] as const,
+    queryKey: [...searchKey(walletId, identity), prefix, limit] as const,
     queryFn: async () => {
-      const hits = await b.searchUsers(walletId, prefix!, NETWORK_LIMIT);
+      const hits = await b.searchUsers(walletId, prefix!, limit);
       const readSeq = nextRead();
       return hits.map((h) => ({ ...h, readSeq }));
     },
@@ -74,10 +74,12 @@ export const NETWORK_SEARCH_FRESH_MS = 60_000;
 
 /** `networkSearchQuery`; idle while `prefix` is `null`. A failure is shown with Try again, not
  * retried behind the user's back. */
-export function useNetworkSearch(walletId: string, identity: string, prefix: string | null) {
+export function useNetworkSearch(walletId: string, identity: string, prefix: string | null, limit = NETWORK_LIMIT) {
   const b = useBackend();
   return useQuery({
-    ...networkSearchQuery(b, walletId, identity, prefix),
+    ...networkSearchQuery(b, walletId, identity, prefix, limit),
+    // Show more keeps the rows it had while the longer page loads.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === prefix && prefix !== null ? prev : undefined),
     enabled: prefix !== null,
     retry: false,
     staleTime: NETWORK_SEARCH_FRESH_MS,
