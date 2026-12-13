@@ -42,7 +42,7 @@ export function InformationTab() {
               {section.rows.map((r) => (
                 <DetailRow key={r.title} label={r.title}>
                   {r.copy && mobile ? (
-                    <CopyValue value={r.value} label={r.title} line mono />
+                    <CopyValue value={r.value} action={t("tools.information.copyBlockHash")} line mono />
                   ) : (
                     <span className="tool-value">{r.ltr ? <bdi dir="ltr">{r.value}</bdi> : mobile && r.phoneValue ? r.phoneValue : r.value}</span>
                   )}
