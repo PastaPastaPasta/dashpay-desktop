@@ -78,7 +78,7 @@ describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
 });
 
 describe("IOS-050 the picker (D4)", () => {
-  it("lists My Contacts then Contact Requests in the engine's order, with why a row cannot be paid", () => {
+  it("lists My contacts then Contact requests in the engine's order, with why a row cannot be paid", () => {
     const groups = pickerGroups({
       updating: false,
       sections: [
@@ -90,13 +90,13 @@ describe("IOS-050 the picker (D4)", () => {
     expect(groups.map((g) => [g.id, g.title, g.rows.map((r) => [r.name, r.reason])])).toEqual([
       [
         "contacts",
-        "My Contacts",
+        "My contacts",
         [
           ["Bob Builder", null],
           ["dave", "Payments cannot be sent right now"],
         ],
       ],
-      ["requests", "Contact Requests", [["Grace", "Accept and pay"]]],
+      ["requests", "Contact requests", [["Grace", "Accept and pay"]]],
     ]);
     expect(pickerGroups({ updating: true, sections: [] })).toEqual([]);
     expect(pickerGroups(undefined)).toEqual([]);

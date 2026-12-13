@@ -38,6 +38,8 @@ type Props = {
   inputRef: RefObject<HTMLInputElement | null>;
   text: string;
   address: AddressRecipient | null;
+  /** The address's name (a pay link's label, or one typed): said on the picked row under the address. */
+  label?: string | null;
   external?: ExternalCryptoMatch | null;
   contact: PickedPayee | null;
   found: FoundHit | null;
@@ -60,7 +62,7 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
+  walletId, network, owner, retryOwner, inputRef, text, address, label = null, external = null, contact, found, disabled,
   addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
@@ -144,9 +146,12 @@ export function RecipientField({
   const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && (((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
+  // A phone lists a recent contact once, not again under My contacts (B-32); a window's picker keeps
+  // its full list under the recent ones.
+  const listedRecent = new Set(phone ? recent.map((c) => c.contact) : []);
   const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
     ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
-    ...options.map((o) => {
+    ...options.filter((o) => !(o.kind === "contact" && listedRecent.has(o.payee.contact))).map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;
         return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
@@ -257,6 +262,7 @@ export function RecipientField({
       if (!device.info.mobile) inputRef.current?.focus();
     }
   };
+  const popover = useMoreBelow(open);
   const title = t("pay.toAddress.payTo");
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const joinButton = (
@@ -371,7 +377,8 @@ export function RecipientField({
                     {middleTruncate(text.trim(), 10)}
                   </bdi>
                   <span className="pay-recipient-kind" data-testid="pay-recipient-kind">
-                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : t(`pay.recipient.kind.${address!.route}`)}
+                    {/* Who is paid, when the address has a name (B-90); else what kind of address it is. */}
+                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : label ? <bdi>{label}</bdi> : t(`pay.recipient.kind.${address!.route}`)}
                   </span>
                 </span>
               </span>
@@ -398,7 +405,7 @@ export function RecipientField({
           ))}
         </div>
         {open && (
-          <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
+          <div ref={popover} className="pay-recipient-popover" data-testid="pay-recipient-popover">
             {browsing && (
               <CompactOnly>
                 <div className="pay-recipient-shortcuts">
@@ -555,4 +562,27 @@ function ShortcutIcon({ kind }: { kind: "book" | "myself" }) {
       </svg>
     </span>
   );
+}
+
+/** Marks a scrolling box whose content runs past its foot (`data-more-below`), so it fades there
+ * rather than cutting a row. */
+function useMoreBelow(open: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mark = () => el.toggleAttribute("data-more-below", el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    sizes?.observe(el);
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    added?.observe(el, { childList: true, subtree: true });
+    el.addEventListener("scroll", mark, { passive: true });
+    mark();
+    return () => {
+      sizes?.disconnect();
+      added?.disconnect();
+      el.removeEventListener("scroll", mark);
+    };
+  }, [open]);
+  return ref;
 }

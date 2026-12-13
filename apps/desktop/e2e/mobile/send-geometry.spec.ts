@@ -1,0 +1,184 @@
+import { expect, test, type Page } from "@playwright/test";
+import { expectGroupedRows, groupedRows } from "./listGeometry";
+import { openPhone, settle } from "./phone";
+import { box, expectSameBox } from "./stateGeometry";
+
+// Send on a phone (audit B): the recipient field draws one ring; its suggestions list each person
+// once, in one column, at body size, over the form; Options and Advanced are grouped lists on the
+// canvas, sized to their rows; the address book's title is one line over the shared search; the
+// scanner's header is the app's; a pay link's label names who is paid; every outcome's mark is one
+// size and the sent actions read top to bottom.
+
+const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
+
+async function openSend(page: Page, project: string, scenario = "fiat-testnet-dashpay") {
+  await openPhone(page, scenario, "light", "", os(project));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").waitFor();
+  await settle(page);
+}
+
+test("B-10: the focused recipient field is one control with one ring", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").tap();
+  await settle(page);
+  const input = await page.getByTestId("pay-address").evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { shadow: s.boxShadow, background: s.backgroundColor, border: s.borderTopWidth };
+  });
+  expect(input.shadow, "the input draws no ring of its own").toBe("none");
+  expect(input.background, "nor a box").toBe("rgba(0, 0, 0, 0)");
+  expect(input.border).toBe("0px");
+});
+
+test("B-32, B-33, B-34: each person once, one leading column, body-size names, sentence-case headings, over the form", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").tap();
+  const popover = page.getByTestId("pay-recipient-popover");
+  await expect(popover.locator("[role=option]").first()).toBeVisible();
+  await settle(page);
+  const shown = await popover.evaluate((el) => {
+    const rows = [...el.querySelectorAll<HTMLElement>(".pay-shortcut, [role=option]")];
+    return {
+      contacts: [...el.querySelectorAll<HTMLElement>("[role=option][data-contact]")].map((o) => o.dataset.contact!),
+      leads: rows.map((r) => r.firstElementChild!.getBoundingClientRect().width),
+      // Where the text starts: everything after the leading picture or glyph.
+      texts: rows.map((r) => {
+        const range = document.createRange();
+        range.setStartAfter(r.firstElementChild!);
+        range.setEndAfter(r.lastChild!);
+        return [...range.getClientRects()].filter((q) => q.width > 0).reduce((m, q) => Math.min(m, q.left), Infinity);
+      }),
+      names: [...el.querySelectorAll<HTMLElement>("[role=option] :is(.contact-row-name, .pay-frequent-name), .pay-shortcut")].map((n) => getComputedStyle(n).fontSize),
+      headings: [...el.querySelectorAll<HTMLElement>(".pay-option-heading")].map((h) => ({ text: h.textContent!, size: getComputedStyle(h).fontSize, weight: getComputedStyle(h).fontWeight })),
+      shadow: getComputedStyle(el).boxShadow,
+    };
+  });
+  expect(new Set(shown.contacts).size, `listed twice: ${shown.contacts}`).toBe(shown.contacts.length);
+  for (const w of shown.leads) expect(w, "leading column").toBe(40);
+  for (const x of shown.texts) expect(Math.abs(x - shown.texts[0]), "text at one x").toBeLessThanOrEqual(0.5);
+  for (const s of shown.names) expect(s, "names at body size").toBe("17px");
+  for (const h of shown.headings) {
+    expect(h.text, "sentence case").toMatch(/^\S+(?: [^A-Z]+)*$/);
+    expect(h.size).toBe("13px");
+    expect(Number(h.weight)).toBeGreaterThanOrEqual(600);
+  }
+  expect(shown.shadow, "the list floats over the form").not.toBe("none");
+});
+
+test("B-35, B-36: Options and Advanced are grouped lists on the canvas, sized to their rows", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-options-fold").tap();
+  const options = page.getByTestId("pay-options-fold-sheet");
+  await expect(options).toBeVisible();
+  await settle(page);
+  const viewport = page.viewportSize()!;
+  const rows = await box(page.getByTestId("pay-options-rows"));
+  const sheet = await box(options);
+  // No more than the sheet's padding and the home indicator under the last row.
+  expect(sheet.y + sheet.height - (rows.y + rows.height), "room under the rows").toBeLessThanOrEqual(80);
+  expect(sheet.height, "not full height").toBeLessThan(viewport.height * 0.6);
+  expectGroupedRows(await groupedRows(page.getByTestId("pay-options-rows")));
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await expect(page.getByTestId("fee-row")).toBeVisible();
+  await settle(page);
+  const advanced = page.getByTestId("pay-more-options");
+  expectGroupedRows(await groupedRows(advanced));
+  // Coins, while the wallet picks them: what it uses, no chevron, the values in one column.
+  await expect(page.getByTestId("coin-choose")).toContainText("Automatic");
+  await expect(page.getByTestId("coin-choose").locator(".ph-item-chevron")).toBeHidden();
+  const valueEnd = async (id: string) => {
+    const b = await box(page.getByTestId(id).locator(".ph-item-value"));
+    return b.x + b.width;
+  };
+  expect(Math.abs((await valueEnd("coin-choose")) - (await valueEnd("fee-row"))), "values end in one column").toBeLessThanOrEqual(0.5);
+  // The unsigned transaction is a row with its chevron at the end, opening its own sheet.
+  const psbt = page.getByTestId("pay-advanced-psbt");
+  await expect(psbt.locator(".ph-item-chevron")).toBeVisible();
+  await psbt.tap();
+  await expect(page.getByTestId("pay-advanced-psbt-sheet")).toBeVisible();
+  await expect(page.getByTestId("pay-create-psbt")).toBeVisible();
+});
+
+test("B-37: the address book's title is one line, over the shared search field", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").tap();
+  await page.getByTestId("pay-shortcut-address-book").tap();
+  const sheet = page.getByTestId("address-book-picker");
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  const title = page.locator("#address-book-picker-title");
+  await expect(title).toHaveText("Address book");
+  const lines = await title.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+  expect(lines).toBe(1);
+  expect((await box(page.getByTestId("address-book-search"))).height).toBeGreaterThanOrEqual(44);
+});
+
+test("B-69: the scanner's Close and title sit where every screen's back button and title do", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  const back = await box(page.getByTestId("compact-back"));
+  const title = await box(page.getByTestId("compact-title"));
+  await page.getByTestId("pay-scan-open").tap();
+  await page.getByTestId("pay-scanner-close").waitFor();
+  await settle(page);
+  const close = await box(page.getByTestId("pay-scanner-close"));
+  expectSameBox(back, close, "Close where Back is");
+  const scanTitle = await box(page.locator(".scan-screen .scan-title"));
+  expect(Math.abs(scanTitle.y + scanTitle.height / 2 - (title.y + title.height / 2)), "title on one line").toBeLessThanOrEqual(0.5);
+  const retry = page.locator(".scan-screen .scan-retry");
+  if (await retry.count()) {
+    await expect(retry).toHaveText(/^Try again$|^Open Settings$/);
+    expect(await retry.evaluate((e) => getComputedStyle(e).fontSize)).toBe("17px");
+  }
+});
+
+test("B-90: a pay link's label names who is paid; Options says the note itself", async ({ page }, info) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "", os(info.project.name));
+  await page.evaluate(`window.__dwFixture.deliverLinks([{kind:'pay',uri:{address:'${ADDRESS}',amount:50000000,label:'Corner Shop',message:'Invoice 12',memo:null},username:null}])`);
+  await expect(page.getByTestId("pay-recipient-kind")).toHaveText("Corner Shop");
+  await expect(page.getByTestId("pay-options-fold")).toContainText("Invoice 12");
+});
+
+async function result(page: Page, project: string, broadcast: string | null) {
+  await openSend(page, project);
+  if (broadcast) await page.evaluate(`window.__dwFixture.world.send.broadcast=${JSON.stringify(broadcast)}`);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  const send = page.getByTestId("pay-confirm-send");
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await send.tap();
+  await page.getByTestId("pay-result").waitFor();
+  await settle(page);
+}
+
+test("B-28, D-60: every outcome's mark is one size; the sent actions read top to bottom", async ({ page }, info) => {
+  const marks: Record<string, { width: number; height: number }> = {};
+  for (const outcome of [null, "rejected", "unknown"]) {
+    await result(page, info.project.name, outcome);
+    const mark = await box(page.locator(".result > :is(svg.success-mark, .vbadge):visible"));
+    marks[outcome ?? "sent"] = { width: mark.width, height: mark.height };
+    if (outcome === null) {
+      const order = await page.getByTestId("pay-result").locator(".sheet-actions .dash-button").evaluateAll((bs) => bs.map((b) => ({ id: (b as HTMLElement).dataset.testid, y: b.getBoundingClientRect().y })));
+      expect(order.map((b) => b.id), "reading order").toEqual(["pay-result-view", "pay-result-close"]);
+      expect(order[0].y).toBeLessThan(order[1].y);
+    }
+  }
+  for (const m of Object.values(marks)) expect(m).toEqual({ width: 64, height: 64 });
+});
+
+test("B-75: right to left, the rows' chevrons point to the start", async ({ page }, info) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "&lang=ar", os(info.project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-from-fold").waitFor();
+  await settle(page);
+  for (const id of ["pay-from-fold", "pay-options-fold"]) {
+    const transform = await page.getByTestId(id).locator(".ph-item-chevron, .fold-row-chevron").first().evaluate((e) => getComputedStyle(e).transform);
+    expect(transform, id).toMatch(/^matrix\(-1,/);
+  }
+});

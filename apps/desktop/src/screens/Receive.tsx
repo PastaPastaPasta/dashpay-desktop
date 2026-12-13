@@ -552,7 +552,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
         )}
       </div>
       {compact ? (
-        <InsetGroup>
+        <InsetGroup className="ph-group">
           <ActionOnPhone variant="tintedGray" label={t("receive.request.note")} value={message.trim() || undefined} aria-haspopup="dialog" data-testid="request-note" onClick={() => setNoting(true)} />
         </InsetGroup>
       ) : (

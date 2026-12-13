@@ -75,10 +75,59 @@
   gap: var(--dw-space-m);
 }
 
-/* Send's options open at their full height: a note or Advanced opening shows below its button and
-   moves nothing above it (the sheet does not grow under the finger). */
-[data-layout="compact"] .sheet[data-testid="pay-options-fold-sheet"] {
-  height: 100%;
+/* Right to left, a row's chevron points the way the row opens: to the start (B-75). Every shared row
+   (ph-item) and the fold rows of Send and Receive. */
+[data-layout="compact"][dir="rtl"] :is(.ph-item-chevron, .fold-row-chevron) {
+  transform: scaleX(-1);
+}
+
+/* Options' line under its title says what is set, the note's own words among them: one line. */
+[data-layout="compact"] [data-testid="pay-options-fold"] .fold-row-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sheets that hold a grouped list: the sheet is the canvas and its groups stand on it as cards, as a
+   transaction's details do (B-35, B-36, B-79). Options sizes to its rows: the note and Advanced open
+   their own sheets, so nothing grows in it. */
+[data-layout="compact"] .sheet:is([data-testid="pay-options-fold-sheet"], [data-testid="pay-more-options"], [data-testid="request-fold-sheet"]) {
+  background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
+}
+
+[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="pay-options-fold-sheet"], [data-testid="pay-more-options"], [data-testid="request-fold-sheet"]) {
+  background: var(--ph-surface-sheet);
+  --ph-sheet-surface: var(--ph-surface-sheet);
+}
+
+[data-layout="compact"][data-theme="dark"] .sheet:is([data-testid="pay-options-fold-sheet"], [data-testid="pay-more-options"], [data-testid="request-fold-sheet"]) .ph-group {
+  background: var(--ph-surface-raised);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="pay-options-fold-sheet"], [data-testid="pay-more-options"], [data-testid="request-fold-sheet"]) {
+    background: var(--ph-surface-sheet);
+    --ph-sheet-surface: var(--ph-surface-sheet);
+  }
+
+  [data-layout="compact"]:not([data-theme="light"]) .sheet:is([data-testid="pay-options-fold-sheet"], [data-testid="pay-more-options"], [data-testid="request-fold-sheet"]) .ph-group {
+    background: var(--ph-surface-raised);
+  }
+}
+
+/* An InsetGroup that is a shared grouped list draws the rows' own hairlines (ph-item), not its own,
+   and stands flat on the canvas. */
+[data-layout="compact"] .inset-group.ph-group {
+  box-shadow: none;
+}
+
+[data-layout="compact"] .inset-group.ph-group > * + * {
+  background-image: none;
+}
+
+[data-layout="compact"] .pay-psbt-group {
+  margin-top: var(--dw-space-xxl);
 }
 
 [data-layout="compact"] .fold-sheet .inline-field > :is(select, .select-menu) {
@@ -122,6 +171,13 @@
   background: transparent;
   box-shadow: none;
   outline: none;
+}
+
+/* One ring, the control's: the input inside it draws no field of its own when focused (B-10). */
+[data-layout="compact"] .form-field .pay-recipient-control.pay-recipient-control > input:focus {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* A picked recipient is a row, not a filled field: the kind of address as an icon, its two ends,
@@ -219,6 +275,9 @@
 }
 
 [data-layout="compact"] .pay-recipient-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
@@ -269,15 +328,54 @@
   height: 22px;
 }
 
+/* The suggestions float over the form: the menu's elevation and no stroke, and a list that scrolls
+   fades out at its foot instead of cutting a row (B-34, B-32). */
 [data-layout="compact"] .pay-recipient-popover {
   max-height: min(24rem, 52vh);
   padding: var(--dw-space-xxs);
+  border: 0;
   border-radius: var(--dw-radius-standard);
-  box-shadow: var(--dw-shadow-menu-card);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
 }
 
+[data-layout="compact"] .pay-recipient-popover[data-more-below] {
+  -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent);
+  mask-image: linear-gradient(black calc(100% - 24px), transparent);
+}
+
+/* Every row has one leading column (a 40 pt picture or glyph) and its text at one x; names at body
+   size, handles and addresses secondary, headings a step smaller and heavier (B-32). */
 [data-layout="compact"] .pay-recipient-popover [role="option"] {
   min-height: 52px;
+  gap: var(--dw-space-m);
+  padding-inline: var(--dw-space-s);
+}
+
+[data-layout="compact"] .pay-recipient-popover [role="option"] > .contact-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+[data-layout="compact"] .pay-recipient-popover [role="option"] :is(.contact-row-name, .pay-frequent-name) {
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] .pay-recipient-popover [role="option"] .contact-row-username {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+[data-layout="compact"] .pay-recipient-popover .pay-option-heading {
+  padding: var(--dw-space-s) var(--dw-space-s) var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-footnote-line);
 }
 
 [data-layout="compact"] .pay-recipient-shortcuts {
@@ -291,7 +389,7 @@
 [data-layout="compact"] .pay-shortcut {
   display: flex;
   align-items: center;
-  gap: var(--dw-space-s);
+  gap: var(--dw-space-m);
   min-height: 52px;
   padding: 0 var(--dw-space-s);
   border: 0;
@@ -299,6 +397,8 @@
   background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
   text-align: start;
 }
 
@@ -310,8 +410,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
@@ -702,11 +802,6 @@
   margin: 0;
 }
 
-/* Subtract fee is the first row of the options' group: the group's surface and inset. */
-[data-layout="compact"] .pay-options-subtract {
-  min-height: var(--compact-tap);
-  padding: 0 var(--dw-space-l);
-}
 
 /* ------------------------------------------------------------------ Send: the footer */
 
@@ -916,13 +1011,17 @@
   border-bottom-right-radius: var(--dw-radius-card);
 }
 
+/* The top bar's own geometry (compact-topbar): Close and the title where every screen's back button
+   and title are, so opening the scanner moves no header (B-69). */
 [data-layout="compact"] .scan-top {
   position: relative;
   display: grid;
   grid-template-columns: var(--compact-tap) minmax(0, 1fr) var(--compact-tap);
   align-items: center;
-  gap: var(--dw-space-s);
-  padding: calc(var(--safe-top) + var(--dw-space-s)) max(var(--dw-space-m), var(--safe-right)) 0 max(var(--dw-space-m), var(--safe-left));
+  gap: var(--dw-space-xxs);
+  box-sizing: content-box;
+  height: var(--dw-layout-compact-top-bar-height);
+  padding: var(--safe-top) max(var(--dw-space-s), var(--safe-right)) 0 max(var(--dw-space-s), var(--safe-left));
 }
 
 [data-layout="compact"] .scan-title {
@@ -975,8 +1074,11 @@
   padding: var(--dw-space-l) var(--dw-space-xl);
 }
 
+/* The way out is a primary: the large buttons' type (B-38, B-69). */
 [data-layout="compact"] .scan-middle .scan-retry {
   min-width: 160px;
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
   background: var(--dw-c-white);
   color: var(--dw-c-black);
 }
@@ -1176,6 +1278,11 @@
   background: var(--dw-role-card);
 }
 
+/* A busy primary keeps its fill: it is working, not unavailable (B-03). */
+[data-layout="compact"] .dash-button[data-busy]:disabled {
+  opacity: 1;
+}
+
 /* ------------------------------------------------------------------ the sent sheet (ResultSheet) */
 
 [data-layout="compact"] .result {
@@ -1184,8 +1291,12 @@
 }
 
 [data-layout="compact"] .result > svg {
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
+}
+
+[data-layout="compact"] .sheet-actions.is-reading-order {
+  flex-direction: column;
 }
 
 /* Sent: a check in a ring, drawn in (W4), in place of the history's up arrow. */
@@ -1277,8 +1388,8 @@
   padding-bottom: calc(var(--dw-space-xxl) + var(--safe-bottom));
 }
 
-/* The kind switch spans the card under it, as Spend & buy's does: 36 high, a tap's height to press
-   (B-71). */
+/* The kind switch spans the card under it, as Spend & buy's does: 36 high, with room above it for
+   the shared segment's tap-high press (B-71). */
 [data-layout="compact"] .page-receive .receive-selector {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -1288,14 +1399,7 @@
 }
 
 [data-layout="compact"] .page-receive .receive-selector > .segment {
-  position: relative;
   min-height: 36px;
-}
-
-[data-layout="compact"] .page-receive .receive-selector > .segment::after {
-  content: "";
-  position: absolute;
-  inset: calc((36px - var(--compact-tap)) / 2) 0;
 }
 
 [data-layout="compact"] .page-receive .receive-columns {
@@ -1643,11 +1747,6 @@
   min-height: calc(2 * max(var(--ph-row-min), var(--dw-type-body-line) + 2 * var(--ph-row-pad-block)));
 }
 
-/* The group's own hairline (ph-item) replaces InsetGroup's. */
-[data-layout="compact"] .page-receive .receive-rows > * + * {
-  background-image: none;
-}
-
 /* Another kind's address takes no request: the group goes with its only row. */
 [data-layout="compact"] .page-receive .receive-rows:has(> .fold-row:disabled:only-child) {
   display: none;
@@ -1676,12 +1775,6 @@
 
 [data-layout="compact"] .fold-sheet .request-form .card-actions {
   flex-direction: column-reverse;
-}
-
-/* The Note row on the white sheet: a tinted group, as a field is, not a white card with a halo (B-79). */
-[data-layout="compact"] .fold-sheet .request-form .inset-group {
-  background: var(--dw-role-field-fill);
-  box-shadow: none;
 }
 
 [data-layout="compact"] .fold-sheet .request-form .card-actions .dash-button {
@@ -2362,30 +2455,24 @@
 
 /* ------------------------------------------------------------------ Send ▸ Options ▸ Advanced */
 
-/* Advanced is three rows (Send with, Fee, Change address), each opening its own sheet; the coin list
-   is a full-height sheet with its own Done. */
-[data-layout="compact"] .coin-control-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  overflow: hidden;
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-card);
-}
-
-[data-layout="compact"] .coin-control-rows > .choice-row + .choice-row {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
+/* Advanced is one grouped list (ph-group, as Options is): Send with, Coins, Fee, Change address, each
+   opening its own sheet; the coin list is a full-height sheet with its own Done. */
 [data-layout="compact"] .coin-control-rows > .choice-row {
   flex-wrap: nowrap;
 }
 
-[data-layout="compact"] .coin-control-rows .choice-row-title {
+/* A row that opens nothing yet (Coins, until Send with is Selected coins) draws no chevron, and keeps
+   its column so the values stay in line (B-36). */
+[data-layout="compact"] .coin-control-rows > .ph-item:disabled > .ph-item-chevron {
+  visibility: hidden;
+}
+
+/* The row's name keeps its line; an address value gives way, elided in its middle. */
+[data-layout="compact"] .coin-control-rows > .ph-item > .choice-row-title.ph-item-title {
   flex: none;
 }
 
-[data-layout="compact"] .coin-control-rows .choice-row-value {
+[data-layout="compact"] .coin-control-rows .choice-row-value:has(> .address-line) {
   display: flex;
   flex: 1 1 auto;
   justify-content: flex-end;

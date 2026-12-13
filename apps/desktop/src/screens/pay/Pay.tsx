@@ -26,7 +26,7 @@ import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { focusIsLost, QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
-import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, SwitchRow } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
@@ -713,7 +713,8 @@ export function Pay({
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
     subtractFee && !balance.active ? t("pay.options.feeFromAmount") : null,
-    (contact ? note.trim() : label.trim() || message.trim()) ? t("pay.options.note") : null,
+    // The note itself, not the word for it (B-90); the chip above names who is paid.
+    (contact ? note.trim() : message.trim()) || null,
     more.length > 0 ? t("pay.options.recipients", { count: more.length }) : null,
     advanced.coins === "selected" || advanced.fee.kind === "custom" || advanced.changeAddress !== null ? t("pay.options.advanced") : null,
   ].filter(Boolean).join(" · ") || undefined;
@@ -785,6 +786,7 @@ export function Pay({
             inputRef={recipientField}
             text={entry.text}
             address={address}
+            label={label.trim() || null}
             external={external}
             contact={payee}
             found={found}
@@ -895,12 +897,11 @@ export function Pay({
                   {(closeOptions) => compact ? (<>
                     {/* A phone's options are one group of rows; the note and Advanced open their own sheets,
                         so a field never sits under the keyboard and nothing grows in place. */}
-                    <InsetGroup testId="pay-options-rows">
+                    <InsetGroup className="ph-group" testId="pay-options-rows">
                       {!balance.active && (
-                        <label className="checkbox-row pay-options-subtract">
-                          <SwitchInput data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
+                        <SwitchRow data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)}>
                           {t("pay.form.subtractFee")}
-                        </label>
+                        </SwitchRow>
                       )}
                       <ActionOnPhone variant="tintedGray" label={t("pay.options.note")} value={(contact ? note : message).trim() || (contact ? "" : label.trim()) || undefined} aria-haspopup="dialog" data-testid="pay-add-note-toggle" onClick={() => {
                         setPhoneLabel(!contact && label !== "");
