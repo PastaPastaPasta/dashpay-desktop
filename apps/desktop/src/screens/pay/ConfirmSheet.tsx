@@ -26,7 +26,7 @@ import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated
 import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
 import { navigate, useUi } from "../../app/ui";
-import { AmountText, Chip, DashButton } from "../../components/basics";
+import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
@@ -290,6 +290,7 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
     disabled: !pinPad || pinBlocked,
@@ -804,8 +805,14 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
-        <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
+        {/* While it sends, the actions keep their place and the one at work says so with a spinner
+            (B-03); the words are said here for a screen reader. A PIN step has no button at work: its
+            line under the pad says it (B-19). */}
+        <VisuallyHidden>
+          <span role="status">{busy ? busyText : ""}</span>
+        </VisuallyHidden>
+        {busy && pinPad && <p className="sheet-text" aria-hidden="true">{busyText}</p>}
+        <div className="sheet-actions sheet-actions-fit">
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
@@ -816,16 +823,17 @@ export function ConfirmSheet({
               variant={actions.unsignedFirst ? "filledBlue" : "tintedBlue"}
               size="large"
               data-testid="pay-confirm-unsigned"
+              busy={creatingUnsigned}
               disabled={busy}
               onClick={() => void createUnsigned()}
             >
-              {t("pay.confirm.createUnsigned")}
+              {creatingUnsigned ? t("pay.confirm.creatingUnsigned") : t("pay.confirm.createUnsigned")}
             </DashButton>
           )}
           {actions.send && !pinPad && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
-              {busy
-                ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" busy={busy && !creatingUnsigned} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+              {busy && !creatingUnsigned
+                ? busyText
                 : contact?.acceptsToo
                   ? t("pay.confirm.acceptAndPay")
                   : deviceLock && prompt === "passphrase"
