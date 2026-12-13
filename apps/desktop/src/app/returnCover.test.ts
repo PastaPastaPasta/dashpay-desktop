@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ShellEvent } from "../api/generated/commands";
 import type { LockStatus } from "../api/generated/types";
-import { watchReturnCover } from "./returnCover";
+import { markOn, watchReturnCover } from "./returnCover";
 
 function setup(state: LockStatus["state"] | "fails") {
   let listener: (event: ShellEvent) => void = () => {};
@@ -75,6 +75,38 @@ describe("watchReturnCover", () => {
     expect(listening).not.toHaveBeenCalled();
   });
 
+  it("a page reloaded after its front: pageLoaded, the re-sent front, then the cover lifts the usual way", async () => {
+    // The reloaded page starts as the hook leaves it: no front heard, so "away".
+    const root: { dwReturn?: string } = { dwReturn: "away" };
+    let listener: (event: ShellEvent) => void = () => {};
+    let resolveListen: (off: () => void) => void = () => {};
+    const uncover = vi.fn();
+    const pageLoaded = vi.fn(() => listener(front));
+    watchReturnCover(
+      {
+        onShellEvent: (l) => {
+          listener = l;
+          return new Promise<() => void>((r) => (resolveListen = r));
+        },
+        lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+      },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      markOn(root),
+      pageLoaded,
+    );
+    await flush();
+    expect(pageLoaded).not.toHaveBeenCalled();
+    expect(root.dwReturn).toBe("away");
+    resolveListen(() => {});
+    await flush();
+    expect(pageLoaded).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(uncover).toHaveBeenCalledTimes(1);
+    expect((uncover.mock.calls[0]![0] as () => boolean)()).toBe(true);
+    expect(root.dwReturn).toBeUndefined();
+  });
+
   it("uncovers a return to an unlocked wallet at once", async () => {
     const t = setup("unlocked");
     t.send(front);
@@ -117,17 +149,97 @@ describe("watchReturnCover", () => {
     t.stop();
   });
 
-  it("takes an unread lock status as locked, and no longer says it is pending", async () => {
-    const t = setup("fails");
-    t.send(front);
-    await flush();
-    expect(t.uncover).not.toHaveBeenCalled();
-    expect(t.marks).toEqual(["pending", "drawn"]);
-    t.closeGate();
-    expect(t.uncover).toHaveBeenCalledTimes(1);
+  it("takes an unread lock status as locked and asks again, each wait longer, until the gate closes", async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      let listener: (event: ShellEvent) => void = () => {};
+      let closed = false;
+      const gateListeners = new Set<() => void>();
+      const uncover = vi.fn();
+      const marks: string[] = [];
+      watchReturnCover(
+        { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, Promise.reject(new Error("busy"))) },
+        { closed: () => closed, subscribe: (l) => (gateListeners.add(l), () => gateListeners.delete(l)) },
+        uncover,
+        (state) => marks.push(state),
+      );
+      listener(front);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked).toBe(1);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(asked).toBe(2);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(asked).toBe(3);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBeGreaterThan(3);
+      expect(asked).toBeLessThan(20);
+      expect(uncover).not.toHaveBeenCalled();
+      expect(marks).toEqual(["pending"]);
+      closed = true;
+      gateListeners.forEach((l) => l());
+      expect(uncover).toHaveBeenCalledTimes(1);
+      expect(marks).toEqual(["pending", "drawn"]);
+      const after = asked;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("drops the pending mark when the return is left for a prompt or another app", async () => {
+  it("uncovers at once when the lock status is unread but the gate is already closed", async () => {
+    const t = setup("fails");
+    t.closeGate();
+    t.send(front);
+    await flush();
+    expect(t.uncover).toHaveBeenCalledTimes(1);
+    expect(t.marks).toEqual(["pending", "drawn"]);
+  });
+
+  it("stops asking for an unread lock status once the user left again", async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      let listener: (event: ShellEvent) => void = () => {};
+      watchReturnCover(
+        { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, Promise.reject(new Error("busy"))) },
+        { closed: () => false, subscribe: () => () => {} },
+        vi.fn(),
+        () => {},
+      );
+      listener(front);
+      await vi.advanceTimersByTimeAsync(0);
+      listener({ kind: "presence", state: "away" } as ShellEvent);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops asking for an unread lock status once stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      let listener: (event: ShellEvent) => void = () => {};
+      const stop = watchReturnCover(
+        { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, Promise.reject(new Error("busy"))) },
+        { closed: () => false, subscribe: () => () => {} },
+        vi.fn(),
+        () => {},
+      );
+      listener(front);
+      await vi.advanceTimersByTimeAsync(0);
+      stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts a pending return back to away when it is left for a prompt or another app", async () => {
     let listener: (event: ShellEvent) => void = () => {};
     const marks: string[] = [];
     watchReturnCover(
@@ -205,5 +317,27 @@ describe("watchReturnCover", () => {
     t.stop();
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+  });
+});
+
+describe("markOn", () => {
+  it("lets only this page's pending go once drawn: a new stop's away stays", () => {
+    const root: { dwReturn?: string } = { dwReturn: "away" };
+    const mark = markOn(root);
+    mark("drawn");
+    expect(root.dwReturn).toBe("away");
+    mark("pending");
+    expect(root.dwReturn).toBe("pending");
+    mark("drawn");
+    expect(root.dwReturn).toBeUndefined();
+    root.dwReturn = "away";
+    mark("drawn");
+    expect(root.dwReturn).toBe("away");
+  });
+
+  it("says away for any presence that is not front, over a pending return too", () => {
+    const root: { dwReturn?: string } = { dwReturn: "pending" };
+    markOn(root)("away");
+    expect(root.dwReturn).toBe("away");
   });
 });

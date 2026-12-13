@@ -259,6 +259,8 @@ test("restore: Paste takes a whole phrase; suggestions keep one reserved row and
   expect((await page.getByTestId("restore-finish").boundingBox())!.y).toBe(before.y);
   await page.getByTestId("restore-suggestion").filter({ hasText: /^ability$/ }).tap();
   await expect(input).toHaveValue(/^abandon ability ?$/);
+  // The keyboard stays up for the next word.
+  await expect(input).toBeFocused();
   await page.getByTestId("restore-paste").tap();
   await expect(input).toHaveValue(phrase);
   // The pasted phrase leaves the clipboard.
