@@ -11,21 +11,18 @@ import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
 
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
-/**
- * Where the shell can read how far a return got (the root's `data-dw-return`): the shell writes
- * `away` as it covers the app; `pending` once the shell's `front` came and the return is being
- * decided; `drawn` once it is drawn. Android's shell lifts its cover on its own only from a page
- * that reads `drawn` after it sent that return's `front`; iOS's Cover.swift still has its own
- * timed fallbacks.
- */
-type Mark = (state: "pending" | "drawn" | "away") => void;
+/** Where the shell can see a return (the root's `data-dw-return`): "away" until this page hears
+ * `front`, "pending" while it draws it, no mark once drawn. Each shell lifts its cover by itself
+ * only for a page that heard that return's `front`. */
+type Mark = (state: "away" | "pending" | "drawn") => void;
 
-/** Only a pending return moves on: the shell's `away` written after it (a new stop) stays. */
+/** "drawn" removes only this page's own "pending": an "away" laid since (the shell covered the app) stays. */
 export const markOn =
   (root: { dwReturn?: string }): Mark =>
   (state) => {
-    if (state === "pending") root.dwReturn = "pending";
-    else if (root.dwReturn === "pending") root.dwReturn = state;
+    if (state === "drawn") {
+      if (root.dwReturn === "pending") delete root.dwReturn;
+    } else root.dwReturn = state;
   };
 
 const markRoot: Mark = (state) => markOn(document.documentElement.dataset)(state);
@@ -60,11 +57,11 @@ export function watchReturnCover(
   const off = backend.onShellEvent((event) => {
     if (event.kind !== "presence") return;
     const mine = ++generation;
-    const was = waiting;
     waiting = event.state === "front";
     lockFirst = null;
+    // Any other presence: not back. A `front` from before it that lands late must not read as drawn.
     if (!waiting) {
-      if (was) mark("away");
+      mark("away");
       return;
     }
     mark("pending");
@@ -90,6 +87,7 @@ export function watchReturnCover(
   });
   return () => {
     live = false;
+    if (waiting) mark("drawn");
     unsubscribe();
     void off.then((f) => f(), () => undefined);
   };
@@ -101,6 +99,10 @@ const afterCommit = (f: () => void) => requestAnimationFrame(() => setTimeout(f)
 export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStatus">) {
   useEffect(() => {
     if (!device.coversReturns) return;
+    // A page loaded while covered (the web content process was killed in the background and reloaded)
+    // has heard no `front` yet: it must not read as drawn.
+    const root = document.documentElement.dataset;
+    if (root.dwReturn === undefined) root.dwReturn = "away";
     return watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, (current) =>
       afterCommit(() => {
         if (current()) device.uncover();

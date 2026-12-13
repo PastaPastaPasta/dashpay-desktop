@@ -193,6 +193,8 @@ describe("watchReturnCover", () => {
     t.send({ kind: "linksPending" } as ShellEvent);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+    // Each says the page is not back, so a late `front` from before cannot leave it reading drawn.
+    expect(t.marks).toEqual(["away", "away"]);
   });
 
   it("drops a return the user left again before its status came", async () => {
@@ -252,23 +254,21 @@ describe("watchReturnCover", () => {
 });
 
 describe("markOn", () => {
-  it("lets only a return being decided move on: a new stop's away stays", () => {
+  it("lets only this page's pending go once drawn: a new stop's away stays", () => {
     const root: { dwReturn?: string } = { dwReturn: "away" };
     const mark = markOn(root);
     mark("drawn");
     expect(root.dwReturn).toBe("away");
-    mark("away");
-    expect(root.dwReturn).toBe("away");
     mark("pending");
     expect(root.dwReturn).toBe("pending");
     mark("drawn");
-    expect(root.dwReturn).toBe("drawn");
+    expect(root.dwReturn).toBeUndefined();
     root.dwReturn = "away";
     mark("drawn");
     expect(root.dwReturn).toBe("away");
   });
 
-  it("puts a return being decided back to away", () => {
+  it("says away for any presence that is not front, over a pending return too", () => {
     const root: { dwReturn?: string } = { dwReturn: "pending" };
     markOn(root)("away");
     expect(root.dwReturn).toBe("away");

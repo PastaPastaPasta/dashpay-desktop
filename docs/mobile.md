@@ -468,8 +468,9 @@ size by itself. It is read at start.
   decides on the stamp: time away against `autoLockSecs`; a cover alone
   against its allowance, `max(limit, 180 s)` for a system surface or a
   screen of the app's own, `max(limit, 10 min)` for the in-app browser (a
-  purchase takes minutes with the screen on); a `front` with no stamp after
-  the window was paused (events lost) locks. "Immediately" (stored as 1 s)
+  purchase takes minutes with the screen on; 180 s under "Immediately"); a
+  `front` with no stamp after the window was paused (events lost) locks.
+  "Immediately" (stored as 1 s)
   locks after any time away at all. A timer may lock earlier while the phone
   is awake; it is never the only bound. One gate runs every lock and every
   return: a return waits for a lock already under way, locks when due, and
@@ -484,9 +485,11 @@ size by itself. It is read at start.
   session locks without the engine's admission (`lock_vault_unadmitted`: a
   full lock, so mixing stops; it still revokes leases and emits the lock the
   renderer closes its screens on); and an owed lock that still leaves the
-  vault unlocked runs again every 250 ms, with no `front` meanwhile. The
-  native covers keep their own bounds without a `front` (Android 32 s, iOS
-  1.5 s after the app is active). The signing window ends at `Suspended` the
+  vault unlocked runs again every 250 ms, with no `front` meanwhile. The iOS
+  cover stays up until a `front`: it lifts by itself only for a page that
+  heard one (8 s once drawn if its uncover was lost, 64 s while still
+  drawing) and logs every 32 s while none came. Android's cover still lifts
+  32 s after the app is active without a `front`. The signing window ends at `Suspended` the
   same way, never skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).

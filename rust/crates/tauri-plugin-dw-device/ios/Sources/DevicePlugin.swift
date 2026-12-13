@@ -70,7 +70,12 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var snapshotCover: UIView?
   var coverGeneration = 0
   var frontGeneration = 0
+  var awayMarkedGeneration = -1
   var uncoverWhenActive = false
+  #if DEBUG
+    /// Presence.swift: a `front` held back by `DW_DEBUG_FRONT_DELAY_MS`.
+    var heldFront: DispatchWorkItem?
+  #endif
 
   override func load(webview: WKWebView) {
     // The window's own background shows until the page paints: no white flash.

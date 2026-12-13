@@ -1,7 +1,9 @@
 // A dropdown: a trigger row and the list of its values drawn over the content under it (or over
 // it when there is no room below), never pushing anything. The chosen value carries a check; a
 // pick closes it and focus goes back to the trigger, as does Escape. Arrows, Home, End and typing
-// a name move through the values; a tap outside, a scroll or a resize closes it.
+// a name move through the values and bring the one reached into view. A tap outside, a resize, or
+// a scroll that leaves the trigger cut off or covered closes it; the list moves with its trigger, so
+// any other scroll (a long locale's taller sheet, a value brought into view) leaves it open.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { device } from "../app/device";
@@ -151,9 +153,15 @@ export function Dropdown<T>({
     const outside = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) dismiss();
     };
-    // A menu of actions stays open as its page scrolls, as a menu button's does; a list of values closes.
+    // A menu of actions stays open as its page scrolls, as a menu button's does; a list of values
+    // closes once its trigger is no longer wholly in view (cut off by its scroller, or under a sticky
+    // footer): the list then hangs from nothing the user can see.
     const scrolled = (e: Event) => {
-      if (!menu && !list.current?.contains(e.target as Node)) dismiss();
+      if (menu || list.current?.contains(e.target as Node) || !root.current || !button.current) return;
+      const at = button.current.getBoundingClientRect();
+      const clip = clipOf(root.current);
+      const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      if (at.top < clip.top || at.bottom > clip.bottom || !hit || !button.current.contains(hit)) dismiss();
     };
     const resized = dismiss;
     document.addEventListener("keydown", escape, true);
@@ -189,6 +197,7 @@ export function Dropdown<T>({
     const move = (to: HTMLElement | undefined) => {
       e.preventDefault();
       focus(to);
+      to?.scrollIntoView({ block: "nearest", inline: "nearest" });
     };
     switch (e.key) {
       case "ArrowDown":

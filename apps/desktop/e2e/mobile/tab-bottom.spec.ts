@@ -18,10 +18,23 @@ for (const [name, sc, go] of CASES) test(`${name} ends clear of the tab bar`, as
   await page.getByTestId("tab-bar").waitFor();
   await go(page);
   await settle(page);
-  const r = await page.evaluate(() => {
-    for (const el of document.querySelectorAll<HTMLElement>("*")) {
-      const c = getComputedStyle(el);
-      if ((c.overflowY === "auto" || c.overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2) el.scrollTop = el.scrollHeight;
+  const r = await page.evaluate(async () => {
+    // A page may still be filling in (Home reads more pages of activity until it has enough rows):
+    // scroll every scroller to its end until no scroller grows for a few frames.
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let heights = "";
+    for (let quiet = 0, n = 0; quiet < 4 && n < 120; n++) {
+      const now: number[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>("*")) {
+        const c = getComputedStyle(el);
+        if ((c.overflowY === "auto" || c.overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2) {
+          el.scrollTop = el.scrollHeight;
+          now.push(el.scrollHeight);
+        }
+      }
+      quiet = now.join() === heights ? quiet + 1 : 0;
+      heights = now.join();
+      await frame();
     }
     return new Promise<{ bar: number; last: number; text: string; scrim: boolean }>((res) => requestAnimationFrame(() => requestAnimationFrame(() => {
       const bar = document.querySelector('[data-testid="tab-bar"]')!.getBoundingClientRect();
