@@ -1068,12 +1068,6 @@
   white-space: nowrap;
 }
 
-.gift-order-row-currency {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: 500;
-}
-
 .gift-order-row-chevron {
   color: var(--dw-role-text-tertiary);
   font-size: 18px;

@@ -11,7 +11,9 @@ import { keys, useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { DashButton } from "../../components/basics";
+import { useCompact } from "../../app/layout";
+import { DashButton, Glyph } from "../../components/basics";
+import { FiatLine, useFiat } from "../../fiat/rates";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -57,7 +59,7 @@ export function MixAmountForm({
   idleNote?: ReactNode;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
-  /** The button names what it mixes ("Mix 2", "Mix up to 5"): empty, it mixes the most it can. */
+  /** The page's one button, "Mix": empty, it mixes the most it can, said in the line under the amount. */
   upTo?: boolean;
   /** Say "Mixing started." under the amount; false where the page's status says it. */
   saysStarted?: boolean;
@@ -69,7 +71,8 @@ export function MixAmountForm({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefLine(duffs));
-  const fmtShort = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  const compact = useCompact();
+  const fiat = useFiat();
   const id = useId();
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
@@ -119,9 +122,7 @@ export function MixAmountForm({
       ? saysStarted
         ? MIX_AMOUNT_COPY.started
         : ""
-      : upTo && text === ""
-        ? ""
-        : plan
+      : plan
         ? MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))
         : most === null
           ? T.loading
@@ -135,9 +136,9 @@ export function MixAmountForm({
     });
   };
   const showStart = upTo || !idleAction || text !== "" || flow.busy;
-  // Empty, the button says the most this start may take from the wallet (the plan's, exact); typed, the amount, with
-  // the plan's line under it.
-  const startLabel = !upTo ? MIX_AMOUNT_COPY.start : amount == null || !plan ? MIX_AMOUNT_COPY.mix : text === "" ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs)) : MIX_AMOUNT_COPY.mixAmount(fmtShort(amount));
+  // On the page the button is "Mix" whatever the field holds: the amount is the field's (empty, the most it can, said
+  // with what it may take in the line under it), never a second figure on the button.
+  const startLabel = upTo ? MIX_AMOUNT_COPY.mix : MIX_AMOUNT_COPY.start;
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">
@@ -171,11 +172,12 @@ export function MixAmountForm({
           {intro}
         </p>
       )}
-      <div className="transfer-amount-row">
-        <label className="form-field">
+      <div className={compact ? "transfer-amount-row ph-amount-row" : "transfer-amount-row"}>
+        <label className={compact ? "form-field ph-amount-track" : "form-field"}>
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="mix-amount-amount"
+            unit={compact ? <Glyph factor={0.78} /> : undefined}
             data-autofocus
             placeholder={shown.placeholder}
             value={hidden ? mask : flow.text}
@@ -190,10 +192,22 @@ export function MixAmountForm({
           />
         </label>
         {!discreet && (
-          <DashButton {...keepsKeypad} variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || most === null || coreDuffs === 0} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={fillMax}>
+          <DashButton
+            {...keepsKeypad}
+            variant="tintedBlue"
+            size="medium"
+            className={compact ? "ph-amount-max" : undefined}
+            aria-pressed={compact ? flow.text !== "" && flow.maxText === flow.text : undefined}
+            data-testid="mix-amount-max"
+            disabled={flow.busy || most === null || coreDuffs === 0}
+            why={most === null ? T.loading : null}
+            whyId={problem ? `${id}-loading` : `${id}-line`}
+            onClick={fillMax}
+          >
             {T.max}
           </DashButton>
         )}
+        {compact && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
       </div>
       <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
         {line}

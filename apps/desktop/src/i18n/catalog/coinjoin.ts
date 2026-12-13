@@ -189,10 +189,6 @@ export const coinjoin = {
     start: "Start mixing",
     started: "Mixing started.",
     mix: "Mix",
-    /** The page's one button with an amount typed (`amount` with its unit). */
-    mixAmount: "Mix {amount}",
-    /** The page's one button with no amount typed: the most it will mix. */
-    mixUpTo: "Mix up to {amount}",
     /** Under a typed amount, one line: what mixing it may take from the wallet. */
     maxCore: "Uses up to {amount}, plus fees.",
     aboveCore: "Not enough Dash: {amount} available to mix.",

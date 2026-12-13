@@ -148,8 +148,6 @@ export const MIX_AMOUNT_COPY = {
   get mix() {
     return t("coinjoin.mixAmount.mix");
   },
-  mixAmount: (amount: string) => t("coinjoin.mixAmount.mixAmount", { amount }),
-  mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
 };
 
