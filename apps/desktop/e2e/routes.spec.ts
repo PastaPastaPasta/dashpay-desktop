@@ -343,7 +343,7 @@ test("in a browser the menus' shortcuts work from the keyboard", async ({ page }
   await expect(page.getByTestId("open-uri")).toBeVisible();
 });
 
-test("toolbar: single merged header control opens the wallet menu, My Profile and bell popover", async ({ page }) => {
+test("toolbar: single merged header control opens the wallet menu, My profile and bell popover", async ({ page }) => {
   await open(page, "dashpay-registered");
   // Only one control on the left side of the header (the separate identity chip is gone).
   await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);

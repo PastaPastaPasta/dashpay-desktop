@@ -53,9 +53,9 @@ export const contacts = {
     finishing: { one: "Setting up {count} contact…", other: "Setting up {count} contacts…" },
   },
   groups: {
-    requests: "Contact Requests ({count})",
-    contacts: "My Contacts",
-    pending: "Pending Requests",
+    requests: "Contact requests ({count})",
+    contacts: "My contacts",
+    pending: "Pending requests",
     hidden: "Hidden ({count})",
   },
   network: {
@@ -93,7 +93,7 @@ export const contacts = {
     ignoring: "Ignoring…",
     ignoreName: "Ignore {name}",
     ignoringName: "Ignoring {name}",
-    send: "Send Contact Request",
+    send: "Send contact request",
     sending: "Sending…",
   },
   toast: {
@@ -162,7 +162,7 @@ export const contacts = {
     sent: "Contact request sent to {name}.",
     established: "You and {name} are now contacts.",
     ignored: "Request ignored. You can find it under Hidden.",
-    unignored: "The request is back in Contact Requests.",
+    unignored: "The request is back in Contact requests.",
   },
   errors: {
     requestPending: "A contact request to this user is already being sent.",
@@ -177,7 +177,7 @@ export const contacts = {
     willBeSent: "This change is still being sent to Dash Platform. Check again in a minute.",
   },
   addContact: {
-    title: "Add a New Contact",
+    title: "Add a new contact",
     close: "Close",
     checkingLink: "Checking {username} on the Dash network…",
     tabsLabel: "Add a contact by",
@@ -187,8 +187,8 @@ export const contacts = {
       myQr: "My QR",
     },
     show: {
-      showContact: "Show Contact",
-      showRequest: "Show Request",
+      showContact: "Show contact",
+      showRequest: "Show request",
       showHidden: "Show in Hidden",
     },
     sources: {

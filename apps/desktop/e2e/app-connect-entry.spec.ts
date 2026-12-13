@@ -59,7 +59,7 @@ test("Settings > Connected Apps: pastes a fixture connect link and opens AppConn
   expect(errors).toEqual([]);
 });
 
-test("DashPay (My Profile): pastes a fixture connect link and opens AppConnectSheet", async ({ page }) => {
+test("DashPay (My profile): pastes a fixture connect link and opens AppConnectSheet", async ({ page }) => {
   const errors = await openProfile(page);
 
   const entry = page.getByTestId("profile-connect-app");

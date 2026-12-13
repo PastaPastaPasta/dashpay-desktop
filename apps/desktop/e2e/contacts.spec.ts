@@ -52,9 +52,9 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([
-    "Contact Requests (2)",
-    "My Contacts",
-    "Pending Requests",
+    "Contact requests (2)",
+    "My contacts",
+    "Pending requests",
     "Hidden (2)",
   ]);
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
@@ -79,7 +79,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   expect(errors).toEqual([]);
 });
 
-test("AND-090 sorts My Contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
+test("AND-090 sorts My contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
   await openContacts(page);
   const sort = page.getByTestId("contacts-sort");
   const sortBy = async (order: string) => {
@@ -522,7 +522,7 @@ test("Add contact opens in the slot, in place of a dashpay: link's card; a row r
   await openContacts(page);
   await page.getByTestId("contacts-add").click();
   const add = page.getByTestId("add-contact");
-  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a New Contact");
+  await expect(add.getByRole("heading", { level: 2 })).toHaveText("Add a new contact");
   await add.getByRole("button", { name: "Close" }).click();
   await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
 
