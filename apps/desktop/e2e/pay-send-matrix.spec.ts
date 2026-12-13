@@ -67,7 +67,7 @@ for (const theme of THEMES) {
       else await page.getByTestId("pay-continue").click();
       const sheet = page.getByTestId("pay-route-sheet");
       await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
-      await expect(page.getByTestId("pay-route-confirm-to").locator(`[title="${ADDRESSES.core}"]`)).toHaveCount(1);
+      await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.core);
       await expect(page.getByTestId("pay-route-confirm-amount")).toContainText("0.1");
       await expect(page.getByTestId("pay-route-fee")).toContainText("tDASH");
       await expect(page.getByTestId("pay-route-total")).toContainText("0.1");
@@ -372,7 +372,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
     await expect(page.getByTestId("pay-from-core-next")).toHaveCount(0);
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("pay-route-confirm-to").locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
+    await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.shielded);
     await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
     await authorize(page, page.getByTestId("pay-route-go"));
     await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
