@@ -67,9 +67,9 @@ export function balanceText(row: TokenBalance, discreet: boolean, masked: string
 export function addProblem(text: string, rows: readonly TokenBalance[]): string | null {
   const id = text.trim();
   if (id === "") return null;
-  if (!isTokenId(id)) return t("tokens.addSheet.invalid");
-  if (rows.some((r) => r.tokenId === id)) return t("tokens.addSheet.already");
-  if (rows.filter((r) => r.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS });
+  if (!isTokenId(id)) return t("tokens.addSheet.problems.invalid");
+  if (rows.some((r) => r.tokenId === id)) return t("tokens.addSheet.problems.already");
+  if (rows.filter((r) => r.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.problems.tooMany", { count: MAX_ADDED_TOKENS });
   return null;
 }
 
@@ -77,9 +77,9 @@ export function addProblem(text: string, rows: readonly TokenBalance[]): string 
  * before another window added tokens), with `invalid_argument`; a check with no answer within the
  * engine's bound (tokens.rs `TOKEN_READ_BUDGET`) is `platform.timeout`. */
 export function addErrorText(e: unknown): string {
-  if (hasCode(e, "platform.timeout")) return t("tokens.addSheet.noAnswer");
-  if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.failed");
-  return e.message.includes("at most") ? t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.notFound");
+  if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.problems.failed");
+  return e.message.includes("at most") ? t("tokens.addSheet.problems.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.problems.notFound");
 }
 
 export const tokenKeys = {

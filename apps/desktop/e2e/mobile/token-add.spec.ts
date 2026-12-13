@@ -1,6 +1,8 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { THEMES, trackPageErrors, type Theme } from "../helpers";
 import { TOKEN, TOKEN_READ_BUDGET_MS } from "../../src/fixture/tokens";
+import { common } from "../../src/i18n/catalog/common";
+import { tokens } from "../../src/i18n/catalog/tokens";
 import { fromMore, openPhone, settle } from "./phone";
 
 // Profile ▸ Tokens ▸ Add a token on a phone, when Platform is slow or never answers: the sheet
@@ -10,10 +12,10 @@ import { fromMore, openPhone, settle } from "./phone";
 
 const shots = process.env.DW_SHOTS_DIR;
 
-async function openAdd(page: Page, scenario: string, theme: Theme = "light", os: "ios" | "android" = "ios") {
+async function openAdd(page: Page, scenario: string, theme: Theme = "light", os: "ios" | "android" = "ios", extra = "") {
   await page.clock.install();
   const errors = trackPageErrors(page);
-  await openPhone(page, scenario, theme, "", os);
+  await openPhone(page, scenario, theme, extra, os);
   await fromMore(page, "profile");
   await page.getByTestId("profile-tokens-row").tap();
   await page.getByTestId("tokens-add").tap();
@@ -87,3 +89,33 @@ for (const theme of THEMES) {
     });
   }
 }
+
+/** Every line the add sheet's problem slot can show, from the catalog: plurals in each form. */
+const PROBLEMS = [...Object.values(tokens.addSheet.problems), common.tookTooLong].flatMap((line) =>
+  typeof line === "string" ? [line] : Object.values(line).map((form) => form.replace("{count}", "50")),
+);
+
+for (const [size, width, height] of [["390", 390, 844], ["360", 360, 740], ["SE", 375, 667]] as const)
+  for (const scale of ["1", "1.3"])
+    test(`${size} at ${scale}× text: the sheet's box is the same idle, checking and with every problem line`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const errors = await openAdd(page, "dashpay-tokens-no-answer", "light", "ios", `&textScale=${scale}`);
+      const box = async () => {
+        await settle(page);
+        return page.getByTestId("token-add-sheet").boundingBox();
+      };
+      const idle = await box();
+      const submit = page.getByTestId("token-add-submit");
+      await submit.tap();
+      await expect(submit).toHaveText("Checking…");
+      expect(await box()).toEqual(idle);
+      await page.clock.runFor(TOKEN_READ_BUDGET_MS);
+      await expect(page.getByTestId("token-add-problem")).toHaveText(common.tookTooLong);
+      expect(await box()).toEqual(idle);
+      const slot = page.getByTestId("token-add-problem");
+      for (const line of PROBLEMS) {
+        await slot.evaluate((el, line) => (el.textContent = line), line);
+        expect(await box(), line).toEqual(idle);
+      }
+      expect(errors).toEqual([]);
+    });
