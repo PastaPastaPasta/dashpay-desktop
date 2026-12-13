@@ -32,9 +32,12 @@ test("Transfer: From names what of Home's Dash it leaves out, and the parts add 
   await page.getByTestId("shortcut-transfer").tap();
   const from = page.getByTestId("transfer-from");
   const gap = page.getByTestId("transfer-from-gap");
-  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
+  // What is confirming under the figure; what is in CoinJoin beside its action, under the card.
+  await expect(gap).toHaveText("0.20 confirming");
+  const free = page.getByTestId("transfer-coinjoin-free");
+  await expect(free).toContainText("0.30 in CoinJoin");
   const figure = digits(await from.locator(".transfer-end-balance").innerText());
-  const named = parts(await gap.innerText());
+  const named = { ...parts(await gap.innerText()), ...parts(await free.innerText()) };
   expect(Math.round((figure + named["confirming"] + named["in CoinJoin"]) * 100)).toBe(Math.round(home * 100));
   // Max takes the figure shown.
   await page.getByTestId("transfer-max").tap();
@@ -116,10 +119,15 @@ test("the gap is masked with the balances in discreet mode", async ({ page }) =>
   await expect(page.getByTestId("transfer-from-gap")).not.toContainText(/\d/);
 });
 
-test("at text size 1.6 on a 360-wide Android with the keypad up, From's figure stays in view; the caption is a tap away", async ({ page }, info) => {
+for (const from of ["Home's shortcut", "the money menu"] as const)
+test(`at text size 1.6 on a 360-wide Android with the keypad up, From's figure stays in view; the caption is a tap away (from ${from})`, async ({ page }, info) => {
   test.skip(info.project.name !== "android-chromium");
   await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
-  await page.getByTestId("shortcut-transfer").tap();
+  if (from === "the money menu") {
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-transfer").tap();
+    await page.getByTestId("transfer-sheet").getByRole("textbox", { name: /Amount/ }).tap();
+  } else await page.getByTestId("shortcut-transfer").tap();
   await expect(page.getByTestId("amount-key-1")).toBeVisible();
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const seen = await page.evaluate(() => {
@@ -139,4 +147,17 @@ test("at text size 1.6 on a 360-wide Android with the keypad up, From's figure s
   await page.setViewportSize({ width: 360, height: 1100 });
   await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
   await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
+});
+
+test("tucked at text size 1.6, From still reads out what is in CoinJoin, with the row beside the card gone", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium");
+  await openPhone(page, "coinjoin-mixing", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
+  await idleCoinJoin(page);
+  await homeDash(page);
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("amount-key-1")).toBeVisible();
+  const gap = page.getByTestId("transfer-from-gap");
+  await expect(gap).toHaveClass(/sr-only/);
+  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
+  await expect(page.getByTestId("transfer-coinjoin-free")).toHaveCount(0);
 });

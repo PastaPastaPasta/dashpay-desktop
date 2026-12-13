@@ -2603,6 +2603,12 @@ const SCENARIOS = {
   "lock-report-call": (t) => unnamedCall(base(t)),
   // CoinJoin (U-06): coinjoin.ts.
   ...coinjoinScenarios(base),
+  /** "alice" with her contacts, and coins held on the CoinJoin account after a round. */
+  "coinjoin-held-dashpay": (t) => {
+    const w = coinjoinScenarios(base)["coinjoin-held"](t);
+    w.dashpay = registered();
+    return w;
+  },
   // Governance (MG-09): governance.ts.
   ...governanceScenarios(base),
   // My masternodes (MG-10): masternodes.ts.

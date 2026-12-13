@@ -354,6 +354,12 @@ describe("routes", () => {
     expect(listedPools(POOLS)).toEqual(["core", "shielded", "platform"]);
     expect(listedPools({ ...POOLS, shielded: null })).toEqual(["core", "platform"]);
     expect(listedPools({ ...POOLS, shielded: null, platform: null })).toEqual(["core"]);
+    // A phone lists Mixed only while it has something to move, or is the choice; a window always.
+    const mixed = { duffs: 10_000_000, movable: 0, held: 10_000_000, mixing: false };
+    expect(listedPools({ ...POOLS, mixed }, "from", "core", true)).not.toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed }, "from", "mixed", true)).toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed: { ...mixed, movable: 5 } }, "from", "core", true)).toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed }, "from", "core")).toContain("mixed");
   });
 
   it("hold the moves out of Shielded with one reason, and into it with another, where this build cannot spend from it", () => {

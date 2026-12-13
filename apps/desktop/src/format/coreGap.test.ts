@@ -17,8 +17,16 @@ describe("coreGap", () => {
   it("says no CoinJoin part where Home shows CoinJoin's money in its own rows (mixing, or a window)", () => {
     expect(coreGap(5 * COIN, 4 * COIN, { balance: balance(0), coins: [], coinjoin: cj(2 * COIN, false) })).toBeNull();
   });
-  it("never says more than the difference", () => {
-    expect(coreGap(5 * COIN, 4 * COIN, { balance: balance(0), coins: [], coinjoin: cj(3 * COIN) })).toEqual({ confirming: 0, coinjoin: COIN, reserved: 0 });
+  it("says CoinJoin's one full figure, even where the offer spends part of it (a pointer, not a subtraction)", () => {
+    // Send takes the CoinJoin account's denominations while mixing is idle: Home 7.91, Send 6.65; CoinJoin holds 3.19.
+    expect(coreGap(791_000_000, 665_000_000, { balance: balance(0), coins: [], coinjoin: cj(319_000_000) })).toEqual({ confirming: 0, coinjoin: 319_000_000, reserved: 0 });
+  });
+  it("says a reserve beside the CoinJoin pointer, which takes nothing from it", () => {
+    // Home 7.91, Send 6.65, CoinJoin 3.19, 0.50 reserved: both said.
+    expect(coreGap(791_000_000, 665_000_000, { balance: balance(0), coins: [coin(50_000_000, true)], coinjoin: cj(319_000_000) })).toEqual({ confirming: 0, coinjoin: 319_000_000, reserved: 50_000_000 });
+  });
+  it("says nothing of CoinJoin when the offer is Home's Dash but for what is confirming", () => {
+    expect(coreGap(791_000_000, 790_000_000, { balance: balance(1_000_000), coins: [], coinjoin: cj(319_000_000) })).toEqual({ confirming: 1_000_000, coinjoin: 0, reserved: 0 });
   });
   it("says a reserve only when it would show in the figure's own last digit", () => {
     // 0.0004 under a 30.19 figure (two decimals): not said; the figure and Max already hold it.

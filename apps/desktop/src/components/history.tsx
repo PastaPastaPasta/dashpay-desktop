@@ -9,6 +9,7 @@ import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
 import { useDisplay, type Display } from "../format/display";
 import { useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
 import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAside,
@@ -31,6 +32,7 @@ import {
   trailingStatus,
   txChip,
   txIcon,
+  txNoteLine,
   txTitle,
   weekday,
   type HistoryBucket,
@@ -94,7 +96,9 @@ export interface RowDecor {
 
 function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext; onOpen: (row: TxRow) => void; decorate?: (row: TxRow) => RowDecor }) {
   const decor = decorate?.(row);
-  const title = decor?.title ?? txTitle(row);
+  const compact = useCompact();
+  const title = decor?.title ?? txTitle(row, compact);
+  const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
@@ -109,17 +113,20 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
     (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
   const body = (
     <>
-      {leading}
-      {letters !== null && !decor?.leading && (
-        <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
-          <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
-        </span>
-      )}
+      <span className="tx-row-lead">
+        {leading}
+        {letters !== null && !decor?.leading && (
+          <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
+            <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
+          </span>
+        )}
+      </span>
       <span className="tx-row-text">
         <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{decor?.titleNode ?? title}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
+          {noteLine && <span className="tx-row-note">{noteLine}</span>}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (

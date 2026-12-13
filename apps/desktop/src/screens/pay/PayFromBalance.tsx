@@ -20,6 +20,7 @@ import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
+import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
@@ -34,7 +35,7 @@ import { nextMoveText } from "./sendMatrix";
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
  * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
  * so its source stays. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false }: {
+export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
   rows: readonly FromRow[];
   source: PaySource;
   onChange: (s: PaySource) => void;
@@ -43,11 +44,14 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
   /** What part of the picked Shielded balance waits on an earlier payment. */
   held?: string | null;
   disabled?: boolean;
+  /** Frees what the Dash wallet's row says is in CoinJoin (components/CoinJoinFree.tsx `useCoinJoinFree`). */
+  onFreeCoinJoin?: () => void;
 }) {
   const t = useT();
   const id = useId();
   const compact = useCompact();
   const chosen = rows.find((r) => r.source === source);
+  const coreFree = rows.find((r) => r.source === "core")?.freeable;
   // A phone says the Dash wallet's difference in From's row, under its figure; a window under the tiles.
   const detailSaid = !compact && chosen?.detail && (chosen.reason === null || chosen.source === "core");
   return (
@@ -57,6 +61,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
       </legend>
       <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />} testId="pay-from-fold" disabled={disabled}>
         {(close) => (
+      <>
       <div className="pay-from-list" data-count={rows.length}>
         {rows.map((r) => {
           const picked = source === r.source;
@@ -97,8 +102,12 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
           );
         })}
       </div>
+      {compact && coreFree && onFreeCoinJoin && <CoinJoinFree text={coreFree} onFree={onFreeCoinJoin} testId="pay-from-sheet-coinjoin-free" before={close} />}
+      </>
         )}
       </FoldOnPhone>
+      {/* Beside the Dash wallet's figure that says what is in CoinJoin, the action that frees it. */}
+      {compact && chosen?.source === "core" && chosen.freeable && onFreeCoinJoin && <CoinJoinFree text={chosen.freeable} onFree={onFreeCoinJoin} testId="pay-from-coinjoin-free" />}
       <div className="pay-from-said" data-testid="pay-from-said">
         {chosen && chosen.reason !== null && (
           <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>

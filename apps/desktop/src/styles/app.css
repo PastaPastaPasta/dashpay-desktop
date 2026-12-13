@@ -176,6 +176,7 @@ input[type="radio"]:disabled {
 .pay-frequent-name,
 .tx-row-title,
 .tx-row-party,
+.tx-row-note,
 .tx-table-party,
 .tx-detail-title,
 .tx-detail-who-name,
@@ -2871,6 +2872,11 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
+/* The row's leading avatar or icon, and on a phone the direction badge on its corner. */
+.tx-row-lead {
+  display: contents;
+}
+
 .tx-row:hover {
   background: var(--dw-role-accent-tint);
 }
@@ -2926,7 +2932,8 @@ select.verbatim,
   gap: var(--dw-space-xs);
 }
 
-.tx-row-party {
+.tx-row-party,
+.tx-row-note {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2934,6 +2941,7 @@ select.verbatim,
 }
 
 .tx-row-party,
+.tx-row-note,
 .tx-row-time {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);

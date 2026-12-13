@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, purposeTitle, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -30,6 +30,12 @@ describe("titles", () => {
     expect(txTitle({ ...recv, counterparty: bob })).toBe("Bob Builder");
     expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("Received");
     expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: bob }, true)).toBe("Bob Builder");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined }, true)).toBe("Rent");
+    expect(txNoteLine({ label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txNoteLine({ label: "  ", counterparty: bob })).toBeNull();
+    expect(txNoteLine({ label: "Rent", counterparty: undefined })).toBeNull();
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
     expect(rowParty({ label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("yAddr");
