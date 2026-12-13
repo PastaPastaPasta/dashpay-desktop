@@ -513,7 +513,7 @@ impl WalletState {
                 self.accounts
                     .iter()
                     .filter(|(t, _)| matches!(t, AccountType::CoinJoin { .. }))
-                    .map(|(t, b)| Excluded::subtract(b, self.excluded.accounts.get(t)))
+                    .map(|(t, b)| Excluded::subtract(b, Some(&self.excluded.account_shown_out(t))))
                     .map(|b| b.confirmed().saturating_add(b.unconfirmed()))
                     .sum()
             })
@@ -3558,6 +3558,11 @@ impl SessionHub {
                 account_balances,
                 ..
             } => {
+                // At or below the height the wallet processed: a scan delivers
+                // the block again, and key-wallet may credit coins a spender
+                // it pruned spends (`crate::withhold::spent_in_block`). The
+                // balances are read again with them kept out.
+                let again = (self.wallet_state(&id)).is_some_and(|s| *height <= s.processed_height);
                 let mut new = Vec::new();
                 let tip = self.tracker().network_tip();
                 let at_tip = self.scanned_to_tip(&id);
@@ -3586,7 +3591,13 @@ impl SessionHub {
                     self.pump.mark_history(id, Some(&changed));
                 }
                 self.mark_young(id);
-                if self.update_balance(id, balance, account_balances) || flipped {
+                let reread = self.balance_reread.get().filter(|_| again);
+                if let Some(reread) = reread {
+                    reread(id);
+                }
+                if (reread.is_none() && self.update_balance(id, balance, account_balances))
+                    || flipped
+                {
                     self.pump.mark_balances(id);
                 }
                 // In this block: inserted, or confirmed now. A matured
@@ -4354,6 +4365,7 @@ mod tests {
                 ]),
                 in_round: WalletCoreBalance::default(),
                 unproven_trust: 0,
+                spent_in_block: BTreeMap::new(),
             };
         });
         assert_eq!(hub.wallet_state(&W).unwrap().balances().confirmed, COIN);
