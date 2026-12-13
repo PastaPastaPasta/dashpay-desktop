@@ -98,8 +98,8 @@ test("stopped mixing: a review that spends fully mixed coins says so; one that s
   await expect(page.getByTestId("pay-amount")).not.toHaveValue("0.01");
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
-  // Plain coins too: the unmixed advice says "some".
-  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(/^Some of these coins aren't mixed, /);
+  // More than the plain coins hold: whether it spends any of them is not known here, so no "not mixed" advice.
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
 });
 
 // Only a restored BIP44 denomination can be picked by hand and be fully mixed (dw-engine coins.rs).

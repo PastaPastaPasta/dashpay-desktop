@@ -237,8 +237,8 @@ export function ConfirmSheet({
   const toast = useActionToast(walletId);
   const normal = coins.coins !== "mixed";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
-  const utxos = useUtxos(walletId, coins.coins === "selected");
-  const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data);
+  const utxos = useUtxos(walletId, normal);
+  const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data, estimate);
   // A normal payment that spends fully mixed coins (the engine's estimate says so), picked automatically or by
   // hand: one line beside the incoming-payment one, so the review never says less than what is signed; the
   // unmixed note keeps its advice. A fully mixed payment says so in its source.

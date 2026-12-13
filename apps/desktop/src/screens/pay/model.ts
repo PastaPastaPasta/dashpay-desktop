@@ -700,17 +700,29 @@ export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", conta
   return e instanceof Error ? e.message : String(e);
 }
 
+/** What the plain coins must cover beyond the estimate before "Any available funds" is known to spend
+ * them alone: an input more than the estimate counted, many times over. */
+const PLAIN_ROUND_MARGIN = 10_000;
+
 /** The confirm sheet says the payment is not private (lane F): a normal or selected payment while
- * mixing runs, or with fully mixed coins in the wallet, that spends a coin which is not mixed at
- * all. Automatic selection never spends a denomination (dw-engine `auto_selectable`), so every
- * input of "Any available funds" is unmixed. Coin control spends exactly the selected coins: one
- * that is not a denomination is unmixed. A denomination is mixed, at least partly, or its rounds
- * are unknown, so it says nothing of it. A fully mixed payment never says it. */
-export function paysWithUnmixed(advanced: Advanced, coins: readonly Utxo[] | undefined, status: CoinJoinStatus | undefined): boolean {
+ * mixing runs, or with fully mixed coins in the wallet, that is known to spend a coin which is not
+ * mixed at all; when it cannot be known, nothing is said. Coin control spends exactly the selected
+ * coins: one that is not a denomination is unmixed. "Any available funds" plans with the plain coins
+ * first and adds the denominations only when those cannot pay (dw-engine send `rounds`), so it is
+ * known to spend plain coins alone when they cover the payment and its fee. A denomination is mixed,
+ * at least partly, or its rounds are unknown, so it says nothing of it. A fully mixed payment never
+ * says it. */
+export function paysWithUnmixed(advanced: Advanced, coins: readonly Utxo[] | undefined, status: CoinJoinStatus | undefined, estimate?: Pick<TxEstimate, "totalSent" | "fee">): boolean {
   if (!status || advanced.coins === "mixed") return false;
   if (status.state === "idle" && status.balances.fullyMixed === 0) return false;
-  if (advanced.coins === "any") return true;
   if (!coins) return false;
+  if (advanced.coins === "any") {
+    if (!estimate) return false;
+    const plain = coins
+      .filter((c) => c.spendable && !c.coinjoinDenominated && !c.reserved && !c.userLocked && c.excluded === null && !c.pendingUnproven && !c.receivedUnconfirmed)
+      .reduce((n, c) => n + c.amount, 0);
+    return plain >= estimate.totalSent + estimate.fee + PLAIN_ROUND_MARGIN;
+  }
   const byKey = new Map(coins.map((c) => [outpointKey(c.outpoint), c]));
   return advanced.selected.some((k) => byKey.get(k)?.coinjoinDenominated === false);
 }
