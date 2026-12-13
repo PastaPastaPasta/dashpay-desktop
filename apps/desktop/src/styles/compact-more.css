@@ -315,6 +315,18 @@
   margin: 0;
 }
 
+/* Username marketplace: a name opens as its own page, whose top bar's back closes it. */
+[data-layout="compact"] .page-marketplace .marketplace-back,
+[data-layout="compact"] .page-marketplace .marketplace-layout:has(.marketplace-body.has-detail) > .marketplace-toolbar {
+  display: none;
+}
+
+/* Username marketplace: the reading spinner sits centred under the list, in a line that keeps its height. */
+[data-layout="compact"] .page-marketplace .marketplace-check {
+  justify-content: center;
+  min-height: var(--compact-tap);
+}
+
 /* ------------------------------------------------------------------ Explore: gift cards */
 
 /* A merchant opens as a page of its own: the list, its toolbar and the in-pane back step aside
@@ -1093,6 +1105,14 @@
   flex: none;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
+}
+
+/* "Common" and "All currencies": a grouped list's quiet titles, as Settings' own. */
+[data-layout="compact"] .currency-group-title {
+  margin: var(--dw-space-m) 0 var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
 }
 
 [data-layout="compact"] .currency-choice[aria-checked="true"] .currency-choice-name {
