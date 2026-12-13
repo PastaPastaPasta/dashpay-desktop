@@ -724,7 +724,7 @@ export function ConfirmSheet({
         {changeAddress !== null && <p className="placeholder-note">{t("pay.confirm.changeNote")}</p>}
         {unmixed && (
           <p className="placeholder-note" data-testid="pay-confirm-unmixed">
-            {t("pay.confirm.unmixed")}
+            {t(fullyMixed ? "pay.confirm.unmixedSome" : "pay.confirm.unmixed")}
           </p>
         )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}

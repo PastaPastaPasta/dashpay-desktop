@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone } from "./phone";
+import { fromMore, openPhone } from "./phone";
 
 // iOS's one-tap Paste: the system's Paste button (UIPasteControl) over the app's own, its text back as the
 // shell event `pasted`, with no clipboard read and so no "Allow Paste" prompt. The fixture's phone records
@@ -144,4 +144,12 @@ test("on Android, Paste is the same glyph in a 48 dp square", async ({ page }) =
   await page.getByTestId("money-send").tap();
   await iconOnly(page, "pay-paste", 48);
   await expect(page.getByTestId("pay-scan-open")).toHaveCSS("min-height", "48px");
+});
+
+test("PSBT on a phone: Paste is its glyph's square beside Load", async ({ page }) => {
+  await openPhone(page, "funded", "light");
+  await fromMore(page, "tools-psbt");
+  await iconOnly(page, "psbt-paste-button", 44);
+  const box = (await page.getByTestId("psbt-paste-button").boundingBox())!;
+  expect(box.width).toBeLessThan(box.height + 8);
 });

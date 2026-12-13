@@ -95,10 +95,13 @@ test("UNMIXED selected coins: silent for a mixed denomination alone, said once a
   await page.getByTestId("coins-done").click();
   await review(page);
   await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
   await page.getByTestId("pay-confirm-cancel").click();
   await page.getByTestId("coin-choose").click();
   await page.getByRole("checkbox", { name: /^Use 0\.50/ }).check();
   await page.getByTestId("coins-done").click();
   await review(page);
-  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(NOTE);
+  // Beside the fully mixed one, the advice says only some of the coins are not mixed.
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(`Some of these coins aren't mixed${NOTE.slice("These coins aren't mixed".length)}`);
 });

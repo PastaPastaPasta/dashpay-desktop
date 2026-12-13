@@ -98,6 +98,8 @@ test("stopped mixing: a review that spends fully mixed coins says so; one that s
   await expect(page.getByTestId("pay-amount")).not.toHaveValue("0.01");
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
+  // Plain coins too: the unmixed advice says "some".
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(/^Some of these coins aren't mixed, /);
 });
 
 // Only a restored BIP44 denomination can be picked by hand and be fully mixed (dw-engine coins.rs).
@@ -107,7 +109,7 @@ test("hand-picked fully mixed coins (restored denominations): the review says so
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
-    w.coins = w.coins.map((c) => ({ ...c, coinjoinRounds: 16 }));
+    w.coins = w.coins.map((c) => ({ ...c, coinjoinDenominated: true, coinjoinRounds: 16 }));
     f.world.coinjoin.restoredOutpoints = w.coins.map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`);
   });
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
@@ -119,4 +121,5 @@ test("hand-picked fully mixed coins (restored denominations): the review says so
   await page.getByTestId("coins-done").click();
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
 });
