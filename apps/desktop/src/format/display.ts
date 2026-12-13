@@ -15,7 +15,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { brief, compact, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
+import { brief, briefDuffs, compact, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -40,6 +40,8 @@ export interface Display {
   brief(duffs: number, signed?: boolean): string;
   /** A payment's amount (confirm, sent): every duff, trailing zeros trimmed on a phone; `full` in a window. */
   exact(duffs: number, signed?: boolean): string;
+  /** The amount `brief` shows, in duffs: what a figure beside it (its value in a currency) is of. */
+  shownDuffs(duffs: number): number;
   /** `brief` may drop digits here: the whole amount is one tap away. */
   shortens: boolean;
   /** A phone's amount policy is in force (shortened balances, masked where Home's eye hides them). */
@@ -72,6 +74,7 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   const whole = (amount: number, signed = false) => full(amount, signed, unit);
   return {
     brief: phone ? shorten : short,
+    shownDuffs: phone ? (amount) => briefDuffs(amount, unit, places > 2 ? places : null) : (amount) => amount,
     exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : whole,
     shortens: phone && places < 8 && unitDecimals(unit) > 2,
     phone,

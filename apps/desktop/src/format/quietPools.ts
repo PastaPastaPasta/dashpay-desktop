@@ -32,7 +32,8 @@ export function quietPools(i: QuietInputs, phone: boolean = device.info.mobile):
   return { platform: i.platform === 0 && i.identity !== true, shielded: i.shielded === 0 && i.shieldedUsed !== true };
 }
 
-export function useQuietPools(walletId: string): QuietPools {
+/** `shown`: the pools as the screen counts them (Home's last figures while they are read again). */
+export function useQuietPools(walletId: string, shown?: { shielded: PoolReading; platform: PoolReading }): QuietPools {
   const pools = usePoolBalances(walletId);
   const b = useBackend();
   const phone = device.info.mobile;
@@ -41,12 +42,13 @@ export function useQuietPools(walletId: string): QuietPools {
   // Shielded history, the read Home and Activity make; a window never asks here.
   const history = useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false, enabled: phone });
   const shieldedUsed = (history.data?.length ?? 0) > 0 || BigInt(pools.shieldedPendingCredits) > 0n || pools.shieldedHold !== null ? true : history.isSuccess ? false : undefined;
-  const shielded = pools.shieldedDisplay ?? pools.shielded;
+  const shielded = shown?.shielded ?? pools.shieldedDisplay ?? pools.shielded;
+  const platform = shown?.platform ?? pools.platform;
   const read = (r: PoolReading) => r !== "loading";
-  const settled = !phone || (read(pools.platform) && read(shielded) && !identities.isPending && !history.isPending);
+  const settled = !phone || (read(platform) && read(shielded) && !identities.isPending && !history.isPending);
   return {
     ...quietPools({
-      platform: pools.platform,
+      platform,
       shielded,
       identity: identities.data ? identities.data.length > 0 : undefined,
       shieldedUsed,

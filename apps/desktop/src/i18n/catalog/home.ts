@@ -12,6 +12,10 @@ export const home = {
     notAvailable: "not available",
     /** A breakdown amount still being read; shown as "…", said to screen readers. */
     loading: "loading",
+    /** A Shielded or Platform row never read on this install yet: the total does not count it. */
+    notCounted: "Not in the total yet",
+    /** A phone's syncing glyph beside a balance's name, said to screen readers. */
+    syncingMark: "syncing",
   },
   /** The hero's line above the balance. */
   sync: {

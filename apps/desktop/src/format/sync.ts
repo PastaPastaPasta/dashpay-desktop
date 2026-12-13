@@ -5,6 +5,9 @@ import { formatLocale, t } from "../i18n";
  * before any phase reports one. Raw: the engine does not damp, and neither does this. */
 export function syncPercent(s: SyncStatus): number | null {
   if (s.caughtUp) return 100;
+  // Every phase with a height at (or a new block from) its target: what is left (the wallet's own
+  // blocks, the masternode list's last step) has no height, so a figure would sit at its cap.
+  if (within(s, SETTLE_BLOCKS)) return null;
   const raw = phasePercent(s);
   // Never "100%" while the engine says it is not caught up: that reads as a bug.
   return raw === null ? null : Math.min(raw, MAX_SYNCING_PERCENT);
