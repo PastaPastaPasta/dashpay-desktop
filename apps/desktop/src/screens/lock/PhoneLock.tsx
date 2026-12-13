@@ -57,20 +57,9 @@ interface Props extends Feedback {
   unlock: Unlock;
 }
 
-const engraving = (
-  <svg className="lock-engraving" viewBox="-180 -180 360 360" fill="none" stroke="currentColor" aria-hidden="true">
-    {Array.from({ length: 72 }, (_, i) => (
-      <ellipse key={i} rx="71" ry="140" cy="-31" transform={`rotate(${i * 5})`} strokeWidth="0.65" />
-    ))}
-    <circle r="89" strokeWidth="5" strokeDasharray="0.9 3.76" />
-    <circle r="94" strokeWidth="0.6" />
-  </svg>
-);
-
 function Dial({ children }: { children: ReactNode }) {
   return (
     <span className="phone-dial" aria-hidden="true">
-      {engraving}
       <span className="phone-dial-face">{children}</span>
     </span>
   );
@@ -89,7 +78,6 @@ function PinLock({ pin, scanned, line, faded, onForgot }: Feedback & { pin: Pin 
   return (
     <>
       <div className="phone-pin">
-        {engraving}
         <h1 className="pin-title">{t("lock.pin.enter")}</h1>
         <PinDots entry={pin.entry} testId="lock-pin" />
         <div className="phone-pin-feedback">
