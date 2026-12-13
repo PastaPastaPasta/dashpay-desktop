@@ -912,6 +912,15 @@ async fn check_opens(session: &Arc<NetworkSession>, passphrase: Zeroizing<Vec<u8
 /// What a PIN wallet never keeps, left by a conversion that stopped before
 /// it removed them: the device slot it came from, and slot B with its key.
 /// The caller holds `state.device.changes()`.
+/// The status after a credential change that went through: `None` when it
+/// can't be read, which never makes the change read as failed.
+async fn status_after_change(state: &AppState, session: &Arc<NetworkSession>) -> Option<DeviceUnlockStatus> {
+    device_unlock_status_of(state, session)
+        .await
+        .inspect_err(|e| tracing::warn!(error = %e, "the status after a credential change was not read"))
+        .ok()
+}
+
 /// The PIN's secret opened the vault (the PIN, or its biometric item): a
 /// conversion's mark on `pin` goes, and only once it went do a PIN wallet's
 /// leftovers ([`forget_pin_leftovers`]). Not while an earlier vault write may
@@ -2408,10 +2417,7 @@ commands! {
         let (secret, slot) = pin_secret(&state, &session, old).await?;
         state.device.reseal_pin(&slot, &secret, &new).await?;
         drop(secret);
-        Ok(device_unlock_status_of(&state, &session)
-            .await
-            .inspect_err(|e| tracing::warn!(error = %e, "the status after a PIN change was not read"))
-            .ok())
+        Ok(status_after_change(&state, &session).await)
     }
 
     /// A new PIN for a wallet whose PIN can no longer open it (the store
@@ -2544,9 +2550,10 @@ commands! {
     /// goes. The vault does not change. The PIN slot is written marked, so
     /// one stopped before its seal leaves a device-protected wallet; a commit
     /// that fails keeps the device slot until an unlock with the PIN's secret
-    /// clears the mark.
+    /// clears the mark. Once the seal is written the PIN is in force: `null`
+    /// when the status could not be read after it, as `changePin`.
     #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
-    fn device_to_pin(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
+    fn device_to_pin(state, new_pin: String, prompt: DevicePrompt) -> Option<DeviceUnlockStatus> {
         let pin = Zeroizing::new(new_pin);
         check_new_pin(&pin)?;
         let session = state.session().await?;
@@ -2566,7 +2573,7 @@ commands! {
         if state.device.commit(&dir, SlotKind::Pin, label, slot.vault_id.clone()).await {
             forget_device(&state, &session, &[SlotKind::Device]).await;
         }
-        device_unlock_status_of(&state, &session).await
+        Ok(status_after_change(&state, &session).await)
     }
 
     /// Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`

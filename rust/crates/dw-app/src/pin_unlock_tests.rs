@@ -1091,6 +1091,31 @@ fn a_pin_change_that_went_through_is_not_reported_failed_when_its_status_cannot_
 }
 
 #[test]
+fn a_set_a_pin_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    *store.state_error_after_put_bound.lock().unwrap() =
+        Some(DeviceStoreError::Failed("the store is busy".into()));
+    assert_eq!(
+        demo.ok(
+            "device_to_pin",
+            json!({ "newPin": PIN, "prompt": prompt() })
+        ),
+        Value::Null
+    );
+    *store.state_error.lock().unwrap() = None;
+    demo.ok("lock", json!({}));
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+#[test]
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
