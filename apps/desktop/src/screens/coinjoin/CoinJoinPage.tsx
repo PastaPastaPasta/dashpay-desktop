@@ -13,6 +13,7 @@ import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, 
 import { navigate, ui } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { ActionOnPhone } from "../../components/adaptive";
+import { COINJOIN_FREE_ACTION, coinJoinMoney, inCoinJoinText } from "../../payments/coinJoinMoney";
 import { DataList } from "../../components/DataList";
 import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
@@ -66,7 +67,7 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
         <div className="coinjoin-card-body">
           <div className="coinjoin-card-live">
             <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
-              {view.state === "loading" ? t("coinjoin.loading") : off ? t("coinjoin.page.off") : view.title}
+              {view.state === "loading" ? t("coinjoin.loading") : off || view.title === CoinJoinText.notStarted ? t("coinjoin.page.off") : view.title}
               {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
             </h2>
             <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
@@ -86,7 +87,7 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
           )}
         </div>
       </section>
-      {status && !running && <InCoinJoinRow walletId={walletId} network={network} status={status} shown={(d) => masked ?? amount(d)} />}
+      {status && <InCoinJoinRow walletId={walletId} network={network} status={status} shown={(d) => masked ?? amount(d)} />}
       {view.state !== "watchOnly" && view.state !== "readFailed" && (
         <section className="coinjoin-mix-amount card-l1" data-testid="coinjoin-mix-amount" aria-labelledby={`${id}-mix`}>
           <h2 className="card-title" id={`${id}-mix`}>
@@ -98,7 +99,7 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
             network={network}
             coreDuffs={mixCore(balance, status, spendable)}
             pending={pendingCoreDuffs(balance)}
-            upTo
+            upTo={!running}
             enable={enable}
             idleAction={stop ? (busy) => (
               <>
@@ -142,30 +143,29 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   );
 }
 
-/** What CoinJoin holds once mixing is idle, under the name every screen uses ("2.22 in CoinJoin"),
- * and the way back to the Dash wallet beside it. The figure is the one Send and Home name
- * (`payments/coreGap`: the pool's confirmed balance). */
+/** Dash in CoinJoin once, under the name and with the figure every screen uses (`payments/coinJoinMoney`), and
+ * the way back beside it: held coins come back by Return, free ones by Move to the wallet. */
 function InCoinJoinRow({ walletId, network, status, shown }: { walletId: string; network: NetworkInfo; status: CoinJoinStatus; shown: (duffs: number) => string }) {
-  const t = useT();
   const b = useBackend();
   const move = moveMixedFor(b, walletId);
   const back = returnToCoreFor(b, walletId);
   useModel(move);
   useModel(back);
-  const held = status.balances.poolBalance;
-  const busy = move.open || move.running || back.open || back.running;
-  if (held <= 0 && !busy) return null;
-  const way = status.balances.heldFromMixing > 0 ? () => back.begin() : status.balances.coinjoinAccount > 0 ? () => move.begin("wallet") : null;
+  const money = coinJoinMoney(status, true);
+  if (!money) return (
+    <>
+      <MoveMixedSheet flow={move} network={network} />
+      <ReturnToCoreSheet flow={back} network={network} />
+    </>
+  );
   return (
     <section className="coinjoin-in card-l1" data-testid="coinjoin-in">
       <p className="coinjoin-in-amount" data-testid="coinjoin-in-amount">
-        {t("home.core.gap.coinjoin", { amount: shown(held) })}
+        {inCoinJoinText(shown(money.duffs))}
       </p>
-      {way && (
-        <DashButton variant="tintedBlue" size="small" data-testid="coinjoin-return-open" onClick={way}>
-          {RETURN_COPY.open}
-        </DashButton>
-      )}
+      <DashButton variant="tintedBlue" size="small" data-testid="coinjoin-return-open" onClick={() => (money.held > 0 ? back.begin() : move.begin("wallet"))}>
+        {COINJOIN_FREE_ACTION.label}
+      </DashButton>
       <MoveMixedSheet flow={move} network={network} />
       <ReturnToCoreSheet flow={back} network={network} />
     </section>

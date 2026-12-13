@@ -281,6 +281,35 @@
   min-height: var(--compact-tap);
 }
 
+/* Dash in CoinJoin, once: its figure with the way back beside it. */
+[data-layout="compact"] .page-coinJoin .coinjoin-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-space-m) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  box-shadow: none;
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-in-amount {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--dw-type-body-size);
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-in > .dash-button {
+  flex: none;
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .page-coinJoin .coinjoin-what {
+  margin: 0;
+  text-wrap: balance;
+}
+
 /* The status hint and caveats under a pinned start or stop stay on the page, above the bar. */
 [data-layout="compact"] .page-coinJoin .action-bar .coinjoin-start-toward {
   margin: 0;

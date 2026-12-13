@@ -116,7 +116,9 @@ export function MixAmountForm({
     problem ??
     (flow.started && coinjoin?.state !== "idle"
       ? MIX_AMOUNT_COPY.started
-      : plan
+      : upTo && text === ""
+        ? ""
+        : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
         : most === null
           ? T.loading
