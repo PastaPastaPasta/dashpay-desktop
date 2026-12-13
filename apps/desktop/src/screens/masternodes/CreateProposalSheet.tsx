@@ -527,7 +527,7 @@ export function CreateProposalSheet({
 
   const current = STEPS.find((s) => s.n === step)!;
   return (
-    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy} focusKey={String(step)} onClose={onClose}>
+    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" stepped testId="create-sheet" closable={!busy} focusKey={String(step)} onClose={onClose}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -553,7 +553,7 @@ export function CreateProposalSheet({
         </div>
         <footer className="mg-sheet-footer">
           <span className="mg-sheet-footer-note">
-            {t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}
+            <span className="mg-step-of">{t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}</span>
           </span>
           <span className="mg-actions">
             {step > 1 ? (

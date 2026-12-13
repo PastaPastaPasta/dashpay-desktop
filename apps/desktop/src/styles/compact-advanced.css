@@ -400,3 +400,47 @@
   align-self: flex-start;
   width: auto;
 }
+
+/* ------------------------------------------------------------------ stepped sheets (audit C-03, C-25) */
+
+/* A wizard sheet (Sheet's `stepped`) has one height from its first step to its last, the screen's:
+   its top edge and its footer stay put while each step's content scrolls between them. */
+[data-layout="compact"] .sheet.sheet-stepped {
+  height: 100%;
+}
+
+[data-layout="compact"] .sheet-stepped > .sheet-body {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"] .sheet-stepped > .sheet-body > .mg-sheet-body {
+  flex: 1 0 auto;
+}
+
+[data-layout="compact"] .sheet-stepped .mg-sheet-body > .mg-sheet-footer {
+  margin-top: auto;
+}
+
+/* The step list already says which step this is: no "Step 2 of 5" under it. */
+[data-layout="compact"] .mg-sheet-footer .mg-step-of {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ Masternodes' tabs (audit C-04) */
+
+/* The tab control comes first, at one place on every tab; each tab's own actions (Set up a
+   masternode, Create proposal, More) sit under it, at the head of that tab's content. */
+[data-layout="compact"] .page-masternodes .page-column {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-layout="compact"] .page-masternodes .page-column > .tabs {
+  order: -1;
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .page-masternodes .page-column > .top-intro:has(.top-intro-actions) {
+  padding-top: 0;
+  margin-bottom: var(--dw-space-l);
+}
