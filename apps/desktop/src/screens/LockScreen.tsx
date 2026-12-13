@@ -171,6 +171,8 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const [scan, setScan] = useState<ScanToPayState>("idle");
   const scanned = scanPrompt(scan);
   const compact = useCompact();
+  // Main's one-action form (#2227) is a desktop window's; a tablet's regular layout keeps the phone's controls.
+  const windowLock = !compact && !device.info.mobile;
   const queryClient = useQueryClient();
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): the phone's prompt, offered once
   // when the screen appears and again on the button; a lost key leaves only the recovery phrase.
@@ -459,7 +461,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       data-unlock={deviceLock ? "device" : biometric ? "biometric" : "passphrase"}
       inert={covered}
     >
-      {!compact && (
+      {windowLock && (
         <div className="lock-header">
           <DashLogo className="lock-logo" />
           <NetworkCapsule network={network} />
@@ -467,7 +469,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
         </div>
       )}
       <div className="lock-column" data-testid="lock-column">
-        {compact ? (
+        {!windowLock ? (
           <>
             <DashLogo className="lock-logo" />
             <NetworkCapsule network={network} />
@@ -489,7 +491,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           {welcome ? t("lock.device.welcome") : t("lock.title")}
         </h1>
         {/* A window says how to unlock to assistive tech only (main #2227); a phone, and a scan's answer, aloud. */}
-        {(compact || scanned) && (
+        {(!windowLock || scanned) && (
           <p className="lock-prompt" aria-live="polite" data-testid={scanned?.testId} data-generic={scanned ? undefined : ""}>
             {scanned ? t(scanned.key) : welcome ? t("lock.device.screenWith", { method }) : deviceLock ? t("lock.device.screen") : t("lock.prompt")}
           </p>
@@ -517,7 +519,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           </div>
         ) : (
         <form className="lock-form" onSubmit={submit} data-testid="lock-form" data-typing={fieldShown || undefined}>
-          {!compact && <span id="lock-hint" className="sr-only">{t("lock.prompt")}</span>}
+          {windowLock && <span id="lock-hint" className="sr-only">{t("lock.prompt")}</span>}
           {fieldShown && (
             <>
               <input
@@ -533,7 +535,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
                 value={passphrase}
                 disabled={blocked || working}
                 aria-invalid={model.message !== null && !hidden}
-                aria-describedby={model.message && !hidden ? "lock-error" : compact ? undefined : "lock-hint"}
+                aria-describedby={model.message && !hidden ? "lock-error" : windowLock ? "lock-hint" : undefined}
                 onChange={(e) => setPassphrase(e.target.value)}
                 {...(shown ? { type: "text", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } : {})}
               />
@@ -550,7 +552,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
               </button>
             </>
           )}
-          {compact ? (
+          {!windowLock ? (
             <>
             <label className="check-row lock-check">
               <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || model.working} onChange={(e) => setMixingOnly(e.target.checked)} />
@@ -623,13 +625,15 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
           )}
         </form>
         )}
-        {compact ? (
+        {!windowLock ? (
           <div className="lock-links">
             {(model.canRecover || keyLost) && (
               <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
                 {deviceLock ? t("lock.device.restore") : t("lock.forgot")}
               </DashButton>
             )}
+            {!compact && walletId && <QuickReceiveButton walletId={walletId} />}
+            {!compact && scanToPay}
           </div>
         ) : (
           scanToPay && <div className="lock-links">{scanToPay}</div>

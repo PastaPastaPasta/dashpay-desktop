@@ -5583,10 +5583,14 @@ select.verbatim,
 }
 
 .lock-error {
-  min-height: calc(3 * var(--dw-type-footnote-line));
-  text-align: center;
+  min-height: var(--dw-type-footnote-line);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+:where(:root:not([data-layout="compact"])) .lock-error {
+  min-height: calc(3 * var(--dw-type-footnote-line));
+  text-align: center;
 }
 
 /* A line that is no longer news (a timed-out prompt): gone from sight and from assistive tech, its

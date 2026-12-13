@@ -86,6 +86,18 @@ describe("overall sync progress", () => {
     expect(shown()).toBe(60);
   });
 
+  it("caps a held peak at 99.9 short of the target", () => {
+    const at = (current: number): SyncStatus => ({
+      ...status(false),
+      phases: [{ phase: "headers", currentHeight: current, targetHeight: 10_000, done: false }],
+      tipHeight: 10_000,
+    });
+    feedSync(owner, at(9_996));
+    expect(shown()).toBe(99.9);
+    feedSync(owner, at(9_000));
+    expect(shown()).toBe(99.9);
+  });
+
   it("never carries the peak past completion or a stop", () => {
     // Ten blocks behind: within SETTLE_BLOCKS of the target no figure is shown at all.
     feedSync(owner, status(false, 10));

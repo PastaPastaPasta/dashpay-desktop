@@ -15,12 +15,10 @@ import { useBackHandler } from "../../app/navigation";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { grantPurposes, PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
-/** On a PIN wallet these grants take the PIN itself, never the biometric (briefs/pin-unlock.md). */
-const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCredential"]);
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 

@@ -737,18 +737,11 @@ fn check_new_pin(pin: &str) -> Result<(), AppError> {
     }
 }
 
-/// Purposes the PIN itself must grant, never the biometric item: the
-/// recovery phrase and keys, Wipe, changing the credential, connecting an
-/// app, and masternode operations.
+/// Purposes the PIN itself must grant, never the biometric item: every
+/// purpose that needs a credential, as a desktop's Touch ID or Windows Hello
+/// may not grant them (#2230).
 fn pin_only(purpose: &GrantPurpose) -> bool {
-    matches!(
-        purpose,
-        GrantPurpose::RevealSecret
-            | GrantPurpose::ChangeCredential
-            | GrantPurpose::Wipe
-            | GrantPurpose::AppConnect { .. }
-            | GrantPurpose::MasternodeOp { .. }
-    )
+    purpose.requires_credential()
 }
 
 /// A vault this build created holds no wallet from before dw-app kept the
@@ -2690,6 +2683,35 @@ mod tests {
     use super::*;
 
     const ABANDON_12: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    #[test]
+    fn a_pin_wallets_biometric_never_grants_what_needs_a_credential() {
+        for purpose in [
+            GrantPurpose::RevealSecret,
+            GrantPurpose::Wipe,
+            GrantPurpose::ChangeCredential,
+            GrantPurpose::Governance,
+            GrantPurpose::MasternodeOp { max_duffs: 0 },
+            GrantPurpose::AppConnect { max_credits: 1, request: [1; 20], plan: [2; 32] },
+            GrantPurpose::AppDisconnect {
+                max_credits: 1,
+                identity: [3; 32],
+                request: [4; 20],
+                revision: 1,
+                confirmed_legacy_keys: false,
+                prior_conflict: None,
+            },
+        ] {
+            assert!(pin_only(&purpose), "{purpose:?}");
+        }
+        for purpose in [
+            GrantPurpose::Spend { max_duffs: 1 },
+            GrantPurpose::PlatformOp { max_duffs: 1, max_credits: 1 },
+            GrantPurpose::SignMessage,
+        ] {
+            assert!(!pin_only(&purpose), "{purpose:?}");
+        }
+    }
 
     #[test]
     fn ask_every_payment_covers_an_evonode_credit_withdrawal() {

@@ -22,6 +22,7 @@ import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, 
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
+import { PIN_ONLY } from "../tools/grant";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
@@ -312,9 +313,9 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       return;
     case "biometric":
       // A PIN wallet's biometric item: the prompt passed (fixture/index.ts shows it first). Secrets
-      // and credential changes take the PIN itself.
+      // and the other purposes that need a credential take the PIN itself.
       if (!w.phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
-      if (purposes.some((p) => p.kind === "revealSecret" || p.kind === "wipe" || p.kind === "changeCredential")) throw fail("app.pin_required", "fixture: the PIN itself is required");
+      if (purposes.some((p) => PIN_ONLY.has(p.kind))) throw fail("app.pin_required", "fixture: the PIN itself is required");
       if (!w.lock.quickUnlockEnrolled || w.phone.pinDestroyed) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
       return;
     case "passphrase": {

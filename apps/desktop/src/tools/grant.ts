@@ -34,6 +34,10 @@ export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth
 
 /** What the passphrase prompt says for a grant that moves money (a shield, a Shielded or Platform
  * move, a withdrawal, a top-up): what a user thinks they are doing (DEC-1058 #8). */
+/** On a PIN wallet these grants take the PIN itself, never the biometric: the vault's purposes that need a
+ * credential (dw-vault `requires_credential`), which a desktop's device unlock may not grant either. */
+export const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCredential", "governance", "masternodeOp", "appConnect", "appDisconnect"]);
+
 export const PAYMENT_PROMPT = "Enter your passphrase to authorize this payment.";
 
 /** How many grants this window has asked for, and how many of those have ended (given, refused or
