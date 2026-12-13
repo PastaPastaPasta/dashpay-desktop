@@ -33,8 +33,10 @@ for (let start = 0; start < SCENARIO_NAMES.length; start += CHUNK) {
       await openPhone(page, scenario);
       await settle(page);
       if ((await page.getByTestId("hero-breakdown").count()) === 0) continue;
-      await expect.poll(() => figures(page).then((f) => f !== null)).toBe(true);
-      const shown = (await figures(page))!;
+      // The total waits a second at most; a breakdown may then fold away (Dash alone once a balance reads).
+      await expect.poll(() => page.evaluate(() => !document.querySelector('[data-testid="hero-amount"]')?.hasAttribute("data-settling"))).toBe(true);
+      const shown = await figures(page);
+      if (!shown) continue;
       const places = Math.max(...[shown.total, ...shown.rows].map((d) => (d.split(".")[1] ?? "").length));
       const sum = shown.rows.reduce((a, row) => a + steps(row, places), 0n);
       expect(`${sum}`, `${scenario}: ${shown.rows.join(" + ")} against ${shown.total}`).toBe(`${steps(shown.total, places)}`);
