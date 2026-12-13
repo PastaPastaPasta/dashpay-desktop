@@ -24,6 +24,7 @@ export const PROFILE_COPY = withTable(
     "loading",
     "noProfile",
     "editProfile",
+    "edit",
     "share",
     "usernames",
     "identity",

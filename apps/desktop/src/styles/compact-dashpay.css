@@ -2293,3 +2293,21 @@
   border-top: var(--ph-hairline) solid var(--dw-role-separator);
   pointer-events: none;
 }
+
+/* A pushed page's action in the top bar (My profile's Edit): the link colour, a tap's size. */
+[data-layout="compact"] .compact-topbar-action {
+  min-width: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding: 0 var(--dw-space-s);
+  border: 0;
+  background: transparent;
+  color: var(--ph-tab-active);
+  font-family: inherit;
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"][data-os="android"] .compact-topbar-action {
+  min-width: 48px;
+  min-height: 48px;
+}
