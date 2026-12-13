@@ -189,7 +189,7 @@ test.describe("A-43, A-62: the phrase and its check", () => {
     if (await yes.isVisible()) await yes.tap();
     await page.getByTestId("onboarding-backup-now").tap();
     await page.getByTestId("onboarding-showPhrase").waitFor();
-    await expect(page.locator(".onboarding-text").first()).toHaveText("Write these words down, in order, and keep them safe.");
+    await expect(page.locator(".onboarding-text").first()).toHaveText("Write these words down, in order, and keep them safe. Anyone with them can take your Dash.");
     await expect(page.locator(".check-row").filter({ has: page.getByTestId("onboarding-written-down") })).toHaveText("I've saved my phrase somewhere safe");
     await page.getByTestId("onboarding-written-down").check();
     await page.getByTestId("onboarding-phrase-continue").tap();
