@@ -439,8 +439,17 @@ size by itself. It is read at start.
 
 ### Lifecycle
 
-- `WindowEvent::Suspended` (Android `onPause`, iOS `willResignActive`): the
-  signing window ends.
+- The signing window (payments up to the limit with no second prompt for 5
+  minutes after an unlock) ends when the user leaves the app: the plugin's
+  `away` (`shell/vault_lock.rs` `window_after_presence`). The app's own
+  prompts and the system surfaces opened from inside it (the biometric
+  prompt, a permission alert, the share sheet, Paste, the photo picker, the
+  camera) send `WindowEvent::Suspended` (Android `onPause`, iOS
+  `willResignActive`) and `covered`, and leave it open; a cover past its
+  allowance locks at the return, which ends it. Without presence events
+  every `Suspended` ends it (`window_after_pause`). Back after an `away`
+  within Auto-Lock's limit, the wallet is still unlocked and the next
+  payment asks.
 - Auto-Lock counts only time away from the app. On iOS, `willResignActive`
   also comes with a Face ID prompt, a permission alert or Control Center over
   the app, so the plugin's `presence` events (`Presence.swift`) tell them
@@ -502,7 +511,8 @@ size by itself. It is read at start.
   return's decision and its mark are one step, `away::Returns::decide`). A
   shielded pass that holds the lock's drain past 10 s says so in the same
   log (`dw-engine: a shielded sync pass is still running`). The signing
-  window ends at `Suspended` the same way, never skipped for a busy slot.
+  window's end reads the session the same way, never skipped for a busy
+  slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.
