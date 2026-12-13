@@ -527,7 +527,11 @@ notification: `shell::notices` watches the engine's `newTransactions` (live,
 not a catch-up) before the renderer's queue, reads the batch with
 `tx_notices`, keeps what the renderer counts as a payment, and shows "Received
 1.50 tDASH", or "Received a payment" in discreet mode or while the vault is
-locked. A DashPay contact request received, or one of ours accepted
+locked. Like the renderer's toast it waits until the batch is InstantSend-locked
+or confirmed (each history or balance change reads it again, `tx_detail`): one
+alert, when the money can no longer be taken back, and none for a payment that
+never lands. InstantSend locks follow within seconds, so the wait rarely shows;
+a "Confirming" notification replaced later would alert twice. A DashPay contact request received, or one of ours accepted
 (`dashPayNews`), shows "{who} sent you a contact request" / "{who} accepted
 your contact request", with the contact's display name or username (never
 the user's private alias, which the lock screen would show), set apart from
