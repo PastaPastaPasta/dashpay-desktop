@@ -29,7 +29,7 @@
 //! post after the broadcast leaves the payment sent: the user is told the
 //! merchant may not have been notified, and nothing is signed again.
 
-mod transport;
+pub(crate) mod transport;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -37,6 +37,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dashcore::Network;
 use dw_bip70::{Bip70Error, CertificateProblem, Checks, Merchant, UrlPolicy, VerifiedRequest};
+use reqwest::Url;
 use dw_engine::{ChangePolicy, NetworkSession, PreparedOutput, Recipient};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -177,9 +178,16 @@ pub(crate) struct OpenRequest {
     key: [u8; 32],
     network: Network,
     request: VerifiedRequest,
+    /// Opened for a provider's order (a CTX gift card): sent only through
+    /// that provider's broadcast, which reads the order first.
+    provider: bool,
 }
 
 impl OpenRequest {
+    pub(crate) fn key(&self) -> [u8; 32] {
+        self.key
+    }
+
     fn recipients(&self) -> Vec<Recipient> {
         (self.request.outputs.iter())
             .map(|o| Recipient {
@@ -218,17 +226,36 @@ impl Bip70State {
         self.test_roots.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn transport(&self) -> Transport {
-        Transport::new(match self.test_roots() {
+    fn policy(&self) -> UrlPolicy {
+        match self.test_roots() {
             None => UrlPolicy::HttpsOnly,
             #[cfg(test)]
             Some(_) => UrlPolicy::AllowHttpLoopback,
             #[cfg(not(test))]
             Some(_) => UrlPolicy::HttpsOnly,
-        })
+        }
     }
 
-    fn insert(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
+    pub(crate) fn transport(&self) -> Transport {
+        Transport::new(self.policy())
+    }
+
+    /// The transport for a request URL a provider named: only hosts under
+    /// `domains`, at public addresses.
+    pub(crate) fn guarded_transport(&self, domains: &'static [&'static str]) -> Transport {
+        Transport::guarded(self.policy(), domains)
+    }
+
+    pub(crate) fn insert(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
+        self.insert_as(key, network, request, false)
+    }
+
+    /// Opens a request for a provider's order, under that order's key.
+    pub(crate) fn insert_for_provider(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
+        self.insert_as(key, network, request, true)
+    }
+
+    fn insert_as(&self, key: [u8; 32], network: Network, request: VerifiedRequest, provider: bool) -> String {
         let mut open = self.lock();
         open.0 += 1;
         let id = format!("r{}", open.0);
@@ -241,11 +268,12 @@ impl Bip70State {
             key,
             network,
             request,
+            provider,
         });
         id
     }
 
-    fn get(&self, id: &str) -> Result<OpenRequest, AppError> {
+    pub(crate) fn get(&self, id: &str) -> Result<OpenRequest, AppError> {
         (self.lock().1.iter().find(|r| r.id == id).cloned()).ok_or_else(changed)
     }
 
@@ -275,7 +303,7 @@ impl Bip70State {
         }))
     }
 
-    fn verify(&self, raw: &[u8], network: Network) -> Result<VerifiedRequest, Bip70Error> {
+    pub(crate) fn verify(&self, raw: &[u8], network: Network) -> Result<VerifiedRequest, Bip70Error> {
         let urls = self.transport().policy();
         let now = now_secs();
         match self.test_roots() {
@@ -314,7 +342,7 @@ fn uri_error(code: UriCode, message: &str) -> AppError {
     }
 }
 
-fn changed() -> AppError {
+pub(crate) fn changed() -> AppError {
     uri_error(
         UriCode::PaymentRequestChanged,
         "the payment request is no longer open; open it again",
@@ -325,7 +353,7 @@ fn expired() -> AppError {
     uri_error(UriCode::PaymentRequestExpired, "the payment request has expired")
 }
 
-fn paid() -> AppError {
+pub(crate) fn paid() -> AppError {
     uri_error(
         UriCode::PaymentRequestPaid,
         "this payment request already has a payment",
@@ -364,7 +392,7 @@ pub(crate) fn request_host(r: &str) -> Option<String> {
         .and_then(|u| u.host_str().map(str::to_owned))
 }
 
-fn dto(open: &OpenRequest, request_host: String, paid_txid: Option<String>) -> Bip70Request {
+pub(crate) fn dto(open: &OpenRequest, request_host: String, paid_txid: Option<String>) -> Bip70Request {
     let r = &open.request;
     Bip70Request {
         id: open.id.clone(),
@@ -417,7 +445,7 @@ fn broadcast_deadline(expires: u64, now: u64) -> Option<tokio::time::Instant> {
     tokio::time::Instant::now().checked_add(Duration::from_secs(expires.saturating_sub(now)))
 }
 
-fn check_network(session: &NetworkSession, open: &OpenRequest) -> Result<(), AppError> {
+pub(crate) fn check_network(session: &NetworkSession, open: &OpenRequest) -> Result<(), AppError> {
     if session.network().core_network() != open.network {
         return Err(changed());
     }
@@ -458,9 +486,22 @@ async fn notify(
     wallet: dw_engine::WalletId,
     transaction: Vec<u8>,
 ) -> Bip70Ack {
-    let Some(url) = open.request.payment_url.clone() else {
-        return Bip70Ack::NoPaymentUrl;
-    };
+    match payment_body(session, open, wallet, transaction).await {
+        Some((url, body)) => post_payment(state.bip70.transport(), &url, body).await,
+        None => Bip70Ack::NoPaymentUrl,
+    }
+}
+
+/// The `Payment` for a broadcast transaction (it, the merchant data and a
+/// fresh receive address as `refund_to`) and where it goes; none when the
+/// request names no payment URL.
+pub(crate) async fn payment_body(
+    session: &Arc<NetworkSession>,
+    open: &OpenRequest,
+    wallet: dw_engine::WalletId,
+    transaction: Vec<u8>,
+) -> Option<(Url, Vec<u8>)> {
+    let url = open.request.payment_url.clone()?;
     let refund = match session.next_receive_address(wallet, None).await {
         Ok(info) => (info.address.parse::<dashcore::Address<_>>().ok())
             .and_then(|a| a.require_network(open.network).ok()),
@@ -475,7 +516,12 @@ async fn notify(
         refund.as_ref(),
         open.request.total,
     );
-    match state.bip70.transport().post_payment(&url, body).await {
+    Some((url, body))
+}
+
+/// Posts a `Payment` once and reads the ACK.
+pub(crate) async fn post_payment(transport: Transport, url: &Url, body: Vec<u8>) -> Bip70Ack {
+    match transport.post_payment(url, body).await {
         Ok(ack) => match dw_bip70::parse_ack(&ack) {
             Ok(memo) => Bip70Ack::Acknowledged { memo },
             Err(_) => Bip70Ack::NotAcknowledged,
@@ -485,6 +531,46 @@ async fn notify(
             Bip70Ack::NotAcknowledged
         }
     }
+}
+
+/// Broadcasts a request's prepared transaction for its order, at most one
+/// per order, before the request expires (and before `cap`, when given),
+/// after checking it pays exactly the request's outputs. Returns the
+/// outcome, the wallet and the raw transaction, for the `Payment`.
+pub(crate) async fn broadcast_request(
+    state: &AppState,
+    open: &OpenRequest,
+    request_id: &str,
+    draft: u64,
+    prepared: u64,
+    cap: Option<tokio::time::Instant>,
+) -> Result<(BroadcastOutcome, Arc<NetworkSession>, dw_engine::WalletId, Vec<u8>), AppError> {
+    if state.sends.invoice_key(draft)? != Some(open.key)
+        || state.bip70.draft_request(draft).as_deref() != Some(request_id)
+    {
+        return Err(changed());
+    }
+    let session = state.session().await?;
+    check_network(&session, open)?;
+    let d = state.sends.for_payment(draft, Some(open.key))?;
+    let tx = send::prepared_of(state, draft, prepared)?;
+    check_outputs(open, &tx.summary().outputs)?;
+    let txid = tx.summary().txid.clone();
+    if (session.invoice_payment(open.key).await?).is_some_and(|p| p != txid) {
+        return Err(paid());
+    }
+    let raw = tx.raw().ok_or_else(changed)?;
+    let wallet = d.wallet_id();
+    let expiry = open.request.expires.and_then(|e| broadcast_deadline(e, now_secs()));
+    let deadline = match (expiry, cap) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let outcome = match deadline {
+        Some(deadline) => send::broadcast_before(state, d, tx, prepared, open.key, deadline).await?,
+        None => send::broadcast(state, d, tx, prepared, Some(open.key)).await?,
+    };
+    Ok((outcome.into(), session, wallet, raw))
 }
 
 crate::ipc::commands! {
@@ -579,29 +665,12 @@ crate::ipc::commands! {
     )]
     fn bip70_broadcast(state, request_id: String, draft: u64, prepared: u64) -> Bip70Payment {
         let open = state.bip70.get(&request_id)?;
-        if state.sends.invoice_key(draft)? != Some(open.key)
-            || state.bip70.draft_request(draft).as_deref() != Some(request_id.as_str())
-        {
+        if open.provider {
             return Err(changed());
         }
-        let session = state.session().await?;
-        check_network(&session, &open)?;
-        let d = state.sends.for_payment(draft, Some(open.key))?;
-        let tx = send::prepared_of(&state, draft, prepared)?;
-        check_outputs(&open, &tx.summary().outputs)?;
-        let txid = tx.summary().txid.clone();
-        if (session.invoice_payment(open.key).await?).is_some_and(|p| p != txid) {
-            return Err(paid());
-        }
-        let raw = tx.raw().ok_or_else(changed)?;
-        let wallet = d.wallet_id();
-        let deadline = open.request.expires.and_then(|e| broadcast_deadline(e, now_secs()));
-        let outcome = match deadline {
-            Some(deadline) => send::broadcast_before(&state, d, tx, prepared, open.key, deadline).await?,
-            None => send::broadcast(&state, d, tx, prepared, Some(open.key)).await?,
-        };
+        let (outcome, session, wallet, raw) = broadcast_request(&state, &open, &request_id, draft, prepared, None).await?;
         let ack = notify(&state, &session, &open, wallet, raw).await;
-        Ok(Bip70Payment { outcome: outcome.into(), ack })
+        Ok(Bip70Payment { outcome, ack })
     }
 }
 

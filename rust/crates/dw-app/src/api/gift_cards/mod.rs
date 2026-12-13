@@ -838,12 +838,26 @@ pub struct CtxOrder {
     pub(crate) cents: Option<u32>,
     pub(crate) status: CtxOrderStatus,
     pub(crate) invoice: Option<GiftInvoice>,
+    /// What CTX asks for through a payment request (BIP70) instead of
+    /// `invoice`: paid only as the request it fetches says, for exactly
+    /// this amount.
+    #[serde(default)]
+    pub(crate) request: Option<CtxPaymentRequest>,
     pub(crate) txid: Option<String>,
     #[serde(default)]
     pub(crate) payment_unknown: bool,
     pub(crate) created_at: u64,
     #[serde(default)]
     pub(crate) expires_at: u64,
+}
+
+/// A CTX order's payment request: the amount the order asks for and the
+/// host serving the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxPaymentRequest {
+    pub(crate) duffs: u64,
+    pub(crate) host: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -874,6 +888,9 @@ pub struct CtxOrderDetails {
     /// Why an unpaid order inside its quote window has no pay step, read
     /// from CTX's answer just now.
     invoice_problem: Option<CtxInvoiceProblem>,
+    /// The payment was sent but CTX was never told and still shows the
+    /// order unpaid, after every try.
+    payment_unacknowledged: bool,
 }
 
 /// What CTX's latest answer for an unpaid order lacked for the wallet to pay.
@@ -1949,6 +1966,26 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
     fn ctx_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         ctx_commands::ctx_draft(&state, &wallet_id, order_id).await
+    }
+
+    /// Fetches and verifies the payment request (BIP70) a CTX order asks to
+    /// be paid through, from CTX's own domain only, after CTX confirms the
+    /// order is unpaid at the price shown; refused outside the order's quote
+    /// window or once it has a payment. The request's total must be the
+    /// order's DASH price. A ready request is drafted with `bip70Draft` and
+    /// sent with `ctxGiftCardRequestBroadcast`.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    fn ctx_gift_card_open_request(state, wallet_id: String, order_id: String) -> crate::api::bip70::Bip70Open {
+        ctx_commands::ctx_open_request(&state, &wallet_id, order_id).await
+    }
+
+    /// Broadcasts a CTX order's payment request draft (CTX read again first:
+    /// unpaid, same price), at most one transaction per order and inside the
+    /// order's quote window, then posts the `Payment`; one CTX did not
+    /// acknowledge is kept with the order and posted again on later reads.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "TxDraft::broadcast_invoice_before", "NetworkSession::next_receive_address")]
+    fn ctx_gift_card_request_broadcast(state, order_id: String, request_id: String, draft: u64, prepared: u64) -> crate::api::bip70::Bip70Payment {
+        ctx_commands::ctx_request_broadcast(&state, order_id, request_id, draft, prepared).await
     }
 
     /// Broadcasts a Pay draft bound to a CTX order.

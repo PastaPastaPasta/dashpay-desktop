@@ -633,6 +633,60 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch", async 
   await expect(page.getByTestId("explore-scope-all")).toHaveAttribute("aria-pressed", "true");
 });
 
+/** Signs in to CTX and orders $25 at Hudson Market, CTX asking to be paid through a payment request. */
+async function ctxRequestOrder(page: Page, ack: "acknowledged" | "notAcknowledged") {
+  await signIn(page, "light");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await toStores(page);
+  await page.evaluate((a) => (window.__dwFixture!.world.ctxPaymentRequest = a), ack);
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+}
+
+test("a CTX order paid through its payment request: the request's outputs are paid once and CTX is told", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout).toContainText("0.12345678");
+  await checkout.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
+  await send(page);
+  await expect(page.getByTestId("ctx-request-checkout")).toHaveCount(0);
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+  const order = await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0]);
+  expect([order.status, order.txid !== null]).toEqual(["paid", true]);
+});
+
+test("a CTX request payment CTX never acknowledges stays sent and names what to send support", async ({ page }) => {
+  await ctxRequestOrder(page, "notAcknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+  const untold = page.getByTestId("ctx-payment-untold");
+  await expect(untold).toContainText("support@ctx.com");
+  await expect(untold).toContainText("ctx-order-1");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
+});
+
+test("a CTX order this wallet can't pay says so, with no new price to buy", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  await page.evaluate(() => (window.__dwFixture!.world.ctxInvoiceProblem = "unreadable"));
+  await page.getByRole("button", { name: "Refresh order" }).click();
+  const state = page.getByTestId("ctx-invoice-unverifiable");
+  await expect(state).toContainText("CTX asks for a payment this wallet can't make. Nothing was paid.");
+  await expect(page.getByTestId("ctx-new-price")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+});
+
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "dark");

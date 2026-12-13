@@ -248,6 +248,9 @@ export interface World {
   ctxGiftCards?: CtxSaved;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** CTX's new orders ask to be paid through a payment request (BIP70), as live CTX does; with
+   * `"notAcknowledged"` CTX never acknowledges the payment (giftCards.ts). Unset: a plain invoice. */
+  ctxPaymentRequest?: "acknowledged" | "notAcknowledged";
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */

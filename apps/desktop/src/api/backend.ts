@@ -267,6 +267,8 @@ export interface Backend {
   ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
   ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;
   ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;
+  ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open>;
+  ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
   ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount>;
   bitrefillGiftCardResume(walletId: string): Promise<BitrefillAccount>;

@@ -9,7 +9,7 @@ import { leaveFinishedFlow } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
-import type { Bip70Ack, Bip70Open, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
+import type { Bip70Ack, Bip70Open, Bip70Payment, Bip70Request, NetworkInfo, PaymentRequestLink } from "../../api/generated/types";
 import { useBackend, useLockStatus, useWallets } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { openPayForm } from "../../app/ui";
@@ -48,8 +48,14 @@ function useNow(expiresAt: number | null | undefined, ticking: boolean): number 
 
 const factsOf = (r: Bip70Request): RequestFacts => ({ merchant: r.merchant, requestHost: r.requestHost, memo: r.memo, expiresAt: r.expiresAt });
 
-/** The request's draft (`bip70Draft`): estimated, signed and sent as the confirm sheet asks. */
-function useRequestDraft(walletId: string, locked: boolean, request: Bip70Request | null): DraftApi {
+/** The request's draft (`bip70Draft`): estimated, signed and sent as the confirm sheet asks; sent with
+ * `bip70Broadcast`, or `send` for a provider's order (a CTX gift card). */
+export function useRequestDraft(
+  walletId: string,
+  locked: boolean,
+  request: Bip70Request | null,
+  send?: (requestId: string, draft: number, prepared: number) => Promise<Bip70Payment>,
+): DraftApi {
   const b = useBackend();
   const draftRef = useRef<Promise<number> | null>(null);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -115,7 +121,7 @@ function useRequestDraft(walletId: string, locked: boolean, request: Bip70Reques
   const broadcast = useCallback(
     (d: number, prepared: number) => {
       if (id === null) return Promise.reject(closed("The payment request is not open."));
-      const run = b.bip70Broadcast(id, d, prepared).then(({ outcome, ack }) => {
+      const run = (send ?? b.bip70Broadcast)(id, d, prepared).then(({ outcome, ack }) => {
         acks.current.set(prepared, ack);
         return outcome;
       });
@@ -123,7 +129,7 @@ function useRequestDraft(walletId: string, locked: boolean, request: Bip70Reques
       void run.finally(() => broadcastsRef.current.delete(run)).catch(() => undefined);
       return run;
     },
-    [b, id],
+    [b, id, send],
   );
 
   const abandon = useCallback(async (d: number, prepared: number) => void (await b.draftAbandon(d, prepared).catch(() => null)), [b]);

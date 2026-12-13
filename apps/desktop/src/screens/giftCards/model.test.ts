@@ -254,7 +254,7 @@ describe("automatic best-discount provider selection", () => {
           merchantName: "Coffee",
           cents: null,
           status: "unpaid",
-          invoice: null,
+          invoice: null, request: null,
           txid: "abc123",
           paymentUnknown: false,
           createdAt: 300,
@@ -265,7 +265,7 @@ describe("automatic best-discount provider selection", () => {
           merchantName: "Books",
           cents: 1500,
           status: "unpaid",
-          invoice: null,
+          invoice: null, request: null,
           txid: null,
           paymentUnknown: true,
           createdAt: 200,
@@ -394,7 +394,7 @@ describe("an open gift card order", () => {
     expect(piggy.invoiceVerifiable).toBe(false);
     expect(piggy.order.invoice).toEqual(invoice);
     const ctx = ctxPlaceholder({
-      id: "c1", merchantName: "Fixture", cents: 2500, status: "unpaid", invoice, txid: null,
+      id: "c1", merchantName: "Fixture", cents: 2500, status: "unpaid", invoice, request: null, txid: null,
       paymentUnknown: false, createdAt: 1, expiresAt: 4_000_000_000,
     });
     expect(ctx.invoiceVerifiable).toBe(false);

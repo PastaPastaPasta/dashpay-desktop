@@ -5,7 +5,7 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
-import { CopyValue } from "../../components/detail";
+import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -14,6 +14,7 @@ import { expiryText, OrderDetails, OrderNextStep, RedeemCard, type RedeemCardPro
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
+import { CtxRequestCheckout } from "./CtxRequestCheckout";
 import { GiftBarcode } from "./GiftBarcode";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
@@ -750,6 +751,29 @@ function CtxOrderPane({
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
+          {details.order.request && !details.order.invoice && !details.paymentUnacknowledged && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
+            <CtxRequestCheckout
+              order={details.order}
+              request={details.order.request}
+              network={network}
+              walletId={walletId}
+              inGraceWindow={inGraceWindow}
+              onPaymentSent={markSent}
+            />
+          )}
+          {details.paymentUnacknowledged && details.order.txid !== null && (
+            <div className="gift-state-card" role="status" data-testid="ctx-payment-untold">
+              <p className="field-hint">{t("giftCards.ctx.untold")}</p>
+              <dl className="detail-list">
+                <DetailRow label={t("giftCards.ctx.untoldOrder")}>
+                  <CopyValue value={details.order.id} action={t("giftCards.ctx.copyOrder")} mono />
+                </DetailRow>
+                <DetailRow label={t("giftCards.ctx.untoldTx")}>
+                  <CopyValue value={details.order.txid} action={t("pay.result.copyTxid")} mono truncate />
+                </DetailRow>
+              </dl>
+            </div>
+          )}
           {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
             <CtxCheckout
               details={details}
@@ -777,7 +801,7 @@ function CtxOrderPane({
                         ? t("giftCards.ctx.invoiceMissing")
                         : t("giftCards.ctx.invoicePending")}
                 </p>
-                {details.invoiceProblem !== null && (
+                {details.invoiceProblem !== null && details.invoiceProblem !== "unreadable" && (
                 <OrderNextStep
                   merchantKey={matchedMerchant?.key}
                   label={t("giftCards.newPrice")}

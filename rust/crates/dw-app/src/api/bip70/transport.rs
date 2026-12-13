@@ -4,13 +4,20 @@
 //! limit on the answer, counted as it streams in. The GET follows at most
 //! three redirects, each to a URL the policy allows; the POST follows none,
 //! so the `Payment` (and its refund address) goes to the payment URL only.
+//!
+//! A guarded transport (`Transport::guarded`, for a request URL a provider's
+//! answer named) also reaches only hosts under its domains, never an IP
+//! literal, and connects only to public addresses: a provider's answer
+//! cannot steer the wallet to a local or private address.
 
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dw_bip70::{ACK_MEDIA_TYPE, MAX_MESSAGE_BYTES, PAYMENT_MEDIA_TYPE, REQUEST_MEDIA_TYPE, UrlPolicy};
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Client, Response, Url, redirect};
 
 /// The User-Agent the app's other HTTP clients send.
@@ -55,11 +62,45 @@ impl FetchFailure {
 #[derive(Clone, Copy)]
 pub(crate) struct Transport {
     policy: UrlPolicy,
+    domains: Option<&'static [&'static str]>,
 }
 
 impl Transport {
     pub(crate) fn new(policy: UrlPolicy) -> Transport {
-        Transport { policy }
+        Transport { policy, domains: None }
+    }
+
+    /// A transport reaching only hosts under `domains`, by name, at public
+    /// addresses.
+    pub(crate) fn guarded(policy: UrlPolicy, domains: &'static [&'static str]) -> Transport {
+        Transport { policy, domains: Some(domains) }
+    }
+
+    /// Whether `url` is https (as the policy allows) and, guarded, names a
+    /// host under the domains: never an IP literal. The tests' loopback stub
+    /// passes under the tests' policy only.
+    pub(crate) fn allows(&self, url: &Url) -> bool {
+        if self.policy.check(url.as_str()).is_err() {
+            return false;
+        }
+        let Some(domains) = self.domains else {
+            return true;
+        };
+        if self.policy != UrlPolicy::HttpsOnly && matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
+            return true;
+        }
+        let Some(host) = url.host_str() else {
+            return false;
+        };
+        if host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
+            return false;
+        }
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        domains.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    }
+
+    fn guarded_strictly(&self) -> bool {
+        self.domains.is_some() && self.policy == UrlPolicy::HttpsOnly
     }
 
     pub(crate) fn policy(&self) -> UrlPolicy {
@@ -69,7 +110,7 @@ impl Transport {
     /// A client following redirects only when given `redirected`, which it
     /// sets on the first redirect it is answered with.
     fn client(&self, redirected: Option<Arc<AtomicBool>>) -> Result<Client, FetchFailure> {
-        let policy = self.policy;
+        let this = *self;
         crate::updates::install_crypto_provider();
         let redirects = match redirected {
             Some(redirected) => redirect::Policy::custom(move |attempt| {
@@ -77,15 +118,20 @@ impl Transport {
                 // `previous` holds the first URL too.
                 if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("too many redirects")
-                } else if policy.check(attempt.url().as_str()).is_err() {
-                    attempt.error("a redirect to a URL that is not https")
+                } else if !this.allows(attempt.url()) {
+                    attempt.error("a redirect to a URL that is not allowed")
                 } else {
                     attempt.follow()
                 }
             }),
             None => redirect::Policy::none(),
         };
-        crate::https::client_builder()
+        let builder = match self.guarded_strictly() {
+            // The guard's resolver decides where a name connects: no proxy.
+            true => crate::https::client_builder().dns_resolver(PublicOnly).no_proxy(),
+            false => crate::https::client_builder(),
+        };
+        builder
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
             // One request each: a Payment is never posted twice by the client.
@@ -98,7 +144,9 @@ impl Transport {
     /// GETs a `PaymentRequest`, with the URL that answered after any
     /// redirects.
     pub(crate) async fn fetch_request(&self, url: &Url) -> Result<(Vec<u8>, Url), FetchFailure> {
-        self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
+        if !self.allows(url) {
+            return Err(FetchFailure::Insecure);
+        }
         let redirected = Arc::new(AtomicBool::new(false));
         let response = self
             .client(Some(Arc::clone(&redirected)))?
@@ -115,7 +163,9 @@ impl Transport {
     /// is not followed (it reads as `Redirect`): the `Payment` is not sent
     /// on to a URL the request did not name.
     pub(crate) async fn post_payment(&self, url: &Url, payment: Vec<u8>) -> Result<Vec<u8>, FetchFailure> {
-        self.policy.check(url.as_str()).map_err(|_| FetchFailure::Insecure)?;
+        if !self.allows(url) {
+            return Err(FetchFailure::Insecure);
+        }
         let response = self
             .client(None)?
             .post(url.clone())
@@ -159,4 +209,57 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+/// Resolves a name to its public addresses only; none leaves the name
+/// unresolved.
+struct PublicOnly;
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let found = tokio::task::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<SocketAddr>>))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
+            let public: Vec<SocketAddr> = found.into_iter().filter(|a| is_public(a.ip())).collect();
+            if public.is_empty() {
+                return Err("the name has no public address".into());
+            }
+            Ok(Box::new(public.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// An address on the public internet: not loopback, private, link-local,
+/// shared (CGNAT), unspecified, multicast, documentation or reserved.
+pub(crate) fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(a) => {
+            let [o0, o1, ..] = a.octets();
+            !(a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.is_multicast()
+                || a.is_documentation()
+                || o0 == 0
+                || o0 >= 240
+                || (o0 == 100 && (o1 & 0xc0) == 64)
+                || (o0 == 192 && o1 == 0))
+        }
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(v4));
+            }
+            let s0 = a.segments()[0];
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
+                || s0 == 0x2001 && a.segments()[1] == 0x0db8)
+        }
+    }
 }

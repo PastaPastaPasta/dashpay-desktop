@@ -41,6 +41,37 @@ where
     }))
 }
 
+/// A decimal amount as CTX wrote it, a string or a number, kept as text.
+fn opt_decimal_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<Value> = Option::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => Some(s.trim().to_owned()),
+        _ => None,
+    }))
+}
+
+/// Duffs for a decimal DASH amount written with at most 8 decimals; none
+/// for anything else (an exponent, a sign, a zero).
+pub(super) fn dash_text_to_duffs(text: &str) -> Option<u64> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty()
+        || fraction.len() > 8
+        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let whole: u64 = whole.parse().ok()?;
+    let fraction: u64 = format!("{fraction:0<8}").parse().ok()?;
+    whole
+        .checked_mul(100_000_000)?
+        .checked_add(fraction)
+        .filter(|&d| d > 0)
+}
+
 pub(super) fn f64_to_exact_cents(f: f64) -> Option<u32> {
     if !f.is_finite() || f <= 0.0 {
         return None;
@@ -216,11 +247,25 @@ pub(in crate::api) struct GiftCardResponse {
     pub redeem_url_challenge: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
+    /// What the order costs in `payment_crypto_currency`.
+    #[serde(default, deserialize_with = "opt_decimal_text")]
+    pub payment_crypto_amount: Option<String>,
+    #[serde(default)]
+    pub payment_crypto_currency: Option<String>,
 }
 
 impl GiftCardResponse {
     pub fn dash_payment_uri(&self) -> Option<&str> {
         self.payment_urls.get("DASH.DASH").map(|s| s.as_str())
+    }
+
+    /// The order's price in duffs, when CTX gives it in DASH.
+    pub fn dash_duffs(&self) -> Option<u64> {
+        let currency = self.payment_crypto_currency.as_deref()?.trim();
+        if !currency.eq_ignore_ascii_case("DASH") {
+            return None;
+        }
+        dash_text_to_duffs(self.payment_crypto_amount.as_deref()?)
     }
 }
 
@@ -522,6 +567,8 @@ mod tests {
             redeem_url_challenge: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
+            payment_crypto_amount: None,
+            payment_crypto_currency: None,
         };
         assert_eq!(
             resp.dash_payment_uri(),
