@@ -700,29 +700,38 @@ export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", conta
   return e instanceof Error ? e.message : String(e);
 }
 
-/** What the plain coins must cover beyond the estimate before "Any available funds" is known to spend
- * them alone: an input more than the estimate counted, many times over. */
-const PLAIN_ROUND_MARGIN = 10_000;
+/** A P2PKH input and a change output, in bytes (dw-engine plan sizes), and the most inputs a payment may carry. */
+const INPUT_BYTES = 149;
+const CHANGE_BYTES = 34;
+const MAX_INPUTS = 500;
+
+/** Whether "Any available funds" is known to spend plain coins alone: the engine plans with the plain coins
+ * first (a coin `assetLockSpendable` is a subset of them: the send account's, not a denomination, locked or
+ * confirmed) and stops there when they pay. They pay when they cover the payment and the fee of a plan that
+ * spent every one of them, at the estimate's rate; a plan that reached the fully mixed coins proves they did
+ * not. */
+function plainCoinsPay(coins: readonly Utxo[], estimate: Pick<TxEstimate, "totalSent" | "fee" | "leftOver" | "sizeBytes" | "spendsFullyMixed">): boolean {
+  if (estimate.spendsFullyMixed || estimate.sizeBytes <= 0) return false;
+  const plain = coins.filter((c) => c.spendable && c.assetLockSpendable && !c.coinjoinDenominated && !c.pendingUnproven && c.excluded === null);
+  if (plain.length === 0 || plain.length > MAX_INPUTS) return false;
+  const rate = Math.max(0, estimate.fee - estimate.leftOver) / estimate.sizeBytes;
+  const worstFee = Math.ceil(rate * (estimate.sizeBytes + plain.length * INPUT_BYTES + CHANGE_BYTES));
+  return plain.reduce((n, c) => n + c.amount, 0) >= estimate.totalSent + Math.max(estimate.fee, worstFee);
+}
 
 /** The confirm sheet says the payment is not private (lane F): a normal or selected payment while
  * mixing runs, or with fully mixed coins in the wallet, that is known to spend a coin which is not
  * mixed at all; when it cannot be known, nothing is said. Coin control spends exactly the selected
  * coins: one that is not a denomination is unmixed. "Any available funds" plans with the plain coins
  * first and adds the denominations only when those cannot pay (dw-engine send `rounds`), so it is
- * known to spend plain coins alone when they cover the payment and its fee. A denomination is mixed,
+ * known to spend plain coins alone when `plainCoinsPay`. A denomination is mixed,
  * at least partly, or its rounds are unknown, so it says nothing of it. A fully mixed payment never
  * says it. */
-export function paysWithUnmixed(advanced: Advanced, coins: readonly Utxo[] | undefined, status: CoinJoinStatus | undefined, estimate?: Pick<TxEstimate, "totalSent" | "fee">): boolean {
+export function paysWithUnmixed(advanced: Advanced, coins: readonly Utxo[] | undefined, status: CoinJoinStatus | undefined, estimate?: Pick<TxEstimate, "totalSent" | "fee" | "leftOver" | "sizeBytes" | "spendsFullyMixed">): boolean {
   if (!status || advanced.coins === "mixed") return false;
   if (status.state === "idle" && status.balances.fullyMixed === 0) return false;
   if (!coins) return false;
-  if (advanced.coins === "any") {
-    if (!estimate) return false;
-    const plain = coins
-      .filter((c) => c.spendable && !c.coinjoinDenominated && !c.reserved && !c.userLocked && c.excluded === null && !c.pendingUnproven && !c.receivedUnconfirmed)
-      .reduce((n, c) => n + c.amount, 0);
-    return plain >= estimate.totalSent + estimate.fee + PLAIN_ROUND_MARGIN;
-  }
+  if (advanced.coins === "any") return estimate !== undefined && plainCoinsPay(coins, estimate);
   const byKey = new Map(coins.map((c) => [outpointKey(c.outpoint), c]));
   return advanced.selected.some((k) => byKey.get(k)?.coinjoinDenominated === false);
 }

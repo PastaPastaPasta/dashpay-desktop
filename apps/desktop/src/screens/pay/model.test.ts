@@ -590,13 +590,13 @@ describe("paysWithUnmixed", () => {
   const status = (state: CoinJoinStatus["state"], fullyMixed: number) =>
     ({ state, balances: { fullyMixed }, amountAndRounds: { rounds: 4 } }) as unknown as CoinJoinStatus;
   const coin = (vout: number, denominated: boolean, rounds: number | null, amount = 100_000_000) =>
-    ({ outpoint: { txid: "aa".repeat(32), vout }, amount, coinjoinDenominated: denominated, coinjoinRounds: rounds, spendable: true, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false }) as unknown as Utxo;
+    ({ outpoint: { txid: "aa".repeat(32), vout }, amount, coinjoinDenominated: denominated, coinjoinRounds: rounds, spendable: true, assetLockSpendable: !denominated, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false }) as unknown as Utxo;
   const key = (vout: number) => `${"aa".repeat(32)}:${vout}`;
   const coins = [coin(0, false, null), coin(1, true, 4), coin(2, true, 7), coin(3, true, 2), coin(4, true, null)];
   const selected = (...vouts: number[]) => ({ ...DEFAULT_ADVANCED, coins: "selected" as const, selected: vouts.map(key) });
 
   it("says Any available funds is unmixed only when the plain coins alone pay it: the engine plans with them first", () => {
-    const est = (totalSent: number) => ({ totalSent, fee: 226 });
+    const est = (totalSent: number, fee = 226, spendsFullyMixed = false) => ({ totalSent, fee, leftOver: 0, sizeBytes: 226, spendsFullyMixed });
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0), est(50_000_000))).toBe(true);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(50_000_000))).toBe(true);
     // More than the one plain coin holds: the plan may take denominations alone, so nothing is said.
@@ -604,9 +604,15 @@ describe("paysWithUnmixed", () => {
     // Only denominations in the wallet: never "not mixed".
     const denoms = coins.filter((c) => c.coinjoinDenominated);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, denoms, status("idle", 1), est(1_000))).toBe(false);
-    // A plain coin that cannot be spent now does not count.
-    const held = [{ ...coins[0], receivedUnconfirmed: true }, ...denoms];
+    // A coin a normal payment does not take by itself (a collateral, unconfirmed change) does not count.
+    const held = [{ ...coins[0], assetLockSpendable: false }, ...denoms];
     expect(paysWithUnmixed(DEFAULT_ADVANCED, held, status("idle", 1), est(1_000))).toBe(false);
+    // A plan that reached the fully mixed coins did not pay with the plain ones alone.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(1_000, 226, true))).toBe(false);
+    // Many small plain coins at a high rate: their own inputs' fee is counted, so nothing is said.
+    const small = Array.from({ length: 20 }, (_, i) => coin(10 + i, false, null, 60_000));
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 2_260))).toBe(false);
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 226))).toBe(true);
     // Unread coins or no estimate: unknown, so nothing.
     expect(paysWithUnmixed(DEFAULT_ADVANCED, undefined, status("mixing", 0), est(1_000))).toBe(false);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0))).toBe(false);
