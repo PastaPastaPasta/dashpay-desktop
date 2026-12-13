@@ -6,6 +6,7 @@
 
 import { useId, type ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
+import { useCompact } from "../app/layout";
 import { useUi, type Route } from "../app/ui";
 import { useT } from "../i18n";
 import { Pay } from "./pay/Pay";
@@ -72,13 +73,16 @@ export function tabTarget(key: string, i: number, n: number, rtl: boolean): numb
   return key in to ? (to[key] + n) % n : null;
 }
 
-/** Tabs (WAI-ARIA tabs pattern): arrow keys move between them, in the tablist's direction. */
+/** Tabs (WAI-ARIA tabs pattern): arrow keys move between them, in the tablist's direction.
+ * `pushedOnPhone`: a phone hides the strip and opens each tab as a page its top bar names (Settings,
+ * Tools), so the panel is a plain section there, not a tab panel named after a tab no one sees. */
 export function Tabs<T extends string>({
   label,
   tabs,
   current,
   onSelect,
   testId,
+  pushedOnPhone = false,
   children,
 }: {
   label: string;
@@ -86,9 +90,11 @@ export function Tabs<T extends string>({
   current: T;
   onSelect: (t: T) => void;
   testId: string;
+  pushedOnPhone?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
+  const pushed = useCompact() && pushedOnPhone;
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     const i = tabs.findIndex((t) => t.id === current);
     const to = tabTarget(e.key, i, tabs.length, getComputedStyle(e.currentTarget).direction === "rtl");
@@ -118,7 +124,7 @@ export function Tabs<T extends string>({
           </button>
         ))}
       </div>
-      <section id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${current}`} className="tab-panel">
+      <section id={`${id}-panel`} role={pushed ? undefined : "tabpanel"} aria-labelledby={pushed ? undefined : `${id}-${current}`} className="tab-panel">
         {children}
       </section>
     </>
