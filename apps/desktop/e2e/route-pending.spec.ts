@@ -43,6 +43,16 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     expect(errors).toEqual([]);
   });
 
+  test("ready with the engine's own step 2 armed: the row's sheet offers Cancel and no Finish", async ({ page }) => {
+    const errors = await open(page, "two-step-ready-armed");
+    await page.locator(ROUTE_ROW).click();
+    const sheet = page.getByTestId("route-sheet");
+    await expect(sheet.getByTestId("route-sheet-facts")).toHaveAttribute("data-auto", "armed");
+    await expect(sheet.getByTestId("route-sheet-cancel")).toBeVisible();
+    await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test("the row's sheet says where it goes, and Cancel keeps the money in the Dash wallet", async ({ page }) => {
     const errors = await open(page, "two-step-moving");
     await page.locator(ROUTE_ROW).click();

@@ -1255,6 +1255,8 @@ const SCENARIOS = {
   "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
   /** Started in this run: step 2 sends on its own once the funds arrive. */
   "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
+  /** Step 1 landed and the engine's own step 2 is armed: it sends at the next unlock, and nothing offers Finish. */
+  "two-step-ready-armed": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
   "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "awaitingPassphrase" } }),
   /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
   "two-step-auto-refused": (t) =>
