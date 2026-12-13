@@ -5,7 +5,7 @@
 // once the wallet gate has closed (the wallet's views are gone, the lock screen is up); otherwise
 // at once.
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { Backend } from "../api/backend";
 import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
@@ -97,6 +97,21 @@ export function watchReturnCover(
   };
 }
 
+/** The shell's cover is up: from a return's first presence until this page sent `uncover` for it.
+ * What would open over it (the lock screen's own prompt) waits. */
+let shellCovered = false;
+const coverListeners = new Set<() => void>();
+function setShellCovered(covered: boolean) {
+  if (shellCovered === covered) return;
+  shellCovered = covered;
+  for (const l of coverListeners) l();
+}
+const subscribeCover = (l: () => void) => {
+  coverListeners.add(l);
+  return () => void coverListeners.delete(l);
+};
+export const useShellCovered = (): boolean => useSyncExternalStore(subscribeCover, () => shellCovered, () => false);
+
 /** After React has committed the change the gate announced; the shell then waits for its frame. */
 const afterCommit = (f: () => void) => requestAnimationFrame(() => setTimeout(f));
 
@@ -108,19 +123,26 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     const root = document.documentElement.dataset;
     if (root.dwReturn === undefined) root.dwReturn = "away";
     root.dwReturnWatch = "on";
+    setShellCovered(root.dwReturn !== undefined);
     const stop = watchReturnCover(
       backend,
       { closed: walletGateClosed, subscribe: subscribeWalletGate },
       (current) =>
         afterCommit(() => {
-          if (current()) device.uncover();
+          if (!current()) return;
+          device.uncover();
+          setShellCovered(false);
         }),
-      undefined,
+      (state) => {
+        markRoot(state);
+        if (state !== "drawn") setShellCovered(true);
+      },
       () => device.pageLoaded(),
     );
     return () => {
       stop();
       delete root.dwReturnWatch;
+      setShellCovered(false);
     };
   }, [backend]);
 }

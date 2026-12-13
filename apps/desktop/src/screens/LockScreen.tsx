@@ -14,6 +14,7 @@ import type { LockOutcome, NetworkInfo } from "../api/generated/types";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
 import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile, useLockStatus, useQuickUnlockProvider } from "../api/queries";
 import { device } from "../app/device";
+import { useShellCovered } from "../app/returnCover";
 import { useStatusBarOver } from "../app/statusBar";
 import { DashButton, DashLogo, EyeIcon, NetworkCapsule } from "../components/basics";
 import { VectorIcon } from "../components/icons/vector";
@@ -238,11 +239,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const latestUnlock = useRef(unlockWith);
   latestUnlock.current = unlockWith;
 
-  // The phone's prompt, once per appearance of the screen and only while the app is on screen;
-  // never again by itself after it was cancelled or failed (the button asks again), nor when a
-  // wait the screen opened with runs out.
+  // The phone's prompt, once per appearance of the screen and only while the app is on screen, after
+  // the shell's return cover has gone (never over it); never again by itself after it was cancelled
+  // or failed (the button asks again), nor when a wait the screen opened with runs out.
+  const shellCovered = useShellCovered();
   useEffect(() => {
-    if (!promptCredential || covered || offered.current) return;
+    if (!promptCredential || covered || shellCovered || offered.current) return;
     if (blocked) {
       offered.current = true;
       return;
@@ -255,7 +257,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     offer();
     document.addEventListener("visibilitychange", offer);
     return () => document.removeEventListener("visibilitychange", offer);
-  }, [promptCredential, covered, blocked]);
+  }, [promptCredential, covered, shellCovered, blocked]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

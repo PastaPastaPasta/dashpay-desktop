@@ -251,7 +251,16 @@ let pasteQueue: Promise<unknown> = Promise.resolve();
 let pasteAsked = 0;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))));
+let bridge: DeviceBridge = fixtureCovers(fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) })))));
+
+/** The fixture build's return cover (`&covers=1`): each `uncover` counts in `window.__dwUncovered`;
+ * the e2e sends the presence events a shell would. */
+function fixtureCovers(web: DeviceBridge): DeviceBridge {
+  if (!web.info.mobile || !search.includes("covers=1") || typeof window === "undefined") return web;
+  const w = window as { __dwUncovered?: number };
+  w.__dwUncovered = 0;
+  return { ...web, uncover: async () => void (w.__dwUncovered = (w.__dwUncovered ?? 0) + 1), pageLoaded: async () => undefined };
+}
 
 /** The fixture build's system Paste button (`&pasteButton=1`): each placement lands in
  * `window.__dwPastePlaces`; `window.__dwPasteHint = false` says the clipboard is empty. */
