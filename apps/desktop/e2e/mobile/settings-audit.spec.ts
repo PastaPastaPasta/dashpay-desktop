@@ -255,12 +255,14 @@ test("a switch row without a glyph (a narrow desktop window's Updates) keeps its
   await page.getByTestId("page-settings").waitFor();
   await settle(page);
   // The fixture has no glyph-less switch: a copy of one, its glyph taken out, in the same card.
-  const [input, title] = await page.locator(".page-settings .settings-card .checkbox-row.ph-item").first().evaluate((row) => {
+  const [input, title, inputEnd, rowEnd] = await page.locator(".page-settings .settings-card .checkbox-row.ph-item").first().evaluate((row) => {
     const copy = row.cloneNode(true) as HTMLElement;
     copy.querySelector(".more-row-icon")?.remove();
     copy.removeAttribute("data-testid");
     row.parentElement!.append(copy);
-    return [copy.querySelector('input[type="checkbox"]')!.getBoundingClientRect().x, copy.querySelector(".ph-item-title")!.getBoundingClientRect().x];
+    const box = copy.querySelector('input[type="checkbox"]')!.getBoundingClientRect();
+    return [box.x, copy.querySelector(".ph-item-title")!.getBoundingClientRect().x, box.right, copy.getBoundingClientRect().right];
   });
   expect(input, "the switch after the name").toBeGreaterThan(title);
+  expect(Math.abs(rowEnd - 16 - inputEnd), "the switch ends at the row's inset").toBeLessThanOrEqual(1);
 });
