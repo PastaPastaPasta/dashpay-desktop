@@ -71,7 +71,8 @@ regenerated, in a checkout where an Android build has run once (`android-build.s
 
 ```sh
 cd rust/crates/dw-app/gen/android
-rm -f gradle/verification-metadata.xml
+rm -rf gradle/verification-metadata.xml .gradle build buildSrc/.gradle buildSrc/build app/build
+export GRADLE_USER_HOME=$(mktemp -d)    # cold, as in CI: a warm one skips resolving buildSrc's classpath
 ./gradlew --write-verification-metadata sha256 --no-configuration-cache :app:assembleUniversalRelease \
   -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a -x rustBuildUniversalRelease -x rustBuildArm64Release
 cp gradle/verification-metadata.xml ../../../../../ci/android/verification-metadata.xml
