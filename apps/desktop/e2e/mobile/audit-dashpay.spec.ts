@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectReachable, fromMore, openPhone, settle, tab } from "./phone";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
+import { expectGroupedRows, groupedRows } from "./listGeometry";
 
 const os = (name: string) => (name === "android-chromium" ? "android" : "ios");
 
@@ -130,6 +131,40 @@ test.describe("DashPay design audit", () => {
     expect(Math.min(clear.width, clear.height), "the shared clear's target").toBeGreaterThanOrEqual(44);
     await page.getByTestId("contacts-add").tap();
     expect(await look("add-contact-search")).toEqual(shared);
+  });
+
+  test("C-19 My profile with low credits: the balance shows whole on one line, its note under the list, the rows on the shared spec", async ({ page }, info) => {
+    await openPhone(page, "dashpay-low-credits", "light", "", os(info.project.name));
+    await fromMore(page, "profile");
+    const rows = page.getByTestId("profile-rows");
+    await rows.scrollIntoViewIfNeeded();
+    await settle(page);
+    const value = page.getByTestId("profile-balance-row").locator(".ph-item-value");
+    const fit = await value.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth + 1, lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) }));
+    expect(fit).toEqual({ cut: false, lines: 1 });
+    await expect(page.getByTestId("profile-balance-row").locator(".ph-item-note")).toHaveCount(0);
+    await expect(page.getByTestId("profile-balance-note")).toBeVisible();
+    expectGroupedRows(await groupedRows(rows));
+  });
+
+  test("C-56 a contact's page names them in the top bar once their name has scrolled under it", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    await page.getByTestId("contact-row").filter({ hasText: "Bob Builder" }).first().tap();
+    const heading = page.locator("#contact-detail-name");
+    await heading.waitFor();
+    const title = page.getByTestId("compact-title");
+    await expect(title).toHaveText("");
+    const scroll = (by: number) =>
+      heading.evaluate((el, by) => {
+        let e: HTMLElement | null = el.parentElement;
+        while (e && !(e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+        (e ?? (document.scrollingElement as HTMLElement)).scrollTop += by;
+      }, by);
+    await scroll(400);
+    await expect(title).toHaveText("Bob Builder");
+    await scroll(-400);
+    await expect(title).toHaveText("");
   });
 
   test("C-21 C-24 Edit Profile and Top up: one full-width primary, the sheet's × instead of Cancel, Back | Pay side by side", async ({ page }, info) => {

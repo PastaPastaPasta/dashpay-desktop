@@ -30,11 +30,11 @@ export function TipRow(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="fold-row" data-testid="profile-tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span className="fold-row-text">
+      <button type="button" className="fold-row ph-item ph-row" data-testid="profile-tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className="fold-row-text ph-item-title ph-stack">
           <span className="fold-row-title">{t("dashpay.tips.title")}</span>
         </span>
-        <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+        <svg className="fold-row-chevron ph-item-chevron" viewBox="0 0 20 20" aria-hidden="true">
           <path d="m7.5 4 6 6-6 6" />
         </svg>
       </button>
