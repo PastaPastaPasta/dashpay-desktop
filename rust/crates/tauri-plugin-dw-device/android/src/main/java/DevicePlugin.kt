@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -23,6 +24,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.CancellationSignal
 import android.os.Looper
+import android.os.PersistableBundle
 import android.provider.Settings
 import android.os.Vibrator
 import android.util.Log
@@ -61,6 +63,12 @@ import java.io.File
 @InvokeArg
 class PingArgs {
   var value: String? = null
+}
+
+@InvokeArg
+class SecretCopyArgs {
+  var text: String = ""
+  var clearAfterMs: Long = 60_000
 }
 
 @InvokeArg
@@ -181,6 +189,39 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun ping(invoke: Invoke) {
     val args = invoke.parseArgs(PingArgs::class.java)
     invoke.resolve(JSObject().put("value", args.value ?: ""))
+  }
+
+  /** The secret copy still on the clipboard, cleared by [clearSecret] unless the user copied something else. */
+  private var copiedSecret: ClipData? = null
+  private val clipboardHandler = Handler(Looper.getMainLooper())
+  private val clearSecret = Runnable {
+    val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java) ?: return@Runnable
+    val ours = copiedSecret ?: return@Runnable
+    copiedSecret = null
+    val now = board.primaryClip
+    if (now == null || now.itemCount == 0 || now.getItemAt(0).text?.toString() != ours.getItemAt(0).text?.toString()) return@Runnable
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) board.clearPrimaryClip() else board.setPrimaryClip(ClipData.newPlainText("", ""))
+  }
+
+  /**
+   * A secret (a key) on the clipboard: marked sensitive, so Android 13+ leaves it out of its
+   * clipboard preview and keyboards out of their suggestions (the same extra, by name, below
+   * 13), and cleared after `clearAfterMs` if the clipboard still holds it.
+   */
+  @Command
+  fun copySecret(invoke: Invoke) {
+    val args = invoke.parseArgs(SecretCopyArgs::class.java)
+    activity.runOnUiThread {
+      val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
+      if (board == null) return@runOnUiThread invoke.reject("no clipboard")
+      val clip = ClipData.newPlainText("", args.text)
+      clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_EXTRA, true) }
+      board.setPrimaryClip(clip)
+      copiedSecret = clip
+      clipboardHandler.removeCallbacks(clearSecret)
+      clipboardHandler.postDelayed(clearSecret, args.clearAfterMs.coerceAtLeast(1_000))
+      invoke.resolve()
+    }
   }
 
   /** Whether the clipboard holds text, from its description alone: no read, so no "pasted" toast. */
@@ -607,5 +648,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
     const val TAB_CONNECT_MS = 3_000L
+
+    /** `ClipDescription.EXTRA_IS_SENSITIVE` (API 33); the same name was honoured by keyboards before it. */
+    const val SENSITIVE_EXTRA = "android.content.extra.IS_SENSITIVE"
   }
 }
