@@ -1896,6 +1896,16 @@
   color: var(--dw-role-danger);
 }
 
+/* Change picture's sources are the shared action rows: a glyph tile and the action's name on one
+   line, the hairline from the text. */
+[data-layout="compact"] .overflow-list.ph-group .overflow-row {
+  flex-direction: row;
+}
+
+[data-layout="compact"] .overflow-list.ph-group > li + li {
+  border-top: 0;
+}
+
 /* ------------------------------------------------------------------ My code (one presentation) */
 
 /* The user's own code, wherever a phone shows it: who, the code in Receive's white tile with the

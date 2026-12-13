@@ -170,6 +170,28 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("edit-profile-sheet")).toBeVisible();
   });
 
+  test("C-22 Change picture lists its sources as the Settings sheets' action rows", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await fromMore(page, "profile");
+    await page.getByTestId("profile-edit").tap();
+    await page.getByTestId("edit-profile-change").tap();
+    const sheet = page.getByTestId("edit-profile-change-sheet");
+    await expect(sheet).toBeVisible();
+    await settle(page);
+    expectGroupedRows(await groupedRows(sheet));
+    const colours = await sheet.locator(".ph-item:not(.is-destructive) .ph-item-title").evaluateAll((list) => list.map((e) => getComputedStyle(e).color));
+    const primary = await page.evaluate(() => {
+      const p = document.createElement("span");
+      p.style.color = "var(--dw-role-text-primary)";
+      document.body.append(p);
+      const c = getComputedStyle(p).color;
+      p.remove();
+      return c;
+    });
+    expect(colours.length).toBeGreaterThan(0);
+    for (const c of colours) expect(c, "primary text, not a link").toBe(primary);
+  });
+
   test("C-21 C-24 Edit Profile and Top up: one full-width primary, the sheet's × instead of Cancel, Back | Pay side by side", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await fromMore(page, "profile");
