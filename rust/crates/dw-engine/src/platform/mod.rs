@@ -97,6 +97,8 @@ mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
 #[cfg(test)]
+mod own_unlock_tests;
+#[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
 mod removal_gate_tests;

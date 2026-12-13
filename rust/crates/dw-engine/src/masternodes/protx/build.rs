@@ -280,6 +280,7 @@ pub(crate) fn summarize(
         total_debit: external_sent + fee,
         // A ProTx funds from trusted coins only (`source_coins`).
         waits_for_incoming: false,
+        spends_fully_mixed: false,
     }
 }
 

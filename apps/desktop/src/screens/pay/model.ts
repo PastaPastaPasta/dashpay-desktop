@@ -539,6 +539,9 @@ function takePayments<O extends { address: string | null; amount: number }>(outp
 const CONTACT_PLACEHOLDERS = ["XagqqFetxiDb9wbartKDrXgnqLah6SqX2S", "yLKSrCjLQFsfVgX8RjdctZ797d54atPjnV"];
 
 export function keepsPromise(c: Confirmed, s: PreparedTxSummary): boolean {
+  // The review said what its estimate's coins do; the signed plan may not do more (spend a fully
+  // mixed coin, or wait for an incoming payment) than the review said.
+  if ((s.waitsForIncoming && !c.estimate.waitsForIncoming) || (s.spendsFullyMixed && !c.estimate.spendsFullyMixed)) return false;
   if (c.more.length > 0) return keepsManyPromise(c, s);
   const { estimate, recipient: r } = c;
   const paysPayee = (o: PreparedTxSummary["outputs"][number]) =>

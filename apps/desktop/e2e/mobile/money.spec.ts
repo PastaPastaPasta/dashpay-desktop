@@ -370,3 +370,35 @@ test("Send says a payment someone sent is still confirming, with Spend unconfirm
   await expect(page.getByText(/0\.28196545 tDASH is still confirming/).first()).toBeVisible();
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
 });
+
+test("Send's review says a payment from a coin someone sent waits for it, before Send", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await phoneApis(page);
+  await openPhone(page, "funded");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await expect(page.getByTestId("amount-keypad")).toBeVisible();
+  await key(page, "0.1");
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  const pending = page.getByTestId(/^coin-[0-9a-f]{8}-\d+$/).filter({ hasText: "Not locked yet" });
+  await expect(pending).toHaveCount(1);
+  await pending.locator("input[type=checkbox]").check();
+  await page.getByTestId("coins-done").tap();
+  await expect(page.getByTestId("coin-choose")).toContainText(/1 coin · /);
+  // Back out of the sheets the choice stacked: Send with, then Options.
+  const options = page.getByTestId("pay-options-fold-sheet");
+  for (let i = 0; i < 3 && (await options.count()) > 0; i++) {
+    await page.goBack();
+    await page.waitForTimeout(300);
+  }
+  await expect(options).toHaveCount(0);
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-waits")).toHaveText("Waits for the incoming payment to confirm.");
+  await confirmSend(page);
+  await expect(page.getByTestId("pay-result-waits")).toHaveText("Waits for the incoming payment to confirm.");
+  expect(errors).toEqual([]);
+});

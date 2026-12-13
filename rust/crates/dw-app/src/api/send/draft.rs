@@ -179,6 +179,12 @@ pub struct TxEstimate {
     /// The part of `fee` beyond the draft's rate for `sizeBytes`: a
     /// CoinJoin payment's change and a dust remainder (U-06b).
     pub left_over: u64,
+    /// It would spend a coin someone else sent that is neither locked nor
+    /// confirmed (picked in coin control): the review says it waits for
+    /// that payment to confirm.
+    pub waits_for_incoming: bool,
+    /// It would spend a fully mixed CoinJoin denomination.
+    pub spends_fully_mixed: bool,
 }
 
 impl From<EngineTxEstimate> for TxEstimate {
@@ -190,6 +196,8 @@ impl From<EngineTxEstimate> for TxEstimate {
             change,
             total_sent,
             left_over,
+            waits_for_incoming,
+            spends_fully_mixed,
         } = e;
         TxEstimate {
             fee,
@@ -198,6 +206,8 @@ impl From<EngineTxEstimate> for TxEstimate {
             change,
             total_sent,
             left_over,
+            waits_for_incoming,
+            spends_fully_mixed,
         }
     }
 }
@@ -278,6 +288,8 @@ pub struct PreparedTxSummary {
     /// confirmed (picked in coin control): it waits for that payment to
     /// confirm, and never confirms if its sender replaces it.
     pub waits_for_incoming: bool,
+    /// It spends a fully mixed CoinJoin denomination.
+    pub spends_fully_mixed: bool,
 }
 
 impl From<PreparedSummary> for PreparedTxSummary {
@@ -293,6 +305,7 @@ impl From<PreparedSummary> for PreparedTxSummary {
             external_sent,
             total_debit,
             waits_for_incoming,
+            spends_fully_mixed,
         } = s;
         PreparedTxSummary {
             txid,
@@ -305,6 +318,7 @@ impl From<PreparedSummary> for PreparedTxSummary {
             total_debit,
             external_sent,
             waits_for_incoming,
+            spends_fully_mixed,
         }
     }
 }

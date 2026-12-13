@@ -52,7 +52,7 @@ const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
 });
 const PAYEE = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
 const recipient = recipientOf({ address: PAYEE, amount: 50_000_000, subtractFee: false, label: "  Alice ", message: " " });
-const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 10, totalSent: 50_000_000, leftOver: 0 };
+const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 10, totalSent: 50_000_000, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
 const confirmed = confirmedOf(recipient, estimate, { kind: "auto" });
 
 const summary = (over: Partial<PreparedTxSummary> = {}): PreparedTxSummary => ({
@@ -68,7 +68,7 @@ const summary = (over: Partial<PreparedTxSummary> = {}): PreparedTxSummary => ({
   totalSent: 50_000_000,
   totalDebit: 50_000_226,
   externalSent: 50_000_000,
-  waitsForIncoming: false,
+  waitsForIncoming: false, spendsFullyMixed: false,
   ...over,
 });
 
@@ -357,6 +357,16 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
 });
 
 describe("the confirm sheet's promise (U-03 D2)", () => {
+  it("is broken by a signed plan that waits for an incoming payment or spends fully mixed coins the review did not name", () => {
+    expect(keepsPromise(confirmed, summary())).toBe(true);
+    expect(keepsPromise(confirmed, summary({ waitsForIncoming: true }))).toBe(false);
+    expect(keepsPromise(confirmed, summary({ spendsFullyMixed: true }))).toBe(false);
+    const said = confirmedOf(recipient, { ...estimate, waitsForIncoming: true, spendsFullyMixed: true }, { kind: "auto" });
+    expect(keepsPromise(said, summary({ waitsForIncoming: true, spendsFullyMixed: true }))).toBe(true);
+    // Saying more than is then signed keeps it.
+    expect(keepsPromise(said, summary())).toBe(true);
+  });
+
   it("is broken by a payment re-planned with other coins of the same total", () => {
     // Ten 0.100001 denominations make the same total as one 1.00001: Send must not quietly spend
     // ten mixed coins where the sheet showed one.
@@ -615,7 +625,7 @@ describe("a payment to several recipients (QT-052)", () => {
   const bob = recipientOf({ address: BOB, amount: 20_000_000, subtractFee: false, label: "Bob", message: "" });
   const carol = recipientOf({ address: CAROL, amount: 5_000_000, subtractFee: true, label: "", message: "" });
   // Alice 50 000 000, Bob 20 000 000, Carol 5 000 000 less the 300 fee.
-  const est = { fee: 300, sizeBytes: 300, inputCount: 1, change: 10, totalSent: 74_999_700, leftOver: 0 };
+  const est = { fee: 300, sizeBytes: 300, inputCount: 1, change: 10, totalSent: 74_999_700, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
   const many = confirmedOf(recipient, est, { kind: "auto" }, [bob, carol]);
   const outputs = [
     { address: PAYEE, amount: 50_000_000, isChange: false, label: null, isMine: false },
