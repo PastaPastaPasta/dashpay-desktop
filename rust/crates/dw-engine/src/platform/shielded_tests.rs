@@ -4453,6 +4453,28 @@ fn add_identity(f: &super::topup_tests::Fixture, wallet: crate::WalletId, index:
     });
 }
 
+/// Adds an identity to the requests fixture used by the shielded spend tests.
+fn add_identity_to_requests_fixture(f: &Fixture, wallet: crate::WalletId, index: u32) {
+    use dpp::identity::Identity;
+    use dpp::identity::v0::IdentityV0;
+    let manager = f.s.manager().unwrap();
+    f.engine.block_on(async move {
+        let pw = manager.get_wallet(&wallet.0).await.unwrap();
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let info = wm.get_wallet_info_mut(&wallet.0).unwrap();
+        let identity = Identity::V0(IdentityV0 {
+            id: [index as u8 + 7; 32].into(),
+            public_keys: Default::default(),
+            balance: 0,
+            revision: 0,
+        });
+        (info.identity_manager)
+            .add_identity(identity, index, wallet.0, pw.persister())
+            .unwrap();
+    });
+}
+
 /// The wallet's accounts the coordinator scans.
 fn registered(f: &super::topup_tests::Fixture, wallet: crate::WalletId) -> Vec<u32> {
     let (s, manager) = (Arc::clone(&f.session), f.session.manager().unwrap());
@@ -4662,7 +4684,7 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 fn a_tip_account_can_fund_a_payment_without_a_sweep() {
     use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
     let f = Fixture::new(0);
-    add_identity(&f, f.wallet, 0);
+    add_identity_to_requests_fixture(&f, f.wallet, 0);
     let wallet = f.wallet;
     let dp = f.s.dashpay(wallet);
     let me = super::journal_tests::b58(1);
