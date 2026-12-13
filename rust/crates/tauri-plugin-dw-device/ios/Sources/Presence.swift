@@ -84,6 +84,8 @@ extension DevicePlugin {
 
   private func deliver(_ next: String) {
     guard presence != next else { return }
+    // The return's `front` goes to the shell now: from here this cover may lift.
+    if next == "front" { frontGeneration = coverGeneration }
     presence = next
     NSLog("dw-presence: %@", next)
     try? trigger("presence", data: PresenceEvent(state: next))
@@ -107,7 +109,6 @@ extension DevicePlugin {
   /// prompt may keep it from becoming active for a while after that, and the user's unlock there
   /// must not be followed by a lock for the time away.
   @objc func presenceFront() {
-    frontGeneration = coverGeneration
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
     send("front")

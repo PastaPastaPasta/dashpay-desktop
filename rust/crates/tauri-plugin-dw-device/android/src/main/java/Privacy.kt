@@ -25,21 +25,19 @@ import androidx.lifecycle.LifecycleOwner
  * - The return: once the app stopped (the user left, or a full-screen screen of ours went over
  *   it), a cover in the window's colour lies over the web view until the renderer says it drew
  *   the return ([uncover]): the lock screen when Auto-Lock locked, else the app. So the frame from
- *   before leaving never shows again. A live page that has heard the shell's `front`, is not
- *   deciding the return (its root's `data-dw-return`) and still has not said so after
- *   [REVEAL_WAIT_MS] is uncovered with a log line; one that has not heard `front` after
- *   [AWAY_WAIT_MS] too. A page that does not answer, or is still deciding, stays covered, but
- *   never past [STUCK_MS].
+ *   before leaving never shows again. The cover lifts on its own only for a page that heard this
+ *   return's `front` (the shell was told it, [fronted]) and lost the call to lift: its root has no
+ *   `data-dw-return` left (drawn) once this cover's "away" is known to have landed and while the
+ *   renderer's watcher runs (`data-dw-return-watch`: not a page reloading under the cover), or
+ *   still reads "pending" after [STUCK_MS]. Before `front` (the shell holds it back while it locks) the page
+ *   reads "away" and the cover stays, whatever the page asks: a safe failure, said in the log.
  */
 object Privacy {
   private const val TAG = "dw-privacy"
   private const val REVEAL_WAIT_MS = 8_000L
-
-  /** A page that never hears the shell's `front` is uncovered after this. */
-  private const val AWAY_WAIT_MS = 32_000L
-
-  /** The longest a cover outlasts a return, whatever the page says. */
   private const val STUCK_MS = 64_000L
+  private const val READ_RETURN =
+    "(function(d){return d.dwReturn || (d.dwReturnWatch ? 'idle' : 'unwatched')})(document.documentElement.dataset)"
 
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
@@ -49,9 +47,20 @@ object Privacy {
   /** Bumped by every stop: a frame callback for an earlier return does not uncover a later one. */
   private var epoch = 0L
 
-  /** Checks of a page that has not yet heard the shell's `front` since the cover went up, and of any page. */
-  private var awayChecks = 0
-  private var checks = 0
+  /** The [epoch] whose return the shell was told was `front` ([fronted]); only then may the cover lift. */
+  private var frontedEpoch = -1L
+
+  /** The [epoch] whose "away" mark the page is known to hold: only then does no mark mean drawn. */
+  private var awayMarkedEpoch = -1L
+
+  /** What the page read at the last check since the cover went up, for the log. */
+  private var lastRead: String? = null
+
+  /** How long the late checks of this return have waited. */
+  private var waited = 0L
+
+  /** Bumped by each new loop of late checks (and by a stop): an answer for an older loop is dropped. */
+  private var checks = 0L
 
   /** A secret screen asked for FLAG_SECURE (the phrase, the keys). */
   @Volatile
@@ -61,23 +70,22 @@ object Privacy {
     override fun run() {
       val view = webView ?: return
       if (cover == null) return
-      view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
-        if (cover == null) return@evaluateJavascript
-        val waiting = when {
-          // Nothing decides a return for this long: a stuck page or session gives the app back.
-          ++checks * REVEAL_WAIT_MS >= STUCK_MS -> false
-          // No answer: the page is not running. Pending: it is deciding the return.
-          answer == null || answer == "null" || answer.contains("pending") -> true
-          // It has not heard `front` yet: the shell may still be locking.
-          answer.contains("away") -> ++awayChecks * REVEAL_WAIT_MS < AWAY_WAIT_MS
-          else -> false
+      val mine = checks
+      view.evaluateJavascript(READ_RETURN) { answer ->
+        if (cover == null || mine != checks) return@evaluateJavascript
+        val read = answer?.trim('"')?.takeUnless { it == "null" } ?: "no answer"
+        waited += REVEAL_WAIT_MS
+        val heardFront = frontedEpoch == epoch && (read == "pending" || (read == "idle" && awayMarkedEpoch == epoch))
+        if (heardFront && (read == "idle" || waited >= STUCK_MS)) {
+          Log.w(TAG, "the page heard front but did not uncover (it reads $read after ${waited / 1000} s); uncovering")
+          uncover()
+          return@evaluateJavascript
         }
-        if (waiting) {
-          main.postDelayed(this, REVEAL_WAIT_MS)
-        } else {
-          Log.w(TAG, "the page did not draw its return (it reads $answer); uncovered")
-          remove()
+        if (read != lastRead) {
+          lastRead = read
+          Log.w(TAG, "still covered ${waited / 1000} s after the return: the page reads $read, ${if (frontedEpoch == epoch) "front sent" else "no front yet"}")
         }
+        main.postDelayed(this, REVEAL_WAIT_MS)
       }
     }
   }
@@ -117,10 +125,14 @@ object Privacy {
     main.post {
       val host = activity ?: return@post
       epoch++
-      awayChecks = 0
-      checks = 0
+      checks++
+      lastRead = null
+      main.removeCallbacks(revealLate)
       matchTaskColour(host)
-      webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
+      val mine = epoch
+      webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'") { answer ->
+        if (answer == "\"away\"") awayMarkedEpoch = mine
+      }
       if (cover != null) return@post
       val view = View(host).apply {
         background = windowBackground(host)
@@ -138,16 +150,30 @@ object Privacy {
   fun returned() {
     main.post {
       main.removeCallbacks(revealLate)
+      checks++
+      waited = 0
       if (cover != null) main.postDelayed(revealLate, REVEAL_WAIT_MS)
     }
   }
 
-  /** The renderer drew the return: the cover goes once that frame is on screen. Not while the app is stopped. */
+  /** Called on the main thread as the shell is told the return is `front`: from now the cover may lift. */
+  fun fronted() {
+    frontedEpoch = epoch
+  }
+
+  /**
+   * The renderer drew the return: the cover goes once that frame is on screen. Not while the app
+   * is stopped, nor before the shell was told this return is `front`.
+   */
   fun uncover() {
     main.post {
       val started = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
       if (!started) return@post
       val view = webView
+      if (cover != null && frontedEpoch != epoch) {
+        Log.w(TAG, "asked to uncover before this return's front; the cover stays")
+        return@post
+      }
       if (cover == null || view == null) return@post remove()
       val mine = epoch
       view.postVisualStateCallback(

@@ -35,6 +35,9 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   /** Stopped since the last start: the next start is a return the shell decides. */
   private var stopped = false
 
+  /** When the current return started (uptime), for the test hold. */
+  private var returnedAt = 0L
+
   /** Started again, with the return's `front` still waiting for [settled]. */
   private var settling = false
 
@@ -93,16 +96,45 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     }
     stopped = false
     settling = true
+    returnedAt = android.os.SystemClock.uptimeMillis()
     // After a cover, the browser's queued word on where the user went lands first.
     main.postDelayed(settled, if (state == COVERED || state == BROWSING) SETTLE_MS else 0)
   }
 
   /** The return, decided: `front` always, then the browser and screen flags start over. */
-  private val settled = Runnable {
-    settling = false
-    reset()
-    state = FRONT
-    send(FRONT)
+  private val settled: Runnable = object : Runnable {
+    override fun run() {
+      if (frontHeldForTest()) {
+        main.postDelayed(this, 500)
+        return
+      }
+      settling = false
+      reset()
+      state = FRONT
+      Privacy.fronted()
+      send(FRONT)
+    }
+  }
+
+  /**
+   * TEST ONLY: a debuggable build on the emulator holds a return's `front` back, as the shell does
+   * while it locks, to prove the cover stays up until `front`. `debug.dw.presence.hold_front`
+   * (only adb sets it): `1` holds while it stays `1`; a larger number holds that many ms from the
+   * return. A release build is never debuggable.
+   */
+  private val debuggableEmulator by lazy {
+    activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+      (prop("ro.kernel.qemu") == "1" || prop("ro.boot.qemu") == "1")
+  }
+
+  private fun prop(name: String) = runCatching {
+    ProcessBuilder("getprop", name).start().inputStream.bufferedReader().use { it.readText().trim() }
+  }.getOrDefault("")
+
+  private fun frontHeldForTest(): Boolean {
+    if (!debuggableEmulator) return false
+    val hold = prop("debug.dw.presence.hold_front").toLongOrNull() ?: return false
+    return hold == 1L || (hold > 1 && android.os.SystemClock.uptimeMillis() - returnedAt < hold)
   }
 
   private fun reset() {
@@ -171,6 +203,16 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
       browser = true
       browserAway = !session
       browserHid = false
+    }
+
+    /**
+     * The app came back by a new intent (a notification, a link, the launcher's icon) while the
+     * in-app browser was up: the user had left the tab for it, so the absence is `away`, before the
+     * return's `front`. The single-task activity gets every such intent and the tab above it is
+     * finished; closing the tab, or Recents, sends none.
+     */
+    fun cameBackByIntent() {
+      main.post { if (browser) live?.left() }
     }
 
     /** The in-app browser shows (Custom Tabs `TAB_SHOWN`): after it hid, the user had left it. */

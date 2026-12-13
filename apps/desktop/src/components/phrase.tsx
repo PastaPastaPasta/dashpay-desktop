@@ -179,6 +179,9 @@ function PhraseCopyAction({ words }: { words: string[] }) {
   );
 }
 
+/** A tapped suggestion leaves the focus, and a phone's keyboard, on the phrase field. */
+const keepFieldFocus = (e: { preventDefault(): void }) => e.preventDefault();
+
 /** A textarea for a recovery phrase with the engine's verdict, the word suggestions (click, or
  * Tab for the first) and the Dash Core-only note. The text lives in the caller (`text`). */
 export function PhraseInput({
@@ -288,7 +291,15 @@ export function PhraseInput({
       {entry.suggestions.length > 0 && (
         <div className="phrase-suggestions" role="group" aria-label={t("components.phrase.suggestions")}>
           {entry.suggestions.map((word) => (
-            <button key={word} type="button" className="phrase-suggestion" data-testid={`${testId}-suggestion`} onClick={() => complete(word)}>
+            <button
+              key={word}
+              type="button"
+              className="phrase-suggestion"
+              data-testid={`${testId}-suggestion`}
+              onPointerDown={keepFieldFocus}
+              onMouseDown={keepFieldFocus}
+              onClick={() => complete(word)}
+            >
               {word}
             </button>
           ))}

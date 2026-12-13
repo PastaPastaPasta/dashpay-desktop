@@ -11,17 +11,26 @@ import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
 
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
-/** Where the shell can see a return: "away" until this page hears `front`, "pending" while it draws it,
- * no mark once drawn. The shell lifts its cover by itself only for a page that heard `front`. */
+/** Where the shell can see a return (the root's `data-dw-return`): "away" until this page hears
+ * `front`, "pending" while it draws it, no mark once drawn. Each shell lifts its cover by itself
+ * only for a page that heard that return's `front`. `data-dw-return-watch` says a watcher runs, so
+ * no mark on a page still loading (reloaded under the cover) does not read as drawn. */
 type Mark = (state: "away" | "pending" | "drawn") => void;
 
-// "drawn" removes only this page's own "pending": an "away" laid since (the shell covered the app) stays.
-const markRoot: Mark = (state) => {
-  const root = document.documentElement.dataset;
-  if (state === "drawn") {
-    if (root.dwReturn === "pending") delete root.dwReturn;
-  } else root.dwReturn = state;
-};
+/** "drawn" removes only this page's own "pending": an "away" laid since (the shell covered the app) stays. */
+export const markOn =
+  (root: { dwReturn?: string }): Mark =>
+  (state) => {
+    if (state === "drawn") {
+      if (root.dwReturn === "pending") delete root.dwReturn;
+    } else root.dwReturn = state;
+  };
+
+const markRoot: Mark = (state) => markOn(document.documentElement.dataset)(state);
+
+/** An unread lock status is taken as locked, and asked again, each wait longer, up to the last. */
+const STATUS_RETRY_MS = 300;
+const STATUS_RETRY_MAX_MS = 5_000;
 
 /** Calls `uncover` once per return, when its frame holds nothing of the wallet that should not show;
  * `current()` says, when the frame is drawn, whether that return is still the latest. */
@@ -58,21 +67,25 @@ export function watchReturnCover(
       return;
     }
     mark("pending");
-    void backend.lockStatus().then(
-      (status) => {
-        if (mine !== generation) return;
-        lockFirst = status.state === "locked";
-        check();
-      },
-      // Unread, it is taken as locked; no longer pending, so the shell uncovers a live page after
-      // its wait if the gate never closes.
-      () => {
-        if (mine !== generation) return;
-        lockFirst = true;
-        mark("drawn");
-        check();
-      },
-    );
+    const read = (wait: number): void =>
+      void backend.lockStatus().then(
+        (status) => {
+          if (mine !== generation) return;
+          lockFirst = status.state === "locked";
+          check();
+        },
+        () => {
+          if (mine !== generation) return;
+          // Unread, it is taken as locked: a closed gate lifts the cover now; else ask again.
+          lockFirst = true;
+          check();
+          if (!waiting) return;
+          setTimeout(() => {
+            if (live && mine === generation && waiting) read(Math.min(wait * 2, STATUS_RETRY_MAX_MS));
+          }, wait);
+        },
+      );
+    read(STATUS_RETRY_MS);
   });
   // Once the listener is in place, the shell may repeat a `front` this page missed (a reload).
   void off.then(() => live && listening(), () => undefined);
@@ -94,7 +107,8 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     // has heard no `front` yet: it must not read as drawn.
     const root = document.documentElement.dataset;
     if (root.dwReturn === undefined) root.dwReturn = "away";
-    return watchReturnCover(
+    root.dwReturnWatch = "on";
+    const stop = watchReturnCover(
       backend,
       { closed: walletGateClosed, subscribe: subscribeWalletGate },
       (current) =>
@@ -104,5 +118,9 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
       undefined,
       () => device.pageLoaded(),
     );
+    return () => {
+      stop();
+      delete root.dwReturnWatch;
+    };
   }, [backend]);
 }
