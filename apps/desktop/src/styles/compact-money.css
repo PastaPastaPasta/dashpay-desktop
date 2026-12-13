@@ -391,6 +391,12 @@
   text-align: center;
 }
 
+/* The app's own keypad is the input: no caret is drawn through the "0.00" placeholder, only once a digit is typed. */
+[data-layout="compact"] input[inputmode="none"]:placeholder-shown,
+[data-layout="compact"] .amount-display.amount-display .amount-sizer > input[inputmode="none"]:placeholder-shown {
+  caret-color: transparent;
+}
+
 [data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus,
 [data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus-visible {
   outline: none;
