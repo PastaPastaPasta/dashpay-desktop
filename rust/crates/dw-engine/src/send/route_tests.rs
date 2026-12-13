@@ -1600,6 +1600,11 @@ impl Fixture {
         self.session.hub.tracker().set_tip_time(1, Some(mined));
     }
 
+    /// A ChainLock covers the chain up to `height`.
+    fn chainlocked(&self, height: u32) {
+        self.session.hub.tracker().set_chainlock_height(height);
+    }
+
     /// The routes the wallet shows.
     fn shown(&self) -> Vec<RouteView> {
         self.engine
@@ -1841,12 +1846,17 @@ fn a_payment_whose_payout_expires_in_no_block_reads_as_not_paid_and_never_pays_a
         "{:?}",
         view.record
     );
-    // It passed with the payout in no block: Platform signs the withdrawal
-    // again under another txid, and step 2 spends a coin that never exists.
+    // It passed with the payout in no block. No ChainLock covers it yet:
+    // another block at that height could still mine the payout.
     tip_at(&f, REQUESTED + 48, vec![]);
+    f.chainlocked(REQUESTED + 47);
+    assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
+    // Final: Platform signs the withdrawal again under another txid, and
+    // step 2 spends a coin that never exists.
+    f.chainlocked(REQUESTED + 48);
     let view = f.view(&record.id, Step1Evidence::Unknown);
     assert_eq!(view.state, RouteState::Cancelled { moved: true });
-    assert!(view.record.unpaid);
+    assert!(view.record.unpaid && view.step1_known);
     // The route's one payment is spent: the funds of the new payout stay in
     // the Dash wallet, and nothing is sent for it again.
     assert_eq!(refusal(f.finish(&record.id)), "cancelled");
@@ -2030,6 +2040,7 @@ fn a_dismiss_that_is_the_first_to_see_the_payment_can_never_confirm_keeps_the_ro
     let (record, _, _) = f.paid_before_a_block(28, 1);
     // The route still said sent when the user pressed Done.
     tip_at(&f, REQUESTED + 48, vec![]);
+    f.chainlocked(REQUESTED + 48);
     f.dismiss(&record.id).unwrap();
     let shown = f.shown();
     assert_eq!(shown.len(), 1);
@@ -2041,28 +2052,78 @@ fn a_dismiss_that_is_the_first_to_see_the_payment_can_never_confirm_keeps_the_ro
 }
 
 #[test]
-fn a_rollback_that_puts_the_payout_back_in_its_window_takes_the_not_paid_note_back() {
+fn a_not_paid_note_goes_on_the_payouts_block_and_not_when_the_scan_steps_back() {
     use platform_wallet::key_wallet_manager::WalletInterface;
     let f = fixture(false);
     let (record, payout, paid) = f.paid_before_a_block(29, 1);
     tip_at(&f, REQUESTED + 48, vec![]);
-    let view = f.view(&record.id, Step1Evidence::Unknown);
-    assert_eq!(view.state, RouteState::Cancelled { moved: true });
-    assert!(view.record.unpaid);
+    f.chainlocked(REQUESTED + 48);
+    let unpaid = RouteState::Cancelled { moved: true };
+    assert_eq!(f.state(&record.id, Step1Evidence::Unknown), unpaid);
+    // The scan steps back below the window's end, as after a restart: that
+    // shows nothing of the payout, and the route does not go back to sent.
     crate::mempool_sync_tests::deliver(&f.engine, &f.session, f.wallet, |wm| {
         Box::pin(async move {
             wm.truncate_above(REQUESTED + 40).unwrap();
         })
     });
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, unpaid);
+    assert!(view.record.unpaid);
+    // A block that mines the payout does: the payment can confirm.
+    tip_at(&f, REQUESTED + 41, vec![payout]);
     let sent = RouteState::Sent {
         txid: paid.txid().to_string(),
     };
     let view = f.view(&record.id, Step1Evidence::Unknown);
     assert_eq!(view.state, sent);
     assert!(!view.record.unpaid);
-    // The other branch mines both.
-    tip_at(&f, REQUESTED + 41, vec![payout, paid]);
+    tip_at(&f, REQUESTED + 42, vec![paid]);
     assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
+}
+
+#[test]
+fn a_payment_whose_payout_a_chainlock_finalized_can_confirm_before_the_history_hears_of_it() {
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(30, 1);
+    // The payout's block is processed and ChainLocked (key-wallet keeps its
+    // txid alone) and the scan and the ChainLocks move past its window. The
+    // history has heard of none of it, and step 2 waits in the mempool.
+    let block = crate::mempool_sync_tests::block_with(vec![payout.clone()]);
+    let (manager, hash, id, parent) = (
+        f.session.manager().unwrap(),
+        block.block_hash(),
+        f.wallet,
+        payout.txid(),
+    );
+    let finalized_only = f.engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let wallets = std::collections::BTreeSet::from([id.0]);
+        (wm.process_block_for_wallets(&block, hash, REQUESTED + 2, &wallets)).await;
+        wm.apply_chain_lock(dashcore::ChainLock {
+            block_height: REQUESTED + 2,
+            block_hash: hash,
+            signature: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+        });
+        wm.update_wallet_synced_height(&id.0, REQUESTED + 60);
+        let accounts = (wm.get_wallet_info(&id.0).unwrap().core_wallet.accounts).all_accounts();
+        accounts.iter().any(|a| a.transaction_is_finalized(&parent))
+            && accounts
+                .iter()
+                .all(|a| !a.transactions().contains_key(&parent))
+    });
+    assert!(finalized_only, "key-wallet keeps the payout's txid alone");
+    f.chainlocked(REQUESTED + 60);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(
+        view.state,
+        RouteState::Sent {
+            txid: paid.txid().to_string()
+        }
+    );
+    assert!(!view.record.unpaid);
 }
 
 #[test]
@@ -2106,8 +2167,10 @@ fn a_dismissed_route_shows_again_when_its_payment_can_never_confirm() {
     let (record, _, _) = f.paid_before_a_block(23, 1);
     f.dismiss(&record.id).unwrap();
     tip_at(&f, REQUESTED + 47, vec![]);
+    f.chainlocked(REQUESTED + 47);
     assert!(f.shown().is_empty());
     tip_at(&f, REQUESTED + 48, vec![]);
+    f.chainlocked(REQUESTED + 48);
     let shown = f.shown();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].state, RouteState::Cancelled { moved: true });
