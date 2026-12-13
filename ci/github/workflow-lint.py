@@ -37,7 +37,7 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(
-    r"(?:^|[;&|][ \t]*[ \t]*|\b(?:then|do|else|env|sudo(?:[ \t]+-\w+)*|make)\s+)"
+    r"(?:^[ \t]*|[;&|][ \t]*|\b(?:then|do|else|env(?:[ \t]+-\w+)*|sudo(?:[ \t]+-\w+)*|make|configure)\s+)"
     r"(?:export[ \t]+)?(?:[A-Za-z_]\w*=[^\s;&|]+[ \t]+)*"
     r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
     re.I | re.MULTILINE,
@@ -89,19 +89,18 @@ def uses_sites(doc):
 
 def env_nodes(doc):
     """Every env mapping except strategy.matrix axes."""
-    def visit(node, under_strategy=False):
+    def walk(node):
         if isinstance(node, dict):
             for key, value in node.items():
-                if key == "env" and not under_strategy:
+                if key == "env":
                     yield value
-                if key == "strategy":
-                    continue
-                yield from visit(value, under_strategy=False)
+                elif key != "strategy":
+                    yield from walk(value)
         elif isinstance(node, list):
             for value in node:
-                yield from visit(value, under_strategy=under_strategy)
+                yield from walk(value)
 
-    yield from visit(doc)
+    yield from walk(doc)
 
 
 def guarded(condition: str) -> bool:

@@ -164,6 +164,8 @@ expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
 expect fail "ccache through CXX in run" "$rel" "      - run: export CXX=\"ccache g++\""
 expect fail "indented ccache assignment in a block" "$rel" \
   "      - run: |" "          if true; then" "            export CC=\"ccache gcc\"" "          fi"
+expect fail "indented ccache assignment after a command" "$rel" \
+  "      - run: |" "          echo setup" "            export CC=\"ccache gcc\""
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
 expect pass "matrix axis named env" "$rel" \
