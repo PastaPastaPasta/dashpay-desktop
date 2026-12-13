@@ -16,6 +16,8 @@ import { FIXTURE_NOW } from "./wallet";
 
 const DAY_MS = 86_400_000;
 const NOW_MS = FIXTURE_NOW.getTime();
+/** How long the engine waits for a token's check (tokens.rs `TOKEN_READ_BUDGET`). */
+export const TOKEN_READ_BUDGET_MS = 30_000;
 
 /** Fixture token ids: base58, the length of a 32-byte identifier. */
 export const TOKEN = {
@@ -48,6 +50,10 @@ export interface TokenWorld {
   /** The next balance or history read fails as Platform being unavailable. */
   failBalances?: boolean;
   failHistory?: boolean;
+  /** How long Platform takes to answer an add's check, in ms; `null` never. Past
+   * `TOKEN_READ_BUDGET_MS` the add fails with `platform.timeout`; a remove of the token while it
+   * checks drops it, and it adds nothing (tokens.rs `remove_token`). Unset: at once. */
+  checkMs?: number | null;
 }
 
 interface Deps {
@@ -144,6 +150,15 @@ export function tokenHandlers(d: Deps): Handlers {
     return token.trim();
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
+  const checking = new Set<{ walletId: string; id: string; dropped: boolean }>();
+  const added = (world: World, walletId: string, id: string): TokenInfo => {
+    const t = tokens(world);
+    if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
+    const found = t.known[id];
+    if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");
+    t.added[walletId] = [...(t.added[walletId] ?? []), id];
+    return { ...found, source: "added" };
+  };
   return {
     token_balances: ({ walletId, identity }, { world }) => {
       d.wallet(world, walletId);
@@ -179,16 +194,33 @@ export function tokenHandlers(d: Deps): Handlers {
       const listed = list(world, walletId).find((x) => x.tokenId === id);
       if (listed?.info) return listed.info;
       if (listed) throw d.fail("invalid_argument", "Platform has no token with this id");
-      const t = tokens(world);
-      if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
-      const found = t.known[id];
-      if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");
-      t.added[walletId] = [...(t.added[walletId] ?? []), id];
-      return { ...found, source: "added" };
+      const wait = tokens(world).checkMs;
+      if (wait === undefined) return added(world, walletId, id);
+      const answers = wait !== null && wait < TOKEN_READ_BUDGET_MS;
+      const add = { walletId, id, dropped: false };
+      checking.add(add);
+      return new Promise<TokenInfo>((resolve, reject) =>
+        setTimeout(
+          () => {
+            checking.delete(add);
+            if (!answers) reject(d.fail("platform.timeout", "fixture: Platform did not answer the token's check"));
+            else if (add.dropped) reject(d.fail("platform.cancelled", "fixture: the token was removed while its add checked"));
+            else {
+              try {
+                resolve(added(world, walletId, id));
+              } catch (e) {
+                reject(e);
+              }
+            }
+          },
+          answers ? wait : TOKEN_READ_BUDGET_MS,
+        ),
+      ) as unknown as TokenInfo;
     },
     token_remove: ({ walletId, token }, { world }) => {
       d.wallet(world, walletId);
       const id = tokenArg(token);
+      for (const add of checking) if (add.walletId === walletId && add.id === id) add.dropped = true;
       const t = tokens(world);
       if (t.defaults.includes(id)) throw d.fail("invalid_argument", "a default token cannot be removed");
       t.added[walletId] = (t.added[walletId] ?? []).filter((x) => x !== id);

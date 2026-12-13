@@ -25,6 +25,7 @@ export const tokens = {
     already: "This token is already on the list.",
     tooMany: { one: "You can add up to {count} token.", other: "You can add up to {count} tokens." },
     failed: "Couldn't check this token on Dash Platform. Try again in a moment.",
+    noAnswer: "That took too long. Try again.",
     done: "{name} added",
   },
   detail: {

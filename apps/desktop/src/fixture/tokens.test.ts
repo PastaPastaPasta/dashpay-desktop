@@ -8,7 +8,7 @@ import * as cmd from "../api/generated/commands";
 import { IDENTITY } from "./dashpay";
 import { installFixture } from "./index";
 import { FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
-import { TOKEN } from "./tokens";
+import { TOKEN, TOKEN_READ_BUDGET_MS } from "./tokens";
 
 const ME = IDENTITY.alice;
 const codeOf = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string }) => e.code);
@@ -20,6 +20,7 @@ const install = (scenario: ScenarioName) => {
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("fixture tokens", () => {
@@ -74,5 +75,29 @@ describe("fixture tokens", () => {
     expect(await codeOf(cmd.tokenRemove(W, TOKEN.gem))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.unnamed);
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+  });
+
+  it("ends an add Platform never answers at the engine's bound, adding nothing", async () => {
+    vi.useFakeTimers();
+    install("dashpay-tokens-no-answer");
+    const code = codeOf(cmd.tokenAdd(W, TOKEN.unnamed));
+    await vi.advanceTimersByTimeAsync(TOKEN_READ_BUDGET_MS);
+    expect(await code).toBe("platform.timeout");
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+  });
+
+  it("drops a slow add whose token is removed while it checks, and adds one left to finish", async () => {
+    vi.useFakeTimers();
+    install("dashpay-tokens-slow");
+    const left = codeOf(cmd.tokenAdd(W, TOKEN.unnamed));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await cmd.tokenRemove(W, TOKEN.unnamed);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await left).toBe("platform.cancelled");
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+
+    const kept = cmd.tokenAdd(W, TOKEN.unnamed);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await kept).source).toBe("added");
   });
 });

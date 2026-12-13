@@ -9444,6 +9444,11 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-xs);
 }
 
+/* Its line is held while empty: the sheet keeps its height when a refusal or "too long" shows. */
+.tokens-add-form .form-problem {
+  min-height: var(--dw-type-footnote-line);
+}
+
 .profile-row-actions,
 .profile-credits-actions,
 .profile-request-actions {

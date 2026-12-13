@@ -2,13 +2,13 @@
 // a token's sheet with its details and transfers, and the sheet that adds a token by its ID.
 // Read-only: nothing here signs. The view model is dashpay/tokens.ts.
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import type { TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
+import { addErrorText, addProblem, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 
 export interface TokenShow {
@@ -207,12 +207,22 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   const id = useId();
   const [text, setText] = useState("");
   const add = useAddToken(walletId);
+  const leaveAdd = useLeaveAdd(walletId);
+  const checking = useRef<string | null>(null);
+  const close = () => {
+    if (checking.current !== null) leaveAdd(checking.current);
+    onClose();
+  };
   const problem = addProblem(text, rows);
   const ready = text.trim() !== "" && problem === null && !add.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
+    checking.current = text;
     add.mutate(text, {
+      onSettled: () => {
+        checking.current = null;
+      },
       onSuccess: (info) => {
         showToast(t("tokens.addSheet.done", { name: tokenName(info) }));
         onClose();
@@ -221,7 +231,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   };
   const shown = problem ?? (add.isError ? addErrorText(add.error) : null);
   return (
-    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" closable={!add.isPending} onClose={onClose}>
+    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" onClose={close}>
       <form className="tokens-add-form" onSubmit={submit}>
         <label className="form-field">
           {t("tokens.addSheet.label")}
@@ -246,7 +256,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
           {shown}
         </p>
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" disabled={add.isPending} onClick={onClose}>
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" onClick={close}>
             {t("tokens.addSheet.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" size="large" type="submit" data-testid="token-add-submit" disabled={!ready}>

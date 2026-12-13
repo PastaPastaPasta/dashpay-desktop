@@ -74,8 +74,10 @@ export function addProblem(text: string, rows: readonly TokenBalance[]): string 
 }
 
 /** What a failed add says: the engine refuses an unknown token, and one past the cap (a list read
- * before another window added tokens), with `invalid_argument`. */
+ * before another window added tokens), with `invalid_argument`; a check with no answer within the
+ * engine's bound (tokens.rs `TOKEN_READ_BUDGET`) is `platform.timeout`. */
 export function addErrorText(e: unknown): string {
+  if (hasCode(e, "platform.timeout")) return t("tokens.addSheet.noAnswer");
   if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.failed");
   return e.message.includes("at most") ? t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.notFound");
 }
@@ -112,6 +114,18 @@ export function useAddToken(walletId: string) {
     mutationFn: (token: string) => b.tokenAdd(walletId, token.trim()),
     onSuccess: () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
   });
+}
+
+/** Leaves an add still checking: removing its token makes the engine drop the add before it writes
+ * (tokens.rs `remove_token`), so an answer after the sheet closed adds nothing. */
+export function useLeaveAdd(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  return (token: string) =>
+    void b.tokenRemove(walletId, token.trim()).then(
+      () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
+      () => undefined,
+    );
 }
 
 export function useRemoveToken(walletId: string) {
