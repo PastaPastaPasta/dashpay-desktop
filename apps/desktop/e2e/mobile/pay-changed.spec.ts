@@ -21,7 +21,7 @@ for (const theme of ["light", "dark"] as const)
     await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveCount(0);
     await page.evaluate(() => {
       const w = window.__dwFixture!.world.wallets[0];
-      w.coins = w.coins.map((c) => ({ ...c, coinjoinRounds: 16 }));
+      w.coins = w.coins.map((c) => ({ ...c, coinjoinDenominated: true, coinjoinRounds: 16 }));
     });
     await confirmSend(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
