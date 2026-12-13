@@ -193,6 +193,17 @@ test.describe("Let me know when it's done", () => {
     expect(await page.evaluate(() => (window as { __dwNotifyAsked?: number }).__dwNotifyAsked)).toBe(0);
   });
 
+  test("allowed at Receive, the registration then offers to let you know", async ({ page }) => {
+    await openPhone(page, "dashpay-no-identity", "light", "&notifications=1");
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-receive").tap();
+    await page.getByTestId("receive-qr").waitFor();
+    await expect.poll(() => page.evaluate(() => (window as { __dwNotifyAsked?: number }).__dwNotifyAsked)).toBe(1);
+    await page.getByTestId("compact-back").tap();
+    await register(page);
+    await expect(page.getByTestId("registration-screen").getByRole("button", { name: "Let me know when it's done" })).toBeVisible();
+  });
+
   test("a phone with notifications allowed posts one when the username is ready", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", "&notifications=granted");
     await register(page);

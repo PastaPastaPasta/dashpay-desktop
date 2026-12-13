@@ -10,6 +10,7 @@ import type { Backend } from "../api/backend";
 import type { AppEvent } from "../api/generated/commands";
 import type { ContactSummaryInfo, DashPayStatus, NotificationPermission } from "../api/generated/types";
 import { device, type DeviceInfo } from "../app/device";
+import { onNotificationAnswer } from "../app/notifyPermission";
 import { messageTable, t } from "../i18n";
 
 const COPY = messageTable("dashpay.alerts", ["readyTitle", "votingTitle", "failedTitle", "requestTitle", "requestsTitle"]);
@@ -21,8 +22,11 @@ type Alert = { title: string; body: string };
  * posts one when it ends; otherwise a phone says OK. */
 export type ProgressOffer = "home" | "notify" | "ok";
 
-/** The OS's last answer about notifications, once asked (`readPermission`). */
+/** The OS's last answer about notifications, once asked (`readPermission`), or as Receive's ask got it. */
 let permission: NotificationPermission | null = null;
+onNotificationAnswer((answer) => {
+  permission = answer;
+});
 
 export function progressOffer(newIdentity: boolean, info: Pick<DeviceInfo, "mobile" | "capabilities"> = device.info, allowed = permission): ProgressOffer {
   if (!info.mobile) return "home";

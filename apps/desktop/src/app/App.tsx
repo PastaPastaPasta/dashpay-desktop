@@ -189,9 +189,10 @@ function WalletChrome({
   }, [route, walletConnect]);
   const hasWallet = wallet !== undefined;
   const gateClosed = useWalletGateClosed();
+  const onboardingOpen = useUi((s) => s.onboarding);
   useEffect(() => {
-    if (route === "receive" && hasWallet && !gateClosed) void askNotificationsOnce();
-  }, [route, hasWallet, gateClosed]);
+    if (route === "receive" && hasWallet && !gateClosed && !onboardingOpen) void askNotificationsOnce();
+  }, [route, hasWallet, gateClosed, onboardingOpen]);
 
   const walletsBlocked =
     walletsLoading ??
