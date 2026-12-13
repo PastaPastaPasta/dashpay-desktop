@@ -388,7 +388,7 @@ impl Fixture {
 /// reset. A block mined once the backfill is done is scanned too; one mined
 /// while it runs can be dropped by dash-spv on a single peer
 /// (dashpay/rust-dashcore#1551).
-fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
+fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool, retain: bool) {
     let dir = dw_testutil::private_tempdir();
     let Some((node, paid)) = chain_with_history(dir.path()) else {
         eprintln!("skipped: DASHD_PATH is not set");
@@ -403,6 +403,7 @@ fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
     if restart {
         f.engine.block_on(f.session.stop_spv()).unwrap();
     }
+    f.session.set_retain_block_filters(retain);
     let history = f.import(HISTORY_PHRASE, 0);
     let expected = HistoryGap {
         start_height: HEADER_START,
@@ -417,6 +418,7 @@ fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
     }
     if restart {
         f.reopen(&node);
+        f.session.set_retain_block_filters(retain);
         f.start_spv();
     }
     let samples = f.wait_backfilled(history, &paid, TIP);
@@ -459,10 +461,16 @@ fn onboarding_sync_reaches_the_tip_before_a_wallet_and_recovers_older_payments()
 
 #[test]
 fn a_wallet_added_at_runtime_below_the_header_anchor_gets_its_payment_without_a_reset() {
-    a_wallet_born_below_the_header_anchor_gets_its_payment(false);
+    a_wallet_born_below_the_header_anchor_gets_its_payment(false, false);
 }
 
 #[test]
 fn a_wallet_added_before_a_restart_below_the_header_anchor_gets_its_payment_without_a_reset() {
-    a_wallet_born_below_the_header_anchor_gets_its_payment(true);
+    a_wallet_born_below_the_header_anchor_gets_its_payment(true, false);
+}
+
+#[test]
+fn retained_filters_recover_older_payments_at_runtime_and_after_reopen() {
+    a_wallet_born_below_the_header_anchor_gets_its_payment(false, true);
+    a_wallet_born_below_the_header_anchor_gets_its_payment(true, true);
 }

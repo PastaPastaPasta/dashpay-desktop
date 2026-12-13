@@ -116,6 +116,7 @@ struct Readings {
     headers: Option<PhaseReading>,
     filter_headers: Option<PhaseReading>,
     filters: Option<PhaseReading>,
+    filters_stored: u32,
     masternodes: Option<PhaseReading>,
     /// `Blocks` has no heights; only its state matters for `caught_up`.
     blocks_state: Option<SyncState>,
@@ -142,6 +143,7 @@ impl Readings {
                 .filter_headers()
                 .ok()
                 .map(|f| PhaseReading::of(f.state(), f)),
+            filters_stored: p.filters().map_or(0, |f| f.processed()),
             filters: p.filters().ok().map(|f| PhaseReading {
                 state: f.state(),
                 current: f.committed_height(),
@@ -164,11 +166,12 @@ impl Readings {
         }
     }
 
-    fn heights(&self) -> [u32; 4] {
+    fn progress_counters(&self) -> [u32; 5] {
         [
             self.headers.map_or(0, PhaseReading::covered),
             self.filter_headers.map_or(0, PhaseReading::covered),
             self.filters.map_or(0, |r| r.current),
+            self.filters_stored,
             self.masternodes.map_or(0, |r| r.current),
         ]
     }
@@ -286,9 +289,9 @@ impl SyncTracker {
             return false;
         }
         let advanced = new
-            .heights()
+            .progress_counters()
             .iter()
-            .zip(self.readings.heights().iter())
+            .zip(self.readings.progress_counters().iter())
             .any(|(n, o)| n > o);
         if advanced || caught_up(&new) {
             self.last_progress = Instant::now();
@@ -645,7 +648,9 @@ impl crate::NetworkSession {
 
 #[cfg(test)]
 mod tests {
-    use dash_spv::{BlockHeadersProgress, FilterHeadersProgress, MasternodesProgress};
+    use dash_spv::{
+        BlockHeadersProgress, FilterHeadersProgress, FiltersProgress, MasternodesProgress,
+    };
 
     use super::*;
 
@@ -752,6 +757,26 @@ mod tests {
         p.update_filter_headers(filter_headers(SyncState::Synced, 1000, 1000));
         t.on_progress(&p);
         assert!(t.caught_up());
+    }
+
+    #[test]
+    fn storing_earlier_filters_clears_a_stall_without_advancing_the_scan() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        let mut f = FiltersProgress::default();
+        f.set_state(SyncState::Syncing);
+        f.update_target_height(5000);
+        f.update_committed_height(99);
+        p.update_filters(f.clone());
+        t.on_progress(&p);
+        t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.check_stall());
+        f.add_processed(1000);
+        p.update_filters(f);
+        t.on_progress(&p);
+        assert_eq!(t.stalled_for(), None);
+        assert!(!t.caught_up());
+        assert_eq!(t.snapshot().phases[2].current_height, Some(99));
     }
 
     #[test]

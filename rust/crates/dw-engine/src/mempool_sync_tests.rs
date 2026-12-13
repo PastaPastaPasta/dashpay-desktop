@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use dashcore::{Address, Block, BlockHash, InstantLock, OutPoint, Transaction, TxIn, TxOut, Txid};
 use platform_wallet::PlatformWalletInfo;
@@ -391,6 +392,19 @@ fn rows(
 fn the_engine_asks_dash_spv_for_mempool_relay_while_syncing() {
     let (_dir, _engine, session, _id) = engine_wallet();
     assert!(session.spv_config().unwrap().mempool_during_sync);
+}
+
+#[test]
+fn filter_retention_applies_to_running_and_restarted_sync() {
+    let (_dir, _engine, session, _id) = engine_wallet();
+    let running = session.spv_config().unwrap();
+    assert!(!running.retain_filters.load(Ordering::Relaxed));
+    session.set_retain_block_filters(true);
+    assert!(running.retain_filters.load(Ordering::Relaxed));
+    let restarted = session.spv_config().unwrap();
+    assert!(restarted.retain_filters.load(Ordering::Relaxed));
+    session.set_retain_block_filters(false);
+    assert!(!restarted.retain_filters.load(Ordering::Relaxed));
 }
 
 /// Before the scan starts the balance is what the wallet knows, flagged as
