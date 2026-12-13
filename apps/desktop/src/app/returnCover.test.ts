@@ -22,8 +22,8 @@ function setup(state: LockStatus["state"] | "fails") {
     },
   };
   const uncover = vi.fn();
-  const marks: boolean[] = [];
-  const stop = watchReturnCover(backend, gate, uncover, (pending) => marks.push(pending));
+  const marks: string[] = [];
+  const stop = watchReturnCover(backend, gate, uncover, (state) => marks.push(state));
   return {
     uncover,
     marks,
@@ -52,10 +52,10 @@ describe("watchReturnCover", () => {
     t.send(front);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
-    expect(t.marks).toEqual([true]);
+    expect(t.marks).toEqual(["pending"]);
     t.closeGate();
     expect(t.uncover).toHaveBeenCalledTimes(1);
-    expect(t.marks).toEqual([true, false]);
+    expect(t.marks).toEqual(["pending", "drawn"]);
   });
 
   it("says a return is pending while its lock status is still being read", async () => {
@@ -64,20 +64,20 @@ describe("watchReturnCover", () => {
     const slow = new Promise<LockStatus>((r) => (answer = r));
     let listener: (event: ShellEvent) => void = () => {};
     const uncover = vi.fn();
-    const marks: boolean[] = [];
+    const marks: string[] = [];
     watchReturnCover(
       { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => slow },
       { closed: () => false, subscribe: () => () => {} },
       uncover,
-      (p) => marks.push(p),
+      (state) => marks.push(state),
     );
     listener(front);
     await flush();
-    expect(marks).toEqual([true]);
+    expect(marks).toEqual(["pending"]);
     expect(uncover).not.toHaveBeenCalled();
     answer({ state: "unlocked" } as LockStatus);
     await flush();
-    expect(marks).toEqual([true, false]);
+    expect(marks).toEqual(["pending", "drawn"]);
     expect(uncover).toHaveBeenCalledTimes(1);
     t.stop();
   });
@@ -87,23 +87,23 @@ describe("watchReturnCover", () => {
     t.send(front);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
-    expect(t.marks).toEqual([true, false]);
+    expect(t.marks).toEqual(["pending", "drawn"]);
     t.closeGate();
     expect(t.uncover).toHaveBeenCalledTimes(1);
   });
 
   it("drops the pending mark when the return is left for a prompt or another app", async () => {
     let listener: (event: ShellEvent) => void = () => {};
-    const marks: boolean[] = [];
+    const marks: string[] = [];
     watchReturnCover(
       { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => new Promise<LockStatus>(() => {}) },
       { closed: () => false, subscribe: () => () => {} },
       vi.fn(),
-      (p) => marks.push(p),
+      (state) => marks.push(state),
     );
     listener(front);
     listener({ kind: "presence", state: "covered" } as ShellEvent);
-    expect(marks).toEqual([true, false]);
+    expect(marks).toEqual(["pending", "away"]);
   });
 
   it("answers only a return: away, covered and other events leave the cover alone", async () => {
@@ -113,6 +113,8 @@ describe("watchReturnCover", () => {
     t.send({ kind: "linksPending" } as ShellEvent);
     await flush();
     expect(t.uncover).not.toHaveBeenCalled();
+    // Each says the page is not back, so a late `front` from before cannot leave it reading drawn.
+    expect(t.marks).toEqual(["away", "away"]);
   });
 
   it("drops a return the user left again before its status came", async () => {

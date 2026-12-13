@@ -169,6 +169,8 @@ pub struct PasteButton {
     pub mode: Option<&'static str>,
     /// Empty the pasteboard after a paste unless something was copied since.
     pub clear: Option<bool>,
+    /// Corner radius in points; a capsule from half the height.
+    pub radius: Option<f64>,
 }
 
 /// What [`DwDevice::locate`] found.

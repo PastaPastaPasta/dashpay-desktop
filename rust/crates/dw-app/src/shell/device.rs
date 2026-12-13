@@ -267,6 +267,11 @@ pub struct PastePlace {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub clear: Option<bool>,
+    /// The button's corner radius in points: the system one takes the same
+    /// shape (a capsule from half its height).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub radius: Option<f64>,
 }
 
 /// What `device_paste_hint` knows without reading the pasteboard.

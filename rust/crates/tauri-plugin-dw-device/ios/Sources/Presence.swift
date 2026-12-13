@@ -37,6 +37,8 @@ struct PasteButtonArgs: Decodable {
   var mode: String?
   /// Clear the pasteboard after a paste, unless something else was copied since (a recovery phrase).
   var clear: Bool?
+  /// The renderer button's corner radius in points; a capsule from half the height.
+  var radius: Double?
 }
 
 extension DevicePlugin {
@@ -58,6 +60,29 @@ extension DevicePlugin {
   }
 
   private func send(_ next: String) {
+    #if DEBUG
+      // Test seam: `DW_DEBUG_FRONT_DELAY_MS` holds `front` back as a shell still locking would.
+      if next == "front", heldFront != nil { return }
+      if next != "front" {
+        heldFront?.cancel()
+        heldFront = nil
+      } else if presence != next,
+        let ms = ProcessInfo.processInfo.environment["DW_DEBUG_FRONT_DELAY_MS"].flatMap(Int.init), ms > 0
+      {
+        let held = DispatchWorkItem { [weak self] in
+          self?.heldFront = nil
+          self?.deliver("front")
+        }
+        heldFront = held
+        NSLog("dw-presence: front held %d ms (DW_DEBUG_FRONT_DELAY_MS)", ms)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms), execute: held)
+        return
+      }
+    #endif
+    deliver(next)
+  }
+
+  private func deliver(_ next: String) {
     guard presence != next else { return }
     presence = next
     NSLog("dw-presence: %@", next)
@@ -189,18 +214,33 @@ extension DevicePlugin {
       self.pasteTarget = target
       // One control, moved as the renderer's button moves: the system draws a new control a frame
       // or more after it appears, and one replaced before that is never drawn and never pastes.
+      var mode = args.mode
+      #if DEBUG
+        // Experiment switch: the same place in another display mode.
+        if let forced = ProcessInfo.processInfo.environment["DW_DEBUG_PASTE_MODE"] { mode = forced }
+      #endif
+      // The renderer button's shape: its radius, or a capsule from half the height.
+      let fixedRadius = args.radius.flatMap { $0 < height / 2 ? $0 : nil }
       let look = [
-        args.mode ?? "", args.background ?? "", args.foreground ?? "",
+        mode ?? "", args.background ?? "", args.foreground ?? "", fixedRadius.map { String($0) } ?? "capsule",
         String(host.traitCollection.userInterfaceStyle.rawValue),
       ].joined(separator: "|")
+      #if DEBUG
+        NSLog("dw-device: paste look %@", look)
+      #endif
       let control: UIView
       if let kept = self.pasteControl, kept.superview === host, self.pasteLook == look {
         control = kept
       } else {
         self.pasteControl?.removeFromSuperview()
         var conf = UIPasteControl.Configuration()
-        conf.cornerStyle = .capsule
-        switch args.mode {
+        if let radius = fixedRadius {
+          conf.cornerStyle = .fixed
+          conf.cornerRadius = radius
+        } else {
+          conf.cornerStyle = .capsule
+        }
+        switch mode {
         case "label": conf.displayMode = .labelOnly
         case "icon": conf.displayMode = .iconOnly
         default: conf.displayMode = .iconAndLabel

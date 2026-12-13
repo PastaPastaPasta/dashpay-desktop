@@ -346,11 +346,12 @@ for (const theme of THEMES) {
     await pickGroceries(page, 10000);
     const short = page.getByTestId("gift-insufficient");
     await expect(short).toContainText("Not enough DASH in your Dash wallet for this card.");
-    // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.25000000 DASH, the 0.20 still
-    // confirming included (Spend unconfirmed funds is on by default).
+    // $100 less 3.5% at $30: 3.21666667 DASH; the wallet can spend 0.05000000 DASH. The 0.20 still
+    // confirming is someone else's payment, which no payment spends until it is locked or mined:
+    // the estimate says what the quote's refusal says.
     await expect(short).toContainText("About 3.21666667 DASH needed");
-    await expect(short).toContainText("your Dash wallet has 0.25000000 DASH");
-    await expect(short).toContainText("Add about 2.96666667 DASH");
+    await expect(short).toContainText("your Dash wallet has 0.05000000 DASH");
+    await expect(short).toContainText("Add about 3.16666667 DASH");
     await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
     await page.getByTestId("gift-quote-submit").click({ force: true });
     await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
