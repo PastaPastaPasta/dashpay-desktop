@@ -112,16 +112,29 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const [launching, setLaunching] = useState(false);
   const authorized = useRef(false);
   if (launching && flow.sending) authorized.current = true;
+  // The routes there before Send: the one that appears since, to this recipient for this amount,
+  // is this payment, whose record the engine writes before the funds move.
+  const known = useRef<ReadonlySet<string>>(new Set());
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
   // Read often only while it is on its way: not once it landed or stopped.
   const [watching, setWatching] = useState(false);
   const routes = useSendRoutes(walletId, watching ? SEND_ROUTE_WATCH_MS : undefined);
-  const route = started && (routes.data?.find((r) => r.id === started.id) ?? started);
   const starting = quote.source !== "core" && launching && authorized.current;
+  // Start answers only once its own records are settled, which can be well after the recipient
+  // was paid: the payment's result is shown as soon as its route says so.
+  const paidEarly = starting && !started ? routes.data?.find((r) => !known.current.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs) : undefined;
+  const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
-  const onItsWay = route !== null && progress?.kind === "sending";
+  const onItsWay = progress?.kind === "sending";
   useEffect(() => setWatching(onItsWay), [onItsWay]);
-  const routeId = started?.id ?? null;
+  const routeId = route?.id ?? null;
   useEffect(() => {
     flow.watch(routeId);
     return () => flow.watch(null);
@@ -135,12 +148,12 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
   // A paid route's Done (or Escape) forgets it: nothing of a finished payment stays on Send. A
   // refusal to forget it is left to its card, which shows it.
-  const done = async () => {
-    if (flow.busy !== null) return;
+  const done = () => {
     if (route?.state.kind !== "sent") return close();
-    await flow.dismiss(route);
-    if (flow.error === null) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.filter((r) => r.id !== route.id));
-    after();
+    flow.forgetWhenIdle(route, () => {
+      if (flow.error === null) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.filter((r) => r.id !== route.id));
+      after();
+    });
     onClose(true);
   };
   // Resume's answer is the route as it stands: shown at once, so Resume can't be pressed again
@@ -152,9 +165,12 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   };
   const start = async () => {
     authorized.current = false;
+    known.current = new Set(routes.data?.map((r) => r.id));
     setLaunching(true);
     const view = await flow.start(quote, warning, tip);
     after();
+    // The sheet was left on a payment that had already landed: what Start says now has no reader.
+    if (gone.current) return flow.clearError();
     setLaunching(false);
     if (view === null) return;
     if (view === "unknown") setResult("unknown");
@@ -167,7 +183,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     const stopped = progress.kind === "stopped" ? progress : null;
     const title = progress.kind === "sending" ? t("pay.result.sendingTitle") : progress.kind === "sent" ? t("pay.result.title.sent") : stopped?.ended ? t("pay.result.title.failed") : t("pay.route.pendingTitle");
     return (
-      <Sheet title={title} width="small" testId="pay-route-sheet" focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? () => void done() : close}>
+      <Sheet title={title} width="small" testId="pay-route-sheet" focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? done : close}>
         <RouteProgressView
           progress={progress}
           amount={fmt.duffs(quote.amountDuffs)}
@@ -177,7 +193,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           resuming={flow.busy === "finish"}
           onResume={() => route && void resume(route)}
           onClose={close}
-          onDone={() => void done()}
+          onDone={done}
         />
       </Sheet>
     );
@@ -277,7 +293,7 @@ export function SendRoutesCard({ walletId, network }: { walletId: string; networ
   // The flow's grant prompt, for the confirm's step 1 too: one per flow.
   const all = useSendRoutes(walletId).data;
   // A route its own sheet is showing on its way stays out of the card until that sheet lets go.
-  const routes = all?.filter((v) => v.id !== flow.watched);
+  const routes = all?.filter((v) => v.id !== flow.watched && v.id !== flow.forgetting);
   if (!routes || routes.length === 0) return <GrantSheet grants={flow.grants} />;
   return (
     <section className="pay-routes card-l1" data-testid="pay-routes" aria-labelledby="pay-routes-title">

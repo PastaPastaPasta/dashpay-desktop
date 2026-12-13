@@ -111,6 +111,43 @@ for (const theme of THEMES) {
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss"))).toHaveLength(1);
   });
 
+  test(`SEND-MATRIX a payment that lands before Send's own answer shows sent at once, and Done leaves nothing behind (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    // The engine answers Start only once its own records are settled; the recipient is paid before.
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      (window as unknown as { releaseStart: () => void }).releaseStart = fixture.hold("send_route_start");
+    });
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("pay-route-progress-text")).toHaveText(`Sent to ${ADDRESSES.core}`);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_start"))).toHaveLength(1);
+    await page.getByTestId("pay-route-done").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    // Start still runs: the paid route is forgotten when it ends, and its card never shows meanwhile.
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss"))).toHaveLength(0);
+    await page.evaluate(() => (window as unknown as { releaseStart: () => void }).releaseStart());
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss").length)).toBe(1);
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+    // The next payment's confirmation starts clean.
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-address").fill(ADDRESSES.core);
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-route-confirm")).toBeVisible();
+    await expect(page.getByTestId("pay-route-refused")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test(`SEND-MATRIX a payment keeps one footprint from sending to sent (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
