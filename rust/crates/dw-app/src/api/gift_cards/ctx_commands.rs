@@ -753,9 +753,12 @@ pub(super) async fn ctx_order_details(
     if matches!(status, CtxOrderStatus::Unpaid)
         && view.txid.is_some()
         && let Some(p) = pending.as_mut()
-        && let Some((_, posts)) = request::post_pending(state, wallet_id, &order_id).await
+        && let Some((ack, posts)) = request::post_pending(state, wallet_id, &order_id).await
     {
-        p.posts = posts;
+        match ack {
+            crate::api::bip70::Bip70Ack::Acknowledged { .. } => pending = None,
+            _ => p.posts = posts,
+        }
     }
     let payment_unacknowledged = request::untold(pending.as_ref(), &status, view.txid.as_deref());
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
@@ -2110,11 +2113,14 @@ mod tests {
         for private in [
             "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
             "224.0.0.1", "255.255.255.255", "192.0.2.1", "::1", "::", "fc00::1", "fe80::1", "::ffff:10.0.0.1",
-            "::ffff:127.0.0.1", "2001:db8::1", "ff02::1",
+            "::ffff:127.0.0.1", "2001:db8::1", "ff02::1", "::10.0.0.1", "64:ff9b::7f00:1", "2002:c0a8:0101::1",
+            "198.18.0.1", "192.88.99.1", "192.0.0.8",
         ] {
             assert!(!is_public(private.parse().unwrap()), "{private}");
         }
-        for public in ["104.18.1.1", "8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8"] {
+        for public in [
+            "104.18.1.1", "8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "192.0.1.1", "64:ff9b::808:808", "2002:0808:0808::1",
+        ] {
             assert!(is_public(public.parse().unwrap()), "{public}");
         }
     }
@@ -2183,7 +2189,6 @@ mod tests {
         let kept = stored_order(&demo, wallet).pending_payment.expect("the Payment is kept");
         assert_eq!(kept.posts, 1);
         assert!(kept.next_at > super::super::now(), "the next post waits");
-        // Not due yet: a read does not post.
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (1, json!(false)));
         assert_eq!(details["order"]["txid"], txid.as_str());
@@ -2198,14 +2203,39 @@ mod tests {
         due_now(&demo, wallet);
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (6, json!(true)), "no post past the last");
-        // CTX gave up on the order: still untold, nothing posted.
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (6, json!(true)), "{details}");
-        // CTX saw the payment after all.
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!(details["paymentUnacknowledged"], false, "{details}");
         assert!(stored_order(&demo, wallet).pending_payment.is_none(), "CTX shows it paid");
         assert_eq!(posts(), 6);
+    }
+
+    /// CTX acknowledges the last post while it still shows the order
+    /// unpaid: told, not untold, and nothing kept.
+    #[test]
+    fn an_acknowledgement_on_the_last_post_is_told() {
+        let pki = TestPki::new("CTX");
+        let refused = || Answer { content_type: "text/plain", body: b"down".to_vec(), status: 502, location: None };
+        let mut answers: Vec<Answer> = (0..5).map(|_| refused()).collect();
+        answers.push(Answer::ok(dw_bip70::ACK_MEDIA_TYPE, ack()));
+        let (ack_base, posted) = serve(answers);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(&format!("{ack_base}/ack")));
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let unpaid = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![unpaid; 7]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let opened = open_request(&demo, wallet).unwrap();
+        let id = opened["request"]["id"].as_str().unwrap().to_owned();
+        let (draft, prepared, _) = prepare(&demo, wallet, &id);
+        broadcast(&demo, &id, draft, prepared).unwrap();
+        for post in 2..=6 {
+            due_now(&demo, wallet);
+            let details = details_json(&demo, wallet).unwrap();
+            assert_eq!(details["paymentUnacknowledged"], false, "post {post}: {details}");
+        }
+        assert_eq!(posted.lock().unwrap().len(), 6);
+        assert!(stored_order(&demo, wallet).pending_payment.is_none());
     }
 
     /// A request order is never paid through the plain invoice draft.

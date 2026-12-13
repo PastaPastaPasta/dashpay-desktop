@@ -228,7 +228,7 @@ pub(in super::super) async fn ctx_request_broadcast(
     checked_id(&order_id)?;
     let key = ctx_invoice_key(&order_id);
     let wallet: WalletId = state.sends.for_payment(draft, Some(key))?.wallet_id();
-    let outcome = {
+    let (outcome, unkept) = {
         let context = CtxContext::open_wallet(state, wallet).await?;
         let open = state.bip70.get(&request_id)?;
         if open.key() != key {
@@ -246,7 +246,6 @@ pub(in super::super) async fn ctx_request_broadcast(
             .clone()
             .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
         let previous = context.session.invoice_payment(key).await?;
-        // A retry of the transaction already handed over spends nothing new.
         if previous.is_none() {
             let data = context.order_status(&order_id).await?;
             let link = current_link(&data, context.session.network().core_network(), &transport(state), &quoted)?;
@@ -260,24 +259,29 @@ pub(in super::super) async fn ctx_request_broadcast(
         let Some((url, body)) = bip70::payment_body(&sent.session, &open, sent.wallet, sent.transaction).await else {
             return Ok(Bip70Payment { outcome: sent.outcome, ack: Bip70Ack::NoPaymentUrl });
         };
-        let body = hex::encode(&body);
+        let encoded = hex::encode(&body);
         let mut kept = stored;
-        if kept.pending_payment.as_ref().is_none_or(|p| p.body != body) {
+        let mut unkept = None;
+        if kept.pending_payment.as_ref().is_none_or(|p| p.body != encoded) {
             kept.pending_payment = Some(PendingPayment {
                 url: url.to_string(),
-                body,
+                body: encoded,
                 posts: 0,
                 next_at: 0,
             });
             if let Err(e) = context.save_ctx_order(&kept).await {
                 tracing::warn!(code = e.code_str(), "a CTX Payment could not be kept for a later post");
+                unkept = Some((url, body));
             }
         }
-        sent.outcome
+        (sent.outcome, unkept)
     };
-    let ack = post_pending(state, &wallet.to_string(), &order_id)
-        .await
-        .map_or(Bip70Ack::NotAcknowledged, |(ack, _)| ack);
+    let ack = match unkept {
+        Some((url, body)) => bip70::post_payment(transport(state), &url, body).await,
+        None => post_pending(state, &wallet.to_string(), &order_id)
+            .await
+            .map_or(Bip70Ack::NotAcknowledged, |(ack, _)| ack),
+    };
     Ok(Bip70Payment { outcome, ack })
 }
 
@@ -286,14 +290,22 @@ pub(in super::super) async fn ctx_request_broadcast(
 /// another waits for the next interval. The answer and the posts made so
 /// far; none when nothing was due.
 pub(super) async fn post_pending(state: &AppState, wallet_id: &str, order_id: &str) -> Option<(Bip70Ack, u32)> {
+    let wait = |posts: u32| RETRY_AFTER[(posts as usize).min(RETRY_AFTER.len() - 1)];
     let pending = {
         let context = CtxContext::open(state, wallet_id).await.ok()?;
         let orders = context.read_ctx_orders().await.ok()?;
-        orders.into_iter().find(|o| o.view.id == order_id)?.pending_payment?
+        let mut stored = orders.into_iter().find(|o| o.view.id == order_id)?;
+        let pending = stored.pending_payment.clone()?;
+        if pending.posts >= MAX_POSTS || super::super::now() < pending.next_at {
+            return None;
+        }
+        stored.pending_payment = Some(PendingPayment {
+            next_at: super::super::now() + wait(pending.posts),
+            ..pending.clone()
+        });
+        context.save_ctx_order(&stored).await.ok()?;
+        pending
     };
-    if pending.posts >= MAX_POSTS || super::super::now() < pending.next_at {
-        return None;
-    }
     let (Ok(url), Ok(body)) = (Url::parse(&pending.url), hex::decode(&pending.body)) else {
         return None;
     };
@@ -305,14 +317,11 @@ pub(super) async fn post_pending(state: &AppState, wallet_id: &str, order_id: &s
     if stored.pending_payment.as_ref().is_some_and(|p| p.body == pending.body) {
         stored.pending_payment = match ack {
             Bip70Ack::Acknowledged { .. } => None,
-            _ => {
-                let wait = RETRY_AFTER[(pending.posts as usize).min(RETRY_AFTER.len() - 1)];
-                Some(PendingPayment {
-                    posts,
-                    next_at: super::super::now() + wait,
-                    ..pending
-                })
-            }
+            _ => Some(PendingPayment {
+                posts,
+                next_at: super::super::now() + wait(pending.posts),
+                ..pending
+            }),
         };
         if let Err(e) = context.save_ctx_order(&stored).await {
             tracing::warn!(code = e.code_str(), "a CTX Payment's answer could not be kept");
