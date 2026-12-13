@@ -548,7 +548,7 @@
   padding-inline-end: calc(18px + var(--dw-space-xxs));
 }
 
-[data-layout="compact"] .amount-switch-line > .amount-toggle {
+[data-layout="compact"] .amount-switch-line > .amount-toggle.dash-button.dash-button {
   position: absolute;
   inset: calc((100% - var(--compact-tap)) / 2) 0;
   min-width: 0;
@@ -562,7 +562,7 @@
 
 /* The switch with no figure to lie over (a request with no amount yet, a price not loaded): its
    currency in words, the ⇅ after them. */
-[data-layout="compact"] .amount-switch-line:not(:has(> .amount-secondary)) > .amount-toggle {
+[data-layout="compact"] .amount-switch-line:not(:has(> .amount-secondary)) > .amount-toggle.dash-button.dash-button {
   position: relative;
   inset: auto;
   min-height: 0;
@@ -584,7 +584,14 @@
   inset: calc((100% - var(--compact-tap)) / 2) 0;
 }
 
-[data-layout="compact"] .amount-switch-line > .amount-toggle[data-pressed]:not(:disabled) {
+/* Unavailable (a price not loaded, a sheet over the form): the switch keeps the line's look, no grey
+   button behind the figure. */
+[data-layout="compact"] .amount-switch-line > .amount-toggle.dash-button.dash-button:disabled {
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-layout="compact"] .amount-switch-line > .amount-toggle.dash-button.dash-button[data-pressed]:not(:disabled) {
   background: var(--dw-role-neutral-tint);
 }
 
