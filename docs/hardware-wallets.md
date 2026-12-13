@@ -14,11 +14,17 @@ DashPay works with **Trezor Model One** (T1B1, firmware 1.12.1 through 1.15.x) a
 
 If DashPay needs a new data folder after a damaged store, follow the restart prompt and choose **Use a hardware wallet** again. Never enter your hardware wallet’s recovery words. Confirm the displayed account within ten minutes of connecting. DashPay assigns a separate wallet number to each new account. Spending remains paused while DashPay loads the history and checks for pending payments. Use a separate software wallet to join DashPay.
 
-DashPay stores the public account key, not a seed. It can follow balances and history while disconnected. Protect this key for privacy: it reveals all addresses in the account. An existing matching watch-only wallet works without adding a duplicate. The first account is `m/44'/5'/0'` on mainnet or `m/44'/1'/0'` on testnet, with normal receive and change branches. Using a different hidden wallet changes the account key.
+DashPay stores the public account key, not a seed. It can follow balances and history while disconnected. Protect this key for privacy: it reveals all addresses in the account. If you added a Trezor in an earlier release or imported its public key, open that wallet and use **Add a wallet → Use a hardware wallet** once. Confirm the same account on your device. DashPay keeps the existing name, history and settings. The first account is `m/44'/5'/0'` on mainnet or `m/44'/1'/0'` on testnet, with normal receive and change branches. Using a different hidden wallet changes the account key.
 
 ## Sign and send
 
-In **Send**, select coins if needed, review the payment and create the unsigned transaction. This opens **Tools → PSBT** and can copy the unsigned PSBT to the clipboard. You can also open an unsigned PSBT there. Select **Sign on Trezor**. The local authorization permits the request; it does not replace checking every recipient, amount and fee on the device. Reject unexpected details. Signing alone never sends money. Use **Broadcast Tx** separately, or save the signed transaction for later. Anyone with the signed PSBT can broadcast it.
+1. In **Send**, enter the recipient and amount, then choose **Review**.
+2. Connect your Trezor. Enter your local DashPay passphrase if asked, then choose **Confirm on Trezor**. Unlock the device and open the same wallet you added.
+3. Check each address, the amounts and the fee on the device. Reject anything unexpected. **Approval on the device sends the payment.** The receipt appears in DashPay. If the network does not confirm the result, check Activity for the transaction ID before paying again.
+
+You can cancel before the payment goes to the network. A wrong device or hidden wallet leaves the review open, so you can reconnect and try again without retyping the payment.
+
+For offline signing, **Advanced → Unsigned transaction (PSBT)** still opens **Tools → PSBT** and copies the transaction when clipboard access is available. There, **Sign on Trezor** only signs. Choose **Broadcast Tx** separately or save the signed transaction for later. Anyone with the signed PSBT can broadcast it.
 
 The transaction must spend only available P2PKH coins from this account, include full previous transactions, and pay standard Dash addresses. The adapter accepts at most 128 inputs and 128 outputs, `SIGHASH_ALL` only, with no existing signatures. It refuses mixed ownership, special spending transactions and arbitrary data outputs. For **Tools → Sign/Verify**, use a wallet address and up to 1,024 bytes of printable ASCII text or line breaks. Only sign messages whose meaning you understand.
 
@@ -37,5 +43,5 @@ Before release, check both models over physical USB on Linux, Windows and macOS 
 
 - Pair a PIN-protected device, use a hidden wallet, restart DashPay and verify a fresh address. Try a different passphrase and a second device. Neither may sign for the original account.
 - Test missing permissions, a busy interface, two devices, refusal, unplug, lock and timeout. Check that there is no signed result or broadcast and that a fresh request succeeds afterwards.
-- Spend multiple inputs with change, compare the device details, broadcast explicitly and confirm the transaction in Dash Core. Verify a device signature with Dash Core `verifymessage`.
+- Spend multiple inputs with change, compare the device details, approve once in Send and confirm the transaction in Dash Core. Separately check that signing in Tools leaves broadcast to you. Verify a device signature with Dash Core `verifymessage`.
 - Include a Model One running 1.15.0 and a large multi-input transaction. Check the device's memory and response time against the fifteen-minute limit. Test cancellation from both host prompts, and confirm mismatched passphrases cannot complete pairing.

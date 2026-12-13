@@ -269,7 +269,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
   };
   return (
     <>
-      <Title>{t("onboarding.ready.title")}</Title>
+      <Title>{t(model.flow === "hardware" ? "onboarding.hardware.readyTitle" : "onboarding.ready.title")}</Title>
       <p className="onboarding-text">
         {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })

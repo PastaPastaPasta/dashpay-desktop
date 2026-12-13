@@ -303,6 +303,7 @@ function WalletChrome({
               lock={lock.data}
               unitName={unitName}
               hd={wallet?.hd ?? false}
+              trezor={wallet?.trezor}
               onUnlock={() => ui.set({ dialog: "unlock" })}
               onSync={() => ui.set({ dialog: "sync" })}
               governance={

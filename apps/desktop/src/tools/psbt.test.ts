@@ -24,6 +24,7 @@ const analysis = (patch: Partial<PsbtAnalysis> = {}): PsbtAnalysis => ({
   status: "needsSignatures",
   signability: "canSign",
   externalSent: 150_000_000,
+  finalizedTxid: null,
   unsignedTxid: "cd".repeat(32),
   ...patch,
 });

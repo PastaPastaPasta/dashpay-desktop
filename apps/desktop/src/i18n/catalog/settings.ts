@@ -203,6 +203,8 @@ export const settings = {
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Keep its recovery phrase and its BIP39 passphrase, if you set one, to restore its signing keys. A wallet backup or export made before removal can restore the wallet and its saved settings.",
     removeBackupQuestion:
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Only a wallet backup or export made before removal can restore it. Make one before removing the wallet.",
+    removeTrezorQuestion: "Remove {name} from this computer? Its local history and settings will be deleted. You can add the account again with your Trezor.",
+    removeFundedTrezor: "The {amount} in {name} will stay accessible with your Trezor.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? Its history and settings are deleted. Its extended public key adds it again.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",

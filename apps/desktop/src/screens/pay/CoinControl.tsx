@@ -191,6 +191,7 @@ function Change({ advanced, onChange }: Props) {
 }
 
 interface Props {
+  trezor?: boolean;
   walletId: string;
   network: NetworkInfo;
   advanced: Advanced;
@@ -208,7 +209,7 @@ export function CoinControl(props: Props) {
     <div className="coin-control" data-testid="pay-advanced">
       <fieldset className="radio-group" data-testid="coin-choice">
         <legend>{t("pay.coins.payWith")}</legend>
-        {COIN_CHOICES.map((c) => (
+        {COIN_CHOICES.filter((c) => !props.trezor || c.id !== "mixed").map((c) => (
           <label key={c.id} className="radio-row">
             <input
               type="radio"

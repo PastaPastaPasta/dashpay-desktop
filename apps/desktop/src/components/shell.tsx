@@ -642,6 +642,7 @@ export function StatusBar({
   lock,
   unitName,
   hd,
+  trezor,
   onUnlock,
   onSync,
   governance = null,
@@ -653,6 +654,7 @@ export function StatusBar({
   lock: LockStatus | undefined;
   unitName: string;
   hd: boolean;
+  trezor?: boolean;
   /** Opens the unlock sheet: the lock state is a button while unlocked for mixing only (U-02 D12). */
   onUnlock: () => void;
   /** Opens Sync progress. */
@@ -672,7 +674,7 @@ export function StatusBar({
       ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })
       : t("shell.status.showSyncState", { state: bar.text });
   const buttonText = bar.button && t(`shell.status.${bar.button}`);
-  const lockText = lock && t(`shell.status.lock.${lock.state}`);
+  const lockText = lock && !(trezor && lock.state === "noKeys") && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
       <span className="status-left" data-sync={bar.button}>
@@ -714,13 +716,13 @@ export function StatusBar({
       </span>
       <span className="status-right">
         <span>{unitName}</span>
-        {hd && <span>{t("shell.status.hd")}</span>}
+        {hd && <span>{t(trezor ? "onboarding.hardware.name" : "shell.status.hd")}</span>}
         {lock?.state === "unlockedMixingOnly" ? (
           <DashButton variant="tintedBlue" size="small" className="status-unlock" data-testid="status-unlock" title={t("shell.status.unlockFully")} onClick={onUnlock}>
             {lockText}
           </DashButton>
         ) : (
-          lock && <span>{lockText}</span>
+          lockText && <span>{lockText}</span>
         )}
         {sync && <span>{t("shell.status.peers", { count: sync.connectedPeers })}</span>}
         {governance}

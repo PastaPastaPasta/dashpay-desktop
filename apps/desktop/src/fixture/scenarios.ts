@@ -264,7 +264,7 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
       name,
       customName: name,
       dpnsUsername: null,
-      watchOnly: false,
+      watchOnly: false, trezor: false,
       hasMnemonic: true,
       legacyIssued: false,
       raisedLookahead: false,
@@ -2337,6 +2337,13 @@ const SCENARIOS = {
       { code: "syncStalled", detail: "" },
       { code: "uncleanShutdown", detail: "" },
     ];
+    return w;
+  },
+  "trezor": (t) => {
+    const w = withStatus(base(t), { kind: "noIdentity", reason: "watchOnly" });
+    w.phrases = {};
+    w.lock = { ...w.lock, walletsWithSecrets: [] };
+    w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true, trezor: true, hasMnemonic: false };
     return w;
   },
   /** The funded wallet watch-only: Pay opens Advanced ▸ Unsigned transaction (PSBT), Review makes a

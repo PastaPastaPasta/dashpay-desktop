@@ -119,10 +119,13 @@ class Session {
   }
 }
 
-export async function runTrezorOperation<T>(api: TrezorPromptApi, start: (operationId: string) => Promise<T>): Promise<T> {
+export async function runTrezorOperation<T>(api: TrezorPromptApi, start: (operationId: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw hardwareError("cancelled");
   if (active) throw hardwareError("busy");
   const session = new Session(crypto.randomUUID(), api);
   active = session;
+  const cancel = () => session.close();
+  signal?.addEventListener("abort", cancel);
   const stopLockWatch = subscribeWalletGate(() => {
     if (walletGateClosed()) session.close();
   });
@@ -131,6 +134,7 @@ export async function runTrezorOperation<T>(api: TrezorPromptApi, start: (operat
     void session.poll();
     return await Promise.race([operation, session.failed]);
   } finally {
+    signal?.removeEventListener("abort", cancel);
     stopLockWatch();
     session.end();
     if (active === session) active = null;

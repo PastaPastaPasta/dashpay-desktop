@@ -91,8 +91,8 @@ for (const theme of THEMES) {
     await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-submit").click();
-    await expect(page.getByTestId("onboarding-done")).toContainText("watch-only");
-    expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].summary)).toMatchObject({ watchOnly: true, hasMnemonic: false });
+    await expect(page.getByTestId("onboarding-done")).toContainText("Your Trezor is ready");
+    expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].summary)).toMatchObject({ watchOnly: true, trezor: true, hasMnemonic: false });
     await page.getByTestId("onboarding-open").click();
     await page.getByTestId("sidebar-joinDashPay").click();
     await expect(page.getByTestId("join-readiness")).toContainText("Use a separate software wallet to join.");

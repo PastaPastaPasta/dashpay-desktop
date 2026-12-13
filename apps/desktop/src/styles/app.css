@@ -3545,6 +3545,13 @@ select.verbatim,
   border: 0;
 }
 
+.pay-trezor-source {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  overflow-wrap: anywhere;
+}
+
 .pay-from > legend {
   padding: 0;
   margin-bottom: var(--dw-layout-form-label-gap);

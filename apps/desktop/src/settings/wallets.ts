@@ -48,13 +48,15 @@ export const WalletsText = withTable(
 );
 
 /** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase, or only from a backup. */
-export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) {
+export function removeQuestionKey({ watchOnly, trezor, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued"> & { trezor?: boolean }) {
+  if (trezor) return "settings.wallets.removeTrezorQuestion" as const;
   if (watchOnly) return "settings.wallets.removeWatchOnlyQuestion" as const;
   if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
   return "settings.wallets.removeBackupQuestion" as const;
 }
 
 const FUNDED_KEY = {
+  "settings.wallets.removeTrezorQuestion": "settings.wallets.removeFundedTrezor",
   "settings.wallets.removeQuestion": "settings.wallets.removeFunded",
   "settings.wallets.removeBackupQuestion": "settings.wallets.removeFundedBackup",
   "settings.wallets.removeWatchOnlyQuestion": "settings.wallets.removeFundedWatchOnly",
@@ -71,6 +73,7 @@ export interface WalletRow {
   loaded: boolean;
   loadOnStartup: boolean;
   watchOnly: boolean;
+  trezor: boolean;
   hasMnemonic: boolean | null;
   legacyIssued: boolean | null;
 }
@@ -123,7 +126,7 @@ export class WalletsModel extends Model {
             const summary = open.get(s.walletId);
             return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null };
           })
-        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, hasMnemonic, legacyIssued }));
+        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, trezor, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, trezor, hasMnemonic, legacyIssued }));
       if (this.#readFailed) this.error = null;
       this.#readFailed = false;
     } catch (e) {

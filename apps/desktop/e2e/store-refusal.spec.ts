@@ -200,7 +200,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
     await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
     await page.getByTestId("onboarding-passphrase-submit").click();
-    await expect(page.getByTestId("onboarding-done")).toContainText("watch-only");
+    await expect(page.getByTestId("onboarding-done")).toContainText("Your Trezor is ready");
     expect(await page.evaluate(() => window.__dwFixture!.world.wallets.map((wallet) => wallet.summary.watchOnly))).toEqual([true]);
   });
 

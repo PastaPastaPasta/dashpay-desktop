@@ -298,6 +298,7 @@ pub struct WalletLoadStatus {
     /// Loaded when the network opens.
     pub load_on_startup: bool,
     pub watch_only: bool,
+    pub trezor: bool,
 }
 
 impl From<WalletLoadState> for WalletLoadStatus {
@@ -310,6 +311,7 @@ impl From<WalletLoadState> for WalletLoadStatus {
             loaded,
             load_on_startup,
             watch_only,
+            trezor,
         } = w;
         WalletLoadStatus {
             wallet_id: wallet_id.to_string(),
@@ -319,6 +321,7 @@ impl From<WalletLoadState> for WalletLoadStatus {
             loaded,
             load_on_startup,
             watch_only,
+            trezor,
         }
     }
 }
@@ -904,9 +907,10 @@ mod tests {
             loaded: false,
             load_on_startup: true,
             watch_only: true,
+            trezor: true,
         });
         assert_eq!(s.wallet_id, "22".repeat(32));
         assert_eq!(s.custom_name.as_deref(), Some("W"));
-        assert!(!s.loaded && s.load_on_startup && s.watch_only);
+        assert!(!s.loaded && s.load_on_startup && s.watch_only && s.trezor);
     }
 }

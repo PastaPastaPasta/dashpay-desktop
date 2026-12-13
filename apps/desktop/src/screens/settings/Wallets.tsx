@@ -131,7 +131,7 @@ function WalletItem({
         <span className="field-hint" data-testid={`${testId}-state`}>
           {row.loaded ? t("settings.wallets.open") : t("settings.wallets.closed")}
         </span>
-        {row.watchOnly && <Chip tone="info">{t("settings.wallets.watchOnly")}</Chip>}
+        {row.watchOnly && <Chip tone="info">{t(row.trezor ? "onboarding.hardware.name" : "settings.wallets.watchOnly")}</Chip>}
       </div>
       <span className="mono field-hint">{row.walletId}</span>
       {!model.fallback && (

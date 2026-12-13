@@ -49,8 +49,8 @@ describe("fixture settings engine", () => {
     await expect(cmd.balance(W2)).rejects.toMatchObject({ code: "wallet_not_found" });
     await cmd.setLoadOnStartup(W2, false);
     expect(await cmd.walletLoadStates()).toEqual([
-      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false },
-      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false },
+      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false },
+      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false, trezor: false },
     ]);
     await cmd.loadWallet(W2);
     await cmd.loadWallet(W2);
@@ -97,6 +97,14 @@ describe("fixture settings engine", () => {
     const id = await cmd.importWatchOnly(xpub, { name: "Cold", birthHeight: null, lookahead: null });
     expect(await cmd.walletInfo(id)).toMatchObject({ name: "Cold", watchOnly: true, hasMnemonic: false });
     await expect(cmd.importWatchOnly(xpub, { name: null, birthHeight: null, lookahead: null })).rejects.toMatchObject({ code: "wallet_already_exists" });
+  });
+
+  it("pairs a loaded account in place without replacing its name or adding keys", async () => {
+    const { xpub } = await cmd.trezorAccount("test");
+    const id = await cmd.importWatchOnly(xpub, { name: "Travel", birthHeight: null, lookahead: null });
+    expect(await cmd.importTrezorAccount(xpub)).toBe(id);
+    expect(await cmd.walletInfo(id)).toMatchObject({ name: "Travel", watchOnly: true, trezor: true, hasMnemonic: false });
+    expect(await cmd.listWallets()).toHaveLength(2);
   });
 
   it("takes the same bare file names as the backend", async () => {

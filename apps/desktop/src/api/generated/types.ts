@@ -3462,7 +3462,7 @@ externalSent: number | null,
  * The unsigned transaction's txid: the same for every copy of the
  * payment whatever its signatures or other PSBT fields (U-05 D40).
  */
-unsignedTxid: string, };
+unsignedTxid: string, finalizedTxid: string | null, };
 
 /**
  * `PsbtFailure`: a PSBT could not be read, signed or sent.
@@ -5709,7 +5709,7 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**
@@ -5723,7 +5723,7 @@ dpnsUsername: string | null,
 /**
  * No signing keys are available (the vault holds no seed for it).
  */
-watchOnly: boolean,
+watchOnly: boolean, trezor: boolean,
 /**
  * The vault holds the wallet's recovery phrase.
  */

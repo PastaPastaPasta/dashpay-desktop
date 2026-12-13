@@ -372,7 +372,7 @@ export interface Backend {
   trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;
   trezorSignMessage(walletId: string, address: string, message: string, grantId: string): Promise<string>;
-  trezorSignPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
+  trezorSignPsbt(walletId: string, psbt: string, grantId: string, signal?: AbortSignal): Promise<string>;
   accountXpub(walletId: string, account: number): Promise<AccountXpub>;
   backupWallet(walletId: string, fileName: string, backupPassphrase: string | null): Promise<BackupSummary>;
   /** Restores the wallets of a `.dwbackup`; returns their ids. */

@@ -574,6 +574,10 @@ function keepsManyPromise(c: Confirmed, s: PreparedTxSummary): boolean {
  * as the estimate (an unsigned PSBT's inputs are all unsigned). With the fee and every output
  * fixed, the coins' total is too; chosen coins are spent exactly by the engine (U-03 D7). */
 export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
+  return a.unsignedInputs === c.estimate.inputCount && psbtKeepsOutputs(c, a);
+}
+
+export function psbtKeepsOutputs(c: Confirmed, a: PsbtAnalysis): boolean {
   const { estimate, recipient } = c;
   // A contact's address exists only once prepared: there is no unsigned contact payment.
   if (isContact(recipient)) return false;
@@ -590,7 +594,7 @@ export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
     estimate.change === null
       ? rest.length === 0
       : rest.length === 1 && rest[0].amount === estimate.change && (c.changeAddress === null ? rest[0].isMine : rest[0].address === c.changeAddress);
-  return change && a.fee === estimate.fee && a.unsignedInputs === estimate.inputCount;
+  return change && a.fee === estimate.fee;
 }
 
 // ---------------------------------------------------------------- the result
@@ -600,6 +604,7 @@ export type Outcome =
   | { kind: "sent"; txid: string; amount: number; fee: number; note?: string }
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
+  | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string }
   | { kind: "failed"; text: string };
 

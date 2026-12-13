@@ -369,6 +369,7 @@ pub struct PsbtAnalysis {
     /// whatever the signatures or other PSBT fields, so it names the payment
     /// across differently encoded copies of one PSBT.
     pub unsigned_txid: Txid,
+    pub finalized_txid: Option<Txid>,
 }
 
 /// What the wallet knows about a PSBT: the derivation paths of the inputs
@@ -629,6 +630,7 @@ impl NetworkSession {
                     signability: PsbtSignability::NoWallet,
                     external_sent: None,
                     unsigned_txid,
+                    finalized_txid: (base.unsigned_inputs == 0).then(|| psbt.extract_tx().txid()),
                 });
             };
             let w = this.wallet(&id).await?;
@@ -682,6 +684,7 @@ impl NetworkSession {
                 signability,
                 external_sent: Some(external_sent),
                 unsigned_txid,
+                finalized_txid: (base.unsigned_inputs == 0).then(|| psbt.extract_tx().txid()),
             })
         })
         .await

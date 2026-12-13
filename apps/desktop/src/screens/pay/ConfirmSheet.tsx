@@ -2,16 +2,15 @@
 // whom, the fee and the coins used; the passphrase when the payment policy asks (U-03 D3).
 // Send: a `spend` grant capped at the confirmed total, the signature, the check that the signed
 // transaction keeps the sheet's promise, then the broadcast (U-03 D2). Create Unsigned makes the
-// draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a watch-only wallet can only do
-// that (U-05 D18), and so does Advanced's unsigned path (P15), which opens this sheet as a review
-// of the PSBT only.
+// draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a paired Trezor signs directly
+// in this sheet. Advanced can still open an export-only review.
 // To a DashPay contact (DP3-06 D9–D12): "Pay to" names the contact, there is no Create Unsigned,
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
 import { verifyTip, type TipRecipient } from "../../dashpay/tips";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
@@ -57,6 +56,7 @@ import {
   type Outcome,
   type Sending,
 } from "./model";
+import { sendOnTrezor, watchPayment, type TrezorStage } from "./trezor";
 import type { PayAttempt } from "./form";
 import type { DraftApi, DraftSpec } from "./useDraft";
 import "./paymentRequest.css";
@@ -90,11 +90,13 @@ export function ConfirmSheet({
   contact,
   tip,
   unsigned = false,
+  trezor = false,
 }: {
   tip?: TipRecipient;
   contact?: ConfirmContact;
   /** Advanced's Create unsigned transaction (P15): the sheet reviews a PSBT and sends nothing. */
   unsigned?: boolean;
+  trezor?: boolean;
   confirmed: Confirmed;
   spec: DraftSpec;
   coins: Advanced;
@@ -132,7 +134,14 @@ export function ConfirmSheet({
     return () => window.clearInterval(id);
   }, [request?.expiresAt]);
   const requestExpired = request !== undefined && !requestLive(request.expiresAt, nowMs);
-  const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
+  const hardware = trezor && watchOnlyKnown === true && !unsigned && !contact && !giftCard && !isContact(confirmed.recipient);
+  const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, hardware ? false : watchOnlyKnown);
+  const payment = useRef<ReturnType<typeof watchPayment> | null>(null);
+  const [stage, setStage] = useState<TrezorStage | null>(null);
+  const close = () => {
+    payment.current?.cancel();
+    onCancel();
+  };
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -263,15 +272,23 @@ export function ConfirmSheet({
       attempt = onSend({ amount: estimate.totalSent, fee: estimate.fee });
       if (attempt) {
         release = draft.own?.();
-        await sendOnce(attempt, withDevice);
+        if (hardware) {
+          payment.current = watchPayment(walletId);
+          if (payment.current.signal.aborted) return attempt.release();
+          setStage("preparing");
+        }
+        await sendOnce(attempt, withDevice, payment.current?.signal);
       }
     } finally {
+      payment.current?.dispose();
+      payment.current = null;
+      setStage(null);
       inFlight.current = false;
       attempt?.finish?.();
       release?.();
     }
   };
-  const sendOnce = async (attempt: PayAttempt, withDevice: boolean) => {
+  const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
     setBusy(true);
@@ -400,6 +417,23 @@ export function ConfirmSheet({
         return;
       }
     }
+    if (signal) {
+      const result = await sendOnTrezor({
+        api: b, walletId, grantId: authId, confirmed, signal,
+        create: () => draft.createUnsigned(spec),
+        stage: setStage,
+        broadcasting: (sent) => {
+          setStage(null);
+          attempt.broadcasting(sent);
+        },
+      });
+      if (typeof result === "string") {
+        attempt.release();
+        setBusy(false);
+        setError(result);
+      } else attempt.outcome(result);
+      return;
+    }
     const toContact = isContact(spec.recipient);
     let held;
     setCheckingContact(toContact);
@@ -448,10 +482,11 @@ export function ConfirmSheet({
   };
 
   const mounted = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      payment.current?.cancel();
     };
   }, []);
 
@@ -490,7 +525,7 @@ export function ConfirmSheet({
   };
 
   return (
-    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={onCancel}>
+    <Sheet title={actions.unsignedFirst ? t("pay.confirm.titleUnsigned") : t("pay.confirm.title")} width="small" testId="pay-confirm" returnFocus={returnFocus} closable={!busy || inFlight.current} onClose={close}>
       <form
         ref={form}
         className="confirm"
@@ -505,6 +540,7 @@ export function ConfirmSheet({
           <p className="confirm-question">
             {contact?.acceptsToo
               ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+              : hardware ? t("pay.confirm.trezor.review")
               : actions.unsignedFirst
               ? t("pay.confirm.unsignedQuestion")
               : t("pay.confirm.question")}
@@ -620,7 +656,7 @@ export function ConfirmSheet({
           </>
         )}
         {changeAddress !== null && <p className="placeholder-note">{t("pay.confirm.changeNote")}</p>}
-        {unmixed && (
+        {unmixed && !hardware && (
           <p className="placeholder-note" data-testid="pay-confirm-unmixed">
             {t("pay.confirm.unmixed")}
           </p>
@@ -628,9 +664,9 @@ export function ConfirmSheet({
         {!policyKnown ? (
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
-          prompt === "passphrase" && (
+          prompt === "passphrase" && !(hardware && busy) && (
             <div className="form-field">
-              <label htmlFor={fieldId}>{t("pay.confirm.passphrase")}</label>
+              <label htmlFor={fieldId}>{t(hardware ? "pay.confirm.trezor.passphrase" : "pay.confirm.passphrase")}</label>
               <input
                 ref={field}
                 id={fieldId}
@@ -677,12 +713,20 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
+        {stage && (
+          <div className="sheet-actions sheet-actions-fit">
+            <p className="sheet-text" role="status" data-testid="pay-trezor-wait">{t(`pay.confirm.trezor.${stage}`)}</p>
+            <DashButton type="button" variant="tintedGray" size="large" data-testid="pay-trezor-cancel" onClick={() => payment.current?.cancel()}>
+              {t("common.cancel")}
+            </DashButton>
+          </div>
+        )}
+        {busy && !stage && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
         <div className="sheet-actions sheet-actions-fit" style={busy ? { display: "none" } : undefined}>
-          <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
+          <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={close}>
             {t("common.cancel")}
           </DashButton>
-          {!contact && !giftCard && (
+          {!hardware && !contact && !giftCard && (
             <DashButton
               key="unsigned"
               ref={unsignedButton}
@@ -699,6 +743,8 @@ export function ConfirmSheet({
             <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy
                 ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
+                : hardware
+                  ? countdown > 0 ? t("pay.confirm.trezor.countdown", { secs: String(countdown) }) : t("pay.confirm.trezor.send")
                 : contact?.acceptsToo
                   ? countdown > 0 ? t("pay.confirm.acceptAndPayCountdown", { secs: String(countdown) }) : t("pay.confirm.acceptAndPay")
                   : countdown > 0 ? t("pay.confirm.sendCountdown", { secs: String(countdown) }) : t("pay.confirm.send")}

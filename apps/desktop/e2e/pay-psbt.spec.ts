@@ -96,7 +96,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "watch-only", theme);
     const advanced = page.getByTestId("pay-advanced-psbt");
     await expect(advanced).toHaveAttribute("open", "");
-    await expect(page.getByTestId("pay-psbt-note")).toContainText("This wallet is watch-only, so it cannot sign.");
+    await expect(page.getByTestId("pay-psbt-note")).toContainText("Export this payment to sign it in another wallet.");
     await expect(page.getByTestId("pay-create-psbt")).toHaveClass(/dash-button-filledBlue/);
     await expect(page.getByTestId("pay-continue")).toHaveText("Review PSBT");
     await enter(page);
@@ -225,3 +225,138 @@ for (const theme of THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
   });
 }
+
+async function reviewTrezor(page: Page, theme: Theme) {
+  const errors = await open(page, "trezor", theme);
+  await expect(page.getByTestId("pay-continue")).toHaveText("Review");
+  await expect(page.getByTestId("pay-trezor-source")).toContainText("Trezor");
+  await expect(page.getByTestId("pay-from")).toHaveCount(0);
+  await expect(page.getByTestId("pay-more-options")).toBeHidden();
+  await enter(page);
+  await page.getByTestId("pay-continue").click();
+  const sheet = page.getByTestId("pay-confirm");
+  await expect(sheet).toContainText("Approving on the device sends the payment.");
+  await expect(sheet).not.toContainText(/watch-only|unsigned|PSBT/i);
+  await expect(page.getByTestId("pay-confirm-address")).toContainText(PAYEE);
+  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Confirm on Trezor");
+  return errors;
+}
+
+async function approveTrezor(page: Page) {
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+}
+
+for (const theme of THEMES) {
+  test(`Trezor Send ${theme}: approve directly from review without exporting or opening Tools`, async ({ page }) => {
+    const errors = await reviewTrezor(page, theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    const from = await callCount(page);
+    if (theme === "light") {
+      await page.evaluate(() => { window.__dwFixture!.world.settings.trezor = { pin: "79", passphrase: true }; });
+    }
+    await approveTrezor(page);
+    if (theme === "light") {
+      await page.getByTestId("trezor-pin-1-1").click();
+      await page.getByTestId("trezor-pin-1-3").click();
+      await page.getByTestId("trezor-pin-submit").click();
+      await expect(page.getByTestId("trezor-passphrase")).toBeVisible();
+      expect(await callsSince(page, from)).not.toContain("broadcast_psbt");
+      await page.getByTestId("trezor-passphrase-standard").click();
+    }
+    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+    await page.getByTestId("pay-result-details-toggle").click();
+    await expect(page.getByTestId("pay-result-txid")).toBeVisible();
+    expect((await callsSince(page, from)).filter((c) => SIGNS_OR_SENDS.includes(c))).toEqual(["authorize", "trezor_sign_psbt", "broadcast_psbt"]);
+    expect(await copied(page)).toBeUndefined();
+    expect(errors).toEqual([]);
+  });
+}
+
+test("Trezor Send: a refusal keeps the review open and retry needs fresh approval", async ({ page }) => {
+  const errors = await reviewTrezor(page, "light");
+  const from = await callCount(page);
+  await page.evaluate(() => { window.__dwFixture!.world.settings.trezor = { passphrase: true, account: "hidden" }; });
+  await approveTrezor(page);
+  await page.getByTestId("trezor-passphrase-standard").click();
+  await expect(page.getByTestId("pay-confirm-error")).toContainText("account");
+  await expect(page.getByTestId("pay-confirm-passphrase")).toHaveValue("");
+  await expect(page.getByTestId("pay-confirm-address")).toContainText(PAYEE);
+  expect(await callsSince(page, from)).not.toContain("broadcast_psbt");
+  await approveTrezor(page);
+  await page.getByTestId("trezor-passphrase-field").fill("Fixture hidden wallet");
+  await page.getByTestId("trezor-passphrase-submit").click();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect((await callsSince(page, from)).filter((c) => SIGNS_OR_SENDS.includes(c))).toEqual(["authorize", "trezor_sign_psbt", "authorize", "trezor_sign_psbt", "broadcast_psbt"]);
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: Cancel discards even a late device approval", async ({ page }) => {
+  const errors = await reviewTrezor(page, "dark");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("trezor_sign_psbt"));
+  const from = await callCount(page);
+  await approveTrezor(page);
+  await expect(page.getByTestId("pay-trezor-wait")).toContainText("Waiting for approval");
+  await page.getByTestId("pay-trezor-cancel").click();
+  await expect(page.getByTestId("pay-confirm-error")).toContainText("cancelled");
+  await release.evaluate((r) => r());
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+  expect(await callsSince(page, from)).toContain("trezor_cancel");
+  expect(await callsSince(page, from)).not.toContain("broadcast_psbt");
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: leaving during preparation prevents the device request", async ({ page }) => {
+  const errors = await reviewTrezor(page, "light");
+  const release = await hold(page, "analyze_psbt");
+  const from = await callCount(page);
+  await approveTrezor(page);
+  await expect.poll(() => callsSince(page, from)).toContain("analyze_psbt");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" }));
+  await expect(page.getByTestId("tools-information")).toBeVisible();
+  await release();
+  await expect.poll(() => callsSince(page, from)).toContain("revoke_grant");
+  expect((await callsSince(page, from)).filter((c) => SIGNS_OR_SENDS.includes(c))).toEqual(["authorize"]);
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: explicit export still opens Tools without signing", async ({ page }) => {
+  await open(page, "trezor", "dark");
+  await enter(page);
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("pay-advanced-psbt").locator("summary").click();
+  await page.getByTestId("pay-create-psbt").click();
+  const from = await callCount(page);
+  await page.getByTestId("pay-confirm-unsigned").click();
+  await landsInPsbt(page, from);
+});
+
+test("Trezor Send: locking during approval discards the request", async ({ page }) => {
+  const errors = await reviewTrezor(page, "light");
+  const from = await callCount(page);
+  await page.evaluate(() => { window.__dwFixture!.world.settings.trezor = { pin: "79" }; });
+  await approveTrezor(page);
+  await page.getByTestId("trezor-pin-1-1").click();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+  await page.getByTestId("lock-field").fill("demo");
+  await page.getByTestId("lock-field").press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  expect(await callsSince(page, from)).not.toContain("broadcast_psbt");
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: a lost network reply shows the payment ID without a second send action", async ({ page }) => {
+  const errors = await reviewTrezor(page, "dark");
+  const from = await callCount(page);
+  await page.evaluate(() => window.__dwFixture!.fail("broadcast_psbt", "none"));
+  await approveTrezor(page);
+  await expect(page.getByTestId("pay-result-unknown")).toContainText("Check Activity");
+  await expect(page.getByTestId("pay-result-txid")).toBeVisible();
+  await expect(page.getByTestId("pay-result-retry")).toHaveCount(0);
+  expect((await callsSince(page, from)).filter((c) => c === "broadcast_psbt")).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

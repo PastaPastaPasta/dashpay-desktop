@@ -8,6 +8,8 @@ import { RescanHoldAction } from "../RescanHoldAction";
 import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
 import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
+import { WalletName } from "../../components/walletName";
+import { walletDisplayName } from "../../format/walletName";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
@@ -71,7 +73,10 @@ export function Pay({
   const lockState = useLockStatus().data?.state;
   const locked = lockState === "locked";
   const draft = useDraft(walletId, locked);
-  const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly;
+  const wallet = useWallets().data?.find((w) => w.walletId === walletId);
+  const watchOnly = wallet?.watchOnly;
+  const trezor = watchOnly === true && wallet.trezor && (network.kind === "mainnet" || network.kind === "testnet");
+  const unsignedOnly = watchOnly === true && !trezor;
   const { owner, retry: retryOwner } = useContactsOwner(walletId);
   const selection = useUi((s) => s.payContact?.walletId === walletId ? s.payContact : null);
   const contact = selection?.contact ?? null;
@@ -156,7 +161,7 @@ export function Pay({
   const multi = !tip && contact === null && found === null && multiRecipientPay(network);
   const nextRow = useRef(1);
   const noteShown = noteOpen ?? (contact ? note !== "" : label !== "" || message !== "");
-  const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && watchOnly === true));
+  const optionsShown = optionsOpen ?? (advanced.coins === "selected" || (contact === null && unsignedOnly));
   const setSubtractFee = useCallback((on: boolean) => {
     setSubtractFeeFirst(on);
     if (on) setMore((rows) => rows.map((r) => (r.subtractFee ? { ...r, subtractFee: false } : r)));
@@ -312,7 +317,7 @@ export function Pay({
   const shieldedRoute = shieldedStatus?.active ? shieldedStatus : null;
   const spendsOff = shieldedSpendsOff(shieldedStatus);
   const shieldedTo = address?.route === "shielded" && shieldedRoute !== null;
-  const addrError = address?.route === "shielded" && !shieldedTo ? addressProblem({ kind: "shielded" }) : null;
+  const addrError = trezor && address && address.route !== "core" ? t("pay.confirm.trezor.address") : address?.route === "shielded" && !shieldedTo ? addressProblem({ kind: "shielded" }) : null;
   const platform = address?.route === "platform";
 
   const detail = useContactDetail(walletId, identity ?? "", contact);
@@ -361,7 +366,7 @@ export function Pay({
   const pickKey = `${sourceKey}|${recipientPool ?? ""}`;
   const explicit = explicitSource?.key === pickKey ? explicitSource.source : null;
   const started = startedOn?.key === pickKey ? startedOn.choice : null;
-  const balanceSource = explicit ?? (started && started.source !== "mixed" ? started.source : recipientPool ?? "core");
+  const balanceSource = trezor ? "core" : explicit ?? (started && started.source !== "mixed" ? started.source : recipientPool ?? "core");
   const source: PaySource = balanceSource === "core" && advanced.coins === "mixed" ? "mixed" : balanceSource;
   const sourceNow = useRef(source);
   sourceNow.current = source;
@@ -399,7 +404,7 @@ export function Pay({
   const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? r.duffs } : r));
   const suggested = sourcesRead ? defaultSource(startRows, recipientPool, userPick, contact === null) : null;
   useEffect(() => {
-    if (started !== null || sheets.held) return;
+    if (trezor || started !== null || sheets.held) return;
     if (recipientPool) {
       if (!suggested || memo) return;
       const unsettled = pools.shieldedEstimating || pools.shieldedHold || shieldedRoute?.pendingShields.length || shieldedFlow.running || shieldedFlow.unseen;
@@ -434,7 +439,7 @@ export function Pay({
     blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
-  const pair = contact === null && found === null && !external && address ? pairRoute(source, address.route) : null;
+  const pair = !trezor && contact === null && found === null && !external && address ? pairRoute(source, address.route) : null;
   const moveFirst = pair?.kind === "moveFirst" || pair?.kind === "mixedToPlatform";
   const platformPay = platform && source === "platform";
   const routeSource = pair?.kind === "coreToShielded" ? "core" : pair?.kind === "twoStep" && (source === "platform" || source === "shielded") ? source : null;
@@ -553,7 +558,7 @@ export function Pay({
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
     sheets.dismissNotice();
-    sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
+    sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || unsignedOnly));
   };
   const review = (from: "review" | "psbt") => {
     if (hasDuplicateAddress()) {
@@ -618,6 +623,7 @@ export function Pay({
   });
   const externalBlocked = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
+    : trezor ? t("pay.confirm.trezor.swap")
     : watchOnly ? t("pay.external.watchOnly")
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : externalAmount.shownError ?? externalAmount.maxError
@@ -717,7 +723,7 @@ export function Pay({
             found={found}
             disabled={phase.kind !== "editing" || balanceOpen || platformSubmitting}
             addressError={addrError ?? fieldError("address")}
-            shieldedHint={shieldedTo && !spendsOff}
+            shieldedHint={!trezor && shieldedTo && !spendsOff}
             scanner={scanner}
             onText={changeRecipient}
             onValidation={validate}
@@ -795,7 +801,7 @@ export function Pay({
                   number={i + 2}
                   network={network}
                   shown={shown}
-                  shieldedRoute={shieldedRoute !== null && !spendsOff}
+                  shieldedRoute={!trezor && shieldedRoute !== null && !spendsOff}
                   fieldError={(f) => fieldError(f, i + 1)}
                   onChange={(r, amount, settled) => setMore((rows) => rows.map((x) => (x.id === row.id ? { ...x, recipient: r, amount, settled } : x)))}
                   onSubtractFee={(on) => {
@@ -808,7 +814,15 @@ export function Pay({
             ))}
             {!external && (
               <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
+                {trezor ? (
+                  <div className="pay-trezor-source" data-testid="pay-trezor-source">
+                    <span className="field-label">{t("pay.contact.from.title")}</span>
+                    <WalletName name={walletDisplayName(wallet)} />
+                    <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
+                  </div>
+                ) : (
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
+                )}
               </section>
             )}
             {amountUnderFrom && amountFields}
@@ -857,9 +871,9 @@ export function Pay({
                 </div>
                 {!balance.active && (
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
-                    <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                     {contact === null && (
-                      <UnsignedPsbt watchOnly={watchOnly === true} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
+                      <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => review("psbt")} buttonRef={psbtButton} summaryRef={psbtSummary} />
                     )}
                   </div>
                 )}
@@ -889,7 +903,7 @@ export function Pay({
             ) : !platform && !moveFirst && (
               <PayFooter
                 form={contact ? "contact" : "address"}
-                reviewLabel={!routed && contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
+                reviewLabel={!routed && contact === null && unsignedOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}
                 problem={footer.problem}
                 offer={routed || shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
                 fee={footer.fee}
@@ -938,6 +952,7 @@ export function Pay({
           network={network}
           draft={draft}
           unsigned={phase.unsigned}
+          trezor={trezor}
           returnFocus={backToForm}
           onCancel={sheets.cancel}
           onOutcome={sheets.outcome}

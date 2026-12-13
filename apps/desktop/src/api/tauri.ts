@@ -307,8 +307,8 @@ export class IpcBackend implements Backend {
     runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorVerifyAddress(walletId, address, operationId));
   trezorSignMessage = (walletId: string, address: string, message: string, grantId: string) =>
     runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorSignMessage(walletId, address, message, grantId, operationId));
-  trezorSignPsbt = (walletId: string, psbt: string, grantId: string) =>
-    runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorSignPsbt(walletId, psbt, grantId, operationId));
+  trezorSignPsbt = (walletId: string, psbt: string, grantId: string, signal?: AbortSignal) =>
+    runTrezorOperation(TREZOR_PROMPTS, (operationId) => cmd.trezorSignPsbt(walletId, psbt, grantId, operationId), signal);
   accountXpub = cmd.accountXpub;
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;

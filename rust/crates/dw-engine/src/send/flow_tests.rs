@@ -1461,6 +1461,22 @@ impl Fixture {
         })
     }
 
+    fn remember_previous(&self, prev: Transaction) {
+        self.session.hub.history.with_wallet(self.wallet, |h| {
+            h.txs.insert(
+                prev.txid(),
+                crate::history::TxEntry {
+                    tx: prev,
+                    context: key_wallet::transaction_checking::TransactionContext::Mempool,
+                    instant_locked: false,
+                    first_seen: None,
+                    own_inputs: Default::default(),
+                    abandoned: false,
+                },
+            )
+        });
+    }
+
     fn sign_psbt(
         &self,
         psbt: &dw_psbt::PartiallySignedTransaction,
@@ -1878,19 +1894,7 @@ fn psbt_create_unsigned_records_no_derivation_for_a_contacts_address() {
         }))
         .unwrap();
     let prev = f.credit_with_prev(1, COIN);
-    f.session.hub.history.with_wallet(f.wallet, |h| {
-        h.txs.insert(
-            prev.txid(),
-            crate::history::TxEntry {
-                tx: prev.clone(),
-                context: key_wallet::transaction_checking::TransactionContext::Mempool,
-                instant_locked: false,
-                first_seen: None,
-                own_inputs: Default::default(),
-                abandoned: false,
-            },
-        )
-    });
+    f.remember_previous(prev.clone());
     (f.session.live().unwrap().appdb)
         .set_setting(
             &f.wallet.to_string(),
@@ -7892,6 +7896,71 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
         .vault()
         .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&id.0))
         .unwrap();
+}
+
+#[test]
+fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
+    struct Offline;
+    impl super::psbt::PsbtBroadcaster for Offline {
+        fn broadcast(
+            &self,
+            tx: &dashcore::Transaction,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<Txid, platform_wallet::broadcaster::BroadcastError>,
+                    > + Send,
+            >,
+        > {
+            Box::pin(std::future::ready(Ok(tx.txid())))
+        }
+    }
+
+    let mut f = fixture_on(DashNetwork::Testnet, false);
+    let software = f.wallet;
+    let device = f.import_watch_only(&f.first_xpub()).unwrap();
+    f.wallet = device;
+    f.remember_previous(f.credit_with_prev(110, COIN));
+    let draft = f.draft(vec![pay(FOREIGN, COIN / 2)]);
+    let estimate = f.engine.block_on(draft.estimate()).unwrap();
+    let payment = f.engine.block_on(draft.create_unsigned()).unwrap();
+    let before = f
+        .engine
+        .block_on(f.session.analyze_psbt(Some(device), payment.clone()))
+        .unwrap();
+    assert_eq!(before.signability, PsbtSignability::Trezor);
+    assert_eq!(before.fee, Some(estimate.fee));
+    assert_eq!(before.total, Some(COIN / 2 + estimate.fee));
+    assert_eq!(before.finalized_txid, None);
+    f.wallet = software;
+    let mut signed = f.sign_psbt(&payment, f.spend_grant(COIN)).unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    f.wallet = device;
+    let result = f
+        .engine
+        .block_on(f.session.sign_device_payment(
+            device,
+            payment,
+            f.spend_grant(before.total.unwrap()),
+            "send".into(),
+            move |_, original, _, change, _| {
+                assert!(change.is_some());
+                assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+                Ok(signed)
+            },
+        ))
+        .unwrap();
+    let after = f
+        .engine
+        .block_on(f.session.analyze_psbt(Some(device), result.clone()))
+        .unwrap();
+    assert_eq!(after.unsigned_txid, before.unsigned_txid);
+    assert_eq!(after.total, before.total);
+    assert_eq!(after.unsigned_inputs, 0);
+    *f.session.psbt_broadcaster.lock().unwrap() = Some(Arc::new(Offline));
+    let sent = f.engine.block_on(f.session.broadcast_psbt(result)).unwrap();
+    assert_ne!(sent, before.unsigned_txid);
+    assert_eq!(after.finalized_txid, Some(sent));
 }
 
 fn signed_trezor_payment(
