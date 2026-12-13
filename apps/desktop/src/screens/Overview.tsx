@@ -241,7 +241,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // not yet. Those kept figures and what is on its way between balances are waited for briefly (one
   // second at most), so the total does not jump.
   const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
-  const digits = home ? heroDigits(fmt(home.total)) : null;
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -268,7 +267,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const extra = { core: arriving.core, shielded: inFlightTo.shielded + arriving.shielded, platform: inFlightTo.platform + arriving.platform };
   const placed = home && shown.phone ? rowFigures(home, rows.map((row) => row.pool), extra) : null;
   const figured = home ? rows.filter((row) => (placed ? placed.figures[row.pool] !== undefined : known(home.pools[row.pool]))) : [];
-  const parts = home && placed ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : home ? figured.map((row) => ({ text: fmt(home.pools[row.pool] as number), duffs: shown.shownDuffs(home.pools[row.pool] as number) })) : [];
+  const split = home && placed && figured.length > 0 ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : null;
+  const parts = split ? split.parts : home ? figured.map((row) => ({ text: fmt(home.pools[row.pool] as number), duffs: shown.shownDuffs(home.pools[row.pool] as number) })) : [];
+  // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be.
+  const heroShown = home ? (split && !discreet ? split.total : { text: fmt(home.total), duffs: shown.shownDuffs(home.total) }) : null;
+  const digits = heroShown ? heroDigits(heroShown.text) : null;
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
@@ -318,7 +321,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     const inCoinJoin = balances && home ? (coreGap(home.pools.core, 0, { balance: balances, status: coinjoin, coins: null, elsewhere: [home.pools.mixing, home.pools.mixed].filter(known).reduce((a, b) => a + b, 0) })?.coinjoin ?? 0) : 0;
     const entries = listed.map(({ pool, title }) => {
       const said = describe(pool, exact);
-      const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? tr("home.core.gap.coinjoin", { amount: exact(inCoinJoin) }) : ""];
+      const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", pool === "core" ? "" : said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? tr("home.core.gap.coinjoin", { amount: exact(inCoinJoin) }) : ""];
       const facts = [...new Set(lines.flatMap((line) => line.split(tr("home.core.separator"))).filter(Boolean))];
       const reading = home ? home.pools[pool] : "loading";
       return { pool, title, duffs: whole?.figures[pool] ?? null, failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };
@@ -378,7 +381,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       {/* The price and what is pending share one line a phone keeps whether or not they show, so
           the first payment moves nothing under the balance. */}
       <div className="hero-sub" data-testid="hero-sub">
-        {home && <HeroFiat fiat={fiat} duffs={shown.shownDuffs(home.total)} hidden={discreet} settling={settling} />}
+        {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
         {singlePending && (
           <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
             {singlePending}
@@ -406,7 +409,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
                   uncounted={uncounted}
-                  fiat={part && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />

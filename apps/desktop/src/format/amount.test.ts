@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { apportion, brief, briefDuffs, compact, floorWithUnit, format, formatAmount, formatWithUnit, masked, THIN_SP, trimDecimals, type Unit } from "./amount";
+import { brief, briefDuffs, compact, floorWithUnit, format, formatAmount, formatWithUnit, masked, THIN_SP, trimDecimals, type Unit } from "./amount";
 
 // The dash-qt oracle vectors rust/crates/dw-units is tested against.
 const vectors = JSON.parse(readFileSync(resolve(__dirname, "../../../../testdata/amount_format.json"), "utf8"));
@@ -49,19 +49,18 @@ describe("UX-SPEC §5.2 styles", () => {
     expect(trimDecimals("1.10000000")).toBe("1.10");
   });
 
-  it("brief: two decimals from one coin, four below, rounded half up and trimmed", () => {
-    expect(brief(3_219_698_287, false)).toBe("32.20");
-    expect(brief(3_219_998_287, false)).toBe("32.20");
-    expect(brief(3_219_498_287, false)).toBe("32.19");
-    expect(brief(113_733_920, false)).toBe("1.14");
-    expect(brief(112_500_000, false)).toBe("1.13");
-    expect(brief(112_499_999, false)).toBe("1.12");
+  it("brief: two decimals from one coin, four below, floored and trimmed", () => {
+    expect(brief(3_219_698_287, false)).toBe("32.19");
+    expect(brief(3_219_998_287, false)).toBe("32.19");
+    expect(brief(3_019_698_287, false)).toBe("30.19");
+    expect(brief(99_999_500_000, false)).toBe(`999.99`);
+    expect(brief(113_733_920, false)).toBe("1.13");
+    expect(brief(99_999_999, false)).toBe("0.9999");
     expect(brief(125_000_000, true)).toBe("+1.25");
     expect(brief(100_000_000, false)).toBe("1.00");
     expect(brief(25_000_000, false)).toBe("0.25");
     expect(brief(25_000_226, false)).toBe("0.25");
-    expect(brief(12_345_678, false)).toBe("0.1235");
-    expect(brief(99_999_000, false)).toBe("1.00");
+    expect(brief(12_345_678, false)).toBe("0.1234");
     expect(brief(-20_000_000, true)).toBe("-0.20");
     expect(brief(0, false)).toBe("0.00");
     expect(brief(1_234_567_800_000_000, false)).toBe(`12${THIN_SP}345${THIN_SP}678.00`);
@@ -70,9 +69,8 @@ describe("UX-SPEC §5.2 styles", () => {
   it("brief never shows a non-zero amount as zero", () => {
     expect(brief(226, false)).toBe("0.00000226");
     expect(brief(1, false)).toBe("0.00000001");
-    expect(brief(25_026, false)).toBe("0.0003");
-    expect(brief(9_999, false)).toBe("0.0001");
-    expect(brief(4_999, false)).toBe("0.00004999");
+    expect(brief(25_026, false)).toBe("0.0002");
+    expect(brief(9_999, false)).toBe("0.00009999");
     expect(brief(-226, true)).toBe("-0.00000226");
   });
 
@@ -91,28 +89,13 @@ describe("UX-SPEC §5.2 styles", () => {
 });
 
 describe("briefDuffs", () => {
-  it("is the amount brief shows, rounded half up", () => {
-    expect(brief(109_800_000, false)).toBe("1.10");
-    expect(briefDuffs(109_800_000)).toBe(110_000_000);
-    expect(briefDuffs(-109_800_000)).toBe(-110_000_000);
-    expect(briefDuffs(109_400_000)).toBe(109_000_000);
+  it("is the amount brief shows, the dropped digits dropped, never rounded up", () => {
+    expect(brief(109_800_000, false)).toBe("1.09");
+    expect(briefDuffs(109_800_000)).toBe(109_000_000);
+    expect(briefDuffs(-109_800_000)).toBe(-109_000_000);
     expect(briefDuffs(1_234_567)).toBe(1_230_000);
     expect(briefDuffs(1)).toBe(1);
     expect(briefDuffs(109_800_000, "DASH", 3)).toBe(109_800_000);
     expect(briefDuffs(12_345, "duffs")).toBe(12_345);
-  });
-});
-
-describe("apportion", () => {
-  it("rounds each part so the parts add up to their sum rounded half up, the largest remainders first", () => {
-    // The iOS judge's Home: Dash 7.8711, Shielded 1.1373392 with 0.0116 on its way to it, 9.02 in all.
-    expect(apportion([787_110_000, 113_733_920 + 1_160_000], 1_000_000)).toEqual([787_000_000, 115_000_000]);
-    expect(apportion([100_500_000, 100_500_000], 1_000_000)).toEqual([101_000_000, 100_000_000]);
-    expect(apportion([33_333_333, 33_333_333, 33_333_334], 1_000_000)).toEqual([33_000_000, 33_000_000, 34_000_000]);
-    expect(apportion([0, 0], 1_000_000)).toEqual([0, 0]);
-    for (const parts of [[1, 2, 3], [999_999, 1, 5_000_000], [124_999_999, 1, 1]]) {
-      const shown = apportion(parts, 1_000_000);
-      expect(shown.reduce((a, b) => a + b, 0)).toBe(Math.floor((parts.reduce((a, b) => a + b, 0) + 500_000) / 1_000_000) * 1_000_000);
-    }
   });
 });

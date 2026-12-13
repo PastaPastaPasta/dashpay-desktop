@@ -18,7 +18,7 @@ describe("a fee as a phone says it", () => {
   });
 
   it("shortened with no price, and says so when digits went", () => {
-    expect(phoneFee(45_678, phone, null)).toBe("about 0.0005 tDASH");
+    expect(phoneFee(45_678, phone, null)).toBe("about 0.0004 tDASH");
     expect(phoneFee(110_000, phone, null)).toBe("0.0011 tDASH");
   });
 });

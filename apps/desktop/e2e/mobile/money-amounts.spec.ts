@@ -38,16 +38,16 @@ test("Home: balances shortened, a tap on the balance hides it, every decimal in 
   const errors = trackPageErrors(page);
   await openPhone(page, "fiat-testnet");
   const hero = page.getByTestId("hero-amount");
-  await expect(hero).toContainText("32.05");
+  await expect(hero).toContainText("32.04");
   await expect(hero).not.toContainText("32.04698287");
   await expect(page.getByTestId("hero-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
   await hero.tap();
   await expect(hero).toContainText("••••");
   await hero.tap();
-  await expect(hero).toContainText("32.05");
+  await expect(hero).toContainText("32.04");
   const core = page.getByTestId("breakdown-core");
   await expect(core.locator(".breakdown-title")).toHaveText("Dash");
-  await expect(core).toContainText("30.40");
+  await expect(core).toContainText("30.39");
   await expect(core).not.toContainText("30.39698287");
   await core.tap();
   await expect(page.getByTestId("exact-core")).toContainText("30.39698287 tDASH");
@@ -64,6 +64,7 @@ test("Home: a balance's sheet gives the total and every balance whole, named, wi
   await expect(sheet.getByTestId("exact-total-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
   await expect(sheet.getByTestId("exact-core")).toContainText("Dash30.39698287 tDASH");
   await expect(sheet.getByTestId("exact-core")).toContainText("0.20 pending");
+  await expect(sheet).not.toContainText("Included in your balance");
   await expect(sheet.getByTestId("exact-shielded")).toContainText("Shielded1.25 tDASH");
   await expect(sheet.getByTestId("exact-platform")).toContainText("Platform0.40 tDASH");
   for (const pool of ["core", "shielded", "platform"]) await expect(sheet.getByTestId(`exact-${pool}-fiat`)).toHaveText(/^\$\d/);
@@ -113,14 +114,14 @@ test("Send: the field says what it takes; a recipient docks the keypad with the 
   await expect(page.getByTestId("amount-keypad")).toBeVisible();
   await expect(page.getByTestId("pay-amount")).toBeFocused();
   await expect(page.getByTestId("pay-amount-other-zero")).toHaveText("$0.00");
-  await expect(page.getByTestId("pay-available")).toHaveText("30.20 tDASH available");
+  await expect(page.getByTestId("pay-available")).toHaveText("30.19 tDASH available");
   await expect(page.locator(".pay-available-pending")).toBeHidden();
   await expect(page.getByTestId("pay-from-value")).toContainText("Dash");
   await key(page, "0.25");
   await expect(page.getByTestId("pay-amount-other")).toHaveText(fiatText(25_000_000, PRICE, "USD", "en-US")!);
   // From already shows the balance: no "available" line repeats it on a phone.
   await expect(page.getByTestId("pay-available")).toBeHidden();
-  await expect(page.getByTestId("pay-from-fold")).toContainText("30.20 tDASH");
+  await expect(page.getByTestId("pay-from-fold")).toContainText("30.19 tDASH");
   expect(await horizontalOverflow(page)).toEqual([]);
   expect(errors).toEqual([]);
 });

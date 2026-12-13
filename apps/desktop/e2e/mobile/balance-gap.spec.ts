@@ -56,7 +56,7 @@ test("Transfer: nothing is said where From is Home's whole Dash figure", async (
     f.emit({ kind: "historyChanged", network, walletId, txids: [] });
   });
   await page.getByTestId("shortcut-transfer").tap();
-  await expect(page.getByTestId("transfer-from")).toContainText("30.40");
+  await expect(page.getByTestId("transfer-from")).toContainText("30.39");
   await expect(page.getByTestId("transfer-from-gap")).toHaveCount(0);
 });
 

@@ -112,54 +112,39 @@ export function full(amount: number, signed: boolean, unit: Unit = "DASH"): stri
   return format(unit, amount, signed, "standard", false);
 }
 
-/** `amount` rounded half up (away from zero) to `keep` of the unit's decimals, in duffs. */
-export function roundDuffs(amount: number, unit: Unit, keep: number): number {
+/** `amount` cut toward zero to `keep` of the unit's decimals, in duffs: never more than it is. */
+export function floorDuffs(amount: number, unit: Unit, keep: number): number {
   const step = 10 ** Math.max(0, DECIMALS[unit] - keep);
-  return Math.sign(amount) * Math.floor((Math.abs(amount) + step / 2) / step) * step;
+  return Math.sign(amount) * Math.floor(Math.abs(amount) / step) * step;
 }
 
-/** The decimals `brief` keeps of `amount`: every one where fewer would round it to zero. */
+/** The decimals `brief` keeps of `amount`: every one where fewer would cut it to zero. */
 export function briefKeep(amount: number, unit: Unit, places: number | null): number {
   const decimals = DECIMALS[unit];
   const keep = Math.min(decimals, places ?? (Math.abs(amount) >= FACTOR[unit] ? 2 : 4));
-  return amount !== 0 && roundDuffs(amount, unit, keep) === 0 ? decimals : keep;
+  return amount !== 0 && floorDuffs(amount, unit, keep) === 0 ? decimals : keep;
 }
 
-/** `amount` rounded half up to `keep` decimals, trailing zeros trimmed to two. */
+/** `amount` cut toward zero to `keep` decimals, trailing zeros trimmed to two. */
 export function briefAt(amount: number, signed: boolean, unit: Unit, keep: number): string {
-  const s = format(unit, roundDuffs(amount, unit, keep), signed, "standard", false);
+  const s = format(unit, floorDuffs(amount, unit, keep), signed, "standard", false);
   const dot = s.indexOf(".");
   if (dot < 0) return s;
   return trimDecimals(s.slice(0, dot + 1 + keep), Math.min(2, keep));
 }
 
-/** A phone's shortened amount (W4): rounded half up to `places` decimals, or by default 2 for a whole
- * coin and more, 4 below one, trailing zeros trimmed to two. An amount that would round to zero
- * shows whole, so a non-zero amount never reads as zero (a 0.00000226 fee stays 0.00000226). */
+/** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
+ * and more, 4 below one, trailing zeros trimmed to two, so a balance never reads more than it is.
+ * An amount that would read as zero shows whole, so a non-zero amount never reads as zero (a
+ * 0.00000226 fee stays 0.00000226). */
 export function brief(amount: number, signed: boolean, unit: Unit = "DASH", places: number | null = null): string {
   if (DECIMALS[unit] === 0) return format(unit, amount, signed, "standard", false);
   return briefAt(amount, signed, unit, briefKeep(amount, unit, places));
 }
 
-/** The duffs `brief` shows of `amount`. */
+/** The duffs `brief` shows of `amount`: the digits it drops, dropped. */
 export function briefDuffs(amount: number, unit: Unit = "DASH", places: number | null = null): number {
-  return roundDuffs(amount, unit, briefKeep(amount, unit, places));
-}
-
-/** Non-negative `values` as shown in steps of `step` duffs: each rounded down, then the steps their
- * sum rounded half up still needs given to the largest remainders, so they add up to that sum. */
-export function apportion(values: readonly number[], step: number): number[] {
-  const units = values.map((v) => Math.floor(v / step));
-  const target = Math.floor((values.reduce((a, b) => a + b, 0) + step / 2) / step);
-  let left = target - units.reduce((a, b) => a + b, 0);
-  const rest = (i: number) => values[i] - units[i] * step;
-  const order = values.map((_, i) => i).sort((a, b) => rest(b) - rest(a) || values[b] - values[a] || a - b);
-  for (const i of order) {
-    if (left <= 0) break;
-    units[i] += 1;
-    left -= 1;
-  }
-  return units.map((u) => u * step);
+  return floorDuffs(amount, unit, briefKeep(amount, unit, places));
 }
 
 /** Discreet mode (QT-039): every digit of the floored zero replaced by `#`. */
