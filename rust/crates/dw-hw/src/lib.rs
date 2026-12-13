@@ -45,6 +45,10 @@ pub enum Error {
     NotReady,
     #[error("Incorrect PIN. Your Trezor increases the wait after each failed attempt.")]
     WrongPin,
+    #[error(
+        "The Trezor did not finish checking the PIN within the 15-minute session. Check the delay on the device."
+    )]
+    PinTimeout,
     #[error("The hidden wallet passphrases did not match. Nothing was sent.")]
     PassphraseMismatch,
     #[error("Check the PIN positions or hidden wallet passphrase and try again.")]

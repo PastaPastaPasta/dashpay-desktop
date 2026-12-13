@@ -4,6 +4,7 @@ import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
 
 const HIDDEN = "Fixture hidden wallet";
+const OTHER = "Fixture alternate wallet";
 
 const replies = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "trezor_reply").length);
 
@@ -35,6 +36,19 @@ test("Model One PIN positions follow the device in right-to-left languages", asy
   const last = await bottomRight.boundingBox();
   expect(first!.x).toBeLessThan(last!.x);
   expect(first!.y).toBeLessThan(last!.y);
+  await pressPin(page, [[1, 1], [3, 3]]);
+  await page.getByTestId("trezor-pin-submit").click();
+  await expect(page.getByTestId("hardware-address")).toBeVisible();
+});
+
+test("a failed prompt read releases the pending Trezor operation before retry", async ({ page }) => {
+  await page.goto(fixtureUrl("no-wallet", "light", "&trezorPin=73&fail=trezor_prompt:hardware"));
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-connect").click();
+  await expect(page.getByRole("alert")).toContainText("does not match");
+  await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("trezor_prompt", null));
+  await page.getByTestId("hardware-connect").click();
   await pressPin(page, [[1, 1], [3, 3]]);
   await page.getByTestId("trezor-pin-submit").click();
   await expect(page.getByTestId("hardware-address")).toBeVisible();
@@ -176,7 +190,7 @@ for (const theme of THEMES) {
     await page.getByTestId("trezor-passphrase-submit").click();
     await expect(prompt).toHaveCount(0);
     await expect(page.getByTestId("hardware-address")).toBeVisible();
-    expect(await page.evaluate(() => window.__dwFixture!.world.settings.trezor)).toMatchObject({ hidden: true });
+    expect(await page.evaluate(() => window.__dwFixture!.world.settings.trezor)).toMatchObject({ account: "hidden" });
     await expectNothingKept(page, [HIDDEN]);
     expect(errors).toEqual([]);
   });
@@ -218,7 +232,33 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`Model One hidden wallet signs a message; the standard wallet does not match (${theme})`, async ({ page }) => {
+  test(`Switching Tools from the native menu cancels a pending Model One signature (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("watch-only", theme, "&trezorPin=73"));
+    await page.getByTestId("sidebar-receive").click();
+    const address = await page.getByTestId("receive-address").innerText();
+    await openToolsTab(page, "signVerify");
+    await page.getByTestId("sign-address").fill(address);
+    await page.getByTestId("sign-message").fill("Fixture message");
+    await page.getByTestId("sign-sign").click();
+    await pressPin(page, [[1, 1]]);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" }));
+    await expect(page.getByTestId("tools-information")).toBeVisible();
+    await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("trezor_cancel"))).toBe(true);
+    expect(await replies(page)).toBe(0);
+    await page.getByTestId("tools-tabs-signVerify").click();
+    await expect(page.getByTestId("sign-signature")).toHaveCount(0);
+    await page.getByTestId("sidebar-receive").click();
+    await page.getByTestId("receive-verify").click();
+    await expect(page.getByTestId("trezor-pin-entered")).toHaveAttribute("data-count", "0");
+    await pressPin(page, [[1, 1], [3, 3]]);
+    await page.getByTestId("trezor-pin-submit").click();
+    await expect(page.getByTestId("receive-verify")).toHaveText("Address verified on Trezor");
+    expect(errors).toEqual([]);
+  });
+
+  test(`Only the paired Model One hidden wallet signs a message (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("watch-only", theme, "&trezorPassphrase=hidden"));
     await page.getByTestId("sidebar-receive").click();
@@ -236,6 +276,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sign-signature")).toHaveCount(0);
 
     await page.getByTestId("sign-sign").click();
+    await page.getByTestId("trezor-passphrase-field").fill(OTHER);
+    await page.getByTestId("trezor-passphrase-submit").click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByText("This account does not match.")).toBeVisible();
+    await expect(page.getByTestId("sign-signature")).toHaveCount(0);
+
+    await page.getByTestId("sign-sign").click();
     await page.getByTestId("trezor-passphrase-field").fill("x".repeat(51));
     await expect(page.getByTestId("trezor-passphrase-error")).toHaveText("This passphrase is longer than 50 bytes. Trezor can't use it.");
     await expect(page.getByTestId("trezor-passphrase-submit")).toBeDisabled();
@@ -245,7 +292,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("trezor-prompt")).toHaveCount(0);
     await expect(page.getByTestId("sign-signature")).toBeVisible();
     await expect(page.getByTestId("sign-signature")).not.toHaveValue("");
-    await expectNothingKept(page, [HIDDEN]);
+    await expectNothingKept(page, [HIDDEN, OTHER]);
     expect(errors).toEqual([]);
   });
 }

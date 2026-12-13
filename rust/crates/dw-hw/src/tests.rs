@@ -10,7 +10,7 @@ pub(crate) struct Emulator {
     channel: UdpSocket,
     reject_on: Option<Model>,
     cancel_at: Option<Prompt>,
-    hidden: bool,
+    hidden_prompt: Option<Prompt>,
 }
 
 impl Emulator {
@@ -37,12 +37,18 @@ impl Emulator {
             channel,
             reject_on: None,
             cancel_at: None,
-            hidden: false,
+            hidden_prompt: None,
         }
     }
 }
 
 impl Link for Emulator {
+    fn cancelled(&self) -> bool {
+        false
+    }
+
+    fn begin_cleanup(&mut self) {}
+
     fn prompt(&mut self, prompt: Prompt, _: Instant) -> Result<Reply> {
         if Some(prompt) == self.cancel_at {
             return Err(Error::Cancelled);
@@ -61,10 +67,13 @@ impl Link for Emulator {
                     .map(|digit| char::from(b'1' + state.matrix.find(digit).unwrap() as u8))
                     .collect()
             }
-            _ if self.hidden => "fixture".to_owned(),
+            _ if self.hidden_prompt.is_some() => {
+                assert_eq!(Some(prompt), self.hidden_prompt);
+                "fixture".to_owned()
+            }
             _ => String::new(),
         };
-        let confirmation = (prompt == Prompt::PairPassphrase && self.hidden)
+        let confirmation = (prompt == Prompt::PairPassphrase && self.hidden_prompt.is_some())
             .then(|| Zeroizing::new(answer.clone()));
         Ok(Reply {
             answer: Zeroizing::new(answer),
@@ -117,9 +126,28 @@ fn emulator() {
             );
         }
         let mut hidden = Emulator::new(true);
-        hidden.hidden = true;
-        let (hidden_key, _) = session(hidden, Network::Testnet, None, pair_device).unwrap();
+        hidden.hidden_prompt = Some(Prompt::PairPassphrase);
+        let (hidden_key, hidden_address) =
+            session(hidden, Network::Testnet, None, pair_device).unwrap();
         assert_ne!(hidden_key.to_string(), ACCOUNT);
+        let mut reopen = Emulator::new(true);
+        reopen.hidden_prompt = Some(Prompt::Passphrase);
+        let path = DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap();
+        session(
+            reopen,
+            Network::Testnet,
+            Some(&hidden_key),
+            |device, key| {
+                message(
+                    device,
+                    key,
+                    &path,
+                    &hidden_address,
+                    b"Hidden wallet fixture",
+                )
+            },
+        )
+        .unwrap();
         assert_eq!(
             session(
                 Emulator::new(true),

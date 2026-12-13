@@ -898,6 +898,10 @@ export function trezorPrompt(operationId: string): Promise<TrezorPrompt | null> 
   return invoke<TrezorPrompt | null>("trezor_prompt", { operationId });
 }
 
+export function trezorCancel(operationId: string): Promise<boolean> {
+  return invoke<boolean>("trezor_cancel", { operationId });
+}
+
 export function trezorReply(operationId: string, promptId: string, answer: string | null, confirmation: string | null): Promise<boolean> {
   return invoke<boolean>("trezor_reply", { operationId, promptId, answer, confirmation });
 }
@@ -4833,6 +4837,7 @@ export type CommandArgs = {
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
   trezor_account: { operationId: string };
   trezor_prompt: { operationId: string };
+  trezor_cancel: { operationId: string };
   trezor_reply: { operationId: string; promptId: string; answer: string | null; confirmation: string | null };
   import_trezor_account: { xpub: string };
   trezor_verify_address: { walletId: string; address: string; operationId: string };
@@ -5384,6 +5389,7 @@ export type CommandResults = {
   import_wallet: string;
   trezor_account: TrezorAccount;
   trezor_prompt: TrezorPrompt | null;
+  trezor_cancel: boolean;
   trezor_reply: boolean;
   import_trezor_account: string;
   trezor_verify_address: null;
@@ -5937,6 +5943,7 @@ export const COMMANDS: Record<CommandName, string> = {
   import_wallet: "wallets",
   trezor_account: "wallets",
   trezor_prompt: "wallets",
+  trezor_cancel: "wallets",
   trezor_reply: "wallets",
   import_trezor_account: "wallets",
   trezor_verify_address: "wallets",

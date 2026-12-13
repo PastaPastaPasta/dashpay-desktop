@@ -306,7 +306,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     world.walletConnect = { ...world.walletConnect, verifyStatus: opts.wcVerify };
   }
   if (!carried && (opts.trezorPin || opts.trezorPassphrase)) {
-    world.settings.trezor = { pin: opts.trezorPin, passphrase: opts.trezorPassphrase !== undefined, hidden: opts.trezorPassphrase === "hidden" };
+    world.settings.trezor = { pin: opts.trezorPin, passphrase: opts.trezorPassphrase !== undefined, account: opts.trezorPassphrase };
   }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];

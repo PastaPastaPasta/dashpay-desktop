@@ -17,6 +17,7 @@
     "allow-trezor-account",
     "allow-trezor-prompt",
     "allow-trezor-reply",
+    "allow-trezor-cancel",
     "allow-import-trezor-account",
     "allow-trezor-verify-address",
     "allow-trezor-message-supported",

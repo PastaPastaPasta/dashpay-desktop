@@ -70,6 +70,7 @@ impl NetworkSession {
         self: &Arc<Self>,
         operation_id: String,
     ) -> Result<(String, String), EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -77,7 +78,7 @@ impl NetworkSession {
             let network = this.network.core_network();
             let epoch = this.vault.epoch();
             let (key, address) = this
-                .hardware_request(epoch, operation_id, move |interaction| {
+                .hardware_request(epoch, operation, move |interaction| {
                     dw_hw::pair(network, interaction)
                 })
                 .await?;
@@ -90,23 +91,25 @@ impl NetworkSession {
     async fn hardware_request<Value: Send + 'static>(
         self: &Arc<Self>,
         epoch: u64,
-        operation_id: String,
+        operation: Arc<crate::trezor::Operation>,
         action: impl FnOnce(dw_hw::Interaction<'_>) -> Result<Value, HardwareError> + Send + 'static,
     ) -> Result<Value, EngineError> {
         let this = Arc::clone(self);
+        let worker = Arc::clone(&operation);
         let result = tokio::task::spawn_blocking(move || {
-            let cancelled = || this.gate.is_closed() || this.vault.epoch() != epoch;
+            let cancelled =
+                || worker.cancelled() || this.gate.is_closed() || this.vault.epoch() != epoch;
             action(dw_hw::Interaction {
                 cancelled: &cancelled,
-                prompt: &|kind, deadline| {
-                    this.trezor_prompts
-                        .ask(&operation_id, kind, deadline, &cancelled)
-                },
+                prompt: &|kind, deadline| worker.ask(kind, deadline, &cancelled),
             })
         })
         .await?;
         if self.vault.epoch() != epoch || self.gate.is_closed() {
             return Err(VaultError::Locked.into());
+        }
+        if operation.cancelled() {
+            return Err(HardwareError::Cancelled.into());
         }
         Ok(result?)
     }
@@ -162,13 +165,14 @@ impl NetworkSession {
         address: String,
         operation_id: String,
     ) -> Result<(), EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let epoch = this.vault.epoch();
             let key = this.device_account_key(id).await?;
             let (address, path) = this.hardware_address(id, address).await?;
-            this.hardware_request(epoch, operation_id, move |interaction| {
+            this.hardware_request(epoch, operation, move |interaction| {
                 dw_hw::verify_address(&key, &path, &address, interaction)
             })
             .await?;
@@ -186,6 +190,7 @@ impl NetworkSession {
         grant_id: String,
         operation_id: String,
     ) -> Result<String, EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -198,7 +203,7 @@ impl NetworkSession {
             this.vault
                 .redeem_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             let signature = this
-                .hardware_request(epoch, operation_id, move |interaction| {
+                .hardware_request(epoch, operation, move |interaction| {
                     dw_hw::sign_message(&key, &path, &address, &message, interaction)
                 })
                 .await?;
@@ -265,6 +270,7 @@ impl NetworkSession {
         + Send
         + 'static,
     ) -> Result<Psbt, EngineError> {
+        let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -304,7 +310,7 @@ impl NetworkSession {
                 return Err(PsbtFailure::GrantExceeded { max_duffs }.into());
             }
             let signed = this
-                .hardware_request(epoch, operation_id, move |interaction| {
+                .hardware_request(epoch, operation, move |interaction| {
                     sign(&key, psbt, &owned.paths, change, interaction)
                 })
                 .await?;

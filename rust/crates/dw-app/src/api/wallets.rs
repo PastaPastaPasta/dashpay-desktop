@@ -503,6 +503,11 @@ commands! {
             .map(|(prompt_id, kind)| TrezorPrompt { prompt_id, kind: kind.into() }))
     }
 
+    #[facade("NetworkSession::trezor_cancel")]
+    fn trezor_cancel(state, operation_id: String) -> bool {
+        Ok(state.session().await?.trezor_cancel(&operation_id))
+    }
+
     #[facade("NetworkSession::trezor_reply")]
     fn trezor_reply(state, operation_id: String, prompt_id: String, answer: Option<String>, confirmation: Option<String>) -> bool {
         let answer = answer.map(Zeroizing::new);

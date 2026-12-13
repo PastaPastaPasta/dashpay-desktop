@@ -8,7 +8,16 @@ import type { World } from "./scenarios";
 export interface FixtureTrezor {
   pin?: string;
   passphrase?: boolean;
-  hidden?: boolean;
+  account?: "standard" | "hidden" | "alternate";
+}
+
+function fixtureAccount(answer: string): FixtureTrezor["account"] {
+  switch (answer) {
+    case "": return "standard";
+    case "Fixture hidden wallet": return "hidden";
+    case "Fixture alternate wallet": return "alternate";
+    default: return undefined;
+  }
 }
 
 const TREZOR_OPERATIONS: ReadonlySet<string> = new Set(["trezor_account", "trezor_verify_address", "trezor_sign_message", "trezor_sign_psbt"]);
@@ -41,6 +50,7 @@ export function trezorPromptsFor(world: World, command: string, payload: unknown
   if (typeof operationId !== "string" || operationId === "" || operations.has(operationId)) {
     return Promise.reject<void>({ code: "invalid_argument", message: "the fixture needs a new Trezor operation id", data: null } satisfies AppError);
   }
+  if (operations.size > 0) return Promise.reject<void>(hardware("busy"));
   const device = world.settings.trezor;
   const rest: TrezorPrompt["kind"][] = [];
   if (device?.pin) rest.push("pin");
@@ -61,22 +71,32 @@ export function trezorPromptsFor(world: World, command: string, payload: unknown
   });
 }
 
-function refusal(kind: TrezorPrompt["kind"], answer: string, confirmation: string | null, device: FixtureTrezor): HardwareReason | null {
+function checkAnswer(kind: TrezorPrompt["kind"], answer: string, confirmation: string | null, device: FixtureTrezor): HardwareReason | null {
   if (kind === "pin") {
     if (confirmation !== null || !/^[1-9]{1,50}$/.test(answer)) return "invalidInput";
     return answer === device.pin ? null : "wrongPin";
   }
   if (answer.includes("\0") || answer !== answer.normalize("NFKD") || new TextEncoder().encode(answer).length > MAX_BYTES) return "invalidInput";
   if (kind === "pairPassphrase") {
-    if (answer === "") return confirmation === null ? null : "invalidInput";
-    return confirmation === answer ? null : "passphraseMismatch";
+    if (answer === "" && confirmation !== null) return "invalidInput";
+    if (answer !== "" && confirmation !== answer) return "passphraseMismatch";
+    const account = fixtureAccount(answer);
+    if (!account) return "invalidInput";
+    device.account = account;
+    return null;
   }
   if (confirmation !== null) return "invalidInput";
-  return (answer !== "") === (device.hidden === true) ? null : "mismatch";
+  return fixtureAccount(answer) === (device.account ?? "standard") ? null : "mismatch";
 }
 
 export function trezorHandlers(): Handlers {
   return {
+    trezor_cancel: ({ operationId }) => {
+      const op = operations.get(operationId);
+      if (!op) return false;
+      op.end(hardware("cancelled"));
+      return true;
+    },
     trezor_prompt: ({ operationId }) => {
       const prompt = operations.get(operationId)?.prompt;
       return prompt ? { ...prompt } : null;
@@ -91,12 +111,11 @@ export function trezorHandlers(): Handlers {
         return true;
       }
       const device = world.settings.trezor ?? {};
-      const refused = refusal(kind, answer, confirmation, device);
+      const refused = checkAnswer(kind, answer, confirmation, device);
       if (refused) {
         op.end(hardware(refused));
         return true;
       }
-      if (kind === "pairPassphrase") device.hidden = answer !== "";
       next(op);
       return true;
     },

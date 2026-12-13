@@ -9,13 +9,9 @@ import { hiddenWalletAnswer, passphraseProblem, PIN_GRID, PIN_MAX, PinEntry, typ
 export function TrezorPromptHost() {
   const prompt = useTrezorPrompt();
   const route = useUi((s) => s.route);
-  const shownRoute = useRef(route);
-  useEffect(() => {
-    if (shownRoute.current === route) return;
-    shownRoute.current = route;
-    closeTrezorPrompts();
-  }, [route]);
-  useEffect(() => closeTrezorPrompts, []);
+  const tool = useUi((s) => s.route === "tools" ? s.toolsTab : null);
+  const wallet = useUi((s) => s.walletId);
+  useLayoutEffect(() => closeTrezorPrompts, [route, tool, wallet]);
   if (!prompt) return null;
   return <TrezorPromptSheet key={`${prompt.operationId}:${prompt.promptId}`} prompt={prompt} />;
 }

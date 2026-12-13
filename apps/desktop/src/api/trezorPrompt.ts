@@ -3,6 +3,7 @@ import type { AppError, HardwareReason, TrezorPrompt } from "./generated/types";
 import { subscribeWalletGate, walletGateClosed } from "./lockGate";
 
 export interface TrezorPromptApi {
+  trezorCancel(operationId: string): Promise<boolean>;
   trezorPrompt(operationId: string): Promise<TrezorPrompt | null>;
   trezorReply(operationId: string, promptId: string, answer: string | null, confirmation: string | null): Promise<boolean>;
 }
@@ -40,7 +41,6 @@ class Session {
   readonly answered = new Set<string>();
   prompt: ShownTrezorPrompt | null = null;
   over = false;
-  closing = false;
   #reject!: (e: unknown) => void;
   readonly failed = new Promise<never>((_, reject) => (this.#reject = reject));
 
@@ -53,12 +53,22 @@ class Session {
     if (this.over) return;
     this.end();
     this.#reject(e);
+    void this.#cancel();
+  }
+
+  async #cancel() {
+    try {
+      if (await this.api.trezorCancel(this.operationId)) return;
+      // Teardown can race the native command registering its operation.
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      await this.api.trezorCancel(this.operationId);
+    } catch {
+      // The native deadline still bounds the wait if IPC is down.
+    }
   }
 
   close() {
-    if (this.over) return;
-    this.closing = true;
-    if (this.prompt) void this.answer(this.prompt.promptId, null, null);
+    this.fail(hardwareError("cancelled"));
   }
 
   async poll() {
@@ -79,11 +89,7 @@ class Session {
   #see(prompt: TrezorPrompt | null) {
     if (prompt === null) return this.#hide();
     if (this.answered.has(prompt.promptId) || this.prompt?.promptId === prompt.promptId) return;
-    if (!KINDS.has(prompt.kind)) {
-      void this.answer(prompt.promptId, null, null);
-      return this.fail(hardwareError("protocol"));
-    }
-    if (this.closing) return void this.answer(prompt.promptId, null, null);
+    if (!KINDS.has(prompt.kind)) return this.fail(hardwareError("protocol"));
     this.prompt = { ...prompt, operationId: this.operationId };
     show(this.prompt);
   }

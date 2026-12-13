@@ -50,6 +50,7 @@ export const onboarding = {
       backup: "This Trezor's recovery words aren't backed up yet. Finish the backup on the device with Trezor Suite, then try again.",
       safety: "Set this Trezor's safety checks to strict in Trezor Suite, then try again.",
       notReady: "Finish setup or recovery in Trezor Suite, then close it and reconnect your Trezor.",
+      pinTimeout: "The 15-minute session ended while your Trezor was checking the PIN. If the delay is longer, unlock it in Trezor Suite first, then close Suite.",
       wrongPin: "Wrong PIN. Your Trezor waits longer after each wrong PIN and erases itself after too many. Check the grid on your Trezor, then try again.",
       passphraseMismatch: "The two hidden wallet passphrases didn't match. Try again.",
       invalidInput: "Your Trezor can't use this entry. A PIN has 1 to 50 digits, and a hidden wallet passphrase is at most 50 bytes.",

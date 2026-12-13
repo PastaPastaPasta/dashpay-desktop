@@ -52,20 +52,25 @@ describe("the fixture's Trezor prompts", () => {
     const mismatch = settle(trezorPromptsFor(world, "trezor_account", { operationId: "m" }));
     const asked = prompt("m")!;
     expect(asked.kind).toBe("pairPassphrase");
-    reply("m", asked.promptId, "fixture hidden", "fixture hiddem");
+    reply("m", asked.promptId, "Fixture hidden wallet", "fixture hiddem");
     await expect(mismatch).resolves.toBe("passphraseMismatch");
     const paired = settle(trezorPromptsFor(world, "trezor_account", { operationId: "p" }));
-    reply("p", prompt("p")!.promptId, "fixture hidden", "fixture hidden");
+    reply("p", prompt("p")!.promptId, "Fixture hidden wallet", "Fixture hidden wallet");
     await expect(paired).resolves.toBe("ran");
-    expect(world.settings.trezor).toEqual({ passphrase: true, hidden: true });
-    expect(JSON.stringify(world)).not.toContain("fixture hidden");
+    expect(world.settings.trezor).toEqual({ passphrase: true, account: "hidden" });
+    expect(JSON.stringify(world)).not.toContain("Fixture hidden wallet");
     const standard = settle(trezorPromptsFor(world, "trezor_verify_address", { operationId: "s" }));
     const later = prompt("s")!;
     expect(later.kind).toBe("passphrase");
     reply("s", later.promptId, "");
     await expect(standard).resolves.toBe("mismatch");
+    for (const other of ["Fixture alternate wallet", "unknown"]) {
+      const wrong = settle(trezorPromptsFor(world, "trezor_sign_psbt", { operationId: "wrong" }));
+      reply("wrong", prompt("wrong")!.promptId, other);
+      await expect(wrong).resolves.toBe("mismatch");
+    }
     const hidden = settle(trezorPromptsFor(world, "trezor_sign_psbt", { operationId: "h" }));
-    reply("h", prompt("h")!.promptId, "fixture hidden");
+    reply("h", prompt("h")!.promptId, "Fixture hidden wallet");
     await expect(hidden).resolves.toBe("ran");
   });
 });

@@ -8,12 +8,10 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::{Error, Interaction, Prompt, Reply, Result, proto, unlock::Unlock};
 
 pub(crate) trait Link {
-    fn cancelled(&self) -> bool {
-        false
-    }
+    fn cancelled(&self) -> bool;
     fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()>;
     fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]>;
-    fn begin_cleanup(&mut self) {}
+    fn begin_cleanup(&mut self);
     fn prompt(&mut self, _: Prompt, _: Instant) -> Result<Reply> {
         Err(Error::Protocol)
     }
@@ -95,6 +93,7 @@ impl Link for Usb<'_> {
     }
 }
 
+const RESPONSE_WAIT: Duration = Duration::from_secs(180);
 const LIMIT: usize = 64 * 1024;
 
 pub(crate) struct Wire<LinkType> {
@@ -141,10 +140,22 @@ impl<LinkType: Link> Wire<LinkType> {
         Ok(())
     }
 
-    fn read(&mut self) -> Result<(u16, Vec<u8>)> {
-        let first = self
-            .link
-            .receive(self.remaining()?.min(Duration::from_secs(180)))?;
+    fn read(&mut self, after_pin: bool) -> Result<(u16, Vec<u8>)> {
+        let first = if after_pin {
+            // Model One waits 2^n - 1 seconds after n failures before checking this PIN.
+            let wait = self.deadline.saturating_duration_since(Instant::now());
+            if wait.is_zero() {
+                return Err(Error::PinTimeout);
+            }
+            match self.link.receive(wait) {
+                Err(Error::Transport) if Instant::now() >= self.deadline => {
+                    return Err(Error::PinTimeout);
+                }
+                result => result?,
+            }
+        } else {
+            self.link.receive(self.remaining()?.min(RESPONSE_WAIT))?
+        };
         if &first[..3] != b"?##" {
             return Err(Error::Protocol);
         }
@@ -167,8 +178,8 @@ impl<LinkType: Link> Wire<LinkType> {
         Ok((kind, data))
     }
 
-    fn reply(&mut self) -> Result<(u16, Vec<u8>)> {
-        let (kind, bytes) = self.read()?;
+    fn reply(&mut self, after_pin: bool) -> Result<(u16, Vec<u8>)> {
+        let (kind, bytes) = self.read(after_pin)?;
         if kind == 3 {
             let failure = proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
             return Err(match failure.code {
@@ -205,8 +216,10 @@ impl<LinkType: Link> Wire<LinkType> {
         mut unlock: Option<&mut Unlock>,
     ) -> Result<Response> {
         self.write(kind, message)?;
+        let mut after_pin = false;
         for _ in 0..128 {
-            let (reply, bytes) = self.reply()?;
+            let (reply, bytes) = self.reply(after_pin)?;
+            after_pin = false;
             match reply {
                 26 => {
                     self.buttons += 1;
@@ -221,6 +234,7 @@ impl<LinkType: Link> Wire<LinkType> {
                     }
                     auth.pin = false;
                     self.host_reply(19, Prompt::Pin)?;
+                    after_pin = true;
                 }
                 41 => {
                     let auth = unlock.as_deref_mut().ok_or(Error::Protocol)?;
@@ -261,7 +275,7 @@ impl<LinkType: Link> Wire<LinkType> {
         self.begin_cleanup();
         if self.write(20, proto::Empty {}).is_ok() {
             loop {
-                match self.read() {
+                match self.read(false) {
                     Ok((2 | 3, _)) => break,
                     Ok(_) | Err(Error::Protocol) => continue,
                     Err(_) => break,
@@ -273,7 +287,7 @@ impl<LinkType: Link> Wire<LinkType> {
     pub fn end_session(&mut self) -> Result<()> {
         self.begin_cleanup();
         self.write(83, proto::Empty {})?;
-        match self.reply()? {
+        match self.reply(false)? {
             (2, _) => Ok(()),
             _ => Err(Error::Protocol),
         }
@@ -286,9 +300,19 @@ mod tests {
     use std::collections::VecDeque;
 
     #[derive(Default)]
-    struct Loopback(VecDeque<[u8; 64]>, VecDeque<(Prompt, Result<Reply>)>);
+    struct Loopback(
+        VecDeque<[u8; 64]>,
+        VecDeque<(Prompt, Result<Reply>)>,
+        Vec<Duration>,
+    );
 
     impl Link for Loopback {
+        fn cancelled(&self) -> bool {
+            false
+        }
+
+        fn begin_cleanup(&mut self) {}
+
         fn send(&mut self, packet: &[u8; 64], _: Duration) -> Result<()> {
             self.0.push_back(*packet);
             Ok(())
@@ -300,7 +324,8 @@ mod tests {
             reply
         }
 
-        fn receive(&mut self, _: Duration) -> Result<[u8; 64]> {
+        fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]> {
+            self.2.push(timeout);
             self.0.pop_front().ok_or(Error::Transport)
         }
     }
@@ -366,7 +391,7 @@ mod tests {
             assert_eq!(result, outcome);
             let mut sent = Vec::new();
             while !wire.link.0.is_empty() {
-                sent.push(wire.read().unwrap().0);
+                sent.push(wire.read(false).unwrap().0);
             }
             if result.is_ok() {
                 assert_eq!(sent, [0, 11, 0, 0, 11, 83]);
@@ -377,6 +402,14 @@ mod tests {
     }
 
     impl Link for &mut Loopback {
+        fn cancelled(&self) -> bool {
+            (**self).cancelled()
+        }
+
+        fn begin_cleanup(&mut self) {
+            (**self).begin_cleanup();
+        }
+
         fn send(&mut self, packet: &[u8; 64], timeout: Duration) -> Result<()> {
             (**self).send(packet, timeout)
         }
@@ -416,9 +449,24 @@ mod tests {
             .unwrap();
         assert!(wire.link.1.is_empty());
         assert!(!unlock.pin && unlock.asked);
-        assert_eq!(wire.read().unwrap().0, 11);
-        assert_eq!(wire.read().unwrap(), (19, b"\x0a\x03789".to_vec()));
-        assert_eq!(wire.read().unwrap(), (42, vec![10, 0]));
+        let [initial, pin, passphrase] = wire.link.2.as_slice() else {
+            panic!("unexpected receive sequence");
+        };
+        assert_eq!(*initial, RESPONSE_WAIT);
+        assert!(*pin > Duration::from_secs(511) && *pin <= Duration::from_secs(900));
+        assert_eq!(*passphrase, RESPONSE_WAIT);
+        assert_eq!(wire.read(false).unwrap().0, 11);
+        assert_eq!(wire.read(false).unwrap(), (19, b"\x0a\x03789".to_vec()));
+        assert_eq!(wire.read(false).unwrap(), (42, vec![10, 0]));
+    }
+
+    #[test]
+    fn pin_wait_distinguishes_session_expiry_from_a_disconnect() {
+        let mut wire = Wire::new(Loopback::default());
+        assert_eq!(wire.reply(true), Err(Error::Transport));
+        wire.deadline = Instant::now();
+        assert_eq!(wire.reply(true), Err(Error::PinTimeout));
+        assert_eq!(wire.reply(false), Err(Error::Transport));
     }
 
     #[test]
@@ -442,7 +490,7 @@ mod tests {
             wire.public_key(Default::default(), Some(&mut unlock)),
             Err(Error::PassphraseMismatch)
         );
-        assert_eq!(wire.read().unwrap().0, 11);
+        assert_eq!(wire.read(false).unwrap().0, 11);
         assert!(wire.link.0.is_empty());
     }
 
@@ -492,8 +540,8 @@ mod tests {
             wire.public_key(Default::default(), Some(&mut unlock)),
             Err(Error::WrongPin)
         );
-        assert_eq!(wire.read().unwrap().0, 11);
-        assert_eq!(wire.read().unwrap().0, 19);
+        assert_eq!(wire.read(false).unwrap().0, 11);
+        assert_eq!(wire.read(false).unwrap().0, 19);
         assert!(wire.link.0.is_empty());
     }
 
@@ -507,8 +555,8 @@ mod tests {
             wire.public_key(Default::default(), Some(&mut unlock)),
             Err(Error::Protocol)
         );
-        assert_eq!(wire.read().unwrap().0, 11);
-        assert_eq!(wire.read().unwrap(), (42, vec![24, 1]));
+        assert_eq!(wire.read(false).unwrap().0, 11);
+        assert_eq!(wire.read(false).unwrap(), (42, vec![24, 1]));
         assert!(wire.link.0.is_empty());
         wire.write(18, proto::PinMatrixRequest { kind: Some(1) })
             .unwrap();
@@ -536,7 +584,7 @@ mod tests {
         wire.end_session().unwrap();
         let _: proto::Empty = wire.call(0, proto::Empty {}, 17).unwrap();
         for kind in [20, 83, 0] {
-            assert_eq!(wire.read().unwrap(), (kind, vec![]));
+            assert_eq!(wire.read(false).unwrap(), (kind, vec![]));
         }
         assert!(wire.link.0.is_empty());
     }
@@ -610,7 +658,7 @@ mod tests {
         wire.write(26, proto::Empty {}).unwrap();
         wire.write(3, proto::Failure { code: Some(4) }).unwrap();
         wire.cancel();
-        assert_eq!(wire.read().unwrap(), (20, vec![]));
+        assert_eq!(wire.read(false).unwrap(), (20, vec![]));
         assert!(wire.link.0.is_empty());
     }
 
@@ -621,19 +669,19 @@ mod tests {
             address: "a".repeat(256),
         };
         wire.write(30, message.clone()).unwrap();
-        assert_eq!(wire.read().unwrap(), (30, message.encode_to_vec()));
+        assert_eq!(wire.read(false).unwrap(), (30, message.encode_to_vec()));
         wire.write(30, message.clone()).unwrap();
         wire.link.0[1][0] = 0;
-        assert_eq!(wire.read(), Err(Error::Protocol));
-        assert_eq!(wire.read(), Err(Error::Protocol));
+        assert_eq!(wire.read(false), Err(Error::Protocol));
+        assert_eq!(wire.read(false), Err(Error::Protocol));
         let mut wire = Wire::new(Loopback::default());
         wire.write(30, message.clone()).unwrap();
         wire.link.0[0][5..9].copy_from_slice(&u32::MAX.to_be_bytes());
-        assert_eq!(wire.read(), Err(Error::Protocol));
+        assert_eq!(wire.read(false), Err(Error::Protocol));
         let mut wire = Wire::new(Loopback::default());
         wire.write(30, message.clone()).unwrap();
         wire.link.0.pop_back();
-        assert_eq!(wire.read(), Err(Error::Transport));
+        assert_eq!(wire.read(false), Err(Error::Transport));
         wire.deadline = Instant::now();
         assert_eq!(wire.write(30, message), Err(Error::Transport));
     }

@@ -43,6 +43,7 @@ export async function releaseListeners(): Promise<void> {
 export const liveListenerCount = () => liveListeners.size;
 
 const TREZOR_PROMPTS: TrezorPromptApi = {
+  trezorCancel: (operationId) => cmd.trezorCancel(operationId),
   trezorPrompt: (operationId) => cmd.trezorPrompt(operationId),
   trezorReply: (operationId, promptId, answer, confirmation) => cmd.trezorReply(operationId, promptId, answer, confirmation),
 };

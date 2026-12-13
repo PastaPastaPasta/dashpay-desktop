@@ -19,6 +19,7 @@ const PASSPHRASE: TrezorPrompt = { promptId: "p2", kind: "passphrase" };
 function device(prompts: (TrezorPrompt | null)[] = []) {
   let shown: TrezorPrompt | null = null;
   const api = {
+    trezorCancel: vi.fn(async () => true),
     trezorPrompt: vi.fn(async () => (prompts.length ? (shown = prompts.shift()!) : shown)),
     trezorReply: vi.fn(async () => true),
   } satisfies TrezorPromptApi;
@@ -87,7 +88,7 @@ describe("Trezor prompts", () => {
 
   it("reads one prompt at a time", async () => {
     const read = deferred<TrezorPrompt | null>();
-    const api = { trezorPrompt: vi.fn(() => read.promise), trezorReply: vi.fn(async () => true) };
+    const api = { ...device(), trezorPrompt: vi.fn(() => read.promise) };
     const { op, result } = start<null>(api);
     await tick();
     await tick();
@@ -100,7 +101,7 @@ describe("Trezor prompts", () => {
 
   it("drops a prompt read that answers after the operation settled", async () => {
     const read = deferred<TrezorPrompt | null>();
-    const api = { trezorPrompt: vi.fn(() => read.promise), trezorReply: vi.fn(async () => true) };
+    const api = { ...device(), trezorPrompt: vi.fn(() => read.promise) };
     const { op, result } = start<null>(api);
     await tick();
     op.resolve(null);
@@ -114,9 +115,10 @@ describe("Trezor prompts", () => {
     const api = device();
     const failure = { code: "internal", message: "read failed", data: null };
     api.trezorPrompt.mockRejectedValueOnce(failure);
-    const { op, result } = start<string>(api);
+    const { op, ids, result } = start<string>(api);
     await tick();
     await expect(result).rejects.toBe(failure);
+    expect(api.trezorCancel).toHaveBeenCalledWith(ids[0]);
     expect(trezorOperationPending()).toBe(false);
     op.resolve("late signature");
     const next = start<null>(api);
@@ -132,13 +134,16 @@ describe("Trezor prompts", () => {
     answerTrezorPrompt(currentTrezorPrompt()!, "7");
     await expect(first.result).rejects.toMatchObject({ data: { kind: "hardware", reason: "protocol" } });
 
+    expect(refused.trezorCancel).toHaveBeenCalledWith(first.ids[0]);
     const failing = device([PIN]);
+    failing.trezorCancel.mockRejectedValueOnce(new Error("offline"));
     const failure = { code: "internal", message: "reply failed", data: null };
     failing.trezorReply.mockRejectedValueOnce(failure);
     const second = start<null>(failing);
     await tick();
     answerTrezorPrompt(currentTrezorPrompt()!, null);
     await expect(second.result).rejects.toBe(failure);
+    expect(failing.trezorCancel).toHaveBeenCalledWith(second.ids[0]);
     expect(currentTrezorPrompt()).toBeNull();
   });
 
@@ -164,10 +169,10 @@ describe("Trezor prompts", () => {
     expect(currentTrezorPrompt()?.kind).toBe("pin");
     resetWalletGate(true);
     expect(currentTrezorPrompt()).toBeNull();
-    expect(api.trezorReply).toHaveBeenCalledWith(ids[0], "p1", null, null);
+    expect(api.trezorCancel).toHaveBeenCalledWith(ids[0]);
     await tick();
     expect(currentTrezorPrompt()).toBeNull();
-    expect(api.trezorReply).toHaveBeenLastCalledWith(ids[0], "p2", null, null);
+    expect(api.trezorReply).not.toHaveBeenCalled();
     op.reject({ code: "hardware", message: "cancelled", data: { kind: "hardware", reason: "cancelled" } });
     await expect(result).rejects.toMatchObject({ data: { reason: "cancelled" } });
     resetWalletGate(false);
@@ -186,10 +191,21 @@ describe("Trezor prompts", () => {
     answerTrezorPrompt({ operationId: "other", promptId: "p1", kind: "pin" }, "7");
     expect(api.trezorReply).not.toHaveBeenCalled();
     closeTrezorPrompts();
-    expect(api.trezorReply).toHaveBeenCalledWith(ids[0], "p1", null, null);
+    expect(api.trezorCancel).toHaveBeenCalledWith(ids[0]);
     expect(currentTrezorPrompt()).toBeNull();
     op.resolve(null);
-    await result;
+    await expect(result).rejects.toMatchObject({ data: { reason: "cancelled" } });
+  });
+
+  it("cancels before the first read and retries a registration race with the same operation id", async () => {
+    const api = device([PIN]);
+    api.trezorCancel.mockResolvedValueOnce(false);
+    const { ids, result } = start<null>(api);
+    closeTrezorPrompts();
+    await expect(result).rejects.toMatchObject({ data: { reason: "cancelled" } });
+    await tick();
+    expect(api.trezorCancel.mock.calls).toEqual([[ids[0]], [ids[0]]]);
+    expect(api.trezorPrompt).not.toHaveBeenCalled();
   });
 
   it("cancels a prompt of a kind it does not know and fails the operation", async () => {
@@ -197,7 +213,7 @@ describe("Trezor prompts", () => {
     const { ids, result } = start<null>(api);
     await tick();
     await expect(result).rejects.toMatchObject({ data: { kind: "hardware", reason: "protocol" } });
-    expect(api.trezorReply).toHaveBeenCalledWith(ids[0], "p9", null, null);
+    expect(api.trezorCancel).toHaveBeenCalledWith(ids[0]);
     expect(currentTrezorPrompt()).toBeNull();
   });
 });
