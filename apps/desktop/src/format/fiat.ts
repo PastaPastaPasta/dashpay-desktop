@@ -15,7 +15,7 @@ const MINOR_UNITS: Record<string, number> = {
 };
 
 /** Codes a source lists that are not a local currency: crypto, metals, units of account. */
-const NOT_LOCAL = new Set(["BTC", "ETH", "LTC", "XAG", "XAU", "XDR", "CLF", "USDT", "USDC"]);
+const NOT_LOCAL = new Set(["BTC", "ETH", "LTC", "XAG", "XAU", "XDR", "CLF", "USDT", "USDC", "APE", "BCH", "PAX", "SOL", "XRP"]);
 
 export function isLocalCurrency(code: string): boolean {
   return /^[A-Z]{3}$/.test(code) && !NOT_LOCAL.has(code);
@@ -121,13 +121,7 @@ export function fiatText(duffs: number, price: string, currency: string, locale?
 }
 
 /** The currency's name in the locale, or its code. */
-export function currencyName(code: string, locale?: string): string {
-  try {
-    return new Intl.DisplayNames(locale ? [locale] : undefined, { type: "currency" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
+export { currencyName } from "./currencies";
 
 /** The currency prices start in: the saved one, else the system region's (`Backend.regionLocale`),
  * never the UI language's. */

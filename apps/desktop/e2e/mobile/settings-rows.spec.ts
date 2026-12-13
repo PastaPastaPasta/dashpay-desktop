@@ -267,6 +267,51 @@ test("the currency sheet keeps its height while a search matches nothing", async
   expect(await sheet.boundingBox()).toEqual(before);
 });
 
+test("every currency in the picker has a name and a flag or its symbol, never its code twice or a stray letter", async ({ page }) => {
+  await openPhone(page, "fiat-every-currency");
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-currency-fold").tap();
+  const sheet = page.getByTestId("settings-currency-fold-sheet");
+  await sheet.waitFor();
+  const rows = await sheet.locator(".currency-choice").evaluateAll((els) =>
+    els.map((el) => ({
+      code: el.querySelector(".currency-choice-code")?.textContent ?? "",
+      name: el.querySelector(".currency-choice-name")?.textContent ?? "",
+      mark: el.querySelector(".currency-flag")?.textContent ?? "",
+    })),
+  );
+  expect(rows.length).toBeGreaterThan(150);
+  expect(rows.filter((r) => r.name === r.code || /^[A-Z]$/.test(r.mark) || r.mark === "").map((r) => r.code)).toEqual([]);
+  for (const code of ["ANG", "AOA", "AWG", "XAF", "XOF"]) await expect(sheet.getByTestId(`settings-currency-${code}`).locator(".currency-choice-name")).not.toHaveText(code);
+  await page.getByTestId("settings-currency-search").fill("franc");
+  await expect(sheet.getByTestId("settings-currency-XOF")).toBeVisible();
+});
+
+for (const [lang, edge] of [
+  ["", "left"],
+  ["ar", "right"],
+] as const)
+  test(`the language list lines up on one edge${lang ? ` in an app set to ${lang}` : ""}, each name in its own script`, async ({ page }) => {
+    await openPhone(page, "funded", "light", lang ? `&lang=${lang}` : "");
+    await fromMore(page, "settings-general");
+    await page.getByTestId("settings-language-row").tap();
+    const sheet = page.getByTestId("settings-language-row-sheet");
+    await sheet.waitFor();
+    await settle(page);
+    const edges = await sheet.locator(".choice-option-label").evaluateAll(
+      (els, side) => els.map((el) => {
+        const text = el.firstElementChild ?? el;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const box = range.getBoundingClientRect();
+        return Math.round(side === "left" ? box.left : box.right);
+      }),
+      edge,
+    );
+    expect(new Set(edges).size, edges.join(",")).toBe(1);
+    await expect(sheet.locator('bdi[lang="ar"]')).toHaveAttribute("dir", "rtl");
+  });
+
 for (const [query, row, lands] of [
   ["xpub", "more-find-xpub", "settings-wallets"],
   ["extended public", "more-find-xpub", "settings-wallets"],

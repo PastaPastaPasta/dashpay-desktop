@@ -626,7 +626,7 @@
 
 /* Long values (hashes, keys, signatures) wrap anywhere instead of running off the card. */
 [data-layout="compact"] .page-tools :is(.tool-value, .mono, .console-text, .console-json) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 [data-layout="compact"] .page-tools .console-json {
@@ -1022,11 +1022,18 @@
   line-height: 1;
 }
 
-[data-layout="compact"] .currency-flag.is-blank {
+/* A currency many countries share (or any on Windows, which has no flag emoji): its symbol in the
+ * same round badge. */
+[data-layout="compact"] .currency-flag.is-symbol {
   background: var(--dw-role-neutral-tint);
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-subhead-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+[data-layout="compact"] .currency-flag.is-symbol.is-long {
+  font-size: var(--dw-type-caption2-size);
+  letter-spacing: -0.02em;
 }
 
 [data-layout="compact"] .currency-choice-text {
@@ -1036,10 +1043,14 @@
   min-width: 0;
 }
 
+/* A long name ("Bosnia-Herzegovina Convertible Mark") takes a second line rather than losing its end. */
 [data-layout="compact"] .currency-choice-name {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: break-word;
 }
 
 [data-layout="compact"] .currency-choice-price {

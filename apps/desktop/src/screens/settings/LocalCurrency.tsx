@@ -9,9 +9,10 @@ import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { FoldOnPhone, SheetSearch, SwitchRow } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
-import { device, type DeviceOs } from "../../app/device";
+import { device } from "../../app/device";
 import { InfoTip } from "../../components/InfoTip";
 import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
+import { currencyMark } from "../../format/currencies";
 import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
@@ -88,22 +89,6 @@ export function LocalCurrencyCard() {
   );
 }
 
-/** A currency's flag from its country's letters ("USD" → 🇺🇸, the euro's EU flag); none for a code
- * whose letters name no flag, or on Windows, which draws flags as letters. */
-export function currencyFlag(code: string, os: DeviceOs): string | null {
-  const region = code === "EUR" ? "EU" : code.slice(0, 2);
-  if (os === "windows" || code.startsWith("X") || region === "AN" || !/^[A-Z]{2}$/.test(region)) return null;
-  if (region !== "EU") {
-    try {
-      const name = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(region);
-      if (!name) return null;
-    } catch {
-      return null;
-    }
-  }
-  return String.fromCodePoint(...[...region].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-}
-
 function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; chosen: string | null; busy: boolean; onPick: (code: string) => void }) {
   const t = useT();
   const b = useBackend();
@@ -125,7 +110,7 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
         </p>
         <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
           {listed.map((r) => {
-            const flag = currencyFlag(r.code, device.info.os);
+            const mark = currencyMark(r.code, device.info.os);
             const on = r.code === chosen;
             return (
               <button
@@ -139,11 +124,11 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
                 disabled={busy}
                 onClick={() => onPick(r.code)}
               >
-                <span className={flag ? "currency-flag" : "currency-flag is-blank"} aria-hidden="true">
-                  {flag ?? r.code.slice(0, 1)}
+                <span className={mark.kind === "flag" ? "currency-flag" : `currency-flag is-symbol${mark.text.length > 2 ? " is-long" : ""}`} aria-hidden="true">
+                  {mark.text}
                 </span>
                 <span className="currency-choice-text">
-                  <span className="currency-choice-name">{r.name === r.code ? r.code : r.name}</span>
+                  <span className="currency-choice-name">{r.name}</span>
                   <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
                 </span>
                 <span className="currency-choice-code">{r.code}</span>
