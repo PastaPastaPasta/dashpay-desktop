@@ -286,6 +286,17 @@ test("a pending two-step payment's sheet marks its headline amount", async ({ pa
   const sheet = page.getByTestId("route-sheet");
   await expect(sheet.getByTestId("route-sheet-amount")).toBeVisible();
   await expectHeadline(sheet, "route-sheet-amount");
+  // Step 2's fee is an estimate the grant caps: the review's Total is the bound a PIN step binds,
+  // the amount and the capped fee, each exact and "up to".
+  const v = await page.evaluate(() => Object.values(window.__dwFixture!.world.sendRoutes!)[0][0]);
+  const cap = v.amountDuffs + Math.max(v.step2FeeDuffs * 10, 10_000);
+  const duffs = async (id: string) => Math.round(Number((await sheet.getByTestId(id).locator("bdi").innerText()).replace(/[^\d.]/g, "")) * 1e8);
+  const total = sheet.locator(".detail-row.review-summary-total");
+  await expect(total).toHaveCount(1);
+  await expect(total.locator("dt.detail-label")).toHaveText("Total, up to");
+  await expect(sheet.getByTestId("route-sheet-fee").locator("xpath=preceding-sibling::dt")).toHaveText("Network fee, up to");
+  expect(await duffs("route-sheet-total"), "Total = amount + the capped fee").toBe(cap);
+  expect(await duffs("route-sheet-fee")).toBe(cap - v.amountDuffs);
 });
 
 test("B-16, D-18: on a small phone with the keypad up, the form fades under the footer and Options scrolls clear of it", async ({ page }, info) => {
