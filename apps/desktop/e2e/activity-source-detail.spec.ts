@@ -87,15 +87,26 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
   });
 
   for (const theme of THEMES) {
-    test(`a bounded undated Shielded send sits above the date it spent from (${theme})`, async ({ page }) => {
+    test(`undated Shielded rows are under Date unknown at the end, their windows in their details (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
-      await expect(page.getByTestId("overview-group-0")).toHaveAccessibleName("On or after October 4, 2026");
-      await expect(page.getByTestId("overview-group-0")).toContainText("Sent from Shielded");
-      await expect(page.getByTestId("overview-group-1")).toContainText("October 4, 2026");
-      await expect(page.getByTestId("overview-group-1")).toContainText("Added to Shielded");
-      await expect(page.getByTestId("overview-group-2")).toContainText("September 26, 2026");
+      await expect(page.getByTestId("overview-group-0")).toContainText("October 4, 2026");
+      await expect(page.getByTestId("overview-group-0")).toContainText("Added to Shielded");
+      await expect(page.getByTestId("overview-group-1")).toContainText("September 26, 2026");
+      const unknown = page.getByTestId("overview-group-2");
+      await expect(unknown).toHaveAccessibleName("Date unknown");
+      await expect(unknown).toContainText("Sent from Shielded");
+      // The spend that moved only change: its amount is not known, never "0.00".
+      const spend = page.locator('button[data-txid="shielded:spend:sh-change-spend"]');
+      await expect(spend).toContainText("Paid from Shielded");
+      await expect(spend).toContainText("Amount not known");
+      await expect(spend).not.toContainText("0.00");
+      await spend.click();
+      await expect(page.getByTestId("source-detail-amount")).toHaveCount(0);
+      await expect(page.getByTestId("source-detail-amount-unknown")).toBeVisible();
+      await expect(page.getByTestId("source-detail-when")).toContainText("Oct 5, 2026");
+      await page.keyboard.press("Escape");
 
       await page.locator('button[data-txid="shielded:sent:sh-bounded-sent"]').click();
       await expect(page.getByTestId("source-detail-title")).toHaveText("Sent from Shielded");

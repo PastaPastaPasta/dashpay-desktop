@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openTransfer } from "../helpers";
 import { fromMore, openPhone, settle } from "./phone";
 
 // The CoinJoin page on a phone: nothing jammed under the top bar, Max on the amount's line, only
@@ -43,14 +44,24 @@ test("Stop leaves no Mixing started under the amount", async ({ page }) => {
   await expect(page.getByTestId("mix-amount-line")).not.toHaveText("Mixing started.");
 });
 
-test("stopping a mix that holds coins says they are in Dash, the amount Home adds to Dash", async ({ page }) => {
-  await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on");
-  await fromMore(page, "coinJoin");
-  await expect(page.getByTestId("coinjoin-in-dash")).toHaveCount(0);
-  await page.getByTestId("coinjoin-action").tap();
-  await page.getByTestId("coinjoin-stop-confirm").tap();
-  await expect(page.getByTestId("coinjoin-in-dash")).toHaveText(/ is in your Dash balance\.$/);
+test("what CoinJoin holds is said once, \"… in CoinJoin\", with Return to wallet beside it", async ({ page }) => {
   await openPhone(page, "coinjoin-resume", "light", "&coinjoin=on");
   await fromMore(page, "coinJoin");
-  await expect(page.getByTestId("coinjoin-in-dash")).toHaveText("0.30 tDASH is in your Dash balance.");
+  const row = page.getByTestId("coinjoin-in");
+  await expect(row.getByTestId("coinjoin-in-amount")).toHaveText(/^\d[\d.,]* tDASH in CoinJoin$/);
+  await expect(row.getByTestId("coinjoin-return-open")).toHaveText("Return to wallet");
+  const text = (await page.getByTestId("page-coinJoin").innerText()).replace(/\s+/g, " ");
+  expect(text.match(/tDASH in CoinJoin\b/g)?.length, text).toBe(1);
+  expect(text).not.toMatch(/is held|in your Dash balance|mixed balance/i);
+});
+
+test("on a phone, Mix from Transfer turns CoinJoin on too: no screen sends anyone to a switch that is not there", async ({ page }) => {
+  await openPhone(page);
+  await openTransfer(page, "coreToMixing");
+  await page.getByTestId("mix-amount-amount").fill("3");
+  await expect(page.getByTestId("mix-amount-line")).not.toContainText("turned off");
+  await page.getByTestId("mix-amount-start").tap();
+  const explainer = page.getByTestId("coinjoin-explainer-start");
+  if (await explainer.isVisible().catch(() => false)) await explainer.tap();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(true);
 });

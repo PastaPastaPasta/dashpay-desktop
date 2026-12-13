@@ -140,6 +140,11 @@ export const MIX_AMOUNT_COPY = {
   get started() {
     return t("coinjoin.mixAmount.started");
   },
+  get mix() {
+    return t("coinjoin.mixAmount.mix");
+  },
+  mixAmount: (amount: string) => t("coinjoin.mixAmount.mixAmount", { amount }),
+  mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
 };
@@ -168,6 +173,27 @@ export class MixAmountFlow extends Model {
     this.problem = null;
     this.started = false;
     this.changed();
+  }
+
+  /** Turns CoinJoin on (`turnOn`, when given), then `start`: the phone's one control. A failed turn-on says why
+   * and never starts. */
+  async startTurningOn(turnOn: (() => Promise<void>) | null, amountDuffs: number, coreDuffs: number, fmt: (duffs: number) => string): Promise<boolean> {
+    if (this.busy || this.text.trim() === "") return false;
+    if (turnOn) {
+      this.busy = true;
+      this.problem = null;
+      this.changed();
+      try {
+        await turnOn();
+      } catch (e) {
+        this.problem = settingsFailureText(e);
+        return false;
+      } finally {
+        this.busy = false;
+        this.changed();
+      }
+    }
+    return this.start(amountDuffs, coreDuffs, fmt);
   }
 
   /** A fresh form: the amount, its line and the last start's result are gone. */

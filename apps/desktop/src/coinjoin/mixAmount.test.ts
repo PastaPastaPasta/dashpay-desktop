@@ -293,4 +293,31 @@ describe("mix an amount: the move", () => {
     await expect(run).resolves.toBe(false);
     expect([flow.text, flow.started, flow.problem, flow.busy]).toEqual(["", false, null, false]);
   });
+
+  it("a phone's one control turns CoinJoin on first, then starts; a refused turn-on says why and never starts", async () => {
+    const order: string[] = [];
+    const a = api({ startMixing: vi.fn(async () => (order.push("start"), null)) });
+    const flow = typed(a, "3");
+    const turnOn = vi.fn(async () => void order.push("on"));
+    await expect(flow.startTurningOn(turnOn, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
+    expect(order).toEqual(["on", "start"]);
+
+    const b = api();
+    const refused = typed(b, "3");
+    await expect(refused.startTurningOn(async () => Promise.reject(new Error("no")), 3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    expect(b.setMixingTarget).not.toHaveBeenCalled();
+    expect(b.startMixing).not.toHaveBeenCalled();
+    expect(refused.problem).not.toBeNull();
+    expect(refused.busy).toBe(false);
+  });
+
+  it("with CoinJoin already on, it only starts; with no amount entered, it does nothing", async () => {
+    const a = api();
+    const flow = typed(a, "3");
+    await expect(flow.startTurningOn(null, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(true);
+    expect(a.startMixing).toHaveBeenCalledTimes(1);
+    const turnOn = vi.fn(async () => undefined);
+    await expect(typed(api(), "").startTurningOn(turnOn, 3 * COIN, 5 * COIN, fmt)).resolves.toBe(false);
+    expect(turnOn).not.toHaveBeenCalled();
+  });
 });

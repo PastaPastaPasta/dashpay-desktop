@@ -391,6 +391,12 @@
   text-align: center;
 }
 
+/* The app's own keypad is the input: no caret is drawn through the "0.00" placeholder, only once a digit is typed. */
+[data-layout="compact"] input[inputmode="none"]:placeholder-shown,
+[data-layout="compact"] .amount-display.amount-display .amount-sizer > input[inputmode="none"]:placeholder-shown {
+  caret-color: transparent;
+}
+
 [data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus,
 [data-layout="compact"] .amount-display.amount-display .amount-sizer > input:focus-visible {
   outline: none;
@@ -550,17 +556,104 @@
   height: 20px;
 }
 
+/* ------------------------------------------------------------------ Return to wallet, beside "in CoinJoin" */
+
+/* What is in CoinJoin and the action that frees it (components/CoinJoinFree.tsx): a row of the card it is beside,
+   the figure first, then the action in the accent, its chevron at the end. */
+[data-layout="compact"] .coinjoin-free {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-secondary);
+  font: inherit;
+  text-align: start;
+}
+
+[data-layout="compact"] .coinjoin-free-figure {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .coinjoin-free-label {
+  flex: none;
+  color: var(--dw-role-accent);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+[data-layout="compact"] .coinjoin-free-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On Transfer, under the From and To card. */
+[data-layout="compact"] .transfer-ends + .coinjoin-free {
+  margin-top: calc(-1 * var(--dw-space-xs));
+}
+
+/* On Send, a row of From's card right under From (no gap, From's foot squared): the card stays one with Options
+   under it, or ends round where nothing is joined under it. */
+[data-layout="compact"] .pay-from > .coinjoin-free {
+  margin-top: calc(-1 * var(--dw-layout-form-label-gap));
+  border-radius: 0;
+}
+
+[data-layout="compact"] .pay-from:has(> .coinjoin-free) > [data-testid="pay-from-fold"] {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+[data-layout="compact"] .pay-from:has(> .pay-from-said:not(:empty)) > .coinjoin-free {
+  border-end-start-radius: var(--dw-radius-standard);
+  border-end-end-radius: var(--dw-radius-standard);
+}
+
+[data-layout="compact"] .pay-from > .coinjoin-free::before,
+[data-layout="compact"] .fold-sheet .coinjoin-free::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .fold-sheet .coinjoin-free {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .fold-sheet .coinjoin-free::before {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ Send: From and Options */
 
+/* Three lines' room (name, figure and the Dash wallet's difference), the lines there centred in it. */
 [data-layout="compact"] .pay-from-value {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  justify-content: center;
   min-width: 0;
+  min-block-size: calc(var(--dw-type-subhead-line) + 2 * var(--dw-type-footnote-line));
 }
 
 [data-layout="compact"] .pay-from-value-name {
   max-width: 100%;
+  line-height: var(--dw-type-subhead-line);
   overflow: hidden;
   font-weight: var(--dw-type-subhead-medium-weight);
   text-overflow: ellipsis;
@@ -572,6 +665,17 @@
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
+}
+
+/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 confirming"), one line as on Transfer. */
+[data-layout="compact"] .pay-from-value-detail {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* In the From sheet the balances are one list, a row each. */

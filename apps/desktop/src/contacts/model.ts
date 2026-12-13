@@ -153,6 +153,8 @@ export function findContact(list: ContactList | undefined, id: string | null): C
 export const SEARCH_DEBOUNCE_MS = 250;
 export const NETWORK_DEBOUNCE_MS = 350;
 export const NETWORK_LIMIT = 12;
+/** The most a "Show more" asks for: Platform answers at most 100 names a query. */
+export const NETWORK_LIMIT_MAX = 96;
 export const NETWORK_SHOWN = 3;
 const NETWORK_MIN_CHARS = 2;
 

@@ -9,12 +9,12 @@ import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { DEFAULT_PREFS } from "../../app/ui";
-import { useTurnOnGovernance } from "../../governance/queries";
+import { governanceTurnedOff, useGovernanceSwitch, useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
 import { networkName } from "../../network/choice";
 import { CopyValue, DetailRow } from "../../components/detail";
-import { QuestionSheet, Sheet } from "../../components/sheet";
+import { Sheet } from "../../components/sheet";
 import { byTag, LANGUAGES, systemLanguage, systemLanguages, useT } from "../../i18n";
 import { unitDecimals } from "../../format/amount";
 import { DECIMAL_PLACES, decimalPlaces, UNIT_OF } from "../../format/display";
@@ -148,7 +148,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         </RegularOnly>
         <LanguageRow choice={prefs.language} save={save} />
         <RegularOnly>
-          <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+          <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
         </RegularOnly>
       </SettingsCard>
       <LocalCurrencyCard />
@@ -183,7 +183,7 @@ export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
       <WalletCard>
         <Problem text={problem} testId="settings-not-saved" />
         <SubtractFeeRow prefs={prefs} save={save} />
-        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
       </WalletCard>
       <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
     </>
@@ -237,6 +237,8 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
         </SwitchRow>
         {CARDSRELAY_NETWORKS.includes(network.kind) && (
           <SwitchRow
+            icon="giftCard"
+            tone="orange"
             data-testid="settings-gift-cards-cardsrelay"
             checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
             onChange={(e) => void save({
@@ -549,15 +551,16 @@ const MASTERNODES_ITEM: { item: MasternodesItem; label: "masternodesAuto" | "mas
   { item: "off", label: "masternodesOff" },
 ];
 
-function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+function ShowMasternodesRow({ choice, save, network }: { choice: MasternodesItem; save: (patch: Partial<UiSettings>) => Promise<boolean>; network: string }) {
   const t = useT();
   const id = useId();
   const backend = useBackend();
   const { turnOn } = useTurnOnGovernance();
-  const [ask, setAsk] = useState(false);
+  const governance = useGovernanceSwitch(network);
+  // On is on: governance data loads with it, unless it was turned off here (do it, let people turn it off).
   const change = async (item: MasternodesItem) => {
-    if (!(await save({ masternodesItem: item })) || item !== "on") return;
-    if (!(await backend.governanceSyncEnabled().catch(() => true))) setAsk(true);
+    if (!(await save({ masternodesItem: item })) || item !== "on" || governanceTurnedOff(network)) return;
+    if (!(await backend.governanceSyncEnabled().catch(() => true))) turnOn();
   };
   return (
     <>
@@ -590,16 +593,11 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
         </div>
       </div>
       </ChoiceOnPhone>
-      {ask && (
-        <QuestionSheet
-          title={t("settings.general.governanceAskTitle")}
-          text={t("settings.general.governanceAskText")}
-          confirm={t("settings.general.governanceTurnOn")}
-          testId="settings-governance-ask"
-          confirmTestId="settings-governance-turn-on"
-          onConfirm={turnOn}
-          onClose={() => setAsk(false)}
-        />
+      {/* Shown once it is on, or turned off here; never-on is not a choice anyone made (it turns on with Masternodes). */}
+      {choice !== "off" && governance.on !== undefined && (governance.on || governance.busy || governanceTurnedOff(network)) && (
+        <SwitchRow icon="masternodes" tone="gray" data-testid="settings-governance-data" checked={governance.on} disabled={governance.busy} onChange={(e) => governance.set(e.target.checked)}>
+          {t("settings.general.governanceData")}
+        </SwitchRow>
       )}
     </>
   );

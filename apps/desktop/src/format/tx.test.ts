@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, purposeTitle, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -30,6 +30,12 @@ describe("titles", () => {
     expect(txTitle({ ...recv, counterparty: bob })).toBe("Bob Builder");
     expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("Received");
     expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: bob }, true)).toBe("Bob Builder");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined }, true)).toBe("Rent");
+    expect(txNoteLine({ label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txNoteLine({ label: "  ", counterparty: bob })).toBeNull();
+    expect(txNoteLine({ label: "Rent", counterparty: undefined })).toBeNull();
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
     expect(rowParty({ label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("yAddr");
@@ -67,7 +73,7 @@ describe("titles", () => {
     expect(detailWhat(recv)).toBe("Received");
     expect(detailWho({ ...recv, label: "Alice" })).toBe("Alice");
     expect(detailWhat({ txType: "sendToAddress", category: "sent", amount: -1 })).toBe("Sent");
-    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("Mixing");
+    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("CoinJoin");
     expect(detailWhat({ txType: "sendToSelf", category: "internalTransfer", amount: -226 })).toBe("Sent to yourself");
     const lock = { txType: "assetLock", category: "platform", amount: -1, purpose: { kind: "usernameRegistration", username: "dwdemo2611" } } as const;
     expect(detailWhat(lock)).toBe("Username @dwdemo2611");
@@ -75,7 +81,7 @@ describe("titles", () => {
   });
 
   it("maps dash-qt types to iOS titles", () => {
-    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("Mixing");
+    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("CoinJoin");
     expect(typeTitle("recvWithAddress", "reward", 5)).toBe("Masternode reward");
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");
@@ -245,7 +251,7 @@ describe("bounded undated history rows", () => {
     ...bounds,
   });
 
-  it("places an on-or-after row above its earliest possible day", () => {
+  it("puts a row whose day is not known under Date unknown, at the end: no heading dates it", () => {
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [
@@ -255,13 +261,13 @@ describe("bounded undated history rows", () => {
     ];
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
-      ["after", "On or after November 24, 2026", ["sent"]],
       ["day", "November 24, 2026", ["shield2"]],
       ["day", "November 1, 2026", ["shield1"]],
+      ["undated", "Date unknown", ["sent"]],
     ]);
   });
 
-  it("places between, before, same-day, today-after, and unbounded buckets in chronological order", () => {
+  it("keeps a row in a day's card only when its day is known; the rest are under Date unknown, in-flight first, then newest bound first", () => {
     const dec10 = sec(2026, 11, 10, 9, 0);
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1a = sec(2026, 10, 1, 11, 1);
@@ -280,16 +286,16 @@ describe("bounded undated history rows", () => {
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
       ["day", "Today", ["afterToday", "todayTx"]],
       ["day", "November 24, 2026", ["nov24Tx"]],
-      ["between", "November 1 – November 24, 2026", ["midRange"]],
       ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
-      ["before", "On or before November 1, 2026", ["beforeNov1"]],
-      ["undated", "Undated", ["unbounded"]],
+      ["undated", "Date unknown", ["unbounded", "midRange", "beforeNov1"]],
     ]);
   });
 
-  it("includes both years on a cross-year between heading", () => {
-    const b = groupHistoryRows([row("x", null, { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) })], new Date(2027, 0, 10))[0];
-    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("December 28, 2026 – January 3, 2027");
+  it("a window across two days dates no card: it is under Date unknown, its window in its details", () => {
+    const bounds = { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) };
+    const b = groupHistoryRows([row("x", null, bounds)], new Date(2027, 0, 10))[0];
+    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("Date unknown");
+    expect(detailBoundDate(bounds, "en-US")).toContain("2027");
   });
 
   it("formats honest detail captions for bounded undated rows", () => {

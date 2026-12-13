@@ -34,9 +34,8 @@ export const settings = {
     masternodesAuto: "Auto",
     masternodesOn: "On",
     masternodesOff: "Off",
-    governanceAskTitle: "Load governance data?",
-    governanceAskText: "Also load proposals and votes from the network? Governance data is off for this network.",
-    governanceTurnOn: "Turn on",
+    /** Settings ▸ Advanced: proposals and votes loaded from the network (on by default). */
+    governanceData: "Governance data",
     resetCard: "Reset",
     resetOptions: "Reset options",
     reset: "Reset",
@@ -68,6 +67,9 @@ export const settings = {
     /** A phone's row that opens the currency list. */
     row: "Currency",
     chosen: "{code}, {name}",
+    /** A phone's currency list: the few most people pick, then every currency. */
+    common: "Common",
+    all: "All currencies",
   },
   privacy: {
     title: "Privacy",

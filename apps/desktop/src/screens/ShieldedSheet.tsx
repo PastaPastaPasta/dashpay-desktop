@@ -1,7 +1,7 @@
 // Shielded funds (shielded/flow.ts): the steps Transfer shows for moves between balances and Pay
 // shows once Review opens a send from Shielded, and the address with its QR that Receive shows.
 
-import { useId, useState, useEffect, useRef } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
@@ -200,7 +200,11 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
   );
 }
 
+/** How Pay's Shielded sheet is left by its user (Done, close, back, a drag); a Transfer's move closes its flow. */
+const ShieldedLeave = createContext<(() => void) | null>(null);
+
 function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typeof useFormats>; steps: ShieldedFlow["moveSteps"] }) {
+  const leave = useContext(ShieldedLeave);
   const outcomeId = useId();
   const r = flow.result;
   if (!r) return null;
@@ -241,7 +245,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
       </div>
       <MoveSteps steps={steps} testId="shielded-progress" />
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => (leave ? leave() : flow.close())}>
           {C.close}
         </DashButton>
       </div>
@@ -255,6 +259,8 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
   network: NetworkInfo;
 }) {
   const t = useT();
+  const leave = useContext(ShieldedLeave);
+  const close = () => (leave ? leave() : flow.close());
   const result = flow.result;
   const running = flow.displayStep === "running";
   const estimating = useShieldedEstimate(flow.walletId) !== null;
@@ -271,7 +277,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
     return <TransferOutcome kind={network.kind} prefix="shielded" success={sent}
       title={running ? t("pay.route.card.finishing") : sent ? t("pay.result.title.sent") : t("pay.route.pendingTitle")}
       text={<bdi className="withdraw-to" dir="ltr">{flow.request.recipient}</bdi>}
-      onDone={running ? undefined : () => flow.close()} />;
+      onDone={running ? undefined : close} />;
   }
   if (running) {
     return <TransferOutcome {...common} title={C.running.title}
@@ -280,7 +286,7 @@ function ShieldedTransferOutcome({ flow, fmt, network }: {
       progressTextId={steps.length ? undefined : "shielded-progress"} />;
   }
 
-  const actions = { onDone: () => flow.close() };
+  const actions = { onDone: close };
   const about = (credits: string) => (phone ? phone(creditsToDuffs(credits)).text : fmt.credits(credits));
   const amount = flow.quotedAmountCredits === null ? null : about(flow.quotedAmountCredits);
   const refreshLine = refreshing && t("transfer.shielded.done.backgroundRefresh");
@@ -372,21 +378,20 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
 export function ShieldedSheet({ flow, walletId, network, status, onSentDone }: { flow: ShieldedFlow; walletId: string; network: NetworkInfo; status: ShieldedStatus | null; onSentDone?: () => void }) {
   const t = useT();
   useModel(flow);
-  // A payment sent from Shielded, its sheet then closed (Done, the close button, back, a drag): `onSentDone`.
-  const sent = flow.open && flow.kind === "send" && flow.result?.kind === "spend" && flow.result.outcome.state === "done";
-  const wasSent = useRef(false);
-  useEffect(() => {
-    if (sent) wasSent.current = true;
-    else if (!flow.open && wasSent.current) {
-      wasSent.current = false;
-      onSentDone?.();
-    }
-  });
+  // `onSentDone` only when the user leaves a payment shown as sent (Done, the close button, back, a drag): never
+  // when the flow closes otherwise (a lock, an error's fallback, a reset).
+  const leave = () => {
+    const sent = flow.kind === "send" && flow.result?.kind === "spend" && flow.result.outcome.state === "done";
+    flow.close();
+    if (sent) onSentDone?.();
+  };
   if (!flow.open || flow.kind !== "send" || flow.step === "form") return <GrantSheet grants={flow.grants} />;
   return (
     <>
-      <Sheet title={t("pay.shielded.title")} width="small" testId="shielded-sheet" grants={flow.grants} onClose={() => flow.close()}>
-        <ShieldedBody flow={flow} walletId={walletId} network={network} status={status} />
+      <Sheet title={t("pay.shielded.title")} width="small" testId="shielded-sheet" grants={flow.grants} onClose={leave}>
+        <ShieldedLeave.Provider value={leave}>
+          <ShieldedBody flow={flow} walletId={walletId} network={network} status={status} />
+        </ShieldedLeave.Provider>
       </Sheet>
       <GrantSheet grants={flow.grants} />
     </>

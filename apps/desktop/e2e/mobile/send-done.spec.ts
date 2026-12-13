@@ -89,6 +89,38 @@ test("paid to a shielded address from Shielded, Done returns to Home", async ({ 
   await expect(page.getByTestId("hero")).toBeVisible();
 });
 
+async function shieldedSent(page: Page) {
+  await openPhone(page, "funded");
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").fill(SHIELDED);
+  await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+  await expect(page.getByTestId("pay-from-fold")).toContainText("Shielded");
+  await page.getByTestId("pay-amount").tap();
+  for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("shielded-go").tap();
+  await authorize(page);
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+}
+
+test("paid from Shielded, system back from Sent leaves Send too", async ({ page }) => {
+  await shieldedSent(page);
+  await page.goBack();
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).toBeVisible();
+});
+
+test("a lock while Sent shows is no way out the user took: after the unlock Send is where it was", async ({ page }) => {
+  await shieldedSent(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  // The lock screen asks Face ID at once; the fixture's prompt answers yes.
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId("page-pay")).toHaveCount(1);
+  await expect(page.getByTestId("hero")).toHaveCount(0);
+});
+
 test("closed by system back after a payment sent, the balance sheet returns to the contact too", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await tab(page, "contacts");

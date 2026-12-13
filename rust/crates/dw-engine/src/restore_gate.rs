@@ -572,7 +572,8 @@ impl crate::events::SessionHub {
     /// What the restore holds keep back in `core`, wallet `id`'s state in
     /// the manager, split by key-wallet's `update_balance` bucket
     /// (`confirmed` vs native `unconfirmed`), less those `excluded`
-    /// already keeps out of every bucket (`crate::withhold`).
+    /// already keeps out of every bucket or of the displayed balance
+    /// (`crate::withhold`).
     pub(crate) fn restore_held_in(
         &self,
         id: WalletId,
@@ -591,6 +592,7 @@ impl crate::events::SessionHub {
         {
             if !(txids.contains(&o.txid) || inputs.contains(o))
                 || excluded.coins.contains_key(o)
+                || excluded.spent_in_block.contains_key(o)
                 || u.is_locked
                 || !u.is_mature(height)
             {

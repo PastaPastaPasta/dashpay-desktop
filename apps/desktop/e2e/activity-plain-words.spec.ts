@@ -26,11 +26,11 @@ test("history uses plain titles, a negative self-send fee, and expandable mixing
   await page.keyboard.press("Escape");
 
   const mixing = page.locator(".tx-mixing-group").first();
-  await expect(mixing).toContainText("Mixing · 12 transactions");
+  await expect(mixing).toContainText("CoinJoin · 12 transactions");
   await expect(mixing).toHaveAttribute("aria-expanded", "false");
   await mixing.click();
   await expect(mixing).toHaveAttribute("aria-expanded", "true");
   const members = page.locator(`#${await mixing.getAttribute("aria-controls")}`);
   await expect(members.locator(".tx-row")).toHaveCount(12);
-  expect(await page.locator(".tx-row-title", { hasText: "Mixing" }).count()).toBeGreaterThan(13);
+  expect(await page.locator(".tx-row-title", { hasText: "CoinJoin" }).count()).toBeGreaterThan(13);
 });

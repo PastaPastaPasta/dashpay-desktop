@@ -65,6 +65,8 @@ interface MyMasternodesProps {
   /** Track a masternode… was chosen in the page's header. */
   tracking: boolean;
   onTrackClose: () => void;
+  /** Opens Track a masternode (the empty list's one action). */
+  onTrack?: () => void;
 }
 
 /** The watch-only notice, which also gives Set up a masternode its reason (MasternodesPage). */
@@ -125,6 +127,7 @@ function MyMasternodesBody({
   setSelected,
   onAddKey,
   onOpenSession,
+  onTrack,
 }: MyMasternodesProps & {
   actions: InProgressActions;
   selected: string | null;
@@ -197,7 +200,12 @@ function MyMasternodesBody({
         {!ops.isSuccess && progress}
         <section className="mg-empty card-l1" data-testid="mn-empty">
           <h2>{MnText.emptyTitle}</h2>
-          {o.collateralCoins.length > 0 && <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p>}
+          {o.collateralCoins.length > 0 ? <p data-testid="mn-empty-coin">{MnText.emptyCoin}</p> : <p data-testid="mn-empty-line">{MnText.emptyLine}</p>}
+          {onTrack && (
+            <DashButton variant="tintedBlue" size="small" data-testid="mn-empty-track" onClick={onTrack}>
+              {t("masternodes.myMasternodes.track.menu")}
+            </DashButton>
+          )}
         </section>
       </>
     );

@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dash_sdk::platform::dpns_usernames::{convert_to_homograph_safe_chars, is_contested_username};
+use dpp::document::DocumentV0Getters;
+use dpp::platform_value::Value;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 
@@ -50,6 +52,13 @@ pub(super) trait NameSource: Send + Sync {
         &self,
         identity: Identifier,
     ) -> BoxedFuture<'_, Result<Vec<String>, PlatformError>>;
+    /// `label` as Platform spells it if `identity` holds it, else `None`: a
+    /// chosen name the first page of [`Self::usernames`] left out.
+    fn holds(
+        &self,
+        identity: Identifier,
+        label: String,
+    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>>;
 }
 
 /// DPNS through the SDK: of the first `NAMES_PER_IDENTITY` domains Platform
@@ -72,6 +81,33 @@ impl NameSource for SdkNames {
                 .filter(|n| n.owner_id == identity && n.records_identity_id == Some(identity))
                 .map(|n| n.label)
                 .collect())
+        })
+    }
+
+    fn holds(
+        &self,
+        identity: Identifier,
+        label: String,
+    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>> {
+        Box::pin(async move {
+            let Some(doc) = (self.0)
+                .get_dpns_domain_document_by_name(&format!("{label}.dash"))
+                .await?
+            else {
+                return Ok(None);
+            };
+            let properties = doc.properties();
+            let records = match properties.get("records") {
+                Some(Value::Map(records)) => (records.iter())
+                    .find(|(k, _)| k.as_text() == Some("identity"))
+                    .and_then(|(_, v)| v.to_identifier().ok()),
+                _ => None,
+            };
+            let spelled = properties
+                .get("label")
+                .and_then(|v| v.as_text())
+                .map(str::to_owned);
+            Ok(spelled.filter(|_| doc.owner_id() == identity && records == Some(identity)))
         })
     }
 }
@@ -115,6 +151,10 @@ struct NameState {
     /// When the last fetch answered, and whether it failed.
     checked: Option<(Instant, bool)>,
     in_flight: bool,
+    /// The fetch in flight has read the chosen names.
+    read_chosen: bool,
+    /// A name was chosen after that read: the fetch lands due again.
+    recheck: bool,
     /// The identities whose reads showed this contact since the fetch was
     /// queued: each gets a `Contacts` signal when it lands.
     waiters: BTreeSet<(WalletId, String)>,
@@ -182,7 +222,52 @@ impl ContactNames {
         contact: Identifier,
         name: String,
     ) -> Option<String> {
-        (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name)
+        let before =
+            (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name.clone());
+        self.refetch_unless_held(contact, &name);
+        before
+    }
+
+    /// The names any wallet chose for `contact`.
+    fn chosen_for(&self, contact: &Identifier) -> Vec<String> {
+        (guard(&self.chosen).values())
+            .filter_map(|c| c.names.get(contact).cloned())
+            .collect()
+    }
+
+    /// [`Self::chosen_for`], read by `contact`'s fetch in flight.
+    fn chosen_for_fetch(&self, contact: &Identifier) -> Vec<String> {
+        if let Some(state) = guard(&self.states).get_mut(contact) {
+            state.read_chosen = true;
+        }
+        self.chosen_for(contact)
+    }
+
+    /// Asks again after `RETRY` for a fetch that landed its names but could
+    /// not look up a chosen one.
+    fn retry_soon(&self, contact: &Identifier) {
+        if let Some(state) = guard(&self.states).get_mut(contact)
+            && !state.in_flight
+            && let Some((at, _)) = state.checked
+        {
+            state.checked = Some((at, true));
+        }
+    }
+
+    /// Makes `contact`'s names due again when its fetched names lack the
+    /// chosen `name`: the next read asks Platform for that name itself. A
+    /// fetch in flight may have missed it, so it lands due again.
+    fn refetch_unless_held(&self, contact: Identifier, name: &str) {
+        let name = convert_to_homograph_safe_chars(name);
+        if let Some(state) = guard(&self.states).get_mut(&contact)
+            && !(state.labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == name)
+        {
+            if state.in_flight {
+                state.recheck |= state.read_chosen;
+            } else {
+                state.checked = None;
+            }
+        }
     }
 
     /// Undoes [`Self::choose`]: `before` is what it returned.
@@ -230,10 +315,16 @@ impl ContactNames {
             return BTreeSet::new();
         };
         c.loaded = true;
+        let mut landed = Vec::new();
         for (contact, name) in rows {
-            c.names.entry(contact).or_insert(name);
+            landed.push((contact, c.names.entry(contact).or_insert(name).clone()));
         }
-        std::mem::take(&mut c.waiters)
+        let waiters = std::mem::take(&mut c.waiters);
+        drop(chosen);
+        for (contact, name) in landed {
+            self.refetch_unless_held(contact, &name);
+        }
+        waiters
     }
 
     /// Marks the due ones of `ids` in flight and records `waiter` on each
@@ -265,6 +356,14 @@ impl ContactNames {
         guard(&self.states)
             .get(identity)
             .is_some_and(|s| s.in_flight)
+    }
+
+    /// Tests: whether `identity`'s last fetch counts as failed.
+    #[cfg(test)]
+    pub(super) fn failed(&self, identity: &Identifier) -> bool {
+        guard(&self.states)
+            .get(identity)
+            .is_some_and(|s| s.checked.is_some_and(|(_, failed)| failed))
     }
 
     /// Tests: makes `identity`'s name due again.
@@ -312,13 +411,18 @@ impl ContactNames {
         let mut states = guard(&self.states);
         let state = states.entry(id).or_default();
         state.in_flight = false;
+        state.read_chosen = false;
+        let recheck = std::mem::take(&mut state.recheck);
         let waiters = std::mem::take(&mut state.waiters);
         match answer.map(ordered) {
             Ok(labels) => {
-                state.checked = Some((Instant::now(), false));
+                state.checked = (!recheck).then(|| (Instant::now(), false));
                 if state.labels != labels {
                     state.labels = labels;
                     publish(id, &state.labels);
+                    return waiters;
+                }
+                if recheck {
                     return waiters;
                 }
             }
@@ -397,13 +501,32 @@ impl NetworkSession {
         };
         (self.platform.contacts).spawn(&self.rt, async move {
             while let Some(&contact) = owed.ids.front() {
-                let answer = tokio::time::timeout(FETCH_TIMEOUT, source.usernames(contact))
+                let chosen = owed.names.chosen_for_fetch(&contact);
+                let mut partial = false;
+                let fetch = async {
+                    let mut labels = source.usernames(contact).await?;
+                    for name in chosen {
+                        let safe = convert_to_homograph_safe_chars(&name);
+                        if !(labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == safe) {
+                            match source.holds(contact, name).await {
+                                Ok(Some(spelled)) => labels.push(spelled),
+                                Ok(None) => {}
+                                Err(_) => partial = true,
+                            }
+                        }
+                    }
+                    Ok(labels)
+                };
+                let answer = tokio::time::timeout(FETCH_TIMEOUT, fetch)
                     .await
                     .unwrap_or(Err(PlatformError::Timeout));
                 owed.ids.pop_front();
                 let publish = |c, labels: &[String]| provenance.show_labels(c, labels);
                 for (wallet, identity) in owed.names.land(contact, answer, &publish) {
                     (hub.pump).mark_platform(wallet, [PlatformChange::Contacts { identity }]);
+                }
+                if partial {
+                    owed.names.retry_soon(&contact);
                 }
             }
         });

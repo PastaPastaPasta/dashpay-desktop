@@ -24,6 +24,9 @@ export type ActivityRow = TxRow & {
   notBefore?: number;
   /** Latest possible time (UNIX seconds) for an undated Shielded row. */
   notAfter?: number;
+  /** A Shielded spend whose cost is not known: a scan found it moved only change, and its fee is underivable
+   * from scan data (the library's `ShieldedSpend`, `fee: None`). Its amount is 0 only for want of one. */
+  amountUnknown?: true;
 };
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
@@ -50,6 +53,8 @@ export const SourceRowText = {
   replaced: "Replaced by a retry",
   /** A move, send or top-up that failed by height but may still execute: not "Not accepted". */
   mayLand: "May still go through",
+  /** A Shielded spend a scan found whose cost (its fee) it cannot know: never a "0.00". */
+  amountUnknown: "Amount not known",
   shieldedAdd: "Added to Shielded",
   shieldedToPlatform: "Moved to Platform",
   shieldedSentToPlatform: "Sent to Platform",
@@ -190,6 +195,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     ...(a.status === "pending" && !mayLand && (internal || a.kind === "sent" || a.kind === "unshield" || a.kind === "withdrawal") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.notBefore !== undefined ? { notBefore: a.notBefore } : {}),
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
+    ...(a.kind === "spend" && a.direction === "out" && BigInt(a.credits) === 0n && a.feeCredits === null ? { amountUnknown: true as const } : {}),
   };
 }
 
@@ -430,7 +436,7 @@ const decorateSource = (row: ActivityRow): RowDecor => {
     ...(party ? { party } : {}),
     // "Received in Shielded" says it already: one statement, not the title and a chip.
     ...(title.includes(tag) ? {} : { tag }),
-    ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
+    ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : row.amountUnknown ? { note: SourceRowText.amountUnknown, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
   };
 };
 

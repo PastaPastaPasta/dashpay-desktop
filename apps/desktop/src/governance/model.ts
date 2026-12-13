@@ -30,6 +30,7 @@ export const GovText = messageTable("masternodes.governance", [
   "disabled",
   "turnOn",
   "turnOnFailed",
+  "turnOffFailed",
   "superblocksFailed",
   "failed",
   "tryAgain",
