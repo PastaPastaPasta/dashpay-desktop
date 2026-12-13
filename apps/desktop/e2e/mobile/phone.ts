@@ -31,7 +31,8 @@ export async function fromMore(page: Page, row: string) {
     return page.getByTestId("more-results").getByTestId("more-settings-coinjoin").tap();
   }
   if (!(await target.isVisible())) {
-    const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : null;
+    // Stores, ATMs, Buy Dash and Swap are in Spend & buy's list.
+    const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : row.startsWith("explore-") || row === "swap" ? "explore" : null;
     if (section) await page.getByTestId(`more-${section}`).tap();
     else if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
       await page.getByTestId("more-advanced").tap();

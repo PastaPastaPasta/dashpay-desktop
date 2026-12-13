@@ -37,8 +37,8 @@
   min-height: var(--dw-layout-touch-target-min);
 }
 
-[data-layout="compact"] .explore-row {
-  padding-inline: var(--dw-space-m);
+[data-layout="compact"] :is(.explore-row-item, .explore-row) {
+  --explore-row-pad-inline: var(--dw-space-m);
 }
 
 [data-layout="compact"] .explore-list {
@@ -48,6 +48,15 @@
 [data-layout="compact"] .explore-setup,
 [data-layout="compact"] .explore-empty {
   padding: var(--dw-space-xxl) var(--dw-space-l);
+}
+
+/* Buy Dash's groups follow the list rhythm: their titles above them, one step between groups. */
+[data-layout="compact"] .explore-buy {
+  gap: 0;
+}
+
+[data-layout="compact"] .explore-buy-group > .explore-section-title {
+  margin: 0;
 }
 
 [data-layout="compact"] .explore-buy-hero {
@@ -64,6 +73,15 @@
 
 [data-layout="compact"] .explore-footer {
   justify-content: flex-start;
+  padding-inline: 0;
+}
+
+/* A name takes two lines at a large text size before it is cut. */
+[data-layout="compact"] .explore-row-title {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 /* The merchant sheet: the primary action stays at the sheet's foot, not the page's. A sticky box
@@ -83,16 +101,51 @@
   background: var(--dw-role-card);
 }
 
+/* A place's actions keep one slot width and sit together in the middle, however many there are. */
 [data-layout="compact"] .explore-row-actions {
-  justify-content: space-around;
+  display: grid;
+  grid-auto-columns: 88px;
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: 0;
 }
 
 [data-layout="compact"] .explore-location-row .explore-row-actions {
+  display: flex;
   justify-content: flex-end;
+  gap: var(--dw-space-xs);
 }
 
 [data-layout="compact"] .gift-cashier-line code {
   font-size: var(--dw-type-title3-size);
+}
+
+/* The cashier's code runs edge to edge of the sheet: the paper is the code's own quiet zone, so the
+   bars and the QR take every whole pixel per module the screen's width allows. */
+[data-layout="compact"] .gift-cashier > .gift-barcode-paper.is-large {
+  margin-right: calc(-1 * var(--compact-gutter-start));
+  margin-left: calc(-1 * var(--compact-gutter-end));
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The cashier sheet reads as the other sheets with a card: the canvas under the white paper, the
+   number and PIN one card of rows on it. */
+[data-layout="compact"] .sheet[data-testid="gift-cashier-sheet"] {
+  background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
+}
+
+[data-layout="compact"] .gift-cashier-rows {
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* The header's back closes the card; the card draws no second close. */
+[data-layout="compact"] .page-explore .gift-voucher-hero .gift-icon-close {
+  display: none;
 }
 
 /* Stores and ATMs: the map on top, about 40% of the screen; the list rides over it like a sheet as
@@ -132,4 +185,149 @@
 [data-layout="compact"] .page-explore .explore-buying .gift-close,
 [data-layout="compact"] .page-explore .explore-my-cards-back {
   display: none;
+}
+
+/* ------------------------------------------------------------------ gift cards: the purchase and the card */
+
+/* The top bar names the merchant; the card under it does not again. */
+[data-layout="compact"] .page-explore .gift-detail-pane .gift-detail-title-group > h2 {
+  display: none;
+}
+
+/* A merchant's places and their kind, titled as every list's group is. */
+[data-layout="compact"] :is(.gift-merchant-places > .explore-muted, .explore-detail-section > h3) {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+/* A card's values are pills; the chosen one is filled with the tint, no ring. */
+[data-layout="compact"] .gift-chip-btn {
+  border-color: transparent;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .gift-chip-btn.is-selected {
+  border-color: transparent;
+  background: var(--dw-role-accent-tint);
+  box-shadow: none;
+}
+
+/* What the purchase comes to: rows of the card itself, a hairline over the total. */
+[data-layout="compact"] .gift-summary {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* A second way to pay is a button of the page's width. */
+[data-layout="compact"] .gift-inline-signin-btn {
+  align-self: stretch;
+}
+
+/* The order's details: Delete starts where the row above does; one hairline between them. */
+[data-layout="compact"] .gift-order-details-body > .gift-detail-footer {
+  padding-top: 0;
+  border-top: 0;
+}
+
+[data-layout="compact"] .gift-order-details-body .gift-actions-spread > .dash-button-plainRed {
+  justify-content: flex-start;
+  min-height: var(--dw-layout-touch-target-min);
+  padding-inline: 0;
+}
+
+/* My gift cards: Accounts is a row of its own under the cards. */
+[data-layout="compact"] .gift-accounts-group {
+  margin-top: var(--ph-group-gap);
+}
+
+/* Where are you?: one search sheet. The field first; "Use my location" the list's first row, the
+   places found under it in the room the list keeps, so the sheet is the height of what it holds and
+   nothing moves as places arrive. Order and look only: the controls are the window's. */
+[data-layout="compact"] .explore-place {
+  gap: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .explore-place > .search-field {
+  order: -2;
+  margin-bottom: var(--dw-space-xs);
+}
+
+[data-layout="compact"] .explore-place > .dash-button[data-testid="explore-locate"] {
+  order: -1;
+  justify-content: flex-start;
+  gap: var(--dw-space-sm);
+  min-height: var(--dw-layout-touch-target-min);
+  padding: var(--dw-space-s);
+  border-radius: var(--dw-radius-group);
+  background: none;
+  color: var(--dw-role-text-link);
+  font-weight: var(--dw-type-body-weight);
+}
+
+/* The field's placeholder says what to type; its label stays for screen readers. */
+[data-layout="compact"] .explore-place > .explore-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .explore-place-problem {
+  margin: 0;
+  padding-inline: var(--dw-space-s);
+}
+
+/* A merchant's purchase and a bought card sit on the app's one card. */
+[data-layout="compact"] .page-explore .gift-detail-pane {
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* Stores' and ATMs' search is the app's one search field (SearchField), the width the row leaves. */
+[data-layout="compact"] .explore-search-row > .ph-search {
+  flex: 1 1 0;
+}
+
+/* The place sheet's field is tapped anywhere in its 44 pt. */
+[data-layout="compact"] .explore-place .search-field.explore-search input {
+  align-self: stretch;
+}
+
+/* ------------------------------------------------------------------ taps of a phone's size */
+
+/* Controls drawn smaller than a tap take a tap's room around them (44 pt on iOS, 48 dp on Android
+   from the OS's spacing): the scope and kind segments, the map's pins and credit, a place's icon
+   actions, and the copy icons beside a card's numbers. */
+[data-layout="compact"] :is(.explore-scope, .page-swap .segmented) > .segment,
+[data-layout="compact"] .explore-pin,
+[data-layout="compact"] .explore-location-row .explore-round-action,
+[data-layout="compact"] :is(.gift-redeem-row, .gift-order-details-body) .copy-button {
+  position: relative;
+}
+
+[data-layout="compact"] :is(.explore-scope, .page-swap .segmented) > .segment::after,
+[data-layout="compact"] .explore-pin::after,
+[data-layout="compact"] .explore-location-row .explore-round-action::after,
+[data-layout="compact"] :is(.gift-redeem-row, .gift-order-details-body) .copy-button::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((100% - var(--compact-tap)) / 2));
+}
+
+[data-layout="compact"] .explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  width: auto;
+  height: auto;
+  background: none;
+  mask: none;
 }

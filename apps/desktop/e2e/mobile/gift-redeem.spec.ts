@@ -29,7 +29,7 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "pixel arcade");
   await page.getByTestId("gift-mode-fixed").tap();
@@ -78,7 +78,7 @@ for (const theme of THEMES) {
     await fromMore(page, "settings-advanced");
     await page.getByTestId("settings-gift-cards-piggycards").check();
     await page.getByTestId("compact-back").tap();
-    await fromMore(page, "explore");
+    await fromMore(page, "explore-spend");
     await giftSignInOnPhone(page);
     await openGiftOnPhone(page, "hudson market");
     await page.getByTestId("gift-amount-2500").tap();

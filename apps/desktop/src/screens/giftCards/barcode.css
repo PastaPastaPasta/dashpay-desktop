@@ -66,6 +66,15 @@
   text-align: center;
 }
 
+/* The number and the PIN under the code: one group, each label and its value on one baseline; a long
+   value wraps under its label, whole. */
+.gift-cashier-rows {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
 .gift-cashier-line {
   display: flex;
   flex-wrap: wrap;
@@ -73,18 +82,23 @@
   justify-content: space-between;
   gap: var(--dw-space-xxs) var(--dw-space-m);
   padding: var(--dw-space-m) var(--dw-space-l);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-field-fill);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-medium-size);
 }
 
+.gift-cashier-line + .gift-cashier-line {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
 .gift-cashier-line code {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--dw-role-text-primary);
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-title2-size);
   font-weight: 600;
   letter-spacing: 0.04em;
+  text-align: end;
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -117,10 +131,24 @@
   align-self: center;
 }
 
-.gift-redeem-rows,
 .gift-order-details-body {
   display: flex;
   flex-direction: column;
+}
+
+/* The card's facts: every label in one column and every value starting at one x after it, the copy
+   icon at the end; a long value wraps there, whole. One row height, a divider under every row. */
+.gift-redeem-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--dw-space-m);
+}
+
+.gift-redeem-rows > .gift-redeem-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
 }
 
 .gift-redeem-row {
@@ -128,6 +156,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
+  box-sizing: border-box;
   min-height: 44px;
   padding: var(--dw-space-xs) 0;
   border: 0;
@@ -138,8 +167,22 @@
   text-align: start;
 }
 
+.gift-redeem-rows > .gift-redeem-row.is-link {
+  align-items: center;
+}
+
+.gift-redeem-rows > .gift-redeem-row.is-link > .gift-redeem-chevron {
+  justify-self: end;
+}
+
 .gift-redeem-row:last-child {
   border-bottom: 0;
+}
+
+/* Details continues the card's rows: the divider over it, no gap before it. */
+:is(.gift-redeem, .gift-bitrefill-card) + .gift-order-details {
+  margin-top: calc(-1 * var(--dw-space-m));
+  border-top: 1px solid var(--dw-role-separator);
 }
 
 .gift-redeem-row.is-link {
@@ -157,9 +200,16 @@
 }
 
 .gift-redeem-row .copy-value {
+  display: flex;
+  justify-content: space-between;
   min-width: 0;
   flex: 1 1 auto;
-  justify-content: flex-end;
+}
+
+.gift-redeem-row .copy-value > .mono {
+  min-width: 0;
+  font-size: var(--dw-type-body-size);
+  overflow-wrap: anywhere;
 }
 
 .gift-redeem-chevron {

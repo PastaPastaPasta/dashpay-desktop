@@ -19,7 +19,7 @@ test("Settings: the price lookups' privacy is one tap away, and the switch keeps
 
 test("Explore: the directory downloads unasked, and its privacy note opens from the footer's ⓘ", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   const footer = page.getByTestId("explore-footer");
   await expect(footer).toBeVisible();
   await expect(page.getByTestId("explore-agree")).toHaveCount(0);

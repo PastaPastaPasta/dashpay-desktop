@@ -206,7 +206,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   const section = useOpenSection();
   // Tools is a list under Advanced: a sub-page of its own over Advanced's, so Back from it is Advanced.
   const level = section === "tools" ? "advanced" : section;
-  const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : t("shell.mobile.more.help");
+  const levelTitle = level === "settings" ? t("routes.settings") : level === "advanced" ? t("shell.mobile.more.advanced") : level === "spend" ? t("routes.explore") : t("shell.mobile.more.help");
   useSubPage(level !== null, levelTitle, () => setOpenSection(null));
   useSubPage(section === "tools", t("routes.tools"), () => setOpenSection("advanced"));
   const restoreOnly = useRestoredGate() === true;
@@ -252,12 +252,19 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     },
   ];
 
-  const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") };
+  const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "gray", run: () => navigate("swap") };
+  // Spend & buy lists what the money sheet offers under Move money, by the same names, glyphs and order.
+  const spendRows: Row[] = [
+    { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
+    { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
+    { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },
+    swap,
+  ];
   const masternodesRow: Row = { id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray", badge: masternodes.badge, run: () => navigate("masternodes") };
   const coinJoin: Row = { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") };
   const everyday: Row[] = [
-    ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
-    swap,
+    // Spend & buy holds Swap; a network without Spend & buy lists Swap here.
+    ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, section: true, run: open("spend") }] : [swap]),
     coinJoin,
     // A wallet with its own masternode or voting key finds Masternodes and voting at the top, not under Advanced.
     ...(masternodes.own ? [masternodesRow] : []),
@@ -297,13 +304,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         ...everyday.filter((r) => !r.section),
         ...status,
         ...expert.filter((r) => !r.section),
-        ...(explore
-          ? ([
-              { id: "explore-spend", title: t("explore.tabs.spend"), icon: "store", tone: "blue", run: () => openExplore("spend") },
-              { id: "explore-atms", title: t("explore.tabs.atms"), icon: "atm", tone: "green", run: () => openExplore("atms") },
-              { id: "explore-buy", title: t("explore.tabs.buy"), icon: "buyDash", tone: "blue", run: () => openExplore("buy") },
-            ] satisfies Row[])
-          : []),
+        ...(explore ? spendRows : []),
         { id: "notifications", title: t("routes.notifications"), icon: ICONS.notifications, tone: "orange", run: () => navigate("notifications") },
         // What lives inside a page, found by its own name (the panels looked for these by name).
         { id: "find-xpub", title: t("settings.wallets.xpub"), about: t("shell.mobile.more.hints.xpub"), icon: "code", tone: "gray", run: () => navigate("settings", { settingsTab: "wallets" }) },
@@ -347,7 +348,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
         )}
         {section !== null ? (
           <div className="more-list" data-testid={`more-list-${section}`}>
-            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : section === "advanced" ? expert : helpRows} />
+            <Group id={section} rows={section === "settings" ? settingsRows : section === "tools" ? toolsRows : section === "advanced" ? expert : section === "spend" ? spendRows : helpRows} />
           </div>
         ) : (
           <>

@@ -79,7 +79,7 @@ test("the gift-card country opens over the cards: nothing moves, and a pick chan
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-bitrefill").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-filters").tap();
   const country = page.getByTestId("gift-country-select");
   await expect(country).toContainText("United States (USD)");
@@ -189,7 +189,7 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-accounts-toggle").tap();
   await page.getByLabel("First name").fill("Fixture");

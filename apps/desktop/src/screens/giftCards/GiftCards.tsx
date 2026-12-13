@@ -8,6 +8,8 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
+import { useCompact } from "../../app/layout";
+import { ActionOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -354,6 +356,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
+  const compact = useCompact();
   const { walletId } = wallet;
   const c = catalog;
 
@@ -374,29 +377,36 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
         <GiftBuyPane wallet={wallet} network={network} merchant={again} onClose={() => setAgain(null)} onOtherStore={onOtherStore} />
       </div>
     );
+  // The providers' accounts: a toolbar button in the window; on a phone a row of its own under the cards.
+  const accountsToggle = (
+    <ActionOnPhone
+      ref={accountsButton}
+      variant="tintedGray"
+      size="small"
+      className="gift-accounts-btn"
+      icon="person"
+      tone="gray"
+      label={t("giftCards.accounts")}
+      aria-haspopup="dialog"
+      data-testid="gift-accounts-toggle"
+      onClick={() => {
+        setAccounts(true);
+        if (c.piggySignedIn) void c.piggyAccount.refetch();
+        if (c.ctxSignedIn) void c.ctxAccount.refetch();
+        if (c.cardsrelaySignedIn) void c.cardsrelayAccount.refetch();
+      }}
+    >
+      <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
+      {t("giftCards.accounts")}
+    </ActionOnPhone>
+  );
   return (
     <div className="gift-layout" data-testid="gift-cards">
-      <div className="gift-toolbar">
-        <div className="gift-toolbar-controls">
-          <DashButton
-            ref={accountsButton}
-            variant="tintedGray"
-            size="small"
-            className="gift-accounts-btn"
-            aria-haspopup="dialog"
-            data-testid="gift-accounts-toggle"
-            onClick={() => {
-              setAccounts(true);
-              if (c.piggySignedIn) void c.piggyAccount.refetch();
-              if (c.ctxSignedIn) void c.ctxAccount.refetch();
-              if (c.cardsrelaySignedIn) void c.cardsrelayAccount.refetch();
-            }}
-          >
-            <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
-            {t("giftCards.accounts")}
-          </DashButton>
+      {!compact && (
+        <div className="gift-toolbar">
+          <div className="gift-toolbar-controls">{accountsToggle}</div>
         </div>
-      </div>
+      )}
       {accounts && <GiftAccountsSheet wallet={wallet} catalog={c} onClose={() => setAccounts(false)} returnFocus={() => accountsButton.current} />}
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
@@ -406,7 +416,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
               {c.ordersError}
             </p>
           )}
-          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.myCards")} message={t("giftCards.noOrders")} testId="gift-orders-empty" />}
+          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
           {c.orders.length > 0 && (
             <ul className="gift-orders-list" data-testid="gift-orders-list">
               {c.orders.map((order) => {
@@ -459,6 +469,11 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
                   </li>
                 );
               })}
+            </ul>
+          )}
+          {compact && (
+            <ul className="ph-group gift-accounts-group" role="list">
+              <li>{accountsToggle}</li>
             </ul>
           )}
         </div>

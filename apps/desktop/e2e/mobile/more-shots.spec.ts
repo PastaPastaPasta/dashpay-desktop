@@ -40,7 +40,7 @@ async function sellToReview(p: Page) {
 /** Explore with PiggyCards on and its account signed in: the catalog. */
 async function giftSignIn(p: Page) {
   await turnOn(p, "settings-gift-cards-piggycards");
-  await fromMore(p, "explore");
+  await fromMore(p, "explore-spend");
   await giftSignInOnPhone(p);
 }
 
@@ -109,7 +109,7 @@ const SHOTS: Shot[] = [
     extra: "&network=mainnet",
     go: async (p) => {
       await turnOn(p, "settings-gift-cards-piggycards");
-      await fromMore(p, "explore");
+      await fromMore(p, "explore-spend");
       await p.getByTestId("explore-scope").waitFor();
     },
   },

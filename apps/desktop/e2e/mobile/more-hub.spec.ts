@@ -15,19 +15,18 @@ async function noSideways(page: Page) {
 /** The test ids of the rows the hub shows, in order. */
 const hubRows = (page: Page) => page.getByTestId("page-more").locator('[data-testid^="more-"]:is(button)').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the hub: Join first, the everyday group with CoinJoin, the wallet, Advanced a row; Swap on testnet too; nothing twice", async ({ page }) => {
+test("the hub: Join first, the everyday group with Spend & buy and CoinJoin, the wallet, Advanced a row; nothing twice", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openPhone(page);
   await tab(page, "more");
   // Opened this soon after the start, the hub may draw once its chunk is in.
   await expect(page.getByTestId("more-joinDashPay")).toBeVisible();
   const rows = await hubRows(page);
-  expect(rows.slice(0, 8)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-swap", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
+  expect(rows.slice(0, 7)).toEqual(["more-joinDashPay", "more-marketplace", "more-explore", "more-coinJoin", "more-settings-security", "more-settings", "more-help"]);
   expect(rows.at(-1)).toBe("more-advanced");
   expect(new Set(rows).size).toBe(rows.length);
   await expect(page.getByTestId("more-explore")).toHaveText("Spend & buy");
   await expect(page.getByTestId("more-coinJoin")).toHaveText("CoinJoin");
-  await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   await expect(page.getByTestId("more-tools-psbt")).toHaveCount(0);
   // Every row is a phone's press.
   for (const id of rows) {
@@ -86,9 +85,10 @@ test("Masternodes shown without one of the wallet's own stays under Advanced", a
   await expect(page.getByTestId("more-masternodes")).toBeVisible();
 });
 
-test("Swap is on the hub on mainnet and on testnet, where its page is a preview that never swaps", async ({ page }) => {
+test("Swap is in Spend & buy on mainnet and on testnet, where its page is a preview that never swaps", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await tab(page, "more");
+  await page.getByTestId("more-explore").tap();
   await expect(page.getByTestId("more-swap")).toHaveText("Swap");
   await openPhone(page);
   await tab(page, "more");

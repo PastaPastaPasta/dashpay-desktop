@@ -45,8 +45,8 @@ export const explore = {
     all: "All",
   },
   search: {
-    merchants: "Search merchants",
-    atms: "Search ATMs",
+    merchants: "Search",
+    atms: "Search",
     clear: "Clear search",
   },
   location: {
@@ -61,6 +61,7 @@ export const explore = {
     manualPlaceholder: "e.g. Chicago or 60601",
     noPlaces: "No city or ZIP code in the directory matches “{text}”.",
     choose: "Choose a place",
+    needPlace: "Choose a place to see stores nearby.",
   },
   filters: {
     open: "Filters",
@@ -79,16 +80,15 @@ export const explore = {
     reset: "Reset",
     apply: "Show results",
     atmKind: "ATM type",
-    atmAny: "All ATMs",
-    atmBuy: "Buy Dash",
-    atmSell: "Sell Dash",
+    atmAny: "All",
+    atmBuy: "Buy",
+    atmSell: "Sell",
   },
   list: {
     results: { one: "{count} merchant", other: "{count} merchants" },
     atmResults: { one: "{count} ATM", other: "{count} ATMs" },
     loading: "Loading…",
     more: "Show more",
-    emptyTitle: "Nothing here yet",
     emptyNearby: "No merchants within {distance}.",
     emptySearch: "No merchants match “{text}”.",
     emptyFiltered: "No merchants match these filters.",
@@ -99,7 +99,6 @@ export const explore = {
     failed: "The directory could not be read.",
   },
   merchant: {
-    dash: "Dash accepted",
     giftCard: "Gift card",
     discount: "Save {percent}",
     online: "Online",

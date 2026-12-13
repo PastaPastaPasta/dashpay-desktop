@@ -175,7 +175,7 @@ test("a gift card merchant opens as its own page; back returns to the merchants"
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await giftSignInOnPhone(page);
   await openGiftOnPhone(page, "hudson market");
   await expect(page.getByTestId("explore-merchants")).toBeHidden();
