@@ -4,6 +4,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
+import type { ActivityRow } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
 import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
@@ -104,7 +105,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const date = rowDate(row);
   const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
   const shown = shownAmount(row.amount, type);
-  const amount = ctx.display.brief(shown.duffs, shown.signed);
+  const belowDuff = (row as ActivityRow).belowDuff === true;
+  const amount = belowDuff ? `< ${ctx.display.brief(1, false)}` : ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
   const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
@@ -139,7 +141,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
         {!decor?.hideAmount && <AmountText className="tx-row-amount" text={amount} unitName={ctx.display.name} />}
-        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} />}
+        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={belowDuff ? 1 : ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
   );

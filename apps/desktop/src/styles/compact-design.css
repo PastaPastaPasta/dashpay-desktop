@@ -919,8 +919,12 @@
   background: var(--dw-role-canvas);
 }
 
+/* The band's foot, beside the action card that laps over it, fades into the page instead of ending
+   in an edge. */
 [data-layout="compact"] .page-overview .hero-band {
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+  background:
+    linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%) top / 100% calc(100% - var(--ph-card-overlap)) no-repeat,
+    linear-gradient(180deg, var(--dw-role-hero), transparent) bottom / 100% var(--ph-card-overlap) no-repeat;
 }
 
 /* Pulled down past its top, Home shows more band, never the page: the band reaches far above the
@@ -970,6 +974,21 @@
   inset: 4px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+}
+
+/* The profile is one of the bar's buttons: their size, and on the band their tinted circle. */
+[data-layout="compact"] .compact-profile > .contact-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+  color: inherit;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile[data-pressed] > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button > .vicon {
@@ -1603,9 +1622,19 @@
   margin-block: -4px;
 }
 
+/* The day starts where History's title does. */
 [data-layout="compact"] .page-overview .tx-group-header {
   height: auto;
   padding-block: var(--dw-space-xxs);
+  padding-inline: 0;
+}
+
+/* History's rows sit on a card drawn as the action card is, with as much room under the last row as
+   over the first. */
+[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-rows {
+  padding: var(--dw-space-xs);
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
 
 /* A testnet capsule or the sync pill above the balance: the amount keeps its distance from them. */
@@ -1901,7 +1930,7 @@
   }
 
   [data-layout="compact"] .page-overview .tx-group-rows {
-    padding-bottom: 0;
+    padding-block: 0;
   }
 
   [data-layout="compact"] .page-overview .tx-row {

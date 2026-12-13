@@ -284,15 +284,16 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const barTotal = heroShown && !settling ? heroShown.text : "";
   useEffect(() => setHomeTotal(barTotal, unit), [barTotal, unit]);
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
-  // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
-  const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
+  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
+  // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
+  // under the total and opens its sheet. A Resume button keeps its row.
+  const single = shown.phone && rows.length <= 1 && !(rows[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && rows.length === 1 ? rows[0].pool : "core";
   const room = useRoomRows(home && balances && !single ? rows.length : 0, awaited);
   const roomLeft = home && balances ? room - (single ? 0 : rows.length) : 0;
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
-  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
   const describe = (pool: Pool, f: (duffs: number) => string) => {
@@ -324,6 +325,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : describe(lone, fmt).subtitle;
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
@@ -368,7 +370,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
             const state = { fired: false, timer: setTimeout(() => {
               state.fired = true;
               device.haptic("light");
-              setInfoPool("core");
+              setInfoPool(lone);
             }, 500) };
             press.current = state;
           }}
@@ -400,7 +402,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       <div className="hero-sub" data-testid="hero-sub">
         {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
         {singlePending && (
-          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
+          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
             {singlePending}
           </button>
         )}
@@ -479,8 +481,8 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
-/** The rows of room Home's band keeps (`roomRows`): it grows as balances come to await a figure and
- * never shrinks while Home is on screen; shown again (a tab away and back), it fits the rows anew. */
+/** The rows of room Home's band keeps (`roomRows`): it grows as balances come to await a figure, and
+ * fits the strip once none is awaited or Home is shown again (a tab away and back). */
 function useRoomRows(shown: number, awaited: number): number {
   const kept = useRef(0);
   const [, refit] = useState(0);
@@ -491,10 +493,8 @@ function useRoomRows(shown: number, awaited: number): number {
     },
     [],
   );
-  // Only balances still being read grow the room: rows that come and go otherwise (discreet mode, a
-  // pool no longer busy) keep none.
-  if (awaited > 0) kept.current = roomRows(shown, awaited, kept.current);
-  return Math.max(shown, kept.current);
+  kept.current = roomRows(shown, awaited, kept.current);
+  return kept.current;
 }
 
 /** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever

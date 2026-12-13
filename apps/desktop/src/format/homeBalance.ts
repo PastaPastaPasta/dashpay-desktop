@@ -318,11 +318,11 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
 
 /** How many rows of room Home's band keeps under the total. While balances are awaited: what the
  * strip would hold were each to get its row (Dash's own row joins the first other), and never fewer
- * than it kept already (`kept`), so a row that arrives fills room the band has, and one that never
- * does leaves its room until Home is shown again. With nothing awaited, the room does not grow: the
- * strip's own rows, or what was kept. `shown`: the strip's rows now (0 with no strip). */
+ * than it kept already (`kept`), so a row that arrives fills room the band has. Once nothing is
+ * awaited: the strip's own rows, so a balance that read zero leaves no blank room. `shown`: the
+ * strip's rows now (0 with no strip). */
 export function roomRows(shown: number, awaited: number, kept: number): number {
-  if (awaited === 0) return Math.max(shown, kept);
+  if (awaited === 0) return shown;
   return Math.max(Math.max(shown, 1) + awaited, kept);
 }
 

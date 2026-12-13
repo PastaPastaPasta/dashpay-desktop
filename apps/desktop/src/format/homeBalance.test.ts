@@ -567,14 +567,16 @@ describe("a phone's balance rows while balances are still read", () => {
     expect(poolsAwaitingFigure({ ...pools(1, 2), mixing: "loading" })).toEqual(["mixing"]);
   });
 
-  it("keeps room for every row still to come, Dash's own with the first, and never less than it kept", () => {
+  it("keeps room for every row still to come, Dash's own with the first, until nothing is awaited", () => {
     // A fresh restore: only Dash has a figure, no strip; room for Dash, Shielded and Platform.
     expect(roomRows(0, 2, 0)).toBe(3);
     // Shielded arrives: the strip holds Dash and Shielded; the room stays three.
     expect(roomRows(2, 1, 3)).toBe(3);
-    // Platform reads zero and gets no row: the room stays until Home is shown again.
-    expect(roomRows(2, 0, 3)).toBe(3);
+    // Platform reads zero and gets no row: the room left for it goes.
+    expect(roomRows(2, 0, 3)).toBe(2);
     expect(roomRows(2, 0, 0)).toBe(2);
+    // A wallet that turns out to hold one balance: no strip, no room.
+    expect(roomRows(0, 0, 3)).toBe(0);
     // Nothing to await and no strip: no room.
     expect(roomRows(0, 0, 0)).toBe(0);
     // Rows that go with nothing awaited (discreet mode put away, a pool no longer busy) keep no room.
