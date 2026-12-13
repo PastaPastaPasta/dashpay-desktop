@@ -88,6 +88,20 @@ test.describe("Shielded spends off", () => {
       await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
       await shot(page, `${theme}-transfer-platformToShielded-off`);
       expect(await seriousAxeViolations(page)).toEqual([]);
+
+      const sheet = page.getByTestId("transfer-sheet");
+      const body = sheet.locator(".sheet-body");
+      const from = page.getByTestId("transfer-from");
+      const before = await sheet.boundingBox();
+      await from.click();
+      const picker = page.getByTestId("transfer-picker");
+      await expect(picker).toBeVisible();
+      expect(await sheet.boundingBox()).toEqual(before);
+      expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      await expect(picker.getByRole("button").nth(1)).toBeInViewport({ ratio: 1 });
+      await picker.getByRole("button").last().click();
+      await expect(picker).toBeHidden();
+      await expect(from).toHaveAttribute("data-pool", "platform");
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-body")).toHaveCount(0);
 

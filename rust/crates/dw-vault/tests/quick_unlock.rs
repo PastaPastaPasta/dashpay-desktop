@@ -277,6 +277,90 @@ fn device_eligibility_uses_the_sealed_policy_without_prompting() {
     assert!(!vault.status().legacy_quick_unlock);
 }
 
+const OWNER_PURPOSES: [GrantPurpose; 3] = [
+    GrantPurpose::Governance,
+    GrantPurpose::MasternodeOp { max_duffs: 0 },
+    GrantPurpose::MasternodeOp { max_duffs: 1_000 },
+];
+
+#[test]
+fn device_never_issues_masternode_or_governance_grants() {
+    let fixture = Fixture::new();
+    let device = Arc::new(Device::default());
+    let vault = device_vault(&fixture, &device);
+    let w = Some(&wallet(1));
+    for state in [
+        LockState::Unlocked,
+        LockState::Locked,
+        LockState::UnlockedMixingOnly,
+    ] {
+        match state {
+            LockState::Locked => {
+                vault.lock();
+            }
+            LockState::UnlockedMixingOnly => {
+                vault.unlock(PASS, UnlockScope::MixingOnly).unwrap();
+            }
+            _ => {}
+        }
+        assert_eq!(vault.lock_state(), state);
+        for purpose in OWNER_PURPOSES {
+            assert!(!vault.device_approval_eligible(&[purpose]), "{purpose:?}");
+            assert!(
+                !vault.device_approval_eligible(&[spend(1), purpose]),
+                "{purpose:?}"
+            );
+            assert_eq!(
+                vault.authorize(purpose, w, Credential::Device).map(drop),
+                Err(VaultError::CredentialRequired),
+                "{state:?} {purpose:?}"
+            );
+            assert_eq!(
+                vault
+                    .authorize_set(&[spend(1), purpose], w, Credential::Device)
+                    .map(drop),
+                Err(VaultError::CredentialRequired),
+                "{state:?} {purpose:?}"
+            );
+        }
+        assert!(vault.device_approval_eligible(&[spend(1)]));
+        vault.authorize(spend(1), w, Credential::Device).unwrap();
+        assert_eq!(vault.lock_state(), state);
+    }
+}
+
+#[test]
+fn quick_unlock_never_issues_masternode_or_governance_grants() {
+    let fx = Fixture::new();
+    let (v, key) = enrolled(&fx);
+    let w = Some(&wallet(1));
+    for unlocked in [false, true] {
+        if unlocked {
+            v.unlock(PASS, UnlockScope::Full).unwrap();
+        }
+        for purpose in OWNER_PURPOSES {
+            assert_eq!(
+                v.authorize(purpose, w, Credential::QuickUnlock(&key))
+                    .map(drop),
+                Err(VaultError::CredentialRequired),
+                "{purpose:?}"
+            );
+            assert_eq!(
+                v.authorize_set(&[spend(1), purpose], w, Credential::QuickUnlock(&key))
+                    .map(drop),
+                Err(VaultError::CredentialRequired),
+                "{purpose:?}"
+            );
+        }
+        v.authorize(
+            spend(DEFAULT_QUICK_UNLOCK_SPEND_LIMIT),
+            w,
+            Credential::QuickUnlock(&key),
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn a_device_enrollment_never_opens_through_the_phone_biometric_unlock() {
     let fixture = Fixture::new();

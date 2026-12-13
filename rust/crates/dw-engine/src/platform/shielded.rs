@@ -312,6 +312,12 @@ pub struct PendingShield {
     pub consumption_unknown: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShieldedSendOptions {
+    pub confirm_unrecorded: bool,
+    pub tip: bool,
+}
+
 /// What a spend of `credits` from the pool costs: a shielded send or an
 /// unshield to Core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -598,8 +604,11 @@ pub struct ShieldedActivity {
     pub status: ShieldedActivityStatus,
     /// Unix seconds when this device recorded it, or for a row a scan
     /// derived (another wallet's payment), when the engine first saw its
-    /// notes after the wallet's first scan; `None` for a row of that first
-    /// scan (restored) and for one a scan derived that is not incoming.
+    /// notes after the wallet's first scan, or for a spent note the earlier
+    /// time a note after it in the commitment tree was first seen (a note
+    /// of a row this device recorded does not count); `None` for a row of
+    /// that first scan (restored) or before it, and for one a scan derived
+    /// that is not incoming.
     pub created_at: Option<u64>,
     /// The DashPay contact a withdrawal paid (C-funding P10): from the
     /// contact payout's row, else by the destination address.
@@ -878,13 +887,20 @@ impl DashPay {
         credits: u64,
         memo: Option<String>,
         grant: String,
-        confirm_unrecorded: bool,
+        options: ShieldedSendOptions,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            let what = (to.as_str(), credits);
-            let (memo, confirmed) = (memo.as_deref(), confirm_unrecorded);
-            pool::send(&session, wallet, &lib, what, memo, &grant, confirmed).await
+            pool::send(
+                &session,
+                wallet,
+                &lib,
+                (&to, credits),
+                memo.as_deref(),
+                &grant,
+                options,
+            )
+            .await
         })
         .await
     }

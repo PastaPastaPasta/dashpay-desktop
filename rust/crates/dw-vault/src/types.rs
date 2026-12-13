@@ -79,8 +79,8 @@ pub enum Credential<'a> {
     /// mixing-only vault the unwrapped key serves the issued grant only.
     Passphrase(&'a [u8]),
     /// The 32-byte wrap key the OS biometric store released (slot B). Issues
-    /// `Spend`, `PlatformOp`, `SignMessage`, `Governance`, `MasternodeOp`
-    /// and `MasternodeWithdraw` grants whose combined value
+    /// `Spend`, `PlatformOp`, `ShieldPayment`, `SignMessage` and
+    /// `MasternodeWithdraw` grants whose combined value
     /// ([`GrantPurpose::quick_unlock_value`]) is within the quick-unlock
     /// spending limit, only while the passphrase was entered within
     /// [`PASSPHRASE_MAX_AGE_SECS`]. Like `Passphrase`, it does not change the
@@ -268,18 +268,17 @@ impl GrantPurpose {
 
     /// What this grant counts against the quick-unlock spending limit, in
     /// duffs (E0-04 design §3.7): `max_duffs` for `Spend` and
-    /// `MasternodeOp`; `max_duffs + ceil(max_credits / CREDITS_PER_DUFF)`
+    /// `ShieldPayment`; `max_duffs + ceil(max_credits / CREDITS_PER_DUFF)`
     /// for `PlatformOp`; `ceil(max_credits / CREDITS_PER_DUFF)` for
     /// `MasternodeWithdraw`, as `PlatformOp`'s credits count (MG-13 P12);
-    /// 0 for `SignMessage` and `Governance` (MG-05 D2);
-    /// `None` for a purpose quick unlock never issues, `AppConnect` and
-    /// `AppDisconnect` among them.
+    /// 0 for `SignMessage`; `None` for a purpose quick unlock never issues,
+    /// every [`Self::requires_credential`] one among them (MG-05 D2).
     /// Saturates at `u64::MAX`, which is above every spending limit.
     pub fn quick_unlock_value(&self) -> Option<u64> {
         match *self {
-            GrantPurpose::Spend { max_duffs }
-            | GrantPurpose::ShieldPayment { max_duffs, .. }
-            | GrantPurpose::MasternodeOp { max_duffs } => Some(max_duffs),
+            GrantPurpose::Spend { max_duffs } | GrantPurpose::ShieldPayment { max_duffs, .. } => {
+                Some(max_duffs)
+            }
             GrantPurpose::PlatformOp {
                 max_duffs,
                 max_credits,
@@ -287,8 +286,7 @@ impl GrantPurpose {
             GrantPurpose::MasternodeWithdraw { max_credits, .. } => {
                 Some(max_credits.div_ceil(CREDITS_PER_DUFF))
             }
-            GrantPurpose::AppConnect { .. } | GrantPurpose::AppDisconnect { .. } => None,
-            GrantPurpose::SignMessage | GrantPurpose::Governance => Some(0),
+            GrantPurpose::SignMessage => Some(0),
             _ => None,
         }
     }

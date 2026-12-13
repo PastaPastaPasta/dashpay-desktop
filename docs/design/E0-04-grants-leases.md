@@ -461,7 +461,9 @@ recovery payload, `PreFence` seeding, restore and pending-spend re-fencing at lo
   in Mode A (at `register`).
 - **No funding build over a possibly-sent row** (review Opus r2 4c). No library funding call starts while the wallet
   has a tracked `Built` or `Broadcast` row without a proof that the catch-up has not yet resumed. Otherwise the
-  library's coin selection could pick that row's inputs.
+  library's coin selection could pick that row's inputs. A row whose lock Platform's proved state showed used up
+  (an unfinished-lock kind's `used` record) does not block: that lock is final on Core, nothing is left to send
+  and its inputs are spent.
 - **Re-dispatch keeps the pin's semantics.** A resume, the deferred task or the catch-up may resend a `Built` row
   that was signed before a lock. That is the r4 M1 shape, and it is allowed under Mode B's weaker promise.
 - **Weaker theorem.** After `lock_vault` returns:
@@ -603,7 +605,8 @@ call permit when its task lands.
   (`IdentityRegistration`, the draft's identity index, account 0).
 - The funding gate refuses a funding build while any tracked `Built`/`Broadcast` row of the wallet, DP1-02's
   included, has not been resumed by the catch-up's pass (`LeaseError::FundingBlocked(Row)`, `will_be_sent`), and
-  while the wallet's rows are unknown (`RowsUnknown`, `unavailable`). DP1-02 needs no gate of its own.
+  while the wallet's rows are unknown (`RowsUnknown`, `unavailable`). DP1-02 needs no gate of its own. A row with a
+  `used` record of its lock blocks nothing (`TrackedLocks::consumed`); an unreadable record keeps it blocking.
 - `register_name` under a lease: `NameAuthority`, `DashPay::register_name_for_flow`, `Lease::available`.
 - `WalletCoin::lock_input` tells a tracked lock's input (reserved for it) from a pending payment's input. The
   inputs of a signed lock (§2a.7) whose step reads neither `Sent` nor `NotSent` and whose row is gone read the same

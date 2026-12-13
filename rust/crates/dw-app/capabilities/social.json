@@ -30,6 +30,8 @@
     "allow-dashpay-unread-count",
     "allow-dashpay-profile",
     "allow-dashpay-profile-limits",
+    "allow-dashpay-tip-addresses",
+    "allow-dashpay-update-tip-address",
     "allow-dashpay-update-profile",
     "allow-dashpay-prepare-avatar",
     "allow-dashpay-avatar-upload-available",

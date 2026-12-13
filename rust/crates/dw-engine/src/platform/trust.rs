@@ -245,7 +245,7 @@ pub(crate) struct TrustProvider {
     /// SPV runs now: a quorum it has not verified may still be verified.
     spv_running: Arc<AtomicBool>,
     /// The height this SPV run's synced masternode list reached; 0 before.
-    list_height: AtomicU32,
+    list_height: Arc<AtomicU32>,
     unknown_quorum_wait: Duration,
     spv_poll: Duration,
     spv_lookup_timeout: Duration,
@@ -274,7 +274,7 @@ impl TrustProvider {
             #[cfg(test)]
             every_run_synced: AtomicBool::new(false),
             spv_running: Arc::default(),
-            list_height: AtomicU32::new(0),
+            list_height: Arc::default(),
             unknown_quorum_wait: UNKNOWN_QUORUM_WAIT,
             spv_poll: SPV_POLL,
             spv_lookup_timeout: SPV_LOOKUP_TIMEOUT,
@@ -466,6 +466,44 @@ impl TrustProvider {
         }
     }
 
+    /// A Platform quorum's key only when SPV verified the quorum, in every
+    /// mode and whatever the toggle: never the trusted service's answer, and
+    /// no wait for SPV. For a signature that lets money move on it alone
+    /// (`send::payout`).
+    pub(crate) async fn spv_verified_key(
+        &self,
+        quorum_type: u32,
+        quorum_hash: [u8; 32],
+        height: u32,
+    ) -> Option<[u8; 48]> {
+        if !dash_context_provider::is_platform_quorum_type(self.network.core_network(), quorum_type)
+        {
+            return None;
+        }
+        let quorum = (quorum_type, quorum_hash);
+        if let Some(key) = guard(&self.cache).get(&quorum) {
+            return Some(*key);
+        }
+        let lookup = self
+            .attached
+            .get()?
+            .spv
+            .lookup(quorum_type, quorum_hash, height);
+        match bounded(lookup, self.spv_lookup_timeout).await {
+            SpvAnswer::Verified(key) => {
+                self.remember(quorum, key);
+                Some(key)
+            }
+            _ => None,
+        }
+    }
+
+    /// Tests: SPV verified this quorum (`quorum_hash` in display order).
+    #[cfg(test)]
+    pub(crate) fn hold_verified(&self, quorum_type: u32, quorum_hash: [u8; 32], key: [u8; 48]) {
+        self.remember((quorum_type, quorum_hash), key);
+    }
+
     /// The `ContextProvider` lookup. Blocking: it may wait for SPV, the
     /// trusted service and app.sqlite.
     pub(crate) fn quorum_public_key(
@@ -540,10 +578,7 @@ impl TrustProvider {
                 if self.spv_running.load(Ordering::SeqCst)
                     && height <= self.list_height.load(Ordering::SeqCst) =>
             {
-                Err(ContextProviderError::QuorumSourceUnavailable(format!(
-                    "quorum {} cited at height {height} is not in SPV's masternode lists",
-                    hex::encode(quorum_hash)
-                )))
+                Err(not_listed(quorum_hash, height))
             }
             (TrustMode::Enforcing, _) => self.wait_for_verified(attached, quorum, height),
             // Degraded: the trusted key, compared with what SPV holds.
@@ -583,8 +618,9 @@ impl TrustProvider {
     /// back. While SPV runs, waits for SPV to verify it, then fails closed.
     /// With SPV not running (the bring-up runs before SPV starts) it fails at
     /// once: nothing would verify it meanwhile. Each refusal is
-    /// `QuorumSourceUnavailable`: our side has no answer, so the SDK neither
-    /// retries nor bans the node, and the read is `context_unavailable`.
+    /// `QuorumSourceUnavailable`: our side has no answer, so the SDK bans no
+    /// node for it and only steps over the one that answered (2 s) to ask
+    /// another, and the read is `context_unavailable`.
     fn wait_for_verified(
         &self,
         attached: &Attached,
@@ -612,37 +648,45 @@ impl TrustProvider {
             return Err(unknown());
         }
         let spv = Arc::clone(&attached.spv);
+        let listed = Arc::clone(&self.list_height);
         let (wait, poll) = (self.unknown_quorum_wait, self.spv_poll);
         let limit = self.spv_lookup_timeout;
-        let verified = block_on(async move {
+        let waited = block_on(async move {
             let deadline = tokio::time::Instant::now() + wait;
             // A run loop that ended on its own verifies nothing more; one
             // reading is not enough, as a start or stop holds the client.
             let mut stopped_polls = 0;
             loop {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                // Read before the lookup, whose answer then reflects a list
+                // at least this high.
+                let covered = height <= listed.load(Ordering::SeqCst);
                 let lookup = spv.lookup(quorum.0, quorum.1, height);
-                if let SpvAnswer::Verified(key) = bounded(lookup, limit.min(left)).await {
-                    return Some(key);
+                match bounded(lookup, limit.min(left)).await {
+                    SpvAnswer::Verified(key) => return Waited::Verified(key),
+                    SpvAnswer::Absent if covered => return Waited::NotListed,
+                    _ => {}
                 }
                 stopped_polls = if spv.running() { 0 } else { stopped_polls + 1 };
                 if tokio::time::Instant::now() + poll > deadline
                     || !waits()
                     || stopped_polls >= STOPPED_POLLS
                 {
-                    return None;
+                    return Waited::Ended;
                 }
                 tokio::time::sleep(poll).await;
             }
         })
-        .flatten();
-        match verified {
-            Some(key) => {
+        .unwrap_or(Waited::Ended);
+        match waited {
+            Waited::Verified(key) => {
                 self.remember(quorum, key);
                 guard(&self.failed_closed).remove(&quorum);
                 Ok(Served::by_spv(key))
             }
-            None => {
+            // As `resolve` answers it once SPV's list reaches the height.
+            Waited::NotListed => Err(not_listed(quorum.1, height)),
+            Waited::Ended => {
                 guard(&self.failed_closed).insert(quorum, Instant::now());
                 Err(unknown())
             }
@@ -683,6 +727,25 @@ impl TrustProvider {
         }
         ContextProviderError::InvalidQuorum(format!("{MISMATCH_MARKER}: {detail}"))
     }
+}
+
+/// How a wait for SPV ended.
+enum Waited {
+    Verified([u8; 48]),
+    /// SPV's list reached the proof's height without the quorum.
+    NotListed,
+    /// The deadline, a stop, or a run loop that ended.
+    Ended,
+}
+
+/// The quorum is not in SPV's masternode lists, which reach `height`. Our
+/// pin's dash-spv also misses a quorum mined between the lists it kept
+/// (rust-dashcore#1557), so it is unavailable, not the node's fault.
+fn not_listed(quorum_hash: [u8; 32], height: u32) -> ContextProviderError {
+    ContextProviderError::QuorumSourceUnavailable(format!(
+        "quorum {} cited at height {height} is not in SPV's masternode lists",
+        hex::encode(quorum_hash)
+    ))
 }
 
 /// Whether `e` is a rule-4 refusal from [`TrustProvider`].

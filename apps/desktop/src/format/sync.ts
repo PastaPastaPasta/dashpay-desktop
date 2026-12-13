@@ -1,14 +1,16 @@
 import type { SyncStatus } from "../api/generated/types";
 import { formatLocale, t } from "../i18n";
 
-/** Overall sync progress, 0–100, as the mean of the phases that report a target. `null`
- * before any phase reports one. Raw: the engine does not damp, and neither does this. */
-export function syncPercent(s: SyncStatus): number | null {
+export type ShownSync = SyncStatus & { heldPercent?: number };
+
+/** Mean of the phases with a target, or the highest such mean already seen in this sync.
+ * Only the display holds a percentage. The engine's phase readings stay raw. */
+export function syncPercent(s: ShownSync): number | null {
   if (s.caughtUp) return 100;
   // Every phase with a height at (or a new block from) its target: what is left (the wallet's own
   // blocks, the masternode list's last step) has no height, so a figure would sit at its cap.
   if (within(s, SETTLE_BLOCKS)) return null;
-  const raw = phasePercent(s);
+  const raw = s.heldPercent ?? phasePercent(s);
   // Never "100%" while the engine says it is not caught up: that reads as a bug.
   return raw === null ? null : Math.min(raw, MAX_SYNCING_PERCENT);
 }

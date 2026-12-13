@@ -45,6 +45,32 @@ use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{EngineError, EngineEvent, NetworkSession, NoticeCode, WalletId};
 
+/// Tests: `fut`, counting each poll at which it is still pending.
+#[cfg(test)]
+async fn counting_pending<F: std::future::Future>(
+    fut: F,
+    pending: &std::sync::atomic::AtomicU64,
+) -> F::Output {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(|cx| {
+        let polled = std::future::Future::poll(fut.as_mut(), cx);
+        if polled.is_pending() {
+            pending.fetch_add(1, Ordering::SeqCst);
+        }
+        polled
+    })
+    .await
+}
+
+/// Outside tests nothing is counted.
+#[cfg(not(test))]
+struct Uncounted;
+
+#[cfg(not(test))]
+async fn counting_pending<F: std::future::Future>(fut: F, _: &Uncounted) -> F::Output {
+    fut.await
+}
+
 /// Our budget for a wallet created here and never restored (DASHPAY §3.2):
 /// its seed is new, so the only identities it can own were registered here
 /// and are on file. Restored and imported wallets get the library's
@@ -333,6 +359,13 @@ impl NetworkSession {
         let mut looking = std::collections::HashSet::new();
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
+        #[cfg(test)]
+        let (awaits_sync, looks_ended) = (
+            Arc::clone(&self.platform.look_awaits_sync),
+            Arc::clone(&self.platform.looks_ended),
+        );
+        #[cfg(not(test))]
+        let awaits_sync = Uncounted;
         drop(self);
         let mut balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
         loop {
@@ -372,7 +405,7 @@ impl NetworkSession {
                     continue;
                 }
                 () = async {
-                    until(&mut synced, |s| *s).await;
+                    counting_pending(until(&mut synced, |s| *s), &awaits_sync).await;
                     tokio::time::sleep_until(look_at).await;
                 }, if look_again => {
                     let Some(this) = session.upgrade() else { return };
@@ -405,6 +438,8 @@ impl NetworkSession {
                     looks += 1;
                     if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
                         look_again = false;
+                        #[cfg(test)]
+                        looks_ended.fetch_add(1, Ordering::SeqCst);
                         continue;
                     }
                     let stamp = this.platform.stamp();
@@ -423,6 +458,8 @@ impl NetworkSession {
                         return;
                     }
                     look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
+                    #[cfg(test)]
+                    looks_ended.fetch_add(1, Ordering::SeqCst);
                     continue;
                 }
                 // The balance pass (DP1-06, `balances.rs`), in the

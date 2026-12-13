@@ -8,6 +8,18 @@ export const THEMES: Theme[] = ["light", "dark"];
 export const SCREENS = ["overview", "transactions", "txDetail", "unlock"] as const;
 export type Screen = (typeof SCREENS)[number];
 
+export async function lockEnrolled(page: Page, legacy = false) {
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate((old) => {
+    const world = window.__dwFixture!.world;
+    world.deviceProvider = "Touch ID";
+    world.lastPassphraseAt = Math.floor(Date.now() / 1000);
+    world.lock = { ...world.lock, quickUnlockEnrolled: true, legacyQuickUnlock: old };
+  }, legacy);
+  await page.getByTestId("toolbar-lock").click();
+  await page.getByTestId("lock-field").waitFor();
+}
+
 /** Opens the fixture app's `funded` wallet and shows `screen`. */
 export async function show(page: Page, screen: Screen, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme));
@@ -274,7 +286,8 @@ export async function transferSourceOffered(page: Page, pool: "shielded" | "plat
   await page.getByTestId("shortcut-transfer").click();
   await page.getByTestId("transfer-body").waitFor();
   await page.getByTestId("transfer-from").click();
-  const offered = (await page.getByTestId(`transfer-picker-${pool}`).getAttribute("aria-disabled")) !== "true";
+  // A window's list disables the item; a phone's Dropdown sets aria-disabled: isEnabled reads both.
+  const offered = await page.getByTestId(`transfer-picker-${pool}`).isEnabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
   await page.getByTestId("transfer-cancel").click();
@@ -288,7 +301,7 @@ export async function transferSourceNotOffered(page: Page, pool: "shielded" | "p
   await page.getByTestId("shortcut-transfer").click();
   await page.getByTestId("transfer-body").waitFor();
   await page.getByTestId("transfer-from").click();
-  await expect(page.getByTestId(`transfer-picker-${pool}`)).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId(`transfer-picker-${pool}`)).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
   await expect(page.getByTestId("transfer-from")).not.toHaveAttribute("data-pool", pool);

@@ -127,7 +127,7 @@ export const CHECKS: Check[] = [
   radiusCheck("radius.card.sheet", "txDetail", '[data-testid="tx-detail"]', radius.card),
   radiusCheck("radius.card.facts", "txDetail", '[data-testid="tx-detail-facts"]', radius.card),
   radiusCheck("radius.textField.lock", "unlock", '[data-testid="lock-field"]', radius.textField),
-  radiusCheck("radius.button.large", "unlock", '[data-testid="lock-submit"]', buttons.large.cornerRadius),
+  radiusCheck("radius.button.large", "unlock", ".lock-action", buttons.large.cornerRadius),
 
   // Elevation (§2.5): level 1 cards, level 2 floating shortcut card
   shadow("elevation.card", "overview", ".tx-group", "card"),
@@ -151,8 +151,8 @@ export const CHECKS: Check[] = [
   ...type("type.sheetTitle", "txDetail", ".sheet-title", "headline"),
   ...type("type.detailTitle", "txDetail", ".tx-detail-title", "title3"),
   ...type("type.detailAmount", "txDetail", ".tx-detail-amount .amount-number", "title1"),
-  ...type("type.lockTitle", "unlock", ".lock-title", "title2"),
-  ...type("type.lockPrompt", "unlock", ".lock-prompt", "subhead"),
+  ...type("type.lockTitle", "unlock", ".lock-title", "title1"),
+  ...type("type.lockCheck", "unlock", ".lock-check", "subhead"),
   { id: "type.family", spec: "§2.2", screen: "overview", selector: "body", property: "font-family", expected: same("Inter"), kind: "contains" },
   // The capsule exists only off mainnet.
   ...optional({ id: "type.capsule.tracking", spec: "§2.2", screen: "overview", selector: '[data-testid="hero-capsule"]', property: "letter-spacing", expected: px(1.2), kind: "px" }),

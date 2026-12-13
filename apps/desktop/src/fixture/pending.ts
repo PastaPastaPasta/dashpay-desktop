@@ -4,7 +4,7 @@
 // here second). A test makes one "absent" by setting its field to `null`: the
 // handler then rejects as an unknown command does.
 
-import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
+import type { TipBinding, AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
@@ -65,6 +65,7 @@ export type SendResult = "done" | "pending" | "failed" | "refused";
 /** What a send was signed on (the engine's stored record): its recipient, what was asked and the
  * quote's figures, so its exact retry replays them whatever the balances are now. */
 export interface SendTerms {
+  tip?: TipBinding | null;
   to: string;
   amount: WithdrawAmount;
   quote: Omit<PlatformSendQuote, "operation" | "retryOf">;
@@ -952,7 +953,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     op.grant = grant.id;
     return grant;
   },
-  platform_send: ({ walletId, operation, grant }: { walletId: string; operation: string; grant: string }, ctx: Ctx): PlatformSendOutcome => {
+  platform_send: ({ walletId, operation, grant, tip }: { tip: TipBinding | null; walletId: string; operation: string; grant: string }, ctx: Ctx): PlatformSendOutcome => {
     const { world } = ctx;
     wallet(world, walletId);
     const p = platformOf(world, "platform_send");
@@ -984,6 +985,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       const landed = target.state === "replaced" ? p.activity.find((a) => a.state === "done" && p.terms[a.id] === p.terms[target.id]) : undefined;
       return sendOutcome(p, landed ?? target);
     }
+    const binding = (target && p.terms[target.id].tip) ?? tip;
+    if (binding && (world.dashpay.tips?.[binding.identity]?.platform !== q.to ||
+      (binding.username && !world.dashpay.directory.some(u => u.username === binding.username && u.identity === binding.identity))))
+      throw fail("credits.tip_changed", "could not verify the tip recipient");
     preCheck(p);
     useGrant(world, grant);
     if (p.nextSend === "refused") throw fail("platform.unavailable", "the fixture refuses the send");
@@ -1013,6 +1018,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     };
     p.activity = [row, ...p.activity];
     p.terms[id] = target ? p.terms[target.id] : { to: q.to, amount: q.feeFromAmount ? { kind: "all" } : { kind: "credits", credits: q.amountCredits }, inputs: `in-${id}`, quote: (({ operation: _o, retryOf: _r, ...rest }) => rest)(q) };
+    if (binding) p.terms[id].tip = binding;
     // Of a group at most one executes: a retry replaces the sends it re-signed only once it is done.
     // Until a member settles, every member may still land as itself.
     if (state === "done") {

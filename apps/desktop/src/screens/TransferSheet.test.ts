@@ -108,18 +108,18 @@ describe("Transfer endpoints", () => {
     const transfer = model();
     transfer.togglePicker("to");
     const to = picker(transfer);
-    expect(to).toContain('role="listbox"');
+    expect(to).toContain('data-testid="transfer-picker"');
     expect(to).not.toContain("Hold Dash for private payments.");
     expect(to).toContain("1.25000000 DASH");
     expect(to).toContain("0.40000000 DASH");
-    expect(to).toMatch(/aria-selected="true"[^>]*data-testid="transfer-picker-shielded"/);
+    expect(to).toMatch(/data-testid="transfer-picker-shielded" aria-pressed="true"/);
 
     transfer.togglePicker("from");
     const from = picker(transfer);
     expect(from).toContain("3.00000000 DASH");
     expect(from).toContain("1.25000000 DASH");
     expect(from).toContain("0.40000000 DASH");
-    expect(from).not.toContain('aria-disabled="true"');
+    expect(from).not.toContain('disabled=""');
   });
 
   it("does not offer an empty balance as the source", () => {
@@ -127,8 +127,8 @@ describe("Transfer endpoints", () => {
     transfer.togglePicker("from");
     const empty: Pools = { ...pools, platform: { ...pools.platform!, duffs: 0 } };
     const from = renderToStaticMarkup(createElement(TransferEndpoints, { t: transfer, pools: empty, fmt, receive: null })).split("<ul")[1];
-    expect(from).toMatch(/aria-disabled="true"[^>]*data-testid="transfer-picker-platform"/);
-    expect(from).not.toMatch(/aria-disabled="true"[^>]*data-testid="transfer-picker-shielded"/);
+    expect(from).toMatch(/data-testid="transfer-picker-platform" aria-pressed="false" disabled=""/);
+    expect(from).not.toMatch(/data-testid="transfer-picker-shielded"[^>]*disabled=""/);
   });
 
   it("keeps the To amount row empty until an amount is available", () => {
@@ -150,7 +150,7 @@ describe("Transfer endpoints", () => {
     expect(transfer.route).toBe("shieldedToCore");
     transfer.togglePicker("to");
     expect(picker(transfer)).not.toContain('data-testid="transfer-picker-shielded"');
-    expect(picker(transfer)).toMatch(/aria-selected="true"[^>]*data-testid="transfer-picker-core"/);
+    expect(picker(transfer)).toMatch(/data-testid="transfer-picker-core" aria-pressed="true"/);
   });
 });
 

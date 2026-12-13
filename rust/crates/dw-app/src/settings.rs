@@ -82,6 +82,8 @@ pub struct UiSettings {
     pub auto_lock_secs: Option<u32>,
     /// A new payment starts with "Subtract fee from amount" checked (QT-137).
     pub subtract_fee_by_default: bool,
+    /// Keep downloaded block filters when adding an older wallet.
+    pub retain_block_filters: bool,
     /// Settings ▸ General ▸ Show Masternodes (MG-00 D1, D2 as amended by
     /// MG-10 Q5): the Masternodes sidebar item and route, On unless the user
     /// picks otherwise. Auto shows it when the wallet holds masternode keys, a
@@ -140,6 +142,7 @@ impl Default for UiSettings {
             // (renderer: settings/autoLock.ts `defaultAutoLockSecs`); a computer never.
             auto_lock_secs: if cfg!(mobile) { Some(60) } else { None },
             subtract_fee_by_default: false,
+            retain_block_filters: false,
             masternodes_item: MasternodesItem::On,
             masternodes_tab: MasternodesTab::MyMasternodes,
             pre_release_notice_dismissed: false,
@@ -303,16 +306,19 @@ pub fn read(root: &Path) -> UiSettings {
     }
 }
 
-/// The file's settings. A `language` of the wrong type reads as `null`
-/// (follow the system) and a `masternodesItem` of the wrong type as On,
-/// rather than failing the whole file: the other settings, auto-lock among
-/// them, stay as saved. The fields are split as raw text, so a value of any
-/// shape or depth in either is set aside unparsed. IPC writes deserialize
-/// `UiSettings` directly and stay strict.
+/// Isolate malformed language, masternode display and filter preferences
+/// so the rest of the file, including auto-lock, survives. IPC writes
+/// deserialize `UiSettings` directly and stay strict.
 fn from_file(text: &str) -> serde_json::Result<UiSettings> {
     let Ok(mut fields) = serde_json::from_str::<BTreeMap<String, &RawValue>>(text) else {
         return serde_json::from_str(text);
     };
+    if fields
+        .get("retainBlockFilters")
+        .is_some_and(|raw| !matches!(raw.get(), "true" | "false"))
+    {
+        fields.remove("retainBlockFilters");
+    }
     let language = fields
         .remove("language")
         .and_then(|raw| serde_json::from_str::<Option<String>>(raw.get()).ok())
@@ -350,9 +356,23 @@ mod tests {
     }
 
     #[test]
+    fn malformed_filter_preference_keeps_auto_lock_on_disk_and_fails_over_ipc() {
+        let dir = root();
+        let text = r#"{"autoLockSecs":300,"retainBlockFilters":"true"}"#;
+        std::fs::write(path(dir.path()), text).unwrap();
+        let saved = read(dir.path());
+        assert_eq!(saved.auto_lock_secs, Some(300));
+        assert!(!saved.retain_block_filters);
+        assert!(serde_json::from_str::<UiSettings>(text).is_err());
+    }
+
+    #[test]
     fn a_missing_file_reads_as_the_defaults() {
         let dir = root();
         assert_eq!(read(dir.path()), UiSettings::default());
+        assert!(!read(dir.path()).retain_block_filters);
+        std::fs::write(path(dir.path()), r#"{"decimalDigits":4}"#).unwrap();
+        assert!(!read(dir.path()).retain_block_filters);
     }
 
     #[test]
@@ -365,6 +385,7 @@ mod tests {
             autohide_balance: true,
             auto_lock_secs: Some(300),
             subtract_fee_by_default: true,
+            retain_block_filters: true,
             masternodes_item: MasternodesItem::Off,
             masternodes_tab: MasternodesTab::Names,
             pre_release_notice_dismissed: true,

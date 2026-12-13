@@ -24,7 +24,7 @@ import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lo
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
-import { announceable, feedSync } from "./syncDisplay";
+import { announceable, feedSync, resetSyncProgress } from "./syncDisplay";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
 
 /** DP1-09 D28: a status read while a sync pass held the wallet's state is `startupIncomplete` (the
@@ -271,6 +271,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "notice" && isExportStagingNotice(event.code)) onExportStagingNotice(event.code, event.detail);
     // The engine's own reading, as it arrives: the display's (api/syncDisplay.ts) and what decides
     // below. Not the query's, which only follows once its refetch is back.
+    if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) resetSyncProgress(backend);
     if (event.kind === "sync") feedSync(backend, event.status);
     // A payment that arrives while the app is open is announced (toast, bell, Receive); what the
     // sync found on catching up is not news (`toAnnounce`). The smoothed display never decides this.

@@ -31,6 +31,7 @@ fn off_by<T: std::fmt::Debug>(feature: &str, r: Result<T, CreditsError>) {
 fn held(id: &str, kind: MoveKind, input: (&str, u32, u64, u64), to: &str) -> MoveRecord {
     let (address, nonce, credits, before) = input;
     MoveRecord {
+        tip: None,
         id: id.into(),
         kind,
         inputs: vec![MoveInput {

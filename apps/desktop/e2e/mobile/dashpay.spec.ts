@@ -237,8 +237,8 @@ test("My Profile is one identity block (the code, Share, a quiet Edit) and one l
   await openPhone(page, "dashpay-registered");
   await fromMore(page, "profile");
   await expect(page.getByTestId("profile-header").getByTestId("add-contact-qr")).toBeVisible();
-  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(5);
-  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-connect-app", "profile-tokens-row", "profile-details-more"]) {
+  await expect(page.getByTestId("profile-rows").locator(":scope > .fold-row")).toHaveCount(6);
+  for (const id of ["profile-edit", "my-code-copy", "profile-usernames-row", "profile-balance-row", "profile-connect-app", "profile-tips", "profile-tokens-row", "profile-details-more"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.height, id).toBeGreaterThanOrEqual(44);
   }

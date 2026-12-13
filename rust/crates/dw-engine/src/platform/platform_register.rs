@@ -406,6 +406,7 @@ async fn sign(
     let debit = claims.saturating_add(ask.fee_reserve_credits);
     let first = inputs.keys().next().copied();
     let mut record = MoveRecord {
+        tip: None,
         id: record_id(ask.draft, &plan.identity),
         kind: MoveKind::Register,
         inputs: (inputs.iter())

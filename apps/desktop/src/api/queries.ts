@@ -131,6 +131,8 @@ export const keys = {
   ratesCurrencies: ["rates", "currencies"] as const,
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
+  tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
+  tipBalance: (walletId: string, identity: string) => ["dashpay", "tipBalance", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
   dashpayStatusAll: ["dashpay", "status"] as const,
@@ -391,15 +393,19 @@ export function useSendRouteQuote(walletId: string, source: SendRouteSource | "c
  * in the Dash wallet comes with a balance event, this is the backstop. */
 export const SEND_ROUTE_POLL_MS = 15_000;
 
-/** The wallet's two-step payments. */
-export function useSendRoutes(walletId: string) {
+/** How often the sheet that sent a payment reads it while the user watches it go. The payment's
+ * own transactions announce themselves (`historyChanged`); this covers what sends no event. */
+export const SEND_ROUTE_WATCH_MS = 3_000;
+
+/** The wallet's two-step payments. `watchMs`: read this often instead, while a sheet shows one on its way. */
+export function useSendRoutes(walletId: string, watchMs?: number) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.sendRoutes(walletId),
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
-    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
+    refetchInterval: (q) => watchMs ?? (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
   });
 }
 

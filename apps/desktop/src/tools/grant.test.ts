@@ -23,6 +23,11 @@ describe("GrantModel", () => {
     expect(purposes.reduce((total, purpose) => total + quickValue(purpose)!, 0n)).toBe(2235n);
   });
 
+  it("never prices a masternode operation or a vote for device approval", () => {
+    expect(quickValue({ kind: "masternodeOp", maxDuffs: 0 })).toBeNull();
+    expect(quickValue({ kind: "governance" })).toBeNull();
+  });
+
   it.each([
     ["vault.passphrase_stale", "Enter your wallet passphrase to use quick unlock again."],
     ["vault.quick_unlock_unavailable", "Quick unlock didn’t finish. Try again or use your wallet passphrase."],

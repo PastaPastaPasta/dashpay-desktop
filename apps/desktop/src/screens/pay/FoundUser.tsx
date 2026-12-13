@@ -2,6 +2,7 @@
 // what paying them takes, and offers it through Contacts' own actions: send a contact request,
 // accept theirs and pay, or pay a contact the search reached first.
 
+import { TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState } from "react";
 import type { EligibilityName, NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
@@ -105,6 +106,7 @@ export function FoundUser({
       <div className="contacts-hint card-l1 pay-banner" role="status" ref={status} data-testid="pay-found-status">
         <span data-testid="pay-found-line">{line === undefined ? t("pay.contact.checking") : line.text}</span>
         {button}
+        <TipButton walletId={walletId} identity={hit.identity} username={hit.username} network={network} />
       </div>
       <Outcome ok={false} text={failed?.text ?? null} testId="pay-found-outcome" />
       <EnableFailure actions={actions} testId="pay-found-enable-outcome" />
