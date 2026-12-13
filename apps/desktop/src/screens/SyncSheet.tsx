@@ -3,6 +3,7 @@
 // its ChainLock, the connected peers, and how long the sync has gone without progress.
 
 import { useEffect, useState } from "react";
+import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
@@ -31,7 +32,7 @@ export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | und
 /** Minutes without progress worth saying, or `null`. `sinceReading`: seconds since this reading
  * arrived, added to its own count, as the engine reports a quiet stall once and then nothing. */
 export function stalledMinutes(s: SyncStatus, sinceReading = 0): number | null {
-  if (!s.running || s.caughtUp || s.secondsSinceProgress === null) return null;
+  if (!s.running || s.caughtUp || s.secondsSinceProgress === null || s.secondsSinceProgress < ENGINE_STALL_SECS) return null;
   const secs = s.secondsSinceProgress + sinceReading;
   return secs < STALL_SECS ? null : Math.floor(secs / 60);
 }

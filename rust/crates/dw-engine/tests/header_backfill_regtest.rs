@@ -470,7 +470,11 @@ fn a_wallet_added_before_a_restart_below_the_header_anchor_gets_its_payment_with
 }
 
 #[test]
-fn retained_filters_recover_older_payments_at_runtime_and_after_reopen() {
+fn retained_filters_recover_older_payments_at_runtime() {
     a_wallet_born_below_the_header_anchor_gets_its_payment(false, true);
+}
+
+#[test]
+fn retained_filters_recover_older_payments_after_reopen() {
     a_wallet_born_below_the_header_anchor_gets_its_payment(true, true);
 }

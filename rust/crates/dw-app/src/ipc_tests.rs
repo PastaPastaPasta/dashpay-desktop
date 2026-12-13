@@ -304,6 +304,33 @@ fn launch_info_returns_the_stamped_build_version() {
 }
 
 #[test]
+fn filter_retention_reaches_open_and_live_sessions_over_ipc() {
+    use dw_engine::test_support::retains_block_filters;
+
+    let demo = launched_on_mainnet();
+    let mut settings = demo.ok("ui_settings", json!({}));
+    assert_eq!(settings["retainBlockFilters"], false);
+    settings["retainBlockFilters"] = json!(true);
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+
+    demo.ok("open_network", json!({}));
+    let window = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    assert!(retains_block_filters(&window));
+    drop(window);
+    demo.ok("close_network", json!({}));
+
+    demo.ok(
+        "open_network",
+        json!({ "network": "regtest", "settings": offline_settings() }),
+    );
+    let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    assert!(retains_block_filters(&session));
+    settings["retainBlockFilters"] = json!(false);
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+    assert!(!retains_block_filters(&session));
+}
+
+#[test]
 fn engine_and_session_commands_over_ipc() {
     let demo = Demo::new();
     // Session commands before a network is open.
