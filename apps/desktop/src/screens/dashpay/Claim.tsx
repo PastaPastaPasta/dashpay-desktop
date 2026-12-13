@@ -205,7 +205,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
         </DashButton>
         <DashButton
           variant="filledBlue"
-          data-testid="registration-pay"
+          data-testid="registration-pay" arm
           aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
           disabled={disabled}
           onClick={() => !disabled && quote.data && void wiz.confirm(quote.data)}

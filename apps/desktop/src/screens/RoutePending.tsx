@@ -225,7 +225,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           </DashButton>
         )}
         {v.state.kind === "ready" && v.auto.kind !== "armed" && (
-          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" disabled={flow.busy !== null} onClick={() => void flow.finish(v).then(after)}>
+          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null} onClick={() => void flow.finish(v).then(after)}>
             {flow.busy === "finish" ? tr("pay.route.card.finishing") : tr("pay.route.card.finish")}
           </DashButton>
         )}

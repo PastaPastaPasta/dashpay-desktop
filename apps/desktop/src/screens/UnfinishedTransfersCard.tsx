@@ -204,7 +204,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
               </bdi>
             )}
             {(p.state === "needsUser" || (p.recipient && p.state === "pending")) && !p.recipientUnavailable && (
-              <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" disabled={why !== null} why={why} onClick={() => finishOwn(p)}>
+              <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" arm disabled={why !== null} why={why} onClick={() => finishOwn(p)}>
                 {p.recipient ? t("pay.route.card.finish") : S.card.finish}
               </DashButton>
             )}
@@ -217,7 +217,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
             {pendingText(fmt.duffs(l.duffs))}
           </bdi>
           {inlineFinish && l === view.lock && (
-            <DashButton variant="tintedBlue" size="small" data-testid="unfinished-finish" onClick={run.finish}>
+            <DashButton variant="tintedBlue" size="small" data-testid="unfinished-finish" arm onClick={run.finish}>
               {actionLabel("finish")}
             </DashButton>
           )}
@@ -236,7 +236,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
       {view && view.actions.length > 0 && !inlineFinish && (
         <div className="pending-transfer-actions">
           {view.actions.map((a) => (
-            <DashButton key={a} variant="tintedBlue" size="small" data-testid={`unfinished-${a}`} onClick={run[a]}>
+            <DashButton key={a} variant="tintedBlue" size="small" data-testid={`unfinished-${a}`} arm onClick={run[a]}>
               {actionLabel(a)}
             </DashButton>
           ))}
@@ -453,7 +453,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
                     <DashButton
                       variant="tintedBlue"
                       size="small"
-                      data-testid={`unfinished-row-${action}`}
+                      data-testid={`unfinished-row-${action}`} arm
                       disabled={model.running}
                       onClick={() => void (action === "recover" ? model.askRecover(lock, fmt.duffs) : lock.recoveryPlan ? setReview([lock]) : model.finish(lock))}
                     >
@@ -510,7 +510,7 @@ function RecoverConfirmSheet({ model, format }: { model: RecoveryModel; format: 
         <DashButton variant="tintedGray" size="large" data-testid="recover-confirm-cancel" onClick={() => model.cancelRecover()}>
           {C.recoverConfirm.cancel}
         </DashButton>
-        <DashButton variant="tintedBlue" size="large" data-testid="recover-confirm-ok" onClick={() => void model.confirmRecover()}>
+        <DashButton variant="tintedBlue" size="large" data-testid="recover-confirm-ok" arm onClick={() => void model.confirmRecover()}>
           {C.recoverConfirm.confirm}
         </DashButton>
       </div>

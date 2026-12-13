@@ -331,7 +331,7 @@ export function BalancePaySheet({
                 <DashButton variant="tintedGray" size="large" data-testid="pay-balance-cancel" disabled={flow.running} onClick={() => onClose(false)}>
                   {t("common.cancel")}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
                   {t("pay.confirm.send")}
                 </DashButton>
               </div>
@@ -407,7 +407,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true)}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

@@ -87,6 +87,31 @@ export function writeJson(path: string, value: unknown) {
 /** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default); on a
  * fixture phone's device-protected wallet, its button raises the phone's prompt instead, and on its
  * PIN wallet the biometric button, or the pad (the fixture PIN), answers. */
+/** Waits until a review's confirming action has armed (`DashButton`'s `arm`, QT-059): a key press on
+ * it does nothing before then. A tap or click waits for it by itself (it is `aria-disabled`). */
+export async function armed(action: Locator) {
+  await expect(action).not.toHaveAttribute("data-arming");
+}
+
+/** Runs `bring` (the press that brings a review up), then presses the action `testId` the moment it
+ * shows, as the second tap of a double tap would, forced past its arm; how long after it showed. */
+export async function pressAsItShows(page: Page, testId: string, bring: () => Promise<void>, press: (action: Locator) => Promise<void>): Promise<number> {
+  await page.evaluate((id) => {
+    const w = window as unknown as { __shownAt: number | null };
+    w.__shownAt = null;
+    new MutationObserver((_, o) => {
+      if (!document.querySelector(`[data-testid="${id}"]`)) return;
+      w.__shownAt = performance.now();
+      o.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+  }, testId);
+  await bring();
+  const action = page.getByTestId(testId);
+  await action.waitFor();
+  await press(action);
+  return page.evaluate(() => performance.now() - (window as unknown as { __shownAt: number }).__shownAt);
+}
+
 export async function authorize(page: Page, passphrase = "demo") {
   const sheet = page.getByTestId("grant-sheet");
   const field = sheet.locator("input[type=password]");

@@ -89,7 +89,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 <DashButton variant="tintedGray" size="large" data-testid="return-to-core-cancel" disabled={flow.running} onClick={() => flow.close()}>
                   {MOVE_COPY.confirm.cancel}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="return-to-core-confirm" disabled={flow.running} onClick={() => void flow.returnNow()}>
+                <DashButton variant="filledBlue" size="large" data-testid="return-to-core-confirm" arm disabled={flow.running} onClick={() => void flow.returnNow()}>
                   {RETURN_COPY.confirm.action}
                 </DashButton>
               </div>

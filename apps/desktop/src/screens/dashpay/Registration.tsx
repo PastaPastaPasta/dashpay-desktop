@@ -383,7 +383,7 @@ function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: Re
         <DashButton
           variant="filledBlue"
           size="large"
-          data-testid="registration-wedge-ok"
+          data-testid="registration-wedge-ok" arm
           disabled={wiz.running !== null}
           onClick={() => void wiz.confirmWedge(quote)}
         >
@@ -634,7 +634,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         )}
         <DashButton
           variant="filledBlue"
-          data-testid="registration-pay"
+          data-testid="registration-pay" arm
           aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
           disabled={disabled}
           onClick={pay}

@@ -54,8 +54,9 @@ export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false };
 }
 if (typeof document !== "undefined") {
-  // Before React's own handler: the press is known when the action it starts asks.
-  document.addEventListener("click", (e) => e.target instanceof Element && notePress(e.target), true);
+  // Before React's own handler: the press is known when the action it starts asks. A press on an
+  // action still arming (`DashButton`'s `arm`) does nothing, so it asks nothing either.
+  document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */

@@ -111,7 +111,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           <DashButton
             variant="filledBlue"
             size="large"
-            data-testid="platform-move-go"
+            data-testid="platform-move-go" arm
             why={unresolved ? exitCheck : block === "checking" ? C.check.loading : block === "failed" ? C.check.failed : quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : flow.running ? C.running.title : C.quoting}
             whyId={unresolved ? checkingId : undefined}
             disabled={block !== null || !q || quote.isError || quote.isFetching || flow.running || unresolved}

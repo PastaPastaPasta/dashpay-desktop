@@ -103,7 +103,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
         <DashButton
           variant="filledBlue"
           size="large"
-          data-testid="platform-fund-go"
+          data-testid="platform-fund-go" arm
           why={quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting}
           disabled={!q || quote.isError || quote.isFetching || flow.running}
           onClick={() => q && void flow.run(q.grant, q.max?.coinSet)}

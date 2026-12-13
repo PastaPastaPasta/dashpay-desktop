@@ -1,4 +1,5 @@
 import { useId, type ButtonHTMLAttributes, type Ref } from "react";
+import { useArmed } from "./arm";
 
 // The styles and sizes the gate screens use; the rest of DashUIKit's catalogue comes with the screens that need it.
 export type ButtonStyle = "plainBlue" | "plainRed" | "filledWhiteBlue" | "filledBlue" | "tintedBlue" | "tintedGray" | "tintedWhite";
@@ -12,6 +13,7 @@ export function DashButton({
   children,
   why,
   whyId,
+  arm = false,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant: ButtonStyle;
@@ -24,8 +26,12 @@ export function DashButton({
   /** The id of a visible line the screen already shows for the reason (a card that explains several
    * buttons at once): the button is described by it, and no line of its own is added. */
   whyId?: string;
+  /** A review's confirming action (QT-059): it takes no press for `ARM_MS` after it appears, or
+   * after its `data-testid` changes, while looking ready (`data-arming` marks the moment). */
+  arm?: boolean;
 }) {
   const ownId = useId();
+  const arming = !useArmed(arm, rest["data-testid" as keyof typeof rest]);
   const reason = rest.disabled ? why : null;
   const ownLine = !!reason && !whyId;
   const describedBy = reason ? (whyId ?? ownId) : rest["aria-describedby"];
@@ -36,6 +42,10 @@ export function DashButton({
         {...rest}
         title={reason || rest.title}
         aria-describedby={describedBy}
+        aria-disabled={arming || rest["aria-disabled"]}
+        data-arming={arming ? "" : undefined}
+        // A press while it arms does nothing, a form's submit included.
+        onClick={arming ? (e) => e.preventDefault() : rest.onClick}
         className={`dash-button dash-button-${variant} dash-button-${size} ${fill ? "dash-button-fill" : ""} ${className ?? ""}`}
       >
         {children}

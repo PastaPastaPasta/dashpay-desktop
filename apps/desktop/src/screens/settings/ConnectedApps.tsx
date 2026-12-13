@@ -266,7 +266,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <DashButton
             variant="filledBlue"
             size="large"
-            data-testid="disconnect-confirm"
+            data-testid="disconnect-confirm" arm
             disabled={shortfall === null && (model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed)}
             onClick={() => shortfall === null ? void model.confirmDisconnect() : setDismissed(null)}
           >

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openTransfer, type TransferRoute } from "../helpers";
+import { armed, openTransfer, pressAsItShows, type TransferRoute } from "../helpers";
 import { fromMore, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
@@ -144,4 +144,22 @@ test("a grant asked after its question closed keeps a sheet of its own, which do
   await expect(page.getByRole("dialog", { name: "Authorize" }).getByTestId("grant-sheet-biometric")).toBeVisible();
   await expect(page.getByTestId("balance-info-sheet").getByTestId("grant-sheet")).toHaveCount(0);
   expect(await prompts(page)).toBe(before);
+});
+
+test("a tap landing on Confirm as it shows does nothing: no prompt, the review stays (QT-059)", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&prompt=hold");
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-amount").fill(AMOUNT.coreToShielded);
+  const before = await prompts(page);
+  const after = await pressAsItShows(page, GO.coreToShielded, () => page.getByTestId("transfer-continue").tap(), (go) => go.tap({ force: true }));
+  expect(after).toBeLessThan(600);
+  const go = page.getByTestId(GO.coreToShielded);
+  await armed(go);
+  expect(await prompts(page)).toBe(before);
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+  await expect(page.getByTestId(BODY.coreToShielded)).toHaveAttribute("data-step", "confirm");
+  // Armed, a tap is the authorisation as before.
+  await go.tap();
+  await page.getByTestId("fixture-system-prompt").waitFor();
+  expect(await prompts(page)).toBe(before + 1);
 });

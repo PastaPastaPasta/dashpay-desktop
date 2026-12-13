@@ -118,7 +118,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
         {movesInstead(flow.quoteError) ? (
           <MoveButton onMove={move} />
         ) : (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" arm disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
             {CANCEL_COPY.confirm(kind)}
           </DashButton>
         )}

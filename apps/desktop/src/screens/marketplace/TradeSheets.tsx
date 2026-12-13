@@ -53,7 +53,7 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
           {t("marketplace.cancel")}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="marketplace-buy-confirm" disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.buy(name))}>
+        <DashButton variant="filledBlue" data-testid="marketplace-buy-confirm" arm disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.buy(name))}>
           {t("marketplace.action.buy", { price })}
         </DashButton>
       </div>
@@ -119,7 +119,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
           <DashButton variant="tintedGray" type="button" onClick={onClose} disabled={trade.busy}>
             {t("marketplace.cancel")}
           </DashButton>
-          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-list-confirm" disabled={trade.busy || !text.trim()}>
+          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-list-confirm" arm disabled={trade.busy || !text.trim()}>
             {t(listed ? "marketplace.list.change" : "marketplace.action.list")}
           </DashButton>
         </div>
@@ -140,7 +140,7 @@ export function DelistSheet({ trade, name, onClose }: SheetProps) {
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
           {t("marketplace.cancel")}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="marketplace-delist-confirm" disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.delist(name))}>
+        <DashButton variant="filledBlue" data-testid="marketplace-delist-confirm" arm disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.delist(name))}>
           {t("marketplace.action.delist")}
         </DashButton>
       </div>
@@ -211,7 +211,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
           >
             {t("marketplace.back")}
           </DashButton>
-          <DashButton variant="filledBlue" data-testid="marketplace-transfer-confirm" disabled={trade.busy} onClick={() => void run(() => trade.transfer(name, recipient.identity))}>
+          <DashButton variant="filledBlue" data-testid="marketplace-transfer-confirm" arm disabled={trade.busy} onClick={() => void run(() => trade.transfer(name, recipient.identity))}>
             {t("marketplace.action.transfer")}
           </DashButton>
         </div>

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
-import { authorize, finishFromBalance, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
+import { armed, authorize, finishFromBalance, fixtureUrl, fontsReady, openTransfer, pressAsItShows, trackPageErrors } from "./helpers";
 import { amountsInClear, breakdownInPlace, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
@@ -942,4 +942,18 @@ test("the reported Dash wallet → Shielded Max confirm has no Amount beside its
   await expect(review.locator("dt").filter({ hasText: /^Amount$/ })).toHaveCount(0);
   await expect(page.getByTestId("core-max-confirm").locator("p").filter({ hasText: /fee/i })).toHaveCount(0);
   await reconciles(review);
+});
+
+test("a second click that lands as the review comes up does not confirm it (QT-059)", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-amount").fill("0.01");
+  const after = await pressAsItShows(page, "shielded-go", () => page.getByTestId("transfer-continue").click(), (go) => go.click({ force: true }));
+  expect(after).toBeLessThan(600);
+  const go = page.getByTestId("shielded-go");
+  await armed(go);
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirm");
+  await go.click();
+  await expect(page.getByTestId("transfer-sheet").getByTestId("grant-sheet")).toBeVisible();
 });
