@@ -13,7 +13,7 @@
 //!   is `None`, never a guess; a proved absence is 0.
 //! - **History.** A token keeps transfer documents only when its
 //!   configuration says so; without them the history is `kept: false`.
-//! - **Bounded.** Every read ends within [`TOKEN_READ_BUDGET`] for each
+//! - **Bounded.** Every read ends within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET) for each
 //!   round of reads it makes: past it the read is aborted and the call is
 //!   `platform.timeout`. An add that ends so, or that is cancelled while it
 //!   checks ([`DashPay::cancel_add_token`]), adds nothing.
@@ -21,14 +21,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use dpp::dashcore::Network;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
-use futures_util::FutureExt;
-use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
+use futures_util::future::{AbortHandle, AbortRegistration};
 use futures_util::stream::{self, StreamExt};
 use platform_wallet::PlatformWallet;
 
@@ -37,6 +35,7 @@ use super::errors::{IdentityError, PlatformError};
 use super::registration_flow::{b58, parse_identity};
 use super::runtime::guard;
 use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet};
+use crate::bounded_read::{abortable, bounded, read_budget};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -134,15 +133,9 @@ pub struct TokenHistory {
 /// The most token configurations read at once.
 const RESOLVE_AT_ONCE: usize = 8;
 
-/// How long one round of token reads may wait for Platform. A round is a
-/// token's check, two proved reads in turn (its contract and position, then
-/// its configuration), each well under a second on a good connection and a
-/// few seconds on a slow phone one; the SDK gives each attempt 10 s before
-/// it asks another node, so this leaves room for one failed attempt besides.
-/// The same as a contact's names fetch. An add is one round, a history two
-/// (the check, then the transfers), a list one per [`RESOLVE_AT_ONCE`]
-/// tokens and one for the balances.
-pub(crate) const TOKEN_READ_BUDGET: Duration = Duration::from_secs(30);
+// Each round of token reads has [`READ_BUDGET`](crate::bounded_read::READ_BUDGET): an add is one round, a
+// history two (the check, then the transfers), a list one per
+// [`RESOLVE_AT_ONCE`] tokens and one for the balances.
 
 /// The token adds checking now, so [`DashPay::cancel_add_token`] drops an
 /// add before it writes.
@@ -152,9 +145,6 @@ pub(crate) struct TokenAdds {
     /// Tests: the reads' Platform, the network's while `None`.
     #[cfg(test)]
     pub(crate) net: Mutex<Option<Arc<super::tokens_tests::FakeNet>>>,
-    /// Tests: [`TOKEN_READ_BUDGET`] while `None`.
-    #[cfg(test)]
-    pub(crate) budget: Mutex<Option<Duration>>,
 }
 
 #[derive(Default)]
@@ -214,14 +204,6 @@ impl TokenAdds {
             keep
         });
         writing
-    }
-
-    fn budget(&self) -> Duration {
-        #[cfg(test)]
-        if let Some(budget) = *guard(&self.budget) {
-            return budget;
-        }
-        TOKEN_READ_BUDGET
     }
 }
 
@@ -512,7 +494,7 @@ impl DashPay {
     /// Adds `token` to the wallet's list once Platform proves it exists;
     /// the token as its contract configures it. A token already on the list
     /// is returned as it is; past [`MAX_ADDED_TOKENS`] `invalid_argument`.
-    /// Platform's answer is waited for up to [`TOKEN_READ_BUDGET`]
+    /// Platform's answer is waited for up to [`READ_BUDGET`](crate::bounded_read::READ_BUDGET)
     /// (`platform.timeout`); a [`Self::cancel_add_token`] meanwhile drops
     /// the add (`platform.cancelled`). Either way it adds nothing.
     pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError> {
@@ -586,10 +568,8 @@ impl DashPay {
             .await
     }
 
-    /// [`Self::on_wallet`] aborted, `platform.timeout`, once the session's
-    /// token budget for `rounds` passes: it waits on the task that runs
-    /// `body`, so a read whose proof blocks its worker (a quorum wait) still
-    /// ends on time.
+    /// [`Self::on_wallet`] within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET) for each of `rounds`
+    /// ([`bounded`]).
     async fn abortable_read<T, F, Fut>(
         &self,
         rounds: usize,
@@ -602,16 +582,9 @@ impl DashPay {
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
         let read = self.on_wallet(move |session, manager, wallet| {
-            Abortable::new(body(session, manager, wallet), registration)
-                .map(|ended| ended.unwrap_or(Err(PlatformError::Cancelled)))
+            abortable(registration, body(session, manager, wallet))
         });
-        let budget = self.session.platform.token_adds.budget() * rounds as u32;
-        tokio::time::timeout(budget, read)
-            .await
-            .unwrap_or_else(|_| {
-                abort.abort();
-                Err(PlatformError::Timeout)
-            })
+        bounded(read_budget(&self.session) * rounds as u32, &abort, read).await
     }
 
     /// Writes (`Some`) or deletes one user-added row of this wallet on

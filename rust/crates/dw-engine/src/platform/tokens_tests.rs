@@ -451,7 +451,7 @@ impl Adds {
         let (session, wallet) = super::journal_tests::session(&engine, false);
         let net = Arc::new(net);
         *guard(&session.platform.token_adds.net) = Some(Arc::clone(&net));
-        *guard(&session.platform.token_adds.budget) = Some(budget);
+        *guard(&session.platform.read_budget) = Some(budget);
         let dp = session.dashpay(wallet);
         Self {
             _dir: dir,

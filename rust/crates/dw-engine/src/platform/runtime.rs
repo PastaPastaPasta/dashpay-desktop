@@ -213,6 +213,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
     /// The token adds checking now (`tokens.rs`).
     pub(crate) token_adds: super::tokens::TokenAdds,
+    /// Tests: `bounded_read::READ_BUDGET` while `None`.
+    #[cfg(test)]
+    pub(crate) read_budget: Mutex<Option<Duration>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -665,6 +668,8 @@ impl PlatformRuntime {
             app_connect: Default::default(),
             auto_checks: Default::default(),
             token_adds: Default::default(),
+            #[cfg(test)]
+            read_budget: Mutex::new(None),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
