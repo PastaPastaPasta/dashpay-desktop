@@ -3,6 +3,7 @@
 // first, each with directions and a call. The actions pay in Dash and buy a gift card.
 
 import { addressLines } from "../../format/addressLines";
+import type { ReactNode } from "react";
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
 import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
@@ -49,6 +50,8 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
   const distance = useDistance();
   const m = d.summary;
   const nearest = d.locations[0] ?? null;
+  // One place: its directions and call are the sheet's; several: each place has its own.
+  const several = d.locations.length > 1;
   const dash = m.payment === "dash";
   const offer = gift.offer;
   // The live offers, and the directory's word for a seller they lack (PiggyCards before sign-in).
@@ -79,10 +82,10 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
       <RowActions
         kind="merchant"
         id={nearest?.id ?? m.rowId}
-        coord={nearest?.coord ?? null}
+        coord={several ? null : (nearest?.coord ?? null)}
         label={m.name}
         website={d.website !== null}
-        phone={(nearest ? nearest.phone : d.phone) !== null}
+        phone={!several && (nearest ? nearest.phone : d.phone) !== null}
         testId="explore-detail-actions"
       />
 
@@ -126,26 +129,37 @@ export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territ
   return parts.length === 0 ? [name, ""] : [parts[0], parts.slice(1).join(", ")];
 }
 
-/** The merchant's places, nearest first, each with its distance, directions and a call. */
+/** A place as one row: its street over its city, then what follows (a distance, its actions). */
+export function PlaceRow({ street, place, children }: { street: string; place: string; children?: ReactNode }) {
+  return (
+    <li className="explore-location-row">
+      <span className="explore-location-address">
+        <bdi>{street}</bdi>
+        {place && <bdi className="explore-muted">{place}</bdi>}
+      </span>
+      {children}
+    </li>
+  );
+}
+
+/** The merchant's places, nearest first. One place is a row alone (the sheet's header says how far,
+ * its actions are the sheet's); several are titled, each with its distance, directions and a call. */
 function Locations({ m, locations }: { m: MerchantSummary; locations: readonly ExploreLocation[] }) {
   const t = useT();
   const distance = useDistance();
   if (locations.length === 0) return null;
+  const several = locations.length > 1;
   return (
     <section className="explore-detail-section">
-      <h3>{locations[0].distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>
+      {several && <h3>{locations[0].distanceKm != null ? t("explore.merchant.nearest") : t("explore.merchant.allLocations")}</h3>}
       <ul className="explore-locations" role="list" data-testid="explore-locations">
         {locations.map((l) => {
           const [street, place] = placeLines(l, m.name);
           return (
-            <li key={l.id} className="explore-location-row">
-              <span className="explore-location-address">
-                <span>{street}</span>
-                {place && <span className="explore-muted">{place}</span>}
-              </span>
-              {l.distanceKm != null && <span className="explore-row-distance">{distance(l.distanceKm)}</span>}
-              <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />
-            </li>
+            <PlaceRow key={l.id} street={street} place={place}>
+              {several && l.distanceKm != null && <span className="explore-row-distance">{distance(l.distanceKm)}</span>}
+              {several && <RowActions kind="merchant" id={l.id} coord={l.coord} label={m.name} website={false} phone={l.phone !== null} testId={`explore-location-${l.id}`} />}
+            </PlaceRow>
           );
         })}
       </ul>
@@ -163,6 +177,7 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
   if (!d) return null;
   const m = d.summary;
   const nearest = d.locations[0] ?? null;
+  const several = d.locations.length > 1;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -174,10 +189,10 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
       <RowActions
         kind="merchant"
         id={nearest?.id ?? m.rowId}
-        coord={nearest?.coord ?? null}
+        coord={several ? null : (nearest?.coord ?? null)}
         label={m.name}
         website={d.website !== null}
-        phone={(nearest ? nearest.phone : d.phone) !== null}
+        phone={!several && (nearest ? nearest.phone : d.phone) !== null}
         testId="gift-merchant-actions"
       />
       <Locations m={m} locations={d.locations} />

@@ -8,7 +8,7 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
   await fromMore(page, "settings-advanced");
   await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "hudson market");
   await page.getByRole("button", { name: "$25" }).tap();
@@ -23,7 +23,7 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
 
   await page.evaluate(() => window.__dwFixture!.relaunch());
   await page.locator('[data-testid="compact-topbar"]').waitFor();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-order-ctx-order-1").tap();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
@@ -110,7 +110,7 @@ test("a favorite store leads Stores on a phone, starred from its row or its purc
   await fromMore(page, "settings-advanced");
   await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore");
+  await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
   const row = page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]');
   await expect(row).toBeVisible();

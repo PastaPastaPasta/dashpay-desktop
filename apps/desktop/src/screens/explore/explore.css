@@ -168,6 +168,7 @@
 
 .explore-location .explore-chevron {
   flex: none;
+  margin-inline-start: auto;
   width: 16px;
   height: 16px;
   color: var(--dw-role-text-tertiary);
@@ -190,13 +191,18 @@
   list-style: none;
 }
 
+.explore-row-item,
+.explore-row {
+  --explore-row-pad-inline: var(--dw-space-l);
+}
+
 .explore-row {
   display: flex;
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
   min-height: 76px;
-  padding: var(--dw-space-m) var(--dw-space-l);
+  padding: var(--dw-space-m) var(--explore-row-pad-inline);
   border: 0;
   background-color: transparent;
   color: var(--dw-role-text-primary);
@@ -205,19 +211,23 @@
   cursor: pointer;
 }
 
+/* A gift card's star stands in a slot of the row's own before its chevron, so every chevron in the
+   list ends at one edge. The star is a button of its own laid over that slot, not inside the row's. */
 .explore-row-item.has-star {
-  display: flex;
-  align-items: center;
+  position: relative;
 }
 
-.explore-row-item.has-star > .explore-row {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-inline-end: var(--dw-space-xs);
+.explore-star-slot {
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 
 .explore-row-item > .gift-star {
-  margin-inline-end: var(--dw-space-s);
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: calc(var(--explore-row-pad-inline) + 16px + var(--dw-space-xxs));
+  translate: 0 -50%;
 }
 
 /* Each divider is the whole row's, so it runs to the trailing edge alike under a row with a gift card's star
@@ -310,6 +320,11 @@ button.explore-row:hover {
   height: 16px;
 }
 
+/* A chevron points the way the page reads. */
+[dir="rtl"] .explore-chevron {
+  transform: scaleX(-1);
+}
+
 .explore-badges {
   display: flex;
   flex-wrap: wrap;
@@ -339,6 +354,12 @@ button.explore-row:hover {
   color: var(--dw-role-warning);
 }
 
+/* A machine that buys Dash: not the gift card's orange. */
+.explore-badge.is-sell {
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-secondary);
+}
+
 .explore-badge.is-discount {
   background: var(--dw-role-success-tint);
   color: var(--dw-role-success-text);
@@ -346,11 +367,14 @@ button.explore-row:hover {
 
 /* ------------------------------------------------------------------ logos */
 
+/* Every tile, logo or monogram, has the same hairline edge. */
 .explore-logo {
   display: grid;
   flex: none;
   place-items: center;
+  box-sizing: border-box;
   overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
   color: var(--dw-c-white);
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -377,7 +401,6 @@ button.explore-row:hover {
 }
 
 .explore-logo.has-image {
-  border: 1px solid var(--dw-role-card-border);
   background: var(--dw-c-white);
 }
 
@@ -1116,6 +1139,17 @@ button.explore-row:hover {
 
 .explore-map .maplibregl-ctrl-attrib-button {
   background-color: transparent;
+}
+
+/* The credit's toggle is a <summary>: the app's disclosure chevron (details > summary::before) is
+   not the map's, and it lay over the ⓘ. */
+.explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button::before {
+  content: none;
+}
+
+/* The open credit keeps clear of its ⓘ. */
+.explore-map .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding-inline-end: 32px;
 }
 
 .explore-map-canvas.is-dark .maplibregl-ctrl-attrib-button,

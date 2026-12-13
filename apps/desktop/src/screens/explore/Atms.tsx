@@ -10,6 +10,7 @@ import { atmQuery, distanceUnit, nearRadiusKm } from "../../explore/model";
 import { useAtms } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
+import { placeLines, PlaceRow } from "./MerchantDetail";
 import { AtmBadge, EXPLORE_ICONS, Glyph20, LocationBar, PlaceSheet, RowActions, SearchBox, SkeletonRows, useDistance, useExploreSpot } from "./parts";
 
 let lastFilter: AtmFilter = "any";
@@ -55,8 +56,12 @@ export function AtmsTab({ net }: { net: string }) {
         <Glyph20>{EXPLORE_ICONS.atm}</Glyph20>
       </span>
       <span className="explore-row-text">
-        <span className="explore-row-title">{a.name}</span>
-        <span className="explore-row-sub">{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</span>
+        <span className="explore-row-title">
+          <bdi>{a.name}</bdi>
+        </span>
+        <span className="explore-row-sub">
+          <bdi>{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</bdi>
+        </span>
         <span className="explore-badges">
           <AtmBadge kind={a.kind} />
           {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
@@ -169,6 +174,7 @@ export function AtmsTab({ net }: { net: string }) {
 
 function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distance: string | null; inSheet?: boolean }) {
   const t = useT();
+  const [street, place] = placeLines(atm, atm.name);
   return (
     <div className="explore-detail" data-testid="explore-atm-detail">
       <header className="explore-detail-head">
@@ -185,12 +191,9 @@ function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distan
       </header>
       <RowActions kind="atm" id={atm.id} coord={atm.coord} label={atm.name} website={atm.hasWebsite} phone={atm.phone !== null} testId="explore-atm-actions" />
       <section className="explore-detail-section">
-        <address className="explore-address">
-          {addressLines(atm.address).map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-          {atm.city && !atm.address.some((l) => l.includes(atm.city!)) && <span>{[atm.city, atm.territory].filter(Boolean).join(", ")}</span>}
-        </address>
+        <ul className="explore-locations" role="list" data-testid="explore-atm-place">
+          <PlaceRow street={street} place={place} />
+        </ul>
       </section>
     </div>
   );

@@ -47,9 +47,17 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
     lastTab = next;
     setTabState(next);
   };
+  useEffect(() => ui.set({ exploreShown: tab }), [tab]);
+  // On a phone Buy Dash's "Find ATMs" opens ATMs over it: Back returns to Buy Dash.
+  const [atmsFromBuy, setAtmsFromBuy] = useState(false);
+  useSubPage(compact && atmsFromBuy && tab === "atms", t("explore.tabs.atms"), () => {
+    setAtmsFromBuy(false);
+    setTab("buy");
+  });
   useEffect(() => {
     if (!requested) return;
     setMyCards(false);
+    setAtmsFromBuy(false);
     setTab(requested);
     ui.set({ exploreTab: null });
   }, [requested]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,29 +83,51 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
         />
       </Page>
     );
+  const screen = (
+    <>
+      {tab === "spend" && (
+        <ExploreGate
+          net={net}
+          aside={
+            giftOn && (
+              <DashButton variant="tintedGray" size="small" data-testid="explore-gate-my-cards" onClick={() => setMyCards(true)}>
+                {t("giftCards.myCards")}
+              </DashButton>
+            )
+          }
+        >
+          <SpendTab key={reopen?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} everything={reopen?.everything} />
+        </ExploreGate>
+      )}
+      {tab === "atms" && (
+        <ExploreGate net={net}>
+          <AtmsTab net={net} />
+        </ExploreGate>
+      )}
+      {tab === "buy" && (
+        <BuyDashTab
+          wallet={wallet}
+          network={network}
+          onAtms={() => {
+            setAtmsFromBuy(compact);
+            setTab("atms");
+          }}
+        />
+      )}
+    </>
+  );
+  // A phone opens Stores, ATMs and Buy Dash one by one (the money sheet's tiles, More's Spend & buy
+  // list), each titled by its name; the window switches between them with tabs.
+  if (compact)
+    return (
+      <Page route="explore" title={t(`explore.tabs.${tab}`)}>
+        {screen}
+      </Page>
+    );
   return (
     <Page route="explore">
       <Tabs label={t("routes.explore")} tabs={TABS.map((id) => ({ id, title: t(`explore.tabs.${id}`) }))} current={tab} onSelect={(next) => next !== tab && setTab(next)} testId="explore-tabs">
-        {tab === "spend" && (
-          <ExploreGate
-            net={net}
-            aside={
-              giftOn && (
-                <DashButton variant="tintedGray" size="small" data-testid="explore-gate-my-cards" onClick={() => setMyCards(true)}>
-                  {t("giftCards.myCards")}
-                </DashButton>
-              )
-            }
-          >
-            <SpendTab key={reopen?.run ?? 0} net={net} wallet={wallet} network={network} onMyCards={() => setMyCards(true)} everything={reopen?.everything} />
-          </ExploreGate>
-        )}
-        {tab === "atms" && (
-          <ExploreGate net={net}>
-            <AtmsTab net={net} />
-          </ExploreGate>
-        )}
-        {tab === "buy" && <BuyDashTab wallet={wallet} network={network} onAtms={() => setTab("atms")} />}
+        {screen}
       </Tabs>
     </Page>
   );

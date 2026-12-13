@@ -231,7 +231,7 @@ test("the money sheet moves your Dash first, as Home's shortcuts do, then spends
   expect(before.y + before.height).toBeLessThanOrEqual(vh);
 });
 
-test("a product in the money sheet opens its own tab of Spend & buy in one tap", async ({ page }) => {
+test("a product in the money sheet opens its own screen, titled by its name, in one tap", async ({ page }) => {
   await open(page, "funded", "&device=ios&network=mainnet&giftCards=on");
   await page.getByTestId("tab-money").tap();
   expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
@@ -241,8 +241,8 @@ test("a product in the money sheet opens its own tab of Spend & buy in one tap",
     await page.getByTestId("tab-money").tap();
     await page.getByTestId(id).tap();
     await expect(page.getByTestId("page-explore")).toBeVisible();
-    await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("compact-title")).toHaveText("Spend & buy");
+    await expect(page.getByTestId("explore-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("compact-title")).toHaveText(tab);
     await page.getByTestId("compact-back").tap();
     await page.getByTestId("hero").waitFor();
   }
