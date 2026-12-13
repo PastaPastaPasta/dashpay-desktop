@@ -15,6 +15,8 @@ async function send(page: Page) {
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill(ADDRESS);
   await page.getByTestId("compact-title").tap();
+  // The form lays itself out again once the address is taken: tap nothing in it before then.
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
 }
 
 test("a coin not locked yet says so in full in the coin list", async ({ page }) => {
