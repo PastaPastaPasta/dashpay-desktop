@@ -50,8 +50,27 @@ test("Home: balances shortened, a tap on the balance hides it, every decimal in 
   await expect(core).toContainText("30.40");
   await expect(core).not.toContainText("30.39698287");
   await core.tap();
-  await expect(page.getByTestId("balance-info-exact")).toHaveText("Exact balance: 30.39698287 tDASH");
+  await expect(page.getByTestId("exact-core")).toContainText("30.39698287 tDASH");
   expect(errors).toEqual([]);
+});
+
+test("Home: a balance's sheet gives the total and every balance whole, named, with what it holds and its value, and Home stays put", async ({ page }) => {
+  await openPhone(page, "fiat-testnet");
+  await settle(page);
+  const before = (await page.getByTestId("hero").boundingBox())!;
+  await page.getByTestId("breakdown-shielded").tap();
+  const sheet = page.getByTestId("balance-info-sheet");
+  await expect(sheet.getByTestId("exact-total")).toContainText("Total32.04698287 tDASH");
+  await expect(sheet.getByTestId("exact-total-fiat")).toHaveText(/^\$1,5\d\d\.\d\d$/);
+  await expect(sheet.getByTestId("exact-core")).toContainText("Dash30.39698287 tDASH");
+  await expect(sheet.getByTestId("exact-core")).toContainText("0.20 pending");
+  await expect(sheet.getByTestId("exact-shielded")).toContainText("Shielded1.25 tDASH");
+  await expect(sheet.getByTestId("exact-platform")).toContainText("Platform0.40 tDASH");
+  for (const pool of ["core", "shielded", "platform"]) await expect(sheet.getByTestId(`exact-${pool}-fiat`)).toHaveText(/^\$\d/);
+  await expect(sheet.getByTestId("exact-shielded")).toHaveAttribute("aria-current", "true");
+  await expect(sheet.getByTestId("exact-core")).not.toHaveAttribute("aria-current");
+  expect(await horizontalOverflow(page)).toEqual([]);
+  expect((await page.getByTestId("hero").boundingBox())!).toEqual(before);
 });
 
 test("Home: a wallet with Dash alone shows one balance, its pending line opening Dash's sheet", async ({ page }) => {

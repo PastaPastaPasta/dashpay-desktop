@@ -1951,3 +1951,37 @@
   margin-block: calc((var(--dw-type-callout-line) - var(--compact-tap)) / 2);
   line-height: var(--dw-type-callout-line);
 }
+
+/* ------------------------------------------------------------------ a balance's sheet */
+
+/* Every balance whole: its name on the left; its figure, its value in the currency and what it holds
+   stacked on the right. The one the sheet opened from reads in bold. */
+[data-layout="compact"] .exact-balances {
+  padding: 0;
+}
+
+[data-layout="compact"] .exact-balances > .detail-row + .detail-row {
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .exact-balances .detail-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--dw-space-xxxs);
+}
+
+[data-layout="compact"] .exact-balances .exact-amount {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+[data-layout="compact"] .exact-balances :is(.exact-fiat, .exact-fact) {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+[data-layout="compact"] .exact-balances > .detail-row:is([aria-current="true"], [data-testid="exact-total"]) :is(.detail-label, .exact-amount) {
+  font-weight: var(--ph-weight-semibold);
+}

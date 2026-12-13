@@ -40,6 +40,8 @@ export const home = {
   poolInfo: {
     /** A pool's sheet gives the whole amount (a phone shows balances shortened, W4). */
     exact: "Exact balance: {amount}",
+    /** A phone's balance sheet: the first line, every balance together. */
+    total: "Total",
     mixing: { title: "Mixing balance" },
     mixed: { title: "Mixed balance" },
     core: { title: "Dash" },

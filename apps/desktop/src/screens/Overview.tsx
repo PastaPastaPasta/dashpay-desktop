@@ -23,10 +23,12 @@ import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
+import { coreGap } from "../format/spendable";
+import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, rowFigures, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, POOL_ROWS, rowFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -275,6 +277,51 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const info = infoPool ? POOL_INFO[infoPool] : null;
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   const syncLine = heroSyncLine(balances, hero);
+  // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
+  const describe = (pool: Pool, f: (duffs: number) => string) => {
+    const reading = home ? home.pools[pool] : "loading";
+    let subtitle = "";
+    let detail = "";
+    if (!discreet && pool === "core" && balances) {
+      subtitle = corePending(balances, f, arriving.core);
+      detail = coreDetails(balances, f);
+    }
+    if (pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
+    if (pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
+    if (!discreet && pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${f(duffs)} ${unit}`, shieldedPendingCredits);
+    if (!discreet && pool === "platform" && known(reading)) {
+      const status = platformHold.activity.isError ? "failed" : platformHold.block;
+      subtitle = platformSubtitle(platformHold.activity.data, status);
+    }
+    const balance = pool === "shielded" || pool === "platform" ? pool : null;
+    const reread = balance !== null && pools.lastKnown[balance];
+    const rereadFailed = reread && (balance === "shielded" ? shielded : platform) === "failed";
+    const uncounted = balance !== null && (reading === "loading" || reading === "failed");
+    const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
+    if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
+    if (uncounted) subtitle = tr("home.hero.notCounted");
+    const pendingAmount = balance !== null && !discreet ? extra[balance] || pendingTo[balance] : 0;
+    const transferPending = pendingAmount > 0;
+    if (transferPending) subtitle = tr("home.core.pending", { amount: f(pendingAmount) });
+    if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
+    return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
+  };
+  // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
+  // its figure holds and its value in the currency; the one tapped marked.
+  const exactBalances = (current: Pool) => {
+    const exact = (duffs: number) => shown.exact(duffs);
+    const listed = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
+    const whole = home ? rowFigures(home, listed.map((row) => row.pool), extra) : null;
+    const inCoinJoin = balances && home ? (coreGap(home.pools.core, 0, { balance: balances, status: coinjoin, coins: null, elsewhere: [home.pools.mixing, home.pools.mixed].filter(known).reduce((a, b) => a + b, 0) })?.coinjoin ?? 0) : 0;
+    const entries = listed.map(({ pool, title }) => {
+      const said = describe(pool, exact);
+      const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? tr("home.core.gap.coinjoin", { amount: exact(inCoinJoin) }) : ""];
+      const facts = [...new Set(lines.flatMap((line) => line.split(tr("home.core.separator"))).filter(Boolean))];
+      const reading = home ? home.pools[pool] : "loading";
+      return { pool, title, duffs: whole?.figures[pool] ?? null, failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };
+    });
+    return { total: home?.total ?? 0, entries, shown, fiat, discreet };
+  };
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")} data-no-strip={(!!home && rows.length === 0) || undefined}>
       {/* A phone's band lays the capsule and the caption out in its own first row (compact-design.css);
@@ -340,30 +387,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           {rows.map((row, i) => {
             const reading = home.pools[row.pool];
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
-            let subtitle = "";
-            let detail = "";
-            if (!discreet && row.pool === "core") {
-              subtitle = corePending(balances, fmt, arriving.core);
-              detail = coreDetails(balances, fmt);
-            }
-            if (row.pool === "mixing" && coinjoin) subtitle = mixingTileSubtitle(resume);
-            if (row.pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
-            if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
-            if (!discreet && row.pool === "platform" && known(reading)) {
-              const status = platformHold.activity.isError ? "failed" : platformHold.block;
-              subtitle = platformSubtitle(platformHold.activity.data, status);
-            }
-            const balance = row.pool === "shielded" || row.pool === "platform" ? row.pool : null;
-            const reread = balance !== null && pools.lastKnown[balance];
-            const rereadFailed = reread && (balance === "shielded" ? shielded : platform) === "failed";
-            const uncounted = balance !== null && (reading === "loading" || reading === "failed");
-            const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
-            if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
-            if (uncounted) subtitle = tr("home.hero.notCounted");
-            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? extra[row.pool] || pendingTo[row.pool] : 0;
-            const transferPending = pendingAmount > 0;
-            if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
-            if (!discreet && placed?.movingTo === row.pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: fmt(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
+            const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, fmt);
             const part = partOf.get(row.pool);
             return (
               <Fragment key={row.pool}>
@@ -391,7 +415,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
         <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
-          {home && (
+          {home && shown.phone && <ExactBalances {...exactBalances(infoPool)} />}
+          {home && !shown.phone && (
             <p className="field-hint" data-testid="balance-info-exact">
               {tr("home.poolInfo.exact", { amount: discreet ? shown.masked() : known(home.pools[infoPool]) ? shown.withUnit(home.pools[infoPool] as number) : "—" })}
             </p>
