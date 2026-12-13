@@ -20,9 +20,10 @@ One dispatch, two jobs:
 | `sign` | `fetch-unsigned.sh`, `windows-verify-pinned.sh`, `sign-macos.sh`, `sign-checksums.sh` on `macos-15` | yes, through the `release-signing` environment only | no (`contents: read`) |
 | `publish` | `release-publish-signed.yml`: `release-attach.sh`, attestation, `release-publish.sh` | no (`release` environment, zero secrets) | yes |
 
-- **Nothing is built where the keys are.** `release.yml` built and attested the unsigned files on the tag push. The
-  `sign` job installs no project dependency and compiles nothing: it downloads those files, checks every
-  attestation, and signs them.
+- **Nothing from the project is built where the keys are.** `release.yml` built and attested the unsigned files on
+  the tag push. The `sign` job builds only the pinned `osslsigncode` helper with the runner's OpenSSL and uses the
+  runner's GnuPG. It installs no project dependency, downloads the unsigned files, checks every attestation, and
+  signs them.
 - **The job that can publish trusts nothing from the job that signs.** `sign` hands over only the detached
   signatures and the signed `.dmg` (the run artifact `ci-signed-v<version>`). `publish` re-attaches them to CI's own
   unsigned bytes and verifies each one against the identities pinned in this repository at the tag, exactly as it
@@ -37,7 +38,7 @@ One dispatch, two jobs:
 | macOS `.app` and `.dmg`: Developer ID, hardened runtime, notarized, stapled | Developer ID Application certificate; App Store Connect API key for the notary service | secrets `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8` |
 | Windows installer: Authenticode, SHA-256, RFC 3161 timestamp | the code-signing certificate's key | on the release signer's YubiKey, never in GitHub: the signer signs, CI attaches the signature and checks it against the pinned certificate |
 | `SHA256SUMS.asc` | a PGP key of CI's own, accepted for candidates only | secrets `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE` |
-| Release-candidate update feed (`latest.json`, minisign) | CI's candidate updater key `62E35E5FD661FA21`, never a stable key ([`updater.md`](updater.md#the-release-candidate-track)) | secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY`, `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD` |
+| Release-candidate update feed | Not part of this detached-signature workflow; the candidate updater path is documented in [`SIGNING.md`](SIGNING.md) and runs from `release.yml` | — |
 
 ## One-time setup
 

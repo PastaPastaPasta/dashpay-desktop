@@ -39,6 +39,19 @@ expect() { # expect <pass|fail> <name> <file> <line...>: appends the lines to th
     echo "ok: $name"
   fi
 }
+expect_release_only() { # expect_release_only <pass|fail> <name> <line...>
+  local want=$1 name=$2
+  shift 2
+  tree
+  sed -i '1c on: release' "$work/t/$rel"
+  printf '%s\n' "$@" >> "$work/t/$rel"
+  if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then got=pass; else got=fail; fi
+  if [[ $got != "$want" ]]; then
+    echo "FAIL: $name: expected $want, got $got"; cat "$work/err"; fail=1
+  else
+    echo "ok: $name"
+  fi
+}
 ci=.github/workflows/ci.yml
 rel=.github/workflows/release.yml
 act=.github/actions/a/action.yml
@@ -75,10 +88,21 @@ expect fail "signing installs unpinned tools after an environment assignment" .g
   "      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install gnupg"
 expect fail "publishing installs unpinned tools after another command" .github/workflows/release-publish-signed.yml \
   "      - run: echo setup && brew install osslsigncode"
+expect fail "signing upgrades an unpinned tool" .github/workflows/release-sign.yml \
+  "      - run: brew upgrade osslsigncode"
 expect pass "signing can read the Homebrew version" .github/workflows/release-sign.yml \
   "      - run: brew --version"
 expect pass "signing uses the shared installer" .github/workflows/release-sign.yml \
   "      - run: bash ci/github/install-signing-tools.sh"
+tree
+mkdir -p "$work/t/ci/github"
+printf '%s\n' 'brew install osslsigncode' > "$work/t/ci/github/install-signing-tools.sh"
+printf '%s\n' '      - run: bash ci/github/install-signing-tools.sh' >> "$work/t/.github/workflows/release-sign.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: signing helper installs unpinned tools: expected fail"; cat "$work/err"; fail=1
+else
+  echo "ok: signing helper installs unpinned tools"
+fi
 expect fail "setup-node cache in flow style" "$rel" "      - {uses: 'actions/setup-node@$sha', with: {cache: npm}}"
 expect pass "setup-node without a cache" "$rel" "      - uses: actions/setup-node@$sha" "        with:" \
   "          node-version: 24"
@@ -132,10 +156,16 @@ expect fail "setup-go default cache" "$rel" "      - uses: actions/setup-go@$sha
 expect pass "setup-go with cache false" "$rel" "      - uses: actions/setup-go@$sha" "        with: {go-version: '1.24', cache: false}"
 expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6'}"
 expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
+expect_release_only pass "setup-uv auto cache on release events" \
+  "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: auto}"
 expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
 expect fail "ccache through CXX in run" "$rel" "      - run: export CXX=\"ccache g++\""
+expect pass "diagnostic text mentioning ccache" "$rel" \
+  "      - run: echo \"CC=gcc compiles without ccache\""
+expect pass "matrix axis named env" "$rel" \
+  "    strategy:" "      matrix:" "        env: [staging, production]"
 expect fail "env given as an expression" "$rel" "    env: \${{ fromJSON(vars.X) }}"
 expect fail "actions/cache/restore with trailing slash" "$rel" "      - uses: actions/cache/restore/@$sha" "        with: {path: x, key: y}"
 

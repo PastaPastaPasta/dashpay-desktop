@@ -36,7 +36,12 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_CMD = re.compile(r"\b(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b", re.I)
+CCACHE_CMD = re.compile(
+    r"(?:^|[;&|][ \t]*)(?:export[ \t]+)?"
+    r"(?:(?:[A-Za-z_]\w*=[^\s;&|]+)[ \t]+)*"
+    r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
+    re.I | re.MULTILINE,
+)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
 BREW_SIGNING_TOOLS = re.compile(
@@ -83,17 +88,27 @@ def uses_sites(doc):
 
 
 def env_nodes(doc):
-    """Every `env:` value in the file (workflow, job, step), mapping or expression."""
-    def walk(node):
-        if isinstance(node, dict):
-            for k, v in node.items():
-                if k == "env":
-                    yield v
-                yield from walk(v)
-        elif isinstance(node, list):
-            for v in node:
-                yield from walk(v)
-    yield from walk(doc)
+    """Every workflow, job or step `env:` value, excluding matrix axes."""
+    if not isinstance(doc, dict):
+        return
+    if "env" in doc:
+        yield doc["env"]
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        if "env" in job:
+            yield job["env"]
+        for step in job.get("steps") or []:
+            if isinstance(step, dict) and "env" in step:
+                yield step["env"]
+    runs = doc.get("runs")
+    if isinstance(runs, dict):
+        for step in runs.get("steps") or []:
+            if isinstance(step, dict) and "env" in step:
+                yield step["env"]
 
 
 def guarded(condition: str) -> bool:
@@ -126,6 +141,25 @@ def run_scripts(doc):
                 yield f"runs.steps[{i}]", str(step["run"])
 
 
+LOCAL_SCRIPT = re.compile(r"(?<![A-Za-z0-9_./-])((?:ci|scripts)/[A-Za-z0-9_./-]+\.sh)")
+
+
+def signing_script_errors(root: pathlib.Path, script: str, seen: set[pathlib.Path] | None = None) -> list[str]:
+    """Check local shell helpers reached by a signing workflow's run step."""
+    seen = set() if seen is None else seen
+    errors = []
+    for name in LOCAL_SCRIPT.findall(script):
+        path = (root / name).resolve()
+        if path in seen or not path.is_file() or root not in path.parents:
+            continue
+        seen.add(path)
+        text = path.read_text(encoding="utf-8")
+        if BREW_SIGNING_TOOLS.search(text.replace("\\\n", " ")):
+            errors.append(f"{path.relative_to(root)}: a signing helper installs osslsigncode or GnuPG with Homebrew")
+        errors.extend(signing_script_errors(root, text, seen))
+    return errors
+
+
 def local_target(root: pathlib.Path, ref: str) -> pathlib.Path | None:
     path = root / ref[2:]
     if path.suffix in (".yml", ".yaml"):
@@ -138,6 +172,14 @@ def local_target(root: pathlib.Path, ref: str) -> pathlib.Path | None:
 
 def with_of(site) -> dict:
     return site.get("with") if isinstance(site.get("with"), dict) else {}
+
+
+def release_only(doc) -> bool:
+    """Whether a workflow runs only for GitHub release events."""
+    trigger = doc.get("on") if isinstance(doc, dict) else None
+    if isinstance(trigger, str):
+        return trigger == "release"
+    return isinstance(trigger, dict) and set(trigger) == {"release"}
 
 
 def has_cache_steps(doc) -> bool:
@@ -161,8 +203,10 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: restores a package-manager cache (setup-node)")
         elif action == "actions/setup-go" and str(with_.get("cache", "true")).strip().lower() != "false":
             errors.append(f"{rel}: {where}: setup-go caches by default; set `cache: false`")
-        elif action == "astral-sh/setup-uv" and str(with_.get("enable-cache", "true")).strip().lower() != "false":
-            errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
+        elif action == "astral-sh/setup-uv":
+            uv_cache = str(with_.get("enable-cache", "true")).strip().lower()
+            if uv_cache != "false" and not (uv_cache == "auto" and release_only(doc)):
+                errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -199,6 +243,8 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
         if path.name in SIGNING_WORKFLOWS and BREW_SIGNING_TOOLS.search(script.replace("\\\n", " ")):
             errors.append(f"{rel}: {where}: use the pinned osslsigncode build and runner GnuPG")
+        if path.name in SIGNING_WORKFLOWS:
+            errors.extend(f"{rel}: {where}: {error}" for error in signing_script_errors(root, script))
     return errors
 
 
