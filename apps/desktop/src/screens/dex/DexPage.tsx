@@ -10,7 +10,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useBackHandler } from "../../app/navigation";
 import { ActionBar } from "../../components/ActionBar";
 import { CopyIconButton } from "../../components/copy";
-import { FoldOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
 import { AddressLine } from "../../components/AddressLine";
 import { useCompact } from "../../app/layout";
 import { AmountInput } from "../../components/AmountInput";
@@ -307,6 +307,7 @@ function previewBackend(b: Backend): Backend {
 }
 
 function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummary; network: NetworkInfo; preview?: boolean }) {
+  const compact = useCompact();
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -578,6 +579,21 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
   }
 
   // Portal view
+  const startBuy = () => {
+    const firstBuy = defaultBuyAsset(assets);
+    if (firstBuy) setBuyAssetId(firstBuy.id);
+    setBuyAmount("");
+    setBuyRefund("");
+    setBuyActiveOrderId(null);
+    setMode({ kind: "buy", step: "amount" });
+  };
+  const startSell = () => {
+    setPrefillBanner(null);
+    setSellAmount("");
+    setSellAddress("");
+    setMode({ kind: "sell", step: "amount" });
+  };
+
   return (
     <div className="dex-stack" data-testid="dex-portal">
       {catalog.isPending && <LoadingState testId="dex-loading" text={t("dex.portal.loading")} />}
@@ -600,50 +616,48 @@ function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummar
         </div>
       )}
 
-      <div className="dex-portal-grid">
-        <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
-          <div className="dex-portal-copy">
-            <h2>{t("dex.portal.buyTitle")}</h2>
-          </div>
-          <DashButton
-            variant="filledBlue"
-            fill
-            data-testid="dex-start-buy"
-            disabled={buyableCount === 0}
-            onClick={() => {
-              const firstBuy = defaultBuyAsset(assets);
-              if (firstBuy) setBuyAssetId(firstBuy.id);
-              setBuyAmount("");
-              setBuyRefund("");
-              setBuyActiveOrderId(null);
-              setMode({ kind: "buy", step: "amount" });
-            }}
-          >
-            {t("dex.portal.buyAction")}
-          </DashButton>
-        </section>
+      {compact ? (
+        // A phone: the two ways as two rows of one group, no title repeating its button.
+        <ul className="ph-group dex-portal-rows" role="list" data-testid="dex-portal-rows">
+          <li>
+            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+              {t("dex.portal.buyAction")}
+            </ActionOnPhone>
+          </li>
+          <li>
+            <ActionOnPhone variant="tintedBlue" icon="send" tone="blue" data-testid="dex-start-sell" disabled={depositPending || assets.length === 0} value={depositPending ? t("pay.confirm.sending") : undefined} onClick={startSell}>
+              {t("dex.portal.sellAction")}
+            </ActionOnPhone>
+          </li>
+        </ul>
+      ) : (
+        <div className="dex-portal-grid">
+          <section className="card-l1 dex-portal-card" data-testid="dex-buy-card">
+            <div className="dex-portal-copy">
+              <h2>{t("dex.portal.buyTitle")}</h2>
+            </div>
+            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={buyableCount === 0} onClick={startBuy}>
+              {t("dex.portal.buyAction")}
+            </DashButton>
+          </section>
 
-        <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
-          <div className="dex-portal-copy">
-            <h2>{t("dex.portal.sellTitle")}</h2>
-          </div>
-          <DashButton
-            variant="tintedBlue"
-            fill
-            data-testid="dex-start-sell"
-            disabled={depositPending || assets.length === 0}
-            why={depositPending ? t("pay.confirm.sending") : undefined}
-            onClick={() => {
-              setPrefillBanner(null);
-              setSellAmount("");
-              setSellAddress("");
-              setMode({ kind: "sell", step: "amount" });
-            }}
-          >
-            {t("dex.portal.sellAction")}
-          </DashButton>
-        </section>
-      </div>
+          <section className="card-l1 dex-portal-card" data-testid="dex-sell-card">
+            <div className="dex-portal-copy">
+              <h2>{t("dex.portal.sellTitle")}</h2>
+            </div>
+            <DashButton
+              variant="tintedBlue"
+              fill
+              data-testid="dex-start-sell"
+              disabled={depositPending || assets.length === 0}
+              why={depositPending ? t("pay.confirm.sending") : undefined}
+              onClick={startSell}
+            >
+              {t("dex.portal.sellAction")}
+            </DashButton>
+          </section>
+        </div>
+      )}
 
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
       {orders.length > 0 && (
