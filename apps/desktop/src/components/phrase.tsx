@@ -8,7 +8,7 @@ import type { WalletChoice } from "../onboarding/model";
 import type { VerifyChip } from "../onboarding/phraseCheck";
 import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
-import { completeWord, partialWord, RESTORE_COUNTS, startsAWord } from "../onboarding/words";
+import { completeWord, deadEndWord, partialWord, RESTORE_COUNTS } from "../onboarding/words";
 import { useCompact } from "../app/layout";
 import { t as tNow, useT } from "../i18n";
 import { DashButton, EyeIcon } from "./basics";
@@ -206,9 +206,9 @@ export function PhraseInput({
   const [blurred, setBlurred] = useState(false);
   // A phone also marks the words not in the word list in place, and counts the words.
   const compact = useCompact();
-  // On a phone a last word no word starts with is wrong already: it is marked and named as an
-  // earlier one is.
-  const typing = partialWord(text) !== "" && !blurred && (!compact || startsAWord(partialWord(text)));
+  // On a phone a last word that can no longer become a word is wrong already: once its check is in,
+  // it is marked and named as an earlier one is.
+  const typing = partialWord(text) !== "" && !blurred && (!compact || entry.pending || !deadEndWord(text));
   const problem = entry.shownProblem(typing);
   const complete = (word: string) => onChange(completeWord(text, word));
   const [pasteNote, setPasteNote] = useState(false);

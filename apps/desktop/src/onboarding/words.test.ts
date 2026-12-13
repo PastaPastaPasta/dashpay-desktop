@@ -1,15 +1,22 @@
 import { describe, expect, test } from "vitest";
-import { startsAWord } from "./words";
+import { deadEndWord } from "./words";
 
-describe("startsAWord", () => {
-  test("a prefix of a word, or a whole word, can still become one", () => {
-    expect(startsAWord("bo")).toBe(true);
-    expect(startsAWord("zoo")).toBe(true);
-    expect(startsAWord("ABAN")).toBe(true);
+describe("deadEndWord", () => {
+  test("a word still being typed that can become an English word is not judged", () => {
+    expect(deadEndWord("address army metal bo")).toBe(false);
+    expect(deadEndWord("address army zoo")).toBe(false);
+    expect(deadEndWord("ABAN")).toBe(false);
+    expect(deadEndWord("address army ")).toBe(false);
+    expect(deadEndWord("")).toBe(false);
   });
 
-  test("a prefix no word starts with is wrong already", () => {
-    expect(startsAWord("zzzz")).toBe(false);
-    expect(startsAWord("xq")).toBe(false);
+  test("a last word no English word starts with, after English words, is wrong already", () => {
+    expect(deadEndWord("address army metal zzzz")).toBe(true);
+    expect(deadEndWord("xq")).toBe(true);
+  });
+
+  test("another language's phrase is never judged while a word is typed", () => {
+    expect(deadEndWord("ábaco abdomen ab")).toBe(false);
+    expect(deadEndWord("ábaco abdomen zz")).toBe(false);
   });
 });
