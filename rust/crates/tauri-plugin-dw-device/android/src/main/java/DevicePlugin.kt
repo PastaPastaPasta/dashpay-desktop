@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -179,6 +181,33 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   fun ping(invoke: Invoke) {
     val args = invoke.parseArgs(PingArgs::class.java)
     invoke.resolve(JSObject().put("value", args.value ?: ""))
+  }
+
+  /** Whether the clipboard holds text, from its description alone: no read, so no "pasted" toast. */
+  @Command
+  fun pasteHint(invoke: Invoke) {
+    activity.runOnUiThread {
+      val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
+      val description = board?.primaryClipDescription
+      val hasText = description != null &&
+        (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))
+      invoke.resolve(JSObject().put("hasText", hasText))
+    }
+  }
+
+  /**
+   * The clipboard's text, read on the user's tap while the app is in front (Android 10+ allows
+   * no other read; 12+ shows its "pasted" toast). No text: no `text`. The web view's own
+   * `navigator.clipboard.readText` is refused in an Android web view.
+   */
+  @Command
+  fun pasteText(invoke: Invoke) {
+    activity.runOnUiThread {
+      val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
+      val clip = board?.primaryClip
+      val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(activity)?.toString() else null
+      invoke.resolve(if (text.isNullOrEmpty()) JSObject() else JSObject().put("text", text))
+    }
   }
 
   /** Whether the activity is resumed (shell::mobile's Auto-Lock in the background). */
