@@ -108,7 +108,8 @@ test.describe("Pay from Shielded: Max", () => {
     await page.getByTestId("transfer-max").click();
     // 1.25 less v13 three-action withdrawal fee (194,276,800 + 112,340,000 = 306,616,800 credits), floored to whole duffs.
     await expect(page.getByTestId("transfer-amount")).toHaveValue("1.24693383");
-    expect(await callsOf(page, "unshield_quote")).toBe(3);
+    // The move's refusal names the most it moves: Max takes it at the second quote.
+    expect(await callsOf(page, "unshield_quote")).toBe(2);
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   });
 
