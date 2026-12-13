@@ -162,6 +162,8 @@ expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/set
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
 expect fail "ccache through CXX in run" "$rel" "      - run: export CXX=\"ccache g++\""
+expect fail "ccache after make flags" "$rel" "      - run: make -j4 CC=\"ccache gcc\""
+expect fail "ccache after configure flags" "$rel" "      - run: ./configure --prefix=/x CC=\"ccache gcc\""
 expect fail "indented ccache assignment in a block" "$rel" \
   "      - run: |" "          if true; then" "            export CC=\"ccache gcc\"" "          fi"
 expect fail "indented ccache assignment after a command" "$rel" \

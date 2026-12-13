@@ -36,11 +36,9 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_CMD = re.compile(
-    r"(?:^[ \t]*|[;&|][ \t]*|\b(?:then|do|else|env(?:[ \t]+-\w+)*|sudo(?:[ \t]+-\w+)*|make|configure)\s+)"
-    r"(?:export[ \t]+)?(?:[A-Za-z_]\w*=[^\s;&|]+[ \t]+)*"
-    r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
-    re.I | re.MULTILINE,
+CCACHE_ASSIGNMENT = re.compile(
+    r"\b(?:CC|CXX)\s*=\s*[^\n;|&]*\bccache\b",
+    re.I,
 )
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
@@ -87,20 +85,39 @@ def uses_sites(doc):
                 yield f"runs.steps[{i}]", step["uses"], step
 
 
+def has_ccache_command(script: str) -> bool:
+    """Find compiler-cache assignments while ignoring text inside shell quotes."""
+    script = script.replace("\\\n", " ")
+    for line in script.splitlines():
+        for match in CCACHE_ASSIGNMENT.finditer(line):
+            prefix = line[:match.start()]
+            if prefix.count('"') % 2 or prefix.count("'") % 2:
+                continue
+            return True
+    return False
+
+
 def env_nodes(doc):
     """Every env mapping except strategy.matrix axes."""
-    def walk(node):
+    def walk(node, skip_strategy=False):
         if isinstance(node, dict):
             for key, value in node.items():
                 if key == "env":
                     yield value
-                elif key != "strategy":
-                    yield from walk(value)
+                elif not (skip_strategy and key == "strategy"):
+                    yield from walk(value, skip_strategy=skip_strategy)
         elif isinstance(node, list):
             for value in node:
-                yield from walk(value)
+                yield from walk(value, skip_strategy=skip_strategy)
 
-    yield from walk(doc)
+    if not isinstance(doc, dict):
+        return
+    for key, value in doc.items():
+        if key == "jobs" and isinstance(value, dict):
+            for job in value.values():
+                yield from walk(job, skip_strategy=True)
+        elif key != "strategy":
+            yield from walk(value)
 
 
 def guarded(condition: str) -> bool:
@@ -231,7 +248,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
                 errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
-        if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
+        if COMPILER_CACHE.search(script) or has_ccache_command(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
         if path.name in SIGNING_WORKFLOWS and BREW_PACKAGE_INSTALL.search(script.replace("\\\n", " ")):
             errors.append(f"{rel}: {where}: do not install packages with Homebrew in a signing job")
