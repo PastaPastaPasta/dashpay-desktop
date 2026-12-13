@@ -1,0 +1,299 @@
+/* The phone's shared list primitives, each defined once: the grouped-list row, the group and its
+   title, the search field, the sort button and the footer of buttons. A screen adopts one by its
+   class; it does not restyle it. Rows also follow the shared centring rule (compact-rows.css,
+   `ph-row` / `ph-stack`). Imported after every other compact sheet. */
+
+[data-layout="compact"] {
+  /* One row family: 52 high at least, 16 from the group's edge, a 30 glyph tile and 12 after it. */
+  --ph-row-min: 52px;
+  --ph-row-inset: var(--dw-space-l);
+  --ph-row-pad-block: var(--dw-space-sm);
+  --ph-row-icon: 30px;
+  --ph-row-gap: var(--dw-space-m);
+  /* Where a row's text starts with a glyph tile before it; its hairline starts there too. */
+  --ph-row-text: calc(var(--ph-row-inset) + var(--ph-row-icon) + var(--ph-row-gap));
+  --ph-group-gap: var(--dw-space-xxl);
+}
+
+/* ------------------------------------------------------------------ the group */
+
+/* A grouped list: one card, its rows flush with its edges, a hairline between rows. */
+[data-layout="compact"] .ph-group {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  list-style: none;
+}
+
+/* A group with its title above it, and the next group a fixed step below. */
+[data-layout="compact"] .ph-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+[data-layout="compact"] .ph-section + .ph-section {
+  margin-top: var(--ph-group-gap);
+}
+
+/* A group's title: a small header above the card, at the rows' inset. Never inside the card. */
+[data-layout="compact"] .ph-group-title {
+  margin: 0;
+  padding-inline: var(--ph-row-inset);
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A line that explains the group: under the card, at the rows' inset. Not a row. */
+[data-layout="compact"] .ph-group-footer {
+  margin: 0;
+  padding-inline: var(--ph-row-inset);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* ------------------------------------------------------------------ the row */
+
+/* A grouped-list row: [glyph tile] title (and its note) · value · chevron or control. It takes this
+   look inside a grouped list (`ph-group`; Settings' cards and More's groups are groups too). */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ph-row-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--ph-row-min);
+  margin: 0;
+  padding: var(--ph-row-pad-block) var(--ph-row-inset);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--dw-type-body-line);
+  text-align: start;
+}
+
+/* Rows in a card that pads its content (a Settings group) still reach the card's edges. */
+[data-layout="compact"] .settings-card .ph-item.ph-item {
+  width: calc(100% + 2 * var(--ph-row-inset));
+  max-width: none;
+  margin-inline: calc(-1 * var(--ph-row-inset));
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item[data-pressed]:not(:disabled) {
+  background: var(--ph-pressed);
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+/* The hairline above every row but a group's first, from the text's start to the card's edge. The
+   row before it may sit in a wrapper of its own (a list item); both must be inside the group. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item ~ .ph-item::before,
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item::before,
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: var(--ph-row-inset) 0;
+  border-top: 1px solid var(--dw-role-separator);
+  pointer-events: none;
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item ~ .ph-item:has(> .more-row-icon)::before,
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ .ph-item:has(> .more-row-icon)::before,
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) :is(.ph-item, :has(.ph-item)) ~ * .ph-item:has(> .more-row-icon)::before {
+  inset-inline-start: var(--ph-row-text);
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item > .more-row-icon {
+  flex: none;
+  width: var(--ph-row-icon);
+  height: var(--ph-row-icon);
+}
+
+/* The title takes the room; a note under it is one footnote line. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--dw-type-body-line);
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-note {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+/* The value now: body size, secondary, at the end, cut rather than wrapped. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-body-size);
+  font-weight: var(--dw-type-body-weight);
+  line-height: var(--dw-type-body-line);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ph-chevron);
+  stroke: var(--ph-chevron);
+}
+
+/* A row whose name says it destroys something: red, no glyph, no chevron. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-destructive .ph-item-title {
+  color: var(--dw-role-danger);
+}
+
+/* ------------------------------------------------------------------ search */
+
+/* The one search field: a tinted 44 pt capsule-cornered field, the glass at its start, and a clear
+   button of a tap's size at its end once something is typed (components/SearchField.tsx). */
+[data-layout="compact"] .ph-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+[data-layout="compact"] .ph-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: var(--dw-space-m);
+  width: 18px;
+  height: 18px;
+  color: var(--dw-role-text-tertiary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+[data-layout="compact"] .ph-search-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--compact-tap);
+  margin: 0;
+  padding-block: 0;
+  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--compact-tap);
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--ph-callout-size);
+  line-height: var(--ph-callout-line);
+  appearance: none;
+}
+
+[data-layout="compact"] .ph-search-field::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+[data-layout="compact"] .ph-search-field::-webkit-search-cancel-button,
+[data-layout="compact"] .ph-search-field::-webkit-search-decoration {
+  display: none;
+  appearance: none;
+}
+
+[data-layout="compact"] .ph-search-clear {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+/* The platforms' own mark: a filled disc with a cross in it. */
+[data-layout="compact"] .ph-search-clear-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--dw-role-text-tertiary);
+  color: var(--dw-role-card);
+}
+
+[data-layout="compact"] .ph-search-clear-mark .vicon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+/* ------------------------------------------------------------------ sort: an icon button with a menu */
+
+/* Sorting a list is a 44 pt tinted button with the glyph alone; a setting-like choice is a row. */
+[data-layout="compact"] .ph-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-accent);
+}
+
+/* ------------------------------------------------------------------ footers */
+
+/* A footer: one full-width primary of the large size, a quieter secondary under it if any. Two
+   steps of a flow (Back | Continue) sit side by side, equal, at the gutter. */
+[data-layout="compact"] .ph-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+[data-layout="compact"] .ph-footer.is-pair {
+  flex-direction: row;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .ph-footer > .dash-button {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ph-button-large);
+}
+
+/* A primary that can't be pressed yet keeps its shape and colour, faded: never the secondary's look. */
+[data-layout="compact"] .dash-button-filledBlue:disabled {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  opacity: 0.4;
+}
