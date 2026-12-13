@@ -193,8 +193,8 @@ export const coinjoin = {
     mixAmount: "Mix {amount}",
     /** The page's one button with no amount typed: the most it will mix. */
     mixUpTo: "Mix up to {amount}",
-    targetLine: "Mixes until {target} is fully mixed.",
-    maxCore: "Mixing may use up to {amount}, plus network fees.",
+    /** Under a typed amount, one line: what mixing it may take from the wallet. */
+    maxCore: "Uses up to {amount}, plus fees.",
     aboveCore: "Not enough Dash: {amount} available to mix.",
     belowMinimum: "You need at least {amount} to mix.",
     /** The mixer's target is a whole number of Dash: an amount with decimals is refused. */

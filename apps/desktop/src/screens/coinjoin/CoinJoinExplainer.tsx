@@ -3,6 +3,7 @@
 // per wallet, here and in local storage.
 
 import { useSyncExternalStore } from "react";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { CoinJoinText } from "../../coinjoin/model";
@@ -44,6 +45,7 @@ export function useExplainerSeen(walletId: string): boolean {
 /** `arm`: its Start mixing gives a phone's consent, so the tap that opened it cannot also press it. */
 export function CoinJoinExplainer({ onClose, onStart, returnFocus, arm = false }: { onClose: () => void; onStart?: () => void; returnFocus: () => HTMLElement | null; arm?: boolean }) {
   const t = useT();
+  const compact = useCompact();
   return (
     <Sheet title={t("coinjoin.explainer.title")} width="small" testId="coinjoin-explainer" onClose={onClose} returnFocus={returnFocus}>
       <div className="coinjoin-explainer">
@@ -51,16 +53,21 @@ export function CoinJoinExplainer({ onClose, onStart, returnFocus, arm = false }
           <p key={k}>{t(`coinjoin.explainer.${k}`)}</p>
         ))}
       </div>
-      <div className="sheet-actions">
-        <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
-          {t("coinjoin.explainer.close")}
-        </DashButton>
-        {onStart && (
-          <DashButton variant="filledBlue" size="large" data-testid="coinjoin-explainer-start" arm={arm} onClick={onStart}>
-            {CoinJoinText.start}
-          </DashButton>
-        )}
-      </div>
+      {(!compact || onStart) && (
+        <div className="sheet-actions">
+          {/* A phone's sheet closes by its header's ×: no second button says so. */}
+          {!compact && (
+            <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
+              {t("coinjoin.explainer.close")}
+            </DashButton>
+          )}
+          {onStart && (
+            <DashButton variant="filledBlue" size="large" data-testid="coinjoin-explainer-start" arm={arm} onClick={onStart}>
+              {CoinJoinText.start}
+            </DashButton>
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }
