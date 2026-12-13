@@ -12,7 +12,7 @@ export const transfer = {
   destinationDescription: {
     mixing: "Mix Dash with CoinJoin.",
     shielded: "Hold Dash for private payments.",
-    platform: "Hold Dash on Platform to top up your DashPay identity.",
+    platform: "Move Dash to your Platform addresses.",
   },
   unknownBalance: "—",
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
