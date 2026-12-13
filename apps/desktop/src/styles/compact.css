@@ -33,7 +33,7 @@
   text-size-adjust: 100%;
 }
 
-/* The app ends at the keyboard's top edge while it is open (app/layout.ts). */
+/* The app ends at the app's own amount keypad while it is open (app/layout.ts); the shells end the page at the system keyboard. */
 [data-layout="compact"] .app {
   height: calc(100% - var(--keyboard-inset, 0px));
 }
