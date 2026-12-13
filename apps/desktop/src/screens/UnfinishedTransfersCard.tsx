@@ -117,7 +117,7 @@ function usePending(walletId: string) {
  * `inFlight`: what Home's total keeps, out of the Dash wallet and in no balance yet: this device's locks
  * proved on the chain, and a restore's the chain shows ready or confirming; never one still being
  * checked, which a balance may already hold. */
-export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean>; inFlight: number; inFlightTo: Record<Pool, number> } {
+export function usePendingAmounts(walletId: string): { amounts: Record<Pool, number>; present: Record<Pool, boolean>; inFlight: number; inFlightTo: Record<Pool, number>; stalledTo: Record<Pool, number> } {
   const { transfers, restored } = usePending(walletId);
   const amounts: Record<Pool, number> = { shielded: 0, platform: 0 };
   const present: Record<Pool, boolean> = { shielded: false, platform: false };
@@ -138,7 +138,10 @@ export function usePendingAmounts(walletId: string): { amounts: Record<Pool, num
       locks.filter((l) => lockPool(l.kind) === pool),
     );
   const inFlightTo = { shielded: to("shielded"), platform: to("platform") };
-  return { amounts, present, inFlight: inFlightDuffs(transfers, locks), inFlightTo };
+  // Out of the Dash wallet but stopped on the way (failed, late): in the total, said on Home's card.
+  const stalledTo: Record<Pool, number> = { shielded: 0, platform: 0 };
+  for (const p of transfers) if (p.proved && (p.state === "failed" || p.state === "late") && !paysOther(p)) stalledTo[p.kind] += p.duffs;
+  return { amounts, present, inFlight: inFlightDuffs(transfers, locks), inFlightTo, stalledTo };
 }
 
 /** Why a Finish the user taps can't run now: the flow runs another call, holds a result not seen yet

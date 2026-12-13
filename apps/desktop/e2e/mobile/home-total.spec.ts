@@ -4,7 +4,8 @@ import { openPhone, settle } from "./phone";
 
 // Home's rows add up to the total it shows, in every fixture scenario: each row rounded half up at
 // the total's decimals, the largest remainders taking what the rounding still needs, and what is on
-// its way to a balance counted in that balance's row.
+// its way to a balance counted in that balance's row. A row under the total's last decimal reads
+// "<0.01" and counts as none.
 
 /** The hero's figure and the figures of the rows that show one, as digits; null with no breakdown. */
 function figures(page: Page) {
@@ -13,14 +14,14 @@ function figures(page: Page) {
     const rows = [...document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-cell .breakdown-amount')].map((el) => el.textContent ?? "");
     if (!hero || hero.hasAttribute("data-settling") || rows.length === 0) return null;
     const digits = (text: string) => text.replace(/[^\d.]/g, "");
-    return { total: digits(hero.textContent ?? ""), rows: rows.map(digits).filter((d) => /\d/.test(d)) };
+    return { total: digits(hero.textContent ?? ""), rows: rows.filter((text) => !text.includes("<")).map(digits).filter((d) => /\d/.test(d)), under: rows.filter((text) => text.includes("<")).length };
   });
 }
 
-/** `digits` as whole steps of the total's last decimal. */
+/** `digits` as whole steps of `places` decimals (as many as the longest figure has). */
 function steps(digits: string, places: number): bigint {
   const [whole, part = ""] = digits.split(".");
-  return BigInt(whole + part.padEnd(places, "0").slice(0, places));
+  return BigInt(whole + part.padEnd(places, "0"));
 }
 
 const CHUNK = 22;
@@ -34,9 +35,29 @@ for (let start = 0; start < SCENARIO_NAMES.length; start += CHUNK) {
       if ((await page.getByTestId("hero-breakdown").count()) === 0) continue;
       await expect.poll(() => figures(page).then((f) => f !== null)).toBe(true);
       const shown = (await figures(page))!;
-      const places = (shown.total.split(".")[1] ?? "").length;
+      const places = Math.max(...[shown.total, ...shown.rows].map((d) => (d.split(".")[1] ?? "").length));
       const sum = shown.rows.reduce((a, row) => a + steps(row, places), 0n);
       expect(`${sum}`, `${scenario}: ${shown.rows.join(" + ")} against ${shown.total}`).toBe(`${steps(shown.total, places)}`);
     }
   });
 }
+
+test("a transfer to Shielded that goes late stays in Shielded's row, said as not finished, and the rows still add up", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "home-pending-shield-ask");
+  await settle(page);
+  const shielded = page.getByTestId("breakdown-shielded");
+  // The page's timers run on the installed clock: move it on while Shielded is read.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(250);
+      return shielded.locator(".breakdown-subtitle").textContent();
+    })
+    .toBe("1.00 pending");
+  await page.clock.runFor(20 * 60_000 + 1_000);
+  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("1.00 not finished");
+  await expect(shielded.locator(".breakdown-amount")).toContainText("2.25");
+  const shown = (await figures(page))!;
+  const places = Math.max(...[shown.total, ...shown.rows].map((d) => (d.split(".")[1] ?? "").length));
+  expect(`${shown.rows.reduce((a, row) => a + steps(row, places), 0n)}`).toBe(`${steps(shown.total, places)}`);
+});

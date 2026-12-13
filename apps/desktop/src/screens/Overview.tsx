@@ -220,7 +220,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const unit = shown.name;
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
-  const { amounts: pendingTo, present: transferTo, inFlight, inFlightTo } = usePendingAmounts(walletId);
+  const { amounts: pendingTo, present: transferTo, inFlight, inFlightTo, stalledTo } = usePendingAmounts(walletId);
   // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
   // their destination. Home's total keeps them and the destination says pending.
   const incomingRead = useIncomingTransfers(walletId);
@@ -262,12 +262,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
       )
     : [];
-  // The rows hold the whole total, each with what is on its way to it (its caption names it), shown
-  // rounded half up so that they add up to the total shown.
+  // A phone's rows hold the whole total, each with what is on its way to it (its caption names it),
+  // shown rounded half up so that they add up to the total shown. A window's rows show each balance
+  // whole, as its sheet does.
   const extra = { core: arriving.core, shielded: inFlightTo.shielded + arriving.shielded, platform: inFlightTo.platform + arriving.platform };
-  const placed = home ? rowFigures(home, rows.map((row) => row.pool), extra) : null;
-  const figured = placed ? rows.filter((row) => placed.figures[row.pool] !== undefined) : [];
-  const parts = home && placed ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : [];
+  const placed = home && shown.phone ? rowFigures(home, rows.map((row) => row.pool), extra) : null;
+  const figured = home ? rows.filter((row) => (placed ? placed.figures[row.pool] !== undefined : known(home.pools[row.pool]))) : [];
+  const parts = home && placed ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : home ? figured.map((row) => ({ text: fmt(home.pools[row.pool] as number), duffs: shown.shownDuffs(home.pools[row.pool] as number) })) : [];
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
@@ -300,9 +301,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
     if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
     if (uncounted) subtitle = tr("home.hero.notCounted");
-    const pendingAmount = balance !== null && !discreet ? extra[balance] || pendingTo[balance] : 0;
+    const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
+    const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
-    if (transferPending) subtitle = tr("home.core.pending", { amount: f(pendingAmount) });
+    if (transferPending || stalledAmount > 0)
+      subtitle = [transferPending ? tr("home.core.pending", { amount: f(pendingAmount) }) : "", stalledAmount > 0 ? tr("home.core.unfinished", { amount: f(stalledAmount) }) : ""].filter(Boolean).join(tr("home.core.separator"));
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };

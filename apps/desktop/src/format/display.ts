@@ -43,7 +43,8 @@ export interface Display {
   /** The amount `brief` shows, in duffs: what a figure beside it (its value in a currency) is of. */
   shownDuffs(duffs: number): number;
   /** Parts of `total` (Home's rows) as `brief` would show them, all at the total's decimals and
-   * adding up to the total `brief` shows: text and duffs, in order. */
+   * adding up to the total `brief` shows: text and duffs, in order. A part under the total's last
+   * decimal reads "<0.01" (its duffs whole), counted as none. */
   briefParts(total: number, parts: readonly number[]): { text: string; duffs: number }[];
   /** `brief` may drop digits here: the whole amount is one tap away. */
   shortens: boolean;
@@ -81,8 +82,9 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     briefParts: (total, parts) => {
       if (!phone || parts.some((p) => p < 0)) return parts.map((p) => ({ text: phone ? shorten(p) : short(p), duffs: phone ? briefDuffs(p, unit, places > 2 ? places : null) : p }));
       const keep = briefKeep(total, unit, places > 2 ? places : null);
-      const shares = apportion(parts, 10 ** Math.max(0, unitDecimals(unit) - keep));
-      return shares.map((duffs, i) => (duffs === 0 && parts[i] > 0 ? { text: shorten(parts[i]), duffs: briefDuffs(parts[i], unit, places > 2 ? places : null) } : { text: briefAt(duffs, false, unit, keep), duffs }));
+      const step = 10 ** Math.max(0, unitDecimals(unit) - keep);
+      // A part too small for the total's last decimal reads as under it, never as zero.
+      return apportion(parts, step).map((duffs, i) => (duffs === 0 && parts[i] > 0 ? { text: `<${briefAt(step, false, unit, keep)}`, duffs: parts[i] } : { text: briefAt(duffs, false, unit, keep), duffs }));
     },
     exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : whole,
     shortens: phone && places < 8 && unitDecimals(unit) > 2,

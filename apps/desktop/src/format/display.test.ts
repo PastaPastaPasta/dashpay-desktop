@@ -127,7 +127,8 @@ describe("briefParts", () => {
       { text: "0.40", duffs: 40_000_000 },
       { text: "0.20", duffs: 20_000_000 },
     ]);
-    expect(phone.briefParts(100_000_226, [100_000_000, 226])[1]).toEqual({ text: "0.00000226", duffs: 226 });
+    expect(phone.briefParts(100_000_226, [100_000_000, 226])[1]).toEqual({ text: "<0.01", duffs: 226 });
+    expect(phone.briefParts(165_010_000, [100_000, 125_000_000, 39_910_000]).map((p) => p.text)).toEqual(["<0.01", "1.25", "0.40"]);
     const window = display({ unit: "dash", decimalDigits: 2 }, TESTNET, false);
     expect(window.briefParts(total, [787_110_000, 114_893_920]).map((p) => p.duffs)).toEqual([787_110_000, 114_893_920]);
   });
