@@ -82,7 +82,7 @@ test("over a tall sheet at a large text size, a long toast stays one line in the
   await clearOf(page);
   const toast = page.locator(".toast").first();
   const box = (await toast.boundingBox())!;
-  const sheet = (await page.getByTestId("transfer-sheet").locator(".sheet").or(page.getByTestId("transfer-sheet")).first().boundingBox())!;
+  const sheet = (await page.getByTestId("transfer-sheet").boundingBox())!;
   const view = page.viewportSize()!;
   expect(box.y + box.height).toBeLessThanOrEqual(sheet.y);
   expect(box.x).toBeGreaterThanOrEqual(0);
