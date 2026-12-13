@@ -290,10 +290,11 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
-  // A phone's PIN wallet without its biometric will be asked for the PIN on the pad: the pad holds
-  // its place, keys off, while the wallet's policy is read, so the sheet opens at the height it keeps
-  // (B-19). The pad takes no key until then.
-  const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown;
+  // A phone's PIN wallet without its biometric will likely be asked for the PIN on the pad: its room
+  // is held while the wallet's policy is read, so the sheet opens at the height it keeps (B-19). Not
+  // once the policy says payments may go without asking (a signing window may cover this one).
+  const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown && !(policy.isSuccess && policy.data === false);
+  const aheadEntry = usePinEntry({ disabled: true, active: false, onComplete: async () => false });
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
@@ -741,13 +742,23 @@ export function ConfirmSheet({
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
-        {(pinPad || padAhead) && (
+        {padAhead && (
+          // The pad's room, held while the policy is read: an unseen pad of the real one's size, and
+          // the policy line over it (a screen reader hears only that line).
+          <div className="confirm-pad-ahead" data-testid="pay-confirm-pad-ahead">
+            <div className="confirm-pad-ahead-room" aria-hidden="true" inert>
+              <PinPadView title={t("lock.pin.enter")} testId="pay-confirm-pin-ahead" entry={aheadEntry} disabled />
+            </div>
+            <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
+          </div>
+        )}
+        {pinPad && (
           <PinPadView
             // Sending, the pad's own heading says so in its place (B-03): nothing is added under it.
             title={busy ? busyText : t("lock.pin.enter")}
             testId="pay-confirm-pin"
             entry={pinEntry}
-            disabled={pinBlocked || padAhead}
+            disabled={pinBlocked}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
             attemptsLeft={unlockStatus?.pinAttemptsLeft}
@@ -810,13 +821,17 @@ export function ConfirmSheet({
             {t("pay.contact.watchOnly")}
           </p>
         )}
-        {/* While it sends, the actions keep their place and the one at work says so with a spinner
-            (B-03); the words are said here for a screen reader. A PIN step has no button at work: the
-            pad's heading says it. */}
-        <VisuallyHidden>
-          <span role="status">{busy ? busyText : ""}</span>
-        </VisuallyHidden>
-        <div className="sheet-actions sheet-actions-fit">
+        {/* A phone, while it sends: the actions keep their place and the one at work says so with a
+            spinner (B-03); the words are said here for a screen reader, and a PIN step's pad heading
+            says them. The window keeps its one status line in place of the actions (DEC-1058). */}
+        {compact ? (
+          <VisuallyHidden>
+            <span role="status">{busy ? busyText : ""}</span>
+          </VisuallyHidden>
+        ) : (
+          busy && <p className="sheet-text" role="status">{busyText}</p>
+        )}
+        <div className="sheet-actions sheet-actions-fit" style={busy && !compact ? { display: "none" } : undefined}>
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>

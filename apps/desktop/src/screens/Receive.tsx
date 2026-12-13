@@ -312,13 +312,16 @@ function AddressCopy({ address, testId, addressTestId }: { address: string; test
   // The check and the live line say it in place: no toast over the rows under it (D-17).
   const { copied, copy } = useCopy(undefined, false, true);
   return (
-    <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
-      <span className="receive-address-text">
-        <AddressLine address={address} testId={addressTestId} />
-      </span>
-      {copied ? <CopiedGlyph /> : <CopyGlyph />}
-      <span className="sr-only" role="status">{copied && t("components.copy.copied")}</span>
-    </button>
+    <>
+      <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
+        <span className="receive-address-text">
+          <AddressLine address={address} testId={addressTestId} />
+        </span>
+        {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      </button>
+      {/* Beside the button, not in it: a button's own words are its name, and a change in them is not read. */}
+      <span className="sr-only" role="status" data-testid={`${testId}-status`}>{copied && t("components.copy.copied")}</span>
+    </>
   );
 }
 
@@ -579,9 +582,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             data-testid="request-amount"
             unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
             value={fiat.value}
-            dock={compact}
-            data-autofocus={compact || undefined}
-            placeholder={compact ? shown.placeholder : t("receive.request.amountPlaceholder")}
+            placeholder={t("receive.request.amountPlaceholder")}
             autoComplete="off"
             aria-invalid={!!amountError}
             aria-describedby={amountError ? `${id}-amount-error` : undefined}

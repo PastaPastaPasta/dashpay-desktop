@@ -167,7 +167,7 @@ test("D-17: copying the address says so on the line itself; no toast covers the 
   });
   await page.getByTestId("receive-copy-address").tap();
   await expect(page.getByTestId("receive-copy-address").getByTestId("copied")).toBeVisible();
-  await expect(page.getByTestId("receive-copy-address").getByRole("status")).toHaveText("Copied");
+  await expect(page.getByTestId("receive-copy-address-status")).toHaveText("Copied");
   // A toast follows the copy within a frame or two when there is one.
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => (window as unknown as { __toast: boolean }).__toast), "a toast showed").toBe(false);

@@ -3180,6 +3180,8 @@ select.verbatim,
   font-size: inherit;
   font-weight: inherit;
   line-height: inherit;
+  font-variant-numeric: inherit;
+  text-wrap: inherit;
 }
 
 /* A button busy with what it started: the spinner before its label, in the label's colour. */

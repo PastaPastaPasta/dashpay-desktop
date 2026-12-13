@@ -165,9 +165,10 @@ export function ResultSheet({
           </div>
         </DetailsPanel>
       ) : facts}
-      {/* The actions stay while a retry runs: Try again says it is sending, in its place (B-03). A
-          phone's sent actions are in reading order, View details over Done (D-60). */}
-      <div className={outcome.kind === "sent" && compact ? "sheet-actions is-reading-order" : "sheet-actions"}>
+      {/* A phone's actions stay while a retry runs: Try again says it is sending, in its place (B-03);
+          its sent actions are in reading order, View details over Done (D-60). The window keeps its
+          status line in place of the actions. */}
+      <div className={outcome.kind === "sent" && compact ? "sheet-actions is-reading-order" : "sheet-actions"} style={busy && !compact ? { display: "none" } : undefined}>
         {outcome.kind === "sent" && (
           <>
             <CompactOnly>
@@ -203,7 +204,7 @@ export function ResultSheet({
             </DashButton>
           ))}
       </div>
-      <VisuallyHidden><span role="status">{busy ? t("pay.result.sendingText") : ""}</span></VisuallyHidden>
+      {compact ? <VisuallyHidden><span role="status">{busy ? t("pay.result.sendingText") : ""}</span></VisuallyHidden> : busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
     </Sheet>
   );
 }

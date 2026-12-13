@@ -566,7 +566,8 @@
   position: relative;
   inset: auto;
   min-height: 0;
-  padding: 0 calc(18px + var(--dw-space-xxs)) 0 0;
+  padding: 0;
+  padding-inline-end: calc(18px + var(--dw-space-xxs));
   color: var(--dw-role-text-link);
   font-size: var(--dw-type-callout-size);
   font-weight: var(--dw-type-subhead-medium-weight);
@@ -806,6 +807,12 @@
   padding-top: var(--dw-space-s);
 }
 
+/* With the keypad up the form's gap is tighter: the room before the footer stays the fade's, so the
+   last card, scrolled to the end, ends where the fade starts. */
+[data-layout="compact"]:has(.amount-keypad) .pay-panel > :has(+ .pay-footer) {
+  margin-bottom: calc(var(--dw-space-l) - var(--dw-space-xs));
+}
+
 /* What scrolls under the docked footer fades out above it, never cut by a hard edge through a card
    (B-16); over the bare canvas the fade is the canvas and shows nothing. */
 [data-layout="compact"] .pay-panel > .pay-footer::before {
@@ -813,7 +820,7 @@
   position: absolute;
   inset-inline: 0;
   bottom: 100%;
-  height: var(--dw-space-xxl);
+  height: var(--dw-space-l); /* the form's gap: the last card ends where the fade starts */
   background: linear-gradient(to bottom, transparent, var(--dw-role-canvas));
   pointer-events: none;
 }
@@ -1263,6 +1270,24 @@
 [data-layout="compact"] .confirm-credential:not(:has(input, .loading-state)) {
   padding-top: 0;
   border-top: 0;
+}
+
+/* The pad's room while the policy is read (B-19): the unseen pad holds it, the policy line sits in
+   its middle. */
+[data-layout="compact"] .confirm-pad-ahead {
+  position: relative;
+}
+
+[data-layout="compact"] .confirm-pad-ahead-room {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .confirm-pad-ahead > .loading-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 [data-layout="compact"] .confirm-credential > .form-problem:empty {

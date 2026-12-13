@@ -271,6 +271,13 @@ test("a routed payment's review marks its headline amount", async ({ page }, inf
   const sheet = page.getByTestId("pay-route-sheet");
   await expect(sheet.getByTestId("pay-route-confirm-amount")).toBeVisible();
   await expectHeadline(sheet, "pay-route-confirm-amount");
+  // Its Total row is marked for the PIN step's line: label and figure, the amount and the fee summed.
+  const total = sheet.locator(".detail-row.review-summary-total");
+  await expect(total).toHaveCount(1);
+  await expect(total.locator("dt.detail-label")).toHaveText("Total");
+  const figure = async (id: string) => Number((await sheet.getByTestId(id).locator("bdi").first().innerText()).replace(/[^\d.]/g, ""));
+  const sum = (await figure("pay-route-confirm-amount")) + (await figure("pay-route-fee"));
+  expect(Math.abs(Number((await total.locator("dd.detail-value > bdi").innerText()).replace(/[^\d.]/g, "")) - sum), "Total = amount + fee").toBeLessThan(1e-9);
 });
 
 test("a pending two-step payment's sheet marks its headline amount", async ({ page }, info) => {
@@ -301,7 +308,7 @@ test("B-16, D-18: on a small phone with the keypad up, the form fades under the 
   await settle(page);
   const options = await box(page.getByTestId("pay-options-fold"));
   const bar = await box(footer);
-  expect(options.y + options.height, "Options above the footer").toBeLessThanOrEqual(bar.y + 0.5);
+  expect(options.y + options.height, "Options above the footer's fade").toBeLessThanOrEqual(bar.y - fade.height + 0.5);
 });
 
 test("B-19, B-03: a PIN wallet's review keeps one height from opening to the PIN to sending", async ({ page }, info) => {

@@ -22,9 +22,9 @@ import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 
-function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
+function Row({ label, testId, children, address, className }: { label: string; testId: string; children: ReactNode; address?: boolean; className?: string }) {
   return (
-    <div className="detail-row">
+    <div className={className ? `detail-row ${className}` : "detail-row"}>
       <dt className="detail-label">{label}</dt>
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
@@ -262,7 +262,8 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
             <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
-          <Row label={t("pay.confirm.total")} testId="pay-route-total">
+          {/* The review's Total, what the payment takes with its fee: a PIN step over the review says it. */}
+          <Row label={t("pay.confirm.total")} testId="pay-route-total" className="review-summary-total">
             <bdi dir="ltr">{pay.duffs(total)}</bdi>
           </Row>
         </dl>
