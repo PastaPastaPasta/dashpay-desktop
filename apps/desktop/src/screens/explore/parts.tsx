@@ -318,7 +318,7 @@ export function RowActions({ kind, id, coord, label, website, phone, testId }: {
 export function SearchBox({ value, onChange, label, testId }: { value: string; onChange: (v: string) => void; label: string; testId: string }) {
   const t = useT();
   const compact = useCompact();
-  if (compact) return <SearchField className="explore-search-input" label={label} testId={testId} value={value} onChange={onChange} />;
+  if (compact) return <SearchField className="explore-search-input" label={label} placeholder={t("explore.search.short")} testId={testId} value={value} onChange={onChange} />;
   return (
     <div className="search-field explore-search">
       <Glyph20>{EXPLORE_ICONS.search}</Glyph20>

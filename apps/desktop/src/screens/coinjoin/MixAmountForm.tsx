@@ -179,7 +179,7 @@ export function MixAmountForm({
             data-testid="mix-amount-amount"
             unit={compact ? <Glyph factor={0.78} /> : undefined}
             data-autofocus
-            placeholder={shown.placeholder}
+            placeholder={upTo && most !== null && most > 0 && !discreet ? fieldAmount(shown, most) : shown.placeholder}
             value={hidden ? mask : flow.text}
             disabled={flow.busy}
             aria-invalid={problem !== null}
