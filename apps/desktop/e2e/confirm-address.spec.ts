@@ -1,5 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { fixtureUrl, SHELL_WIDTHS } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { expectWhole, fixtureUrl, SHELL_WIDTHS } from "./helpers";
 
 // A payment's review in the window shows the recipient's address whole, every character drawn (as
 // before the phone layout): wrapped if it must, never with its middle elided. A phone keeps it to one
@@ -10,15 +10,7 @@ const SECOND = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
 const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 const CORE_TO = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
-/** The row's text is the address, and nothing in it is drawn shorter than its content. */
-async function whole(row: Locator, address: string) {
-  await expect(row).toContainText(address);
-  await expect(row.locator(".address-line")).toHaveCount(0);
-  const clipped = await row.evaluate((el) =>
-    [el, ...Array.from(el.querySelectorAll<HTMLElement>("*"))].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible").map((e) => e.className),
-  );
-  expect(clipped).toEqual([]);
-}
+const whole = expectWhole;
 
 async function review(page: Page, extra: (p: Page) => Promise<void> = async () => undefined) {
   await page.goto(fixtureUrl("funded", "light"));
@@ -48,6 +40,18 @@ for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", S
       });
       await whole(page.getByTestId("pay-confirm-recipient-0"), FIRST);
       await whole(page.getByTestId("pay-confirm-recipient-1"), SECOND);
+    });
+
+    test("Receive's request shows its link and address whole", async ({ page }) => {
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("hero-amount").waitFor();
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "receive" }));
+      await page.getByTestId("request-label").fill("Rent for the flat on the corner");
+      await page.getByTestId("request-amount").fill("0.25");
+      await page.getByTestId("request-create").and(page.locator(":enabled")).click();
+      await page.getByTestId("request-qr").waitFor();
+      await whole(page.getByTestId("request-uri"));
+      await whole(page.getByTestId("request-address"));
     });
 
     test("a payment from Shielded: the route's review shows the whole address", async ({ page }) => {

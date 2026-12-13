@@ -369,3 +369,14 @@ export async function stubMapTiles(page: Page) {
     return route.fulfill({ status: 404, body: "" });
   });
 }
+
+/** Every character of `row`'s value drawn: no one-line elided form (AddressLine), nothing clipped,
+ * and (when given) the text present whole. */
+export async function expectWhole(row: Locator, text?: string) {
+  if (text !== undefined) await expect(row).toContainText(text);
+  await expect(row.locator(".address-line")).toHaveCount(0);
+  const clipped = await row.evaluate((el) =>
+    [el, ...Array.from(el.querySelectorAll<HTMLElement>("*"))].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible").map((e) => e.className),
+  );
+  expect(clipped).toEqual([]);
+}
