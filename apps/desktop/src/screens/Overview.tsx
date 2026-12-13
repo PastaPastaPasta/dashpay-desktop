@@ -624,9 +624,11 @@ function useKeptRoom(on: boolean): { spacer: ReactNode } {
     [],
   );
   useLayoutEffect(() => {
-    const column = marker.current?.closest(".page-column");
+    const el = marker.current;
+    if (!on || !el || typeof el.closest !== "function") return;
+    const column = el.closest(".page-column");
     const history = column?.querySelector('[data-testid="history-header"]');
-    if (!on || !column || !history) return;
+    if (!column || !history) return;
     const at = history.getBoundingClientRect().top - column.getBoundingClientRect().top - pad;
     kept.current = Math.max(kept.current, at);
     const need = Math.max(0, Math.round(kept.current - at));
