@@ -6,15 +6,16 @@ import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
 // move for is "Received" (someone else's payment from Platform arrives as one too). "Internal transfer"
 // is shown for none of them.
 
-const NAMES: [string, string][] = [
-  ["11", "Shield"],
-  ["12", "Unshield"],
-  ["13", "Top Up"],
-  ["14", "Top Up"],
-  ["15", "Withdraw"],
-  ["16", "Received"],
-  ["17", "Unshield"],
-  ["18", "Sent to yourself"],
+// Each move's name, its icon (the same in the row and its details sheet) and its sign.
+const NAMES: [string, string, string, RegExp][] = [
+  ["11", "Shield", "internalTransfer", /^[-−]/],
+  ["12", "Unshield", "internalTransfer", /^\d/],
+  ["13", "Top Up", "sent", /^[-−]/],
+  ["14", "Top Up", "sent", /^[-−]/],
+  ["15", "Withdraw", "internalTransfer", /^\d/],
+  ["16", "Received", "received", /^\+/],
+  ["17", "Unshield", "internalTransfer", /^\d/],
+  ["18", "Sent to yourself", "internalTransfer", /^[-−]/],
 ];
 
 for (const theme of THEMES)
@@ -24,11 +25,18 @@ for (const theme of THEMES)
     await page.getByTestId("toolbar").waitFor();
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
-    for (const [n, name] of NAMES) await expect(page.locator(`button.tx-row[data-txid="${n.repeat(32)}"] .tx-row-title`)).toHaveText(name);
+    for (const [n, name, icon, sign] of NAMES) {
+      const row = page.locator(`button.tx-row[data-txid="${n.repeat(32)}"]`);
+      await expect(row.locator(".tx-row-title")).toHaveText(name);
+      await expect(row).toHaveAttribute("data-icon", icon);
+      await expect(row.locator(".tx-row-amount")).toHaveText(sign);
+    }
     await expect(page.getByTestId("tx-list")).not.toContainText(/internal transfer/i);
-    for (const [n, name] of NAMES) {
+    for (const [n, name, icon, sign] of NAMES) {
       await page.locator(`button.tx-row[data-txid="${n.repeat(32)}"]`).click();
       await expect(page.getByTestId("tx-detail-title")).toHaveText(name);
+      await expect(page.getByTestId("tx-detail-summary")).toHaveAttribute("data-icon", icon);
+      await expect(page.getByTestId("tx-detail-amount")).toHaveText(sign);
       await expect(page.getByRole("dialog")).not.toContainText(/internal transfer/i);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("tx-detail-title")).toHaveCount(0);

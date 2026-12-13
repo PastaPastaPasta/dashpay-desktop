@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TxCategoryName, TxPurpose, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -366,5 +366,30 @@ describe("purposeTitle of the engine's own moves", () => {
     expect(txIcon("platformTransfer", status(), 99_999_981)).toBe("internalTransfer");
     expect(txTitle({ txType: "assetLock", category: "platform", amount: -5, label: null })).toBe("Top Up");
     expect(txTitle({ txType: "sendToSelf", category: "internalTransfer", amount: -5, label: null })).toBe("Sent to yourself");
+  });
+});
+
+describe("one icon and sign per move, the same in the list and the details sheet (A-25)", () => {
+  type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose">, icon: TxIcon, signed: boolean];
+  const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose });
+  const cases: Case[] = [
+    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", true],
+    ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }), "internalTransfer", false],
+    ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "sent", true],
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "sent", true],
+    ["Top Up", core("assetLock", -500), "sent", true],
+    ["Received", core("platformTransfer", 500), "received", true],
+    ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", true],
+    ["a Platform row's move", { ...core("platformTransfer", 500), txid: "platform:fromShielded:a1" }, "internalTransfer", false],
+  ];
+  it.each(cases)("%s", (title, row, icon, signed) => {
+    const type = figureType(row);
+    if (!row.txid.includes(":")) expect(txTitle(row)).toBe(title);
+    expect(txIcon(type, status(), row.amount, row.purpose)).toBe(icon);
+    expect(shownAmount(row.amount, type).signed).toBe(signed);
+  });
+  it("draws a Received unlock with a plus", () => {
+    expect(shownAmount(99_999_981, figureType(core("platformTransfer", 99_999_981)))).toEqual({ duffs: 99_999_981, signed: true });
   });
 });

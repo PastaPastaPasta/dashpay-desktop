@@ -27,6 +27,7 @@ import {
   isProblem,
   rowDate,
   rowParty,
+  figureType,
   shownAmount,
   tableTypeTitle,
   timeOfDay,
@@ -81,7 +82,6 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
 /** What a row shows beyond its record (U-03 D14). Counterparty attribution (DP3-02) names the
  * contact through `txTitle`, and a named contact's avatar leads the row (DP3-07 D1). */
 export interface RowDecor {
-  internalTransfer?: boolean;
   title?: string;
   /** Drawn in place of `title`. */
   titleNode?: ReactNode;
@@ -104,16 +104,17 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
-  const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
+  const type = figureType(row);
   const shown = shownAmount(row.amount, type);
   const belowDuff = (row as ActivityRow).belowDuff === true;
   const amount = belowDuff ? (ctx.display.phone ? ctx.display.brief(1, false) : isolated(`< ${ctx.display.brief(1, false)}`)) : ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
+  const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
-    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
+    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[icon]} size={30} className="tx-row-icon" />);
   const body = (
     <>
       <span className="tx-row-lead">
@@ -153,7 +154,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   );
   return (
     <li className="tx-row-item">
-      <button type="button" className="tx-row" data-testid={rowTestId(row)} data-txid={row.txid} onClick={() => onOpen(row)}>
+      <button type="button" className="tx-row" data-testid={rowTestId(row)} data-txid={row.txid} data-icon={decor?.leading || letters !== null ? undefined : icon} onClick={() => onOpen(row)}>
         {body}
       </button>
     </li>
@@ -347,7 +348,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const shown = shownAmount(row.amount, row.txType);
+            const shown = shownAmount(row.amount, figureType(row));
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>
