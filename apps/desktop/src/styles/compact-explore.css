@@ -228,7 +228,12 @@
   align-self: stretch;
 }
 
-/* The order's details: Delete starts where the row above does; one hairline between them. */
+/* The order's details: its first copy icon's tap clear of the header's ×; Delete starts where the
+   row above does; one hairline between them. */
+[data-layout="compact"] .gift-order-details-body {
+  padding-top: var(--dw-space-s);
+}
+
 [data-layout="compact"] .gift-order-details-body > .gift-detail-footer {
   padding-top: 0;
   border-top: 0;
@@ -236,7 +241,7 @@
 
 [data-layout="compact"] .gift-order-details-body .gift-actions-spread > .dash-button-plainRed {
   justify-content: flex-start;
-  min-height: var(--dw-layout-touch-target-min);
+  min-height: var(--ph-tap);
   padding-inline: 0;
 }
 
@@ -261,7 +266,7 @@
   order: -1;
   justify-content: flex-start;
   gap: var(--dw-space-sm);
-  min-height: var(--dw-layout-touch-target-min);
+  min-height: var(--ph-tap);
   padding: var(--dw-space-s);
   border-radius: var(--dw-radius-group);
   background: none;
@@ -303,9 +308,9 @@
 
 /* ------------------------------------------------------------------ taps of a phone's size */
 
-/* Controls drawn smaller than a tap take a tap's room around them (44 pt on iOS, 48 dp on Android
-   from the OS's spacing): the scope and kind segments, the map's pins and credit, a place's icon
-   actions, and the copy icons beside a card's numbers. */
+/* Controls drawn smaller than a tap take a tap's room around them (`--ph-tap`: 44 pt on iOS, 48 dp
+   on Android): the scope and kind segments, the map's pins and credit, a place's icon actions, and
+   the copy icons beside a card's numbers. */
 [data-layout="compact"] :is(.explore-scope, .page-swap .segmented) > .segment,
 [data-layout="compact"] .explore-pin,
 [data-layout="compact"] .explore-location-row .explore-round-action,
@@ -319,7 +324,7 @@
 [data-layout="compact"] :is(.gift-redeem-row, .gift-order-details-body) .copy-button::after {
   content: "";
   position: absolute;
-  inset: min(0px, calc((100% - var(--compact-tap)) / 2));
+  inset: min(0px, calc((100% - var(--ph-tap)) / 2));
 }
 
 [data-layout="compact"] .explore-map .maplibregl-ctrl-attrib > summary.maplibregl-ctrl-attrib-button::before {

@@ -106,9 +106,12 @@ export function ExploreLogo({ net, id, name, hasLogo, size = "row" }: { net: str
 export function MerchantBadges({ m, gift = false, discountBps }: { m: Pick<MerchantSummary, "payment" | "discountBps"> | null; gift?: boolean; discountBps?: number }) {
   const t = useT();
   const saving = discountBps ?? m?.discountBps ?? 0;
+  const giftCard = gift || m?.payment === "giftCard";
+  // No badge, no line: an empty one would lift the row's text off its centre.
+  if (!giftCard && saving <= 0) return null;
   return (
     <span className="explore-badges">
-      {(gift || m?.payment === "giftCard") && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
+      {giftCard && <span className="explore-badge is-gift">{t("explore.merchant.giftCard")}</span>}
       {saving > 0 && <span className="explore-badge is-discount">{t("explore.merchant.discount", { percent: formatDiscountBps(saving) })}</span>}
     </span>
   );

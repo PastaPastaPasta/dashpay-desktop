@@ -136,15 +136,23 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
           {view.action.label}
         </DashButton>
       )}
-      <div className="ph-group coinjoin-more-rows" data-testid="coinjoin-more">
-        <ActionOnPhone ref={explainerOpener} variant="tintedGray" icon="info" tone="blue" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
-          {t("coinjoin.explainer.link")}
-        </ActionOnPhone>
-        {status && (running || view.progressed) && <SessionDetails status={status} network={network} />}
-        <ActionOnPhone variant="tintedGray" icon="sliders" tone="gray" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
-          {t("coinjoin.page.advanced")}
-        </ActionOnPhone>
-      </div>
+      <ul className="ph-group coinjoin-more-rows" role="list" data-testid="coinjoin-more">
+        <li>
+          <ActionOnPhone ref={explainerOpener} variant="tintedGray" icon="info" tone="blue" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
+            {t("coinjoin.explainer.link")}
+          </ActionOnPhone>
+        </li>
+        {status && (running || view.progressed) && (
+          <li>
+            <SessionDetails status={status} network={network} />
+          </li>
+        )}
+        <li>
+          <ActionOnPhone variant="tintedGray" icon="sliders" tone="gray" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+            {t("coinjoin.page.advanced")}
+          </ActionOnPhone>
+        </li>
+      </ul>
     </Page>
   );
 }
