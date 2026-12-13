@@ -354,7 +354,7 @@ export const pay = {
       watchOnly: "No DashPay contacts",
       join: "Join DashPay",
       waitingForSync: "You can join DashPay once the wallet has synced.",
-      createUsername: "Create a username to add contacts and pay them by name.",
+      createUsername: "This wallet hasn't joined DashPay. Join to pay by username.",
     },
     groups: {
       contacts: "My Contacts",
