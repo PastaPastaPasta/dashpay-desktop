@@ -239,7 +239,7 @@ for (const theme of THEMES) {
       return;
     }
     await approve.click();
-    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-auto", "armed");
+    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sent");
     await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);

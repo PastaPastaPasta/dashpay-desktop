@@ -69,18 +69,142 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(ADDRESSES.core);
       await expect(page.getByTestId("pay-route-confirm-amount")).toContainText("0.1");
       await expect(sheet).not.toContainText(/credit|step [12]|finish/i);
+      await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
       await page.getByTestId("pay-route-go").click();
       await authorize(page);
+      // One sheet from Send to the result: sending, then sent, with no card behind it meanwhile.
+      const progress = page.getByTestId("pay-route-progress");
+      await expect(progress).toHaveAttribute("data-state", "sending");
+      await expect(sheet).toContainText("Sending payment");
+      await expect(page.getByTestId("pay-route-row")).toHaveCount(0);
+      expect(await page.evaluate(() => window.__dwFixture!.payRoute("route-1"))).toBe(true);
+      await expect(progress).toHaveAttribute("data-state", "sent");
+      await expect(sheet).toContainText("Payment sent");
+      await expect(page.getByTestId("pay-route-progress-text")).toHaveText(`Sent to ${ADDRESSES.core}`);
+      await expect(sheet).not.toContainText(/credit|step [12]|finish|resume/i);
+      await expect(page.getByTestId("pay-route-done")).toBeFocused();
+      await page.getByTestId("pay-route-done").click();
       await expect(sheet).toHaveCount(0);
-      await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-auto", "armed");
-      await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
-      await expect(page.getByTestId("pay-route-row-to")).toHaveText(ADDRESSES.core);
+      // Done leaves nothing of the payment on Send.
+      await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+      await expect(page.getByTestId("pay-amount")).toHaveValue("");
       const calls = await page.evaluate(() => window.__dwFixture!.calls);
       expect(calls.filter((call) => call === "authorize_set")).toHaveLength(1);
       expect(calls.filter((call) => call === "send_route_start")).toHaveLength(1);
+      expect(calls.filter((call) => call === "send_route_dismiss")).toHaveLength(1);
       expect(errors).toEqual([]);
     });
   }
+
+  test(`SEND-MATRIX a payment lands on its own, and Escape on its result leaves nothing behind (${theme})`, async ({ page }) => {
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    // The fixture pays it a moment later, as the engine does: no click in between.
+    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sent");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss"))).toHaveLength(1);
+  });
+
+  test(`SEND-MATRIX a payment keeps one footprint from sending to sent (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    await expect(page.getByTestId("pay-route-progress-text")).toHaveText(`Sending to ${ADDRESSES.core}`);
+    await expect(page.getByTestId("pay-route-progress-note")).toHaveText("You can close this. The payment keeps going.");
+    // Focus stayed in the sheet when Send went away, so Escape and a screen reader still reach it.
+    expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null)).toBe(true);
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-sending.png`), fullPage: true });
+    const sending = await page.getByTestId("pay-route-sheet").boundingBox();
+    const closeAt = await page.getByTestId("pay-route-close").boundingBox();
+    // The network pays it: the sheet turns to its result where it stands.
+    expect(await page.evaluate(() => window.__dwFixture!.payRoute("route-1"))).toBe(true);
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("pay-route-progress-note")).toContainText("Network fee");
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-sent.png`), fullPage: true });
+    expect(await page.getByTestId("pay-route-sheet").boundingBox()).toEqual(sending);
+    expect(await page.getByTestId("pay-route-done").boundingBox()).toEqual(closeAt);
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX a payment left while it sends goes on in its card (${theme})`, async ({ page }) => {
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sending");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    const row = page.getByTestId("pay-route-row");
+    await expect(row).toHaveAttribute("data-auto", "armed");
+    await expect(row).toHaveAttribute("data-state", "moving");
+    await expect(page.getByTestId("pay-route-row-to")).toHaveText(ADDRESSES.core);
+    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss"))).toHaveLength(0);
+  });
+
+  test(`SEND-MATRIX a payment that needs the user says so in its sheet and resumes there (${theme})`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
+    await page.getByTestId("pay-continue").click();
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sending");
+    // The funds arrived, but nothing sends them on its own any more (a lock took the authorization).
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      const routes = Object.values(fixture.world.sendRoutes!)[0];
+      routes[0] = { ...routes[0], state: { kind: "ready" }, arrivedDuffs: routes[0].step1ExpectedDuffs, auto: { kind: "off" } };
+      fixture.emit({ kind: "historyChanged", network: fixture.world.launch.network.dirName, walletId: routes[0] && Object.keys(fixture.world.sendRoutes!)[0], txids: [] });
+    });
+    await expect(progress).toHaveAttribute("data-state", "stopped");
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment pending");
+    await expect(page.getByTestId("pay-route-progress-text")).toHaveText("Resume this payment to send it to the recipient.");
+    await expect(page.getByTestId("pay-route-resume")).toBeFocused();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-resume.png`), fullPage: true });
+    await page.getByTestId("pay-route-resume").click();
+    await grantIfAsked(page, page.locator('[data-testid="pay-route-progress"][data-state="sent"]'));
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await page.getByTestId("pay-route-done").click();
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  test(`SEND-MATRIX a payment refused at Send goes back to its confirmation with the reason, and keeps the form (${theme})`, async ({ page }) => {
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-platform").getByRole("radio").check();
+    await page.getByTestId("pay-continue").click();
+    await page.evaluate(() => window.__dwFixture!.fail("send_route_start", "feature"));
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("pay-route-refused")).toBeVisible();
+    await expect(page.getByTestId("pay-route-confirm")).toBeVisible();
+    await expect(page.getByTestId("pay-route-progress")).toHaveCount(0);
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    await page.getByTestId("pay-route-back").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.1");
+    await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESSES.core);
+  });
 
   test(`SEND-MATRIX Dash wallet pays a Shielded address with no Shielded balance (${theme})`, async ({ page }) => {
     await payTo(page, "shielded-empty", theme, ADDRESSES.shielded, "0.1");

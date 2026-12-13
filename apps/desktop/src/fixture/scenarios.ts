@@ -212,6 +212,9 @@ export interface World {
   pending: PendingWorld;
   /** Two-step payments by wallet (sendRoute.ts); unset: none. */
   sendRoutes?: Record<string, SendRouteView[]>;
+  /** How long a two-step payment Start armed stays on its way before the engine's automatic
+   * step 2 pays it (sendRoute.ts); unset: a moment, `null`: until `FixtureHandle.payRoute`. */
+  sendRoutePaysAfterMs?: number | null;
   /** What the next Finish of a two-step payment is refused with (its step 2 failing at the Dash wallet); unset: it pays. */
   sendRouteFinishRefusal?: AppError;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */

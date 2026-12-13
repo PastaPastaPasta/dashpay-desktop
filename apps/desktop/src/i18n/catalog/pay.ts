@@ -594,6 +594,12 @@ export const pay = {
       from: "From",
       back: "Back",
     },
+    sheet: {
+      sendingTo: "Sending to {recipient}",
+      sentTo: "Sent to {recipient}",
+      keepsGoing: "You can close this. The payment keeps going.",
+      fee: "Network fee {fee}",
+    },
     card: {
       title: "Payments",
       to: "{amount} from your {source}",
