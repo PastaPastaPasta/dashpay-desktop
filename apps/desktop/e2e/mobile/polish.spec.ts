@@ -151,7 +151,7 @@ for (const theme of THEMES) {
       await openActivity(page);
       await page.locator("[data-txid]").first().tap();
       await page.getByTestId("tx-detail-technical").tap();
-      await expect(page.getByTestId("tx-detail-status")).toHaveText(/Waiting/);
+      await expect(page.getByTestId("tx-detail-status")).toHaveText("Pending");
       await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
       // An unconfirmed payment out: Abandon, inside Details.
       await openPhone(page, "abandon-settled-child", theme);

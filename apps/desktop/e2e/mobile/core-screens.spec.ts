@@ -52,7 +52,7 @@ test("Activity: the minimum amount filters in the sheet, and Clear all takes eve
   await expect(page.getByTestId("tx-filter-min")).toHaveAttribute("inputmode", "decimal");
   await page.getByTestId("tx-filter-type-sent").check();
   await page.getByTestId("tx-filter-done").tap();
-  await expect(page.getByTestId("tx-active-min")).toHaveText("At least 1 DASH");
+  await expect(page.getByTestId("tx-active-min")).toHaveText("At least 1 tDASH");
   await page.getByTestId("tx-filters-clear").tap();
   await expect(page.getByTestId("tx-active-filters")).toHaveCount(0);
 });
