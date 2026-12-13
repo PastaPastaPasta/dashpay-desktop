@@ -440,7 +440,7 @@ function SearchTab({
             />
           );
         })}
-        {compact && (search.isPlaceholderData || search.data.length >= limit) && limit < NETWORK_LIMIT_MAX && (
+        {compact && (search.isPlaceholderData || (search.data.length >= limit && limit < NETWORK_LIMIT_MAX)) && (
           <li className="add-contact-more">
             <DashButton variant="tintedBlue" size="small" data-testid="add-contact-more" disabled={search.isFetching} onClick={() => setMore({ prefix, limit: limit + NETWORK_LIMIT })}>
               {search.isFetching ? t("contacts.activity.loadingMore") : t("contacts.activity.more")}
