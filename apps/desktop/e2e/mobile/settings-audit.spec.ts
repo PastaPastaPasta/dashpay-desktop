@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { fromMore, openPhone } from "./phone";
+import { expect, test, type Locator } from "@playwright/test";
+import { fromMore, openPhone, tab } from "./phone";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
 // grouped-list.spec.ts).
@@ -23,4 +23,136 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(go).toBeEnabled();
   await go.tap();
   await expect(page.getByTestId("settings-wipe-continue")).toHaveCount(0);
+});
+
+test("C-29, D-05, C-30: at text size 1.3 on an SE, Language never runs into its value, and the value is the option's own words", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openPhone(page, "fiat", "light", "&textScale=1.3");
+  await fromMore(page, "settings-general");
+  const row = page.getByTestId("settings-language-row");
+  const title = (await row.locator(".ph-item-title").boundingBox())!;
+  const value = (await row.locator(".ph-item-value").boundingBox())!;
+  expect(title.x + title.width, "the title ends before the value starts").toBeLessThanOrEqual(value.x + 0.5);
+  const shown = await row.locator(".ph-item-value").innerText();
+  await row.tap();
+  await expect(page.getByTestId("settings-language-system")).toHaveText(shown);
+});
+
+test("C-63, C-39, C-38: Settings lists every settings page; Advanced never holds one row; no glyph means two things in one list", async ({ page }) => {
+  await openPhone(page);
+  await tab(page, "more");
+  await page.getByTestId("more-settings").tap();
+  const list = page.getByTestId("more-list-settings");
+  await expect(list.getByTestId("more-settings-security")).toBeVisible();
+  await expect(list.getByTestId("more-settings-coinjoin")).toBeVisible();
+  const glyphs = (root: Locator) => root.locator(".more-row-icon svg").evaluateAll((els) => els.map((e) => e.innerHTML));
+  for (const g of [await glyphs(list)]) expect(new Set(g).size, "glyphs in Settings").toBe(g.length);
+  await page.getByTestId("compact-back").tap();
+  const advanced = page.getByTestId("more-advanced");
+  if (await advanced.isVisible()) {
+    await advanced.tap();
+    expect(await page.getByTestId("more-list-advanced").locator(".more-row").count()).toBeGreaterThan(1);
+  } else await expect(page.getByTestId("more-tools")).toBeVisible();
+});
+
+test("C-37: the profile is a card of its own; the rows under it are a group of their own", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "more");
+  const profile = page.getByTestId("more-group-profile");
+  await expect(profile.locator(".more-profile")).toBeVisible();
+  await expect(profile.locator(".ph-item")).toHaveCount(0);
+  await expect(page.getByTestId("more-group-everyday").getByTestId("more-marketplace")).toBeVisible();
+});
+
+test("C-41: CoinJoin's Restore defaults is an action in a group of its own, in the link colour", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-coinjoin");
+  const restore = page.getByTestId("settings-coinjoin-restore");
+  await expect(page.getByTestId("settings-coinjoin-restore-card").locator(".ph-item")).toHaveCount(1);
+  const [title, link] = await restore.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--dw-role-text-link)";
+    document.body.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return [getComputedStyle(el.querySelector(".ph-item-title")!).color, want];
+  });
+  expect(title).toBe(link);
+});
+
+test("C-44: what protects the wallet is a line under the group, not a row in it", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  const state = page.getByTestId("settings-encryption-state");
+  await expect(state).toHaveText("Protected by your PIN");
+  expect(await state.evaluate((el) => el.closest(".settings-card") === null)).toBe(true);
+});
+
+test("C-42: Connected apps' actions are rows of the group", async ({ page }) => {
+  await openPhone(page, "dashpay-connected-apps");
+  await fromMore(page, "settings-advanced");
+  for (const id of ["connected-apps-connect", "connected-apps-refresh"]) await expect(page.getByTestId(id)).toHaveClass(/\bph-item\b/);
+});
+
+test("C-23: removing a funded wallet says what it holds once, in one box", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  const sheet = page.getByTestId("settings-remove-sheet");
+  await expect(sheet.getByTestId("settings-remove-funded")).toBeVisible();
+  await expect(sheet.locator(".sheet-warning")).toHaveCount(1);
+});
+
+test("C-46: adding a wallet goes back from the top bar, with no separate Cancel", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-wallets");
+  await page.getByTestId("settings-add-wallet").tap();
+  await expect(page.getByTestId("onboarding")).toBeVisible();
+  await expect(page.getByTestId("onboarding-cancel")).toHaveCount(0);
+  await page.getByTestId("onboarding-back").tap();
+  await expect(page.getByTestId("onboarding")).toHaveCount(0);
+  await expect(page.getByTestId("page-settings")).toBeVisible();
+});
+
+test("C-08, C-61: More's, Contacts' and Add contact's search fields look the same, with one clear mark", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  const look = (field: Locator) => field.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, h: Math.round(el.getBoundingClientRect().height) }));
+  await tab(page, "more");
+  const more = await look(page.getByTestId("more-search"));
+  await tab(page, "contacts");
+  expect(await look(page.getByTestId("contacts-search"))).toEqual(more);
+  await page.getByTestId("contacts-search").locator("input").fill("a");
+  await expect(page.getByTestId("contacts-search-clear")).toBeVisible();
+  expect(more.h).toBe(44);
+});
+
+test("C-58: in dark, the selected segment stands clear of its track", async ({ page }) => {
+  await openPhone(page, "governance", "dark");
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  const ratio = await page.getByTestId("governance-filter").evaluate((track) => {
+    const lum = (c: string) => {
+      // rgb(0–255) or color(srgb 0–1).
+      const scale = c.startsWith("color(") ? 1 : 255;
+      const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v / scale).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const page = getComputedStyle(document.body).backgroundColor;
+    const on = track.querySelector('.segment[aria-pressed="true"], .segment[aria-checked="true"]')!;
+    const a = lum(getComputedStyle(on).backgroundColor);
+    const b = lum(page);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(3);
+});
+
+test("C-66: in Arabic the PIN pad still reads 1 2 3 from the left", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&lang=ar");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-security-recovery-phrase").tap();
+  const keys = page.locator(".pin-keys").first();
+  await keys.waitFor();
+  const one = (await keys.getByTestId(/pin-key-1$/).first().boundingBox())!;
+  const three = (await keys.getByTestId(/pin-key-3$/).first().boundingBox())!;
+  expect(one.x).toBeLessThan(three.x);
 });

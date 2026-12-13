@@ -259,6 +259,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
 export function RemoveSheet({ row, displayName, network, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
+  const funded = useFundedAmount(row, network);
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
   useModel(model);
   useLockTimer(model.lock);
@@ -301,10 +302,16 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      {row.loaded && <RemoveFunded row={row} displayName={displayName} network={network} />}
-      <p className="sheet-warning" role="note">
-        {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
-      </p>
+      {/* One warning: what it holds, when it holds something; otherwise the question. */}
+      {funded ? (
+        <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
+          {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount: funded })}
+        </p>
+      ) : (
+        <p className="sheet-warning" role="note">
+          {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
+        </p>
+      )}
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"
@@ -328,10 +335,9 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   );
 }
 
-/** What the wallet holds, as Home's total counts it; nothing while that is zero, or while a part
+/** What the wallet holds, as Home's total counts it; null while that is zero, or while a part
  * of it is still being read or could not be read (a partial total is not what it holds). */
-function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
-  const t = useT();
+function useFundedAmount(row: WalletRow, network: NetworkInfo) {
   const balance = settledBalance(useBalance(row.walletId).data ?? null);
   const { shieldedDisplay: shielded, platform } = usePoolBalances(row.walletId);
   const shown = useDisplay(network);
@@ -340,13 +346,8 @@ function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayNa
   // As Home counts it: what the engine reports on its way from Platform or Shielded included.
   const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
   const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
-  if (total <= 0) return null;
-  const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
-  return (
-    <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
-      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount })}
-    </p>
-  );
+  if (!row.loaded || total <= 0) return null;
+  return <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
 }
 
 function XpubSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: () => void }) {

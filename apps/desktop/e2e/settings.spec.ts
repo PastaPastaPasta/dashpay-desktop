@@ -231,6 +231,12 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-autohide")).toBeChecked();
   });
 
+  test("the spending limit says what it counts and what 0 does, behind its ⓘ", async ({ page }) => {
+    await settings(page, "security");
+    await page.getByTestId("settings-spend-limit-info").click();
+    await expect(page.getByTestId("settings-spend-limit-info-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.");
+  });
+
   test("IOS009_deleteAllWithTypedSentence", async ({ page }) => {
     const errors = await settings(page, "security", "two-wallets");
     await page.getByTestId("settings-wipe").click();
@@ -380,6 +386,8 @@ test.describe("Wallets", () => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${A}-remove`).click();
     await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
+    // One warning: the question that says the same is not shown under it.
+    await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("To restore it");
     await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
     await page.getByTestId(`${B}-remove`).click();
     await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
