@@ -37,8 +37,8 @@ CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 CCACHE_CMD = re.compile(
-    r"(?:^|[;&|][ \t]*)[ \t]*(?:export[ \t]+)?"
-    r"(?:(?:[A-Za-z_]\w*=[^\s;&|]+)[ \t]+)*"
+    r"(?:^|[;&|][ \t]*|\b(?:then|do|else|env|sudo(?:[ \t]+-\w+)*|make)[ \t]+)"
+    r"(?:export[ \t]+)?(?:[A-Za-z_]\w*=[^\s;&|]+[ \t]+)*"
     r"(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b",
     re.I | re.MULTILINE,
 )
@@ -88,26 +88,20 @@ def uses_sites(doc):
 
 
 def env_nodes(doc):
-    """Every workflow, job or step `env:` value, excluding matrix axes."""
-    if not isinstance(doc, dict):
-        return
-    if "env" in doc:
-        yield doc["env"]
-    jobs = doc.get("jobs")
-    if isinstance(jobs, dict):
-        for job in jobs.values():
-            if not isinstance(job, dict):
-                continue
-            if "env" in job:
-                yield job["env"]
-            for step in job.get("steps") or []:
-                if isinstance(step, dict) and "env" in step:
-                    yield step["env"]
-    runs = doc.get("runs")
-    if isinstance(runs, dict):
-        for step in runs.get("steps") or []:
-            if isinstance(step, dict) and "env" in step:
-                yield step["env"]
+    """Every env mapping except strategy.matrix axes."""
+    def visit(node, under_strategy=False):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "env" and not under_strategy:
+                    yield value
+                if key == "strategy":
+                    continue
+                yield from visit(value, under_strategy=False)
+        elif isinstance(node, list):
+            for value in node:
+                yield from visit(value, under_strategy=under_strategy)
+
+    yield from visit(doc)
 
 
 def guarded(condition: str) -> bool:
