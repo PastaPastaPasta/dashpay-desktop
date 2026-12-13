@@ -8,6 +8,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
+import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
@@ -719,7 +720,7 @@ export function PurchasePane({
                 {chosen.discountBps !== null && chosen.discountBps > 0 && (
                   <div className="gift-summary-row is-discount">
                     <dt>{t("giftCards.discountRow", { percent: formatDiscountBps(chosen.discountBps) })}</dt>
-                    <dd>-{formatMoney(chosen.paymentCents !== null ? Math.max(0, cents - chosen.paymentCents) : savingsCents(cents, chosen.discountBps), currency)}</dd>
+                    <dd>{MINUS}{formatMoney(chosen.paymentCents !== null ? Math.max(0, cents - chosen.paymentCents) : savingsCents(cents, chosen.discountBps), currency)}</dd>
                   </div>
                 )}
                 {chosen.discountBps !== null && chosen.discountBps < 0 && chosen.paymentCents !== null && chosen.paymentCents > cents && (
