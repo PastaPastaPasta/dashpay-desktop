@@ -442,9 +442,11 @@ impl SessionHub {
     /// neither abandoned nor InstantSend-locked, that spends a coin the
     /// history knows as the wallet's (its own input, claim or mark, or an
     /// output of a stored transaction), or it holds a verified lock, or the
-    /// lock buffer has evicted one ([`fork_kept_inputs`]). A wallet event's
-    /// balance is then read again with the excluded coins, not applied (an
-    /// event's snapshot comes without them).
+    /// lock buffer has evicted one ([`fork_kept_inputs`]), or coins spent in
+    /// a block are kept out of its balance ([`spent_in_block`]), or a block
+    /// came again since its last read (`WalletState::reread_due`). A wallet
+    /// event's balance is then read again with the excluded coins, not
+    /// applied (an event's snapshot comes without them).
     pub(crate) fn may_withhold(&self, id: &WalletId) -> bool {
         let excluded = (self.wallet_state(id)).is_some_and(|s| {
             s.excluded.total() > 0
