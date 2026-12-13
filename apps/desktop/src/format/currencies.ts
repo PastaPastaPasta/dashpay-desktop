@@ -158,7 +158,7 @@ const NAMES: Record<string, string> = {
   USD: "US Dollar",
   UYU: "Uruguayan Peso",
   UZS: "Uzbekistani Som",
-  VED: "Venezuelan Digital Bolívar",
+  VED: "Bolívar Soberano",
   VES: "Venezuelan Bolívar",
   VND: "Vietnamese Dong",
   VUV: "Vanuatu Vatu",
@@ -181,8 +181,8 @@ const SHARED: Record<string, string> = {
   EUR: "€",
   XAF: "CFA",
   XCD: "$",
-  XOF: "CFA",
   XCG: "Cg",
+  XOF: "CFA",
   XPF: "CFP",
 };
 

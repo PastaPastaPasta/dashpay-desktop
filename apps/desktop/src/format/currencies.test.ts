@@ -11,7 +11,7 @@ const rates = resolve(import.meta.dirname, "../../../../rust/crates/dw-engine/te
 const ctx = JSON.parse(readFileSync(resolve(rates, "ctx.json"), "utf8")) as { baseCurrency: string; quoteCurrency: string }[];
 const bitpay = JSON.parse(readFileSync(resolve(rates, "bitpay.json"), "utf8")) as { data: { code: string }[] };
 const quoted = [...new Set([...ctx.filter((r) => r.baseCurrency === "DASH").map((r) => r.quoteCurrency), ...bitpay.data.map((r) => r.code)])].filter(isLocalCurrency).sort();
-const shared = ["ANG", "EUR", "XAF", "XCD", "XOF", "XPF"];
+const shared = ["ANG", "EUR", "XAF", "XCD", "XCG", "XOF", "XPF"];
 
 const RealDisplayNames = Intl.DisplayNames;
 /** A webview whose ICU names no currency and no region. */
@@ -57,6 +57,8 @@ describe("currencies the sources quote", () => {
     expect(currencyMark("ANG", "ios")).toEqual({ kind: "symbol", text: "ƒ" });
     expect(currencyMark("EUR", "android")).toEqual({ kind: "symbol", text: "€" });
     expect(currencyMark("XOF", "android")).toEqual({ kind: "symbol", text: "CFA" });
+    expect(currencyMark("XCG", "android")).toEqual({ kind: "symbol", text: "Cg" });
+    expect(currencyMark("XPF", "android")).toEqual({ kind: "symbol", text: "CFP" });
     expect(currencyMark("USD", "windows")).toEqual({ kind: "symbol", text: "$" });
     // No symbol of its own: the generic currency sign, never the code again beside the code.
     expect(currencyMark("AED", "windows")).toEqual({ kind: "symbol", text: "¤" });
