@@ -695,10 +695,6 @@
   padding-top: var(--compact-under-card);
 }
 
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
-  padding-top: var(--dw-layout-section-gap);
-}
-
 [data-layout="compact"] .hero-band,
 [data-layout="compact"] .hero-band:has(.hero-fiat) {
   height: auto;

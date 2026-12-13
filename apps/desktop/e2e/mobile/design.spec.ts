@@ -203,12 +203,16 @@ test("a pushed page's bar is native to each OS: a round back on iOS, Material's 
 
 const ids = (page: Page, list: string) => page.getByTestId(list).locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the money sheet moves your Dash first, then spends and buys it; titles only", async ({ page }) => {
+test("the money sheet moves your Dash first, as Home's shortcuts do, then spends and buys it; titles only", async ({ page }) => {
   await open(page, "funded", "&device=ios&network=mainnet");
+  const discs = (root: string) => page.locator(`${root} .vbadge`).evaluateAll((els) => els.slice(0, 4).map((e) => [...e.classList].filter((c) => c.startsWith("is-")).sort().join(" ")));
+  await page.locator('[data-testid="shortcut-card"] .vbadge').first().waitFor();
+  const shortcuts = await discs('[data-testid="shortcut-card"]');
   await page.getByTestId("tab-money").tap();
   const sheet = page.getByTestId("money-sheet");
   await sheet.waitFor();
-  expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-send", "money-receive", "money-scan", "money-transfer"]);
+  expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-receive", "money-send", "money-scan", "money-transfer"]);
+  expect(await discs('[data-testid="money-sheet"] .money-actions')).toEqual(shortcuts);
   expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
   await expect(page.getByTestId("money-scan")).toHaveText("Scan");
   await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");
