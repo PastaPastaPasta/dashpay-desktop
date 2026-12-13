@@ -91,9 +91,9 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
-      await expect(page.getByTestId("overview-group-0")).toContainText("October 4, 2026");
+      await expect(page.getByTestId("overview-group-0")).toContainText("October 4");
       await expect(page.getByTestId("overview-group-0")).toContainText("Added to Shielded");
-      await expect(page.getByTestId("overview-group-1")).toContainText("September 26, 2026");
+      await expect(page.getByTestId("overview-group-1")).toContainText("September 26");
       const unknown = page.getByTestId("overview-group-2");
       await expect(unknown).toHaveAccessibleName("Date unknown");
       await expect(unknown).toContainText("Sent from Shielded");

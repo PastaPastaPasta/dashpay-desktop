@@ -5,7 +5,7 @@ import { fromMore, openPhone, settle, tab } from "./phone";
 // One grouped-list row everywhere (audit C pattern 1, D's working grid): More's hub and lists and
 // every Settings page measure the same.
 
-const PAGES = ["settings-general", "settings-security", "settings-wallets", "settings-backups", "settings-advanced", "settings-about"];
+const PAGES = ["settings-general", "settings-security", "settings-wallets", "settings-coinjoin", "settings-backups", "settings-advanced", "settings-about"];
 
 test("More's hub and its Settings list: one row", async ({ page }) => {
   await openPhone(page, "fiat");
@@ -26,3 +26,11 @@ for (const id of PAGES)
     await settle(page);
     expectGroupedRows(await groupedRows(page.getByTestId("page-settings")));
   });
+
+test("right to left: the same row, mirrored", async ({ page }) => {
+  await openPhone(page, "fiat", "light", "&lang=ar");
+  await fromMore(page, "settings-general");
+  await page.getByTestId("page-settings").waitFor();
+  await settle(page);
+  expectGroupedRows(await groupedRows(page.getByTestId("page-settings")));
+});

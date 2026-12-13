@@ -1,3 +1,5 @@
+import { useCompact } from "../app/layout";
+import { NoticeRow } from "./HomeNotice";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/types";
@@ -21,6 +23,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
   const notices = useDroppedNotices(walletId);
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
+  const compact = useCompact();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const rows = (notices.data ?? []).filter((n) => recipientOf(n) !== null);
@@ -41,6 +44,26 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
       setBusy(false);
     }
   };
+  const text = one ? tr.rich("activity.invalidSource.line", { amount: amount(one.amount) }) : tr("activity.invalidSource.lineSeveral", { count: txids.length });
+  const details = () => (one ? ui.set({ detail: one.txid }) : openActivity());
+  if (compact)
+    return (
+      <NoticeRow
+        testId="dropped-notice"
+        icon="warning"
+        tone="reward"
+        title={text}
+        titleTestId="dropped-notice-text"
+        onOpen={details}
+        openTestId="dropped-notice-details"
+        onDismiss={() => void dismiss()}
+        dismissTestId="dropped-notice-dismiss"
+        dismissLabel={tr("activity.invalidSource.dismiss")}
+        dismissDisabled={busy}
+        problem={problem}
+        problemTestId="dropped-notice-error"
+      />
+    );
   return (
     <section className="protocol-advisory-banner is-line card-l1" data-testid="dropped-notice" aria-label={tr("activity.status.droppedLabel")}>
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -49,9 +72,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
       </svg>
       <div className="protocol-advisory-body" role="status">
         <p className="protocol-advisory-text" data-testid="dropped-notice-text">
-          {one
-            ? tr.rich("activity.invalidSource.line", { amount: amount(one.amount) })
-            : tr("activity.invalidSource.lineSeveral", { count: txids.length })}
+          {text}
         </p>
         {problem && (
           <p className="field-error" role="alert" data-testid="dropped-notice-error">
@@ -64,7 +85,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
           variant="tintedBlue"
           size="small"
           data-testid="dropped-notice-details"
-          onClick={() => (one ? ui.set({ detail: one.txid }) : openActivity())}
+          onClick={details}
         >
           {tr("activity.invalidSource.details")}
         </DashButton>
