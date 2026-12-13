@@ -69,13 +69,14 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) {
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item) {
   max-width: none;
   min-height: 48px;
   padding-block: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) ~ :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) {
+/* Rows of the shared spec (`ph-item`, compact-list.css) draw their own hairline. */
+[data-layout="compact"] .page-settings .settings-card > :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field) ~ :is(.settings-row, .checkbox-row, .card-actions, .dash-button, .form-field):not(.ph-item, :has(> .ph-item)) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -788,7 +789,7 @@
 /* ------------------------------------------------------------------ Settings: rows only a phone draws */
 
 /* A row that opens a sheet lies flat in its group, like the rest. */
-[data-layout="compact"] .page-settings .settings-card > .fold-row {
+[data-layout="compact"] .page-settings .settings-card > .fold-row:not(.ph-item) {
   min-height: 48px;
   padding: var(--dw-space-xs) 0;
   border-radius: 0;
@@ -806,11 +807,11 @@
 }
 
 /* CoinJoin: each switch and its line is a row; the note under them stands clear. */
-[data-layout="compact"] .page-settings .settings-card > .coinjoin-setting + .coinjoin-setting {
+[data-layout="compact"] .page-settings .settings-card > .coinjoin-setting + .coinjoin-setting:not(:has(> .ph-item)) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .page-settings .coinjoin-setting > .checkbox-row {
+[data-layout="compact"] .page-settings .coinjoin-setting > .checkbox-row:not(.ph-item) {
   min-height: 48px;
   padding-block: var(--dw-space-xs) 0;
 }
@@ -832,12 +833,12 @@
   gap: 0;
 }
 
-[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row {
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row:not(.ph-item) {
   min-height: 56px;
   padding-block: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row + .settings-row {
+[data-layout="compact"] .page-settings .coinjoin-settings-form > .settings-row + .settings-row:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -896,8 +897,8 @@
 }
 
 /* A choice or a stepper keeps its name and its control on one line, flush with the group's rows. */
-[data-layout="compact"] .page-settings .settings-card .choice-row,
-[data-layout="compact"] .page-settings .settings-card .stepper-row {
+[data-layout="compact"] .page-settings .settings-card .choice-row:not(.ph-item),
+[data-layout="compact"] .page-settings .settings-card .stepper-row:not(.ph-item) {
   flex-wrap: nowrap;
   padding-inline: 0;
 }
@@ -927,11 +928,11 @@
 /* ------------------------------------------------------------------ Settings: system-style rows (ActionOnPhone) */
 
 /* A group's buttons are rows with a hairline between them, like its choices and switches. */
-[data-layout="compact"] .page-settings .settings-card > .card-actions > .settings-action + .settings-action {
+[data-layout="compact"] .page-settings .settings-card > .card-actions > .settings-action + .settings-action:not(.ph-item) {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .page-settings .settings-card .settings-action {
+[data-layout="compact"] .page-settings .settings-card .settings-action:not(.ph-item) {
   min-height: 48px;
   padding: var(--dw-space-xs) 0;
 }
