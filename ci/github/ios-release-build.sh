@@ -23,8 +23,8 @@ version=${2:?usage: $0 OUT_DIR VERSION}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 apple=$root/rust/crates/dw-app/gen/apple
-# identity revision (git commit) of every remote Swift package the build may resolve.
-SWIFT_PINS="swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
+# repository revision (git commit) of every remote Swift package the build may resolve.
+SWIFT_PINS="https://github.com/brendonovich/swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
 
 [[ "$(uname -s)" == Darwin ]] || { echo "ios-release-build: needs macOS" >&2; exit 1; }
 xcodebuild -version >&2
@@ -37,15 +37,16 @@ mkdir -p "$work"
 # (docs/mobile.md), and so does this.
 mkdir -p "$apple/assets"
 
-# The engine reads DW_BUILD_VERSION at compile time; xcodebuild hands its environment to the build phase. protoc and
-# node by path as well, in case the phase's PATH is Xcode's short one.
+# The engine reads DW_BUILD_VERSION at compile time: in the environment and as a build setting, which Xcode exports
+# to the build phase either way. protoc and node by path as well, in case the phase's PATH is Xcode's short one.
 PROTOC=${PROTOC:-$(command -v protoc)} NODE_BINARY=${NODE_BINARY:-$(command -v node)}
 export PROTOC NODE_BINARY
 echo "ios-release-build: protoc $PROTOC, node $NODE_BINARY, pnpm $(command -v pnpm), cargo $(command -v cargo)" >&2
 touch "$work/marker"
 DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
   -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$work/DashPay.xcarchive" \
-  archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= >&2
+  archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
+  DW_BUILD_VERSION="$version" >&2
 
 # What SwiftPM resolved during this build: every Package.resolved written since it started, wherever it went (the
 # Tauri crates' Swift packages sit in the cargo registry, their build products under the target directory).
@@ -63,13 +64,15 @@ for path in sys.argv[2:]:
     doc = json.load(open(path))
     entries = doc.get("pins") or doc.get("object", {}).get("pins") or []
     for p in entries:
-        ident = (p.get("identity") or p.get("package") or "").lower()
+        # Keyed by repository: SwiftPM's identity for this one is "swiftrs", its package name "SwiftRs".
+        loc = (p.get("location") or p.get("repositoryURL") or "").lower().rstrip("/")
+        loc = loc[:-4] if loc.endswith(".git") else loc
         rev = (p.get("state") or {}).get("revision")
-        print(f"ios-release-build: {path}: {ident} {(p.get('state') or {}).get('version')} {rev}")
-        if pins.get(ident) != rev:
-            sys.exit(f"::error::ios-release-build: {path} resolves {ident} at {rev}, not a pinned revision ({pins.get(ident)})")
-        seen.add(ident)
-if "swift-rs" not in seen:
+        print(f"ios-release-build: {path}: {p.get('identity') or p.get('package')} {loc} {(p.get('state') or {}).get('version')} {rev}")
+        if pins.get(loc) != rev:
+            sys.exit(f"::error::ios-release-build: {path} resolves {loc} at {rev}, not a pinned revision ({pins.get(loc)})")
+        seen.add(loc)
+if "https://github.com/brendonovich/swift-rs" not in seen:
     sys.exit("::error::ios-release-build: no Package.resolved names swift-rs: the Swift pins were not checked")
 PY
 
