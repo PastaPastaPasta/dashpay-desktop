@@ -14,7 +14,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
@@ -189,11 +189,14 @@ fn shortcut(url: &str) -> Option<ShellCommand> {
 
 /// The app's absence since it was last in front ([`away::Absence`]), with a
 /// number that changes at every presence event, so a timer started by an
-/// earlier one does nothing.
-static ABSENCE: Mutex<(u64, away::Absence)> = Mutex::new((0, away::Absence::IN_FRONT));
+/// earlier one does nothing; and the gate every lock and return goes through.
+fn returns() -> &'static away::Returns {
+    static RETURNS: OnceLock<away::Returns> = OnceLock::new();
+    RETURNS.get_or_init(away::Returns::new)
+}
 
 fn absence() -> std::sync::MutexGuard<'static, (u64, away::Absence)> {
-    ABSENCE.lock().unwrap_or_else(|p| p.into_inner())
+    returns().held()
 }
 
 /// Whether the app is in the background now (`shell::notices`).
@@ -352,15 +355,10 @@ fn resumed(app: &AppHandle<Wry>) {
 fn returned(app: &AppHandle<Wry>) {
     let now = clocks();
     let limit = auto_lock_secs(app);
-    // Decided here, as the event arrives: a later return that reaches the gate first still locks
-    // for this one ([`away::LockGate::owe`]).
-    let (event, back) = {
-        let mut held = absence();
-        let back = held.1.returned(&now, limit);
-        held.0 += 1;
-        (held.0, back)
-    };
-    locks().begin_return(back.lock);
+    // Decided and marked under way here, as the event arrives and in one step: a later return
+    // that reaches the gate first still locks for this one ([`away::LockGate::owe`]), and no page
+    // load sees this one settled before it is marked.
+    let (event, back) = returns().decide(&now, limit);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         locks()
@@ -389,24 +387,16 @@ fn returned(app: &AppHandle<Wry>) {
 /// that `front` again, so the native cover, which waits for the page's mark,
 /// lifts. It decides nothing: only with the last return decided and nothing
 /// since ([`away::Absence::settled`]), after a lock in flight, and never while
-/// a return is under way, whose own `front` reaches the new page.
+/// a return is under way or a lock is owed: that return's own `front` reaches
+/// the new page, after the lock.
 pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
-    let event = {
-        let held = absence();
-        if !held.1.settled() {
-            return;
-        }
-        held.0
+    let Some(event) = returns().loaded() else {
+        return;
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        locks()
-            .settle_load(|| {
-                let held = absence();
-                if held.0 == event && held.1.settled() {
-                    send_front(&app, Decided(()), None);
-                }
-            })
+        returns()
+            .settle_load(event, || send_front(&app, Decided(()), None))
             .await;
     });
 }
@@ -659,8 +649,7 @@ fn auto_lock_secs(app: &AppHandle<Wry>) -> Option<u64> {
 
 /// Every lock the shell makes, and every return, one at a time ([`away::LockGate`]).
 fn locks() -> &'static away::LockGate {
-    static GATE: OnceLock<away::LockGate> = OnceLock::new();
-    GATE.get_or_init(away::LockGate::new)
+    returns().gate()
 }
 
 /// Locks the vault, unless a lock or return is under way: it waits for it. A lock that leaves the
