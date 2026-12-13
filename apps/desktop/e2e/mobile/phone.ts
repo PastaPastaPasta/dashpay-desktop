@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { fixtureUrl, fontsReady, type Theme } from "../helpers";
+import { enabledNow, fixtureUrl, fontsReady, type Theme } from "../helpers";
 
 /** Opens the fixture app in the phone layout and waits for the shell (or onboarding). */
 export async function openPhone(page: Page, scenario = "funded", theme: Theme = "light", extra = "", os: "ios" | "android" = "ios") {
@@ -112,7 +112,7 @@ export async function confirmPrompt(page: Page, prefix: string) {
   // A review's own step asks the phone's biometric at once: it ends the step, or leaves the pad.
   const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
   await expect
-    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
+    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await enabledNow(deviceButton)), { timeout: 15_000 })
     .toBe(true);
   if (await gone()) return;
   if (await pad.isVisible()) return tapPin(page, `${prefix}-pin`);
