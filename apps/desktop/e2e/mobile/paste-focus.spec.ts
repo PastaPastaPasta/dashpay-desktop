@@ -53,6 +53,7 @@ for (const os of ["android", "ios"] as const)
     const log = (await focusLog(page)).slice(before);
     expect(log).toContain("pay-address gave focus to nothing");
     expect(log).not.toContain("pay-address gave focus to pay-amount");
+    expect(log).not.toContain("pay-address");
   });
 
 for (const link of [`dash:${ADDRESS}`, `dash:${ADDRESS}?amount=0.1`])
@@ -67,12 +68,29 @@ for (const link of [`dash:${ADDRESS}`, `dash:${ADDRESS}?amount=0.1`])
     const before = (await focusLog(page)).length;
     await page.getByTestId("pay-paste").tap();
     await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    if (link.includes("amount")) await expect(page.getByTestId("pay-amount")).toHaveValue(/0[.,]1/);
+    else await expect(page.getByTestId("pay-amount")).toBeFocused();
     await page.waitForTimeout(300);
     const log = (await focusLog(page)).slice(before);
     expect(log).toContain("pay-address gave focus to nothing");
     expect(log).not.toContain("pay-address");
-    expect(log).not.toContain("pay-address gave focus to pay-amount");
   });
+
+test("Send: a link read by the phone's scanner never puts the focus in the address field", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium");
+  await clipboard(page, `dash:${ADDRESS}`);
+  await openPhone(page, "funded", "light", "", "android");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-scan-open").tap();
+  const before = (await focusLog(page)).length;
+  await page.getByTestId("pay-scanner-paste").tap();
+  await expect(page.getByTestId("pay-scanner")).toHaveCount(0);
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+  await expect(page.getByTestId("pay-amount")).toBeFocused();
+  await page.waitForTimeout(300);
+  expect((await focusLog(page)).slice(before)).not.toContain("pay-address");
+});
 
 test("Connect an app: a link pasted leaves the field unfocused on a phone", async ({ page }, info) => {
   test.skip(info.project.name !== "android-chromium");
