@@ -21,7 +21,7 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { growWithStep, SheetStep, stepLine } from "../../components/sheet";
+import { growWithStep, lineAsPressed, SheetStep } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -67,7 +67,7 @@ export interface Credential {
 }
 
 /** What the sheet was as the grant was asked for, read before the step is drawn into it: its height
- * (the step keeps it), its title, and its total (`stepLine`). */
+ * (the step keeps it), its title, and its total as it read at the press (`lineAsPressed`). */
 export type BeforeStep = { height: number | null; line: string; title: string };
 const NOTHING_BEFORE: BeforeStep = { height: null, line: "", title: "" };
 /** A field that can draw the step, and reads its sheet as the grant is asked for. */
@@ -444,7 +444,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   const [self] = useState<StepField>(() => ({
     read: () => {
       const sheet = anchor.current?.closest<HTMLElement>(".sheet") ?? null;
-      return { height: sheet?.getBoundingClientRect().height ?? null, line: stepLine(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "" };
+      return { height: sheet?.getBoundingClientRect().height ?? null, line: lineAsPressed(sheet), title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "" };
     },
   }));
   const { claimStep } = c;

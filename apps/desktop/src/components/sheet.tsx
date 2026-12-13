@@ -54,15 +54,32 @@ function hold(by: number) {
 /** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
  * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
  * cannot tell. */
-let lastPress: { el: Element; at: number; taken: boolean } | null = null;
+let lastPress: { el: Element; at: number; taken: boolean; lines: Map<Element, string> } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
-  lastPress = { el, at, taken: false };
+  lastPress = { el, at, taken: false, lines: new Map() };
+}
+/** What each review around the pressed `el` said it takes as it was pressed: the line of the PIN
+ * step its grant asks for, read before the press's own handler builds that grant. */
+function noteLines(el: Element) {
+  if (!lastPress || lastPress.el !== el) return;
+  const panels = new Set<Element>(hosts.filter((h) => h.panel.contains(el)).map((h) => h.panel));
+  const sheet = el.closest<HTMLElement>(".sheet");
+  if (sheet) panels.add(sheet);
+  for (const panel of panels) lastPress.lines.set(panel, stepLine(panel as HTMLElement));
 }
 if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
   // action still arming (`DashButton`'s `arm`) does nothing, so it asks nothing either.
-  document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!(e.target instanceof Element) || e.target.closest("[data-arming]")) return;
+      notePress(e.target);
+      noteLines(e.target);
+    },
+    true,
+  );
 }
 
 /** A review's total: what leaves the wallet with every fee, its row holding the review's own words
@@ -72,13 +89,23 @@ const totalRows = (panel: HTMLElement) => [...panel.querySelectorAll(".review-su
 
 /** A PIN step's one line above its dots: the review's total, its words and its figure as the review
  * draws them ("Total, up to 1.85 tDASH"); `""` when the review has no total row, or one without both
- * (the title says it). Read once, as the grant is asked for. */
+ * (the title says it). */
 export function stepLine(panel: HTMLElement | null): string {
   const rows = panel ? totalRows(panel) : [];
   if (rows.length !== 1) return "";
   const text = (part: string) => rows[0].querySelector(part)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
   const [label, figure] = [text(".detail-label"), text(".detail-value")];
   return label && figure ? `${label} ${figure}` : "";
+}
+
+/** `panel`'s step line as it read at the press that asked for the grant, the press that also fixed
+ * what the grant is for: a later refresh of the review (a quote read while the grant is asked) is
+ * not what was authorised. A review the press opened, so had no line yet, reads as it is now. */
+export function lineAsPressed(panel: HTMLElement | null): string {
+  if (!panel) return "";
+  const p = lastPress;
+  const pressed = p && performance.now() - p.at < ASKED_BY_PRESS_MS && !p.el.closest(".sheet-credential") ? p.lines.get(panel) : undefined;
+  return pressed ?? stepLine(panel);
 }
 
 /** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:

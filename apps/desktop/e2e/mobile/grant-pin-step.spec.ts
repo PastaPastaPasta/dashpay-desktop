@@ -6,6 +6,7 @@ import { fromMore, openPhone, settle, tab, tapPin } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad } from "./geometry";
 import { expectWhole } from "./reach";
+import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
 // A grant step that draws a PIN pad in a sheet (screens/tools/common.tsx GrantInPlace) takes the
 // sheet's place: on a PIN wallet without its biometric, for every sheet that hosts one, the pad and
@@ -572,4 +573,49 @@ test("the step's line is what the grant was asked for: a later change to the hid
   await expect(page.getByTestId("grant-sheet-pin-status")).toHaveText(/Wrong PIN/);
   await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
   await expect(step).toHaveAttribute("aria-label", name!);
+});
+
+
+// The line's figure is what the grant binds: the cap the press asked for, to the duff the review
+// shows (a cap in credits shows truncated to the duff).
+const KNOWN_BELOW_CAP: Record<string, string> = {
+  // Its review's total is the estimate, 0.10002, under the cap the grant asks, 0.10006: the
+  // review is being corrected on the money lane's branch (its review-spec commit).
+  "TransferSheet-platformToShielded": "review total is an estimate below the grant's cap: money lane's Platform→Shielded review fix",
+};
+const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
+for (const name of WITH_TOTAL)
+  test(`${name}: the line's figure is the cap of the grant the press asked for`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "one phone");
+    test.fail(name in KNOWN_BELOW_CAP, KNOWN_BELOW_CAP[name]);
+    const flow = FLOWS[name];
+    await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio");
+    await recordGrants(page);
+    await flow.go(page);
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const line = await page.getByTestId("grant-sheet-line").innerText();
+    await enterPin(page, "grant-sheet-pin", PIN);
+    await expect.poll(async () => (await grantAsks(page)).length).toBe(1);
+    const [ask] = await grantAsks(page);
+    const purposes = ask.args.purposes ?? [ask.args.purpose!];
+    const cap = purposes.reduce((sum, p) => sum + capOf(p), 0);
+    info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
+    expect(Math.floor(cap), `"${line}" against the grant's cap`).toBe(lineDuffs(line));
+  });
+
+test("the step's line is the total as pressed: a change between the press and the step does not reach it", async ({ page }) => {
+  beforePress.at = (target) => changeAtPress(target, "9.99 tDASH");
+  try {
+    await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+    await FLOWS.WithdrawSheet.go(page);
+  } finally {
+    beforePress.at = null;
+  }
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  const pressed = (await pressedAt(page))!;
+  expect(pressed.total).toMatch(/^Total, up to 1\.845 tDASH$/);
+  // The review did change under the press.
+  await expect(page.locator(".sheet").filter({ has: page.getByTestId("grant-sheet") }).locator(".review-summary-total .detail-value")).toContainText("9.99");
+  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
+  expect(await page.getByTestId("grant-sheet").getAttribute("aria-label")).toContain(pressed.total);
 });
