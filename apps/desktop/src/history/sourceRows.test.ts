@@ -849,6 +849,20 @@ describe("a scan-rebuilt residual (a move's change, only a time range)", () => {
   });
 });
 
+describe("a Shielded spend a scan found that moved only change", () => {
+  const spend = { id: "s1", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_200_000 } as const;
+  it("says its amount is not known, never 0.00", () => {
+    const row = shieldedRow(spend);
+    expect(row.amountUnknown).toBe(true);
+    expect(sourceRowTitle(row)).toBe(SourceRowText.shieldedPaid);
+    expect(decorateActivityRow(row, new Map())).toMatchObject({ note: SourceRowText.amountUnknown, hideAmount: true });
+  });
+  it("with a fee known, or a principal, it shows that amount", () => {
+    expect(shieldedRow({ ...spend, feeCredits: "2000000000" }).amountUnknown).toBeUndefined();
+    expect(shieldedRow({ ...spend, credits: "5000000" }).amountUnknown).toBeUndefined();
+  });
+});
+
 describe("Shielded change in a list", () => {
   it("shows no sign, as the other own moves", () => {
     const residual = { id: "r2", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;

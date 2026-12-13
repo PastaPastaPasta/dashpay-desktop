@@ -482,9 +482,9 @@
   /* A sheet sits on the keyboard (or the app's amount keypad), not under it. */
   bottom: var(--keyboard-inset, 0px);
   place-items: end stretch;
-  /* The band above a sheet holds a toast's compact pill (compact-design.css): its line and 6px, at least 24px,
-     so a larger OS text size widens it. */
-  padding: calc(var(--safe-top) + max(var(--dw-space-xxl), var(--dw-type-footnote-line) + 6px)) 0 0;
+  /* A toast over an open sheet is a banner on the header row (compact-design.css): a sheet starts where its last
+     12px are, so the banner covers the grabber at most, and follows it down as the OS text size grows. */
+  padding: calc(var(--safe-top) + max(var(--dw-layout-compact-top-bar-height), var(--ph-subhead-line) + 2 * var(--dw-space-xs)) - 12px) 0 0;
   animation: compact-fade var(--dw-motion-overlay) ease-out;
   /* A sheet dragged down shows this much of the backdrop (components/sheetDrag.ts). */
   background: color-mix(in srgb, var(--dw-role-overlay) calc(var(--sheet-shown, 1) * 100%), transparent);

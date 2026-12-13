@@ -69,10 +69,34 @@ export function clearKeypadInset(owner: object) {
   applyInset?.();
 }
 
+/** A field the system keyboard comes up for. */
+function raisesKeyboard(target: EventTarget | null): target is HTMLElement {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly && !target.disabled;
+  if (target instanceof HTMLInputElement) {
+    const kinds = ["checkbox", "radio", "button", "submit", "reset", "range", "file", "color", "image", "hidden"];
+    return !kinds.includes(target.type) && target.inputMode !== "none" && !target.readOnly && !target.disabled;
+  }
+  return target.isContentEditable;
+}
+
+/** iOS lays its web view out under the keyboard and tells the visual viewport only as the keyboard finishes rising:
+ * a field near a sheet's foot stays under it for that time. On iOS the app's shell (not the fixture's pretend phone,
+ * unless `?keyboardGuess=1`) makes room for the keyboard's last height, or an estimate, as such a field gains focus;
+ * the real height replaces it, and the guess goes if no keyboard comes. */
+const GUESS_MS = 1500;
+function guessesKeyboard(win: Window): boolean {
+  const search = win.location?.search ?? "";
+  return win.document.documentElement.dataset.os === "ios" && (!search.includes("device=") || search.includes("keyboardGuess=1"));
+}
+
 export function installKeyboardInset(win: Window = window) {
   const viewport = win.visualViewport;
   const root = win.document.documentElement;
   let inset = 0;
+  let lastKeyboard = 0;
+  let guessUntil = 0;
+  let dropGuess: ReturnType<typeof setTimeout> | null = null;
   applyInset = () => {
     const value = systemInset + keypadInset;
     if (value === inset) return;
@@ -86,7 +110,13 @@ export function installKeyboardInset(win: Window = window) {
     // Under 80 px is a browser bar or rounding, not a keyboard.
     const next = Math.max(0, Math.round(win.innerHeight - viewport.height - viewport.offsetTop));
     // A pinch zoom shrinks the visual viewport too: only an unzoomed one has a keyboard under it.
-    systemInset = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
+    const real = next > 80 && Math.abs(viewport.scale - 1) < 0.01 && layoutClass() === "compact" ? next : 0;
+    if (real) {
+      lastKeyboard = real;
+      guessUntil = 0;
+    }
+    // While a guess waits for the keyboard, a viewport event before it rises does not drop the guess.
+    if (real || Date.now() >= guessUntil) systemInset = real;
     applyInset?.();
   };
   viewport.addEventListener("resize", update);
@@ -101,6 +131,27 @@ export function installKeyboardInset(win: Window = window) {
   win.document.addEventListener("focusin", (event) => {
     plainSearch(event.target);
     if (inset) win.requestAnimationFrame(() => revealFocus(win.document));
+    // The guess is for the system keyboard: the app's keypad (its own inset) closes as the text field takes focus.
+    if (systemInset === 0 && layoutClass() === "compact" && raisesKeyboard(event.target) && guessesKeyboard(win)) {
+      systemInset = lastKeyboard || (win.innerHeight >= 700 ? 336 : 260);
+      guessUntil = Date.now() + GUESS_MS;
+      applyInset?.();
+      if (dropGuess) clearTimeout(dropGuess);
+      dropGuess = setTimeout(() => {
+        if (guessUntil && Date.now() >= guessUntil) {
+          guessUntil = 0;
+          systemInset = 0;
+          applyInset?.();
+        }
+      }, GUESS_MS);
+    }
+  });
+  // Focus that leaves for no text field takes a guess with it (a keyboard that came is measured instead).
+  win.document.addEventListener("focusout", (event) => {
+    if (!guessUntil || raisesKeyboard(event.relatedTarget)) return;
+    guessUntil = 0;
+    systemInset = 0;
+    applyInset?.();
   });
 }
 
