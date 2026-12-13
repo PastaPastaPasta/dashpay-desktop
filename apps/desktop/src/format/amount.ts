@@ -115,15 +115,27 @@ export function full(amount: number, signed: boolean, unit: Unit = "DASH"): stri
 /** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
  * and more, 4 below one, trailing zeros trimmed to two. An amount that would read as zero shows
  * whole, so a non-zero amount never reads as zero (a 0.00000226 fee stays 0.00000226). */
+/** The decimals `brief` keeps of `amount`. */
+function briefKeep(amount: number, unit: Unit, places: number | null): number {
+  const decimals = DECIMALS[unit];
+  const abs = Math.abs(amount);
+  const keep = Math.min(decimals, places ?? (abs >= FACTOR[unit] ? 2 : 4));
+  return abs > 0 && Math.floor(abs / 10 ** (decimals - keep)) === 0 ? decimals : keep;
+}
+
 export function brief(amount: number, signed: boolean, unit: Unit = "DASH", places: number | null = null): string {
   const decimals = DECIMALS[unit];
   const s = format(unit, amount, signed, "standard", false);
   if (decimals === 0) return s;
-  const abs = Math.abs(amount);
-  let keep = Math.min(decimals, places ?? (abs >= FACTOR[unit] ? 2 : 4));
-  if (abs > 0 && Math.floor(abs / 10 ** (decimals - keep)) === 0) keep = decimals;
+  const keep = briefKeep(amount, unit, places);
   const dot = s.indexOf(".");
   return trimDecimals(s.slice(0, dot + 1 + keep), Math.min(2, keep));
+}
+
+/** The duffs `brief` shows of `amount`: the digits it drops, dropped. */
+export function briefDuffs(amount: number, unit: Unit = "DASH", places: number | null = null): number {
+  const step = 10 ** (DECIMALS[unit] - briefKeep(amount, unit, places));
+  return Math.sign(amount) * Math.floor(Math.abs(amount) / step) * step;
 }
 
 /** Discreet mode (QT-039): every digit of the floored zero replaced by `#`. */

@@ -1,0 +1,92 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openPhone, settle } from "./phone";
+
+// A cold start: Home's total and the Dash row show with the Dash balance, whatever Shielded, Platform
+// and what is on its way between them still read. A pool read before on this install counts with
+// its last figure and a syncing mark until the fresh one replaces it in place; one never read is
+// syncing and not in the total. (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
+
+/** When the Dash row first shows a figure: the hero one frame later. */
+async function heroAtDash(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ text: string; settling: boolean }>((resolve) => {
+        const look = () => {
+          const core = document.querySelector('[data-testid="breakdown-core"] .breakdown-amount');
+          if (!core || !/\d/.test(core.textContent ?? "")) return void requestAnimationFrame(look);
+          requestAnimationFrame(() => {
+            const hero = document.querySelector('[data-testid="hero-amount"]')!;
+            resolve({ text: hero.textContent ?? "", settling: hero.hasAttribute("data-settling") });
+          });
+        };
+        look();
+      }),
+  );
+}
+
+/** Opens `funded` once to learn its wallet and network, then sets what an earlier session left. */
+async function seedLastPools(page: Page, last: { shielded?: number; platform?: number }) {
+  await openPhone(page, "funded");
+  await settle(page);
+  await page.evaluate((last) => {
+    const f = window.__dwFixture!;
+    localStorage.setItem(`dashpay.last-pools:${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`, JSON.stringify(last));
+  }, last);
+}
+
+const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
+
+test("Shielded never read: the total and the Dash row show with the Dash balance; Shielded is syncing and not in the total", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const first = await heroAtDash(page);
+  expect(first.settling).toBe(false);
+  expect(first.text).toMatch(/30\.79/);
+  const shielded = page.getByTestId("breakdown-shielded");
+  await expect(shielded).toHaveAttribute("data-syncing", "true");
+  await expect(shielded).toContainText("Syncing, not in the total yet");
+  await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
+  await expect(shielded).not.toHaveAttribute("data-syncing");
+});
+
+test("Shielded read before: its last figure counts, with a syncing mark, and the fresh one replaces it in place", async ({ page }) => {
+  await seedLastPools(page, { shielded: 100_000_000, platform: 40_000_000 });
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const first = await heroAtDash(page);
+  expect(first.settling).toBe(false);
+  expect(first.text).toMatch(/31\.79/);
+  const shielded = page.getByTestId("breakdown-shielded");
+  await expect(shielded).toHaveAttribute("data-syncing", "true");
+  await expect(shielded).toContainText("1.00");
+  await expect(shielded).toContainText("Syncing, balance may change");
+  const before = { hero: await box(page, "hero-amount"), band: await box(page, "hero-band"), row: await box(page, "breakdown-shielded") };
+  await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
+  await expect(shielded).toContainText("1.25");
+  await expect(shielded).not.toHaveAttribute("data-syncing");
+  const after = { hero: await box(page, "hero-amount"), band: await box(page, "hero-band"), row: await box(page, "breakdown-shielded") };
+  expect(after.hero.y).toBe(before.hero.y);
+  expect(after.hero.height).toBe(before.hero.height);
+  expect(after.band.height).toBe(before.band.height);
+  expect(after.row.y).toBe(before.row.y);
+  expect(after.row.height).toBe(before.row.height);
+});
+
+test("Shielded and Platform both held: the total is the Dash balance plus their last figures, at once", async ({ page }) => {
+  await seedLastPools(page, { shielded: 125_000_000, platform: 40_000_000 });
+  await openPhone(page, "funded", "light", "&hold=shielded_status&hold=platform_addresses");
+  const first = await heroAtDash(page);
+  expect(first.settling).toBe(false);
+  expect(first.text).toMatch(/32\.04/);
+  await expect(page.getByTestId("breakdown-platform")).toHaveAttribute("data-syncing", "true");
+});
+
+test("what is on its way between balances is waited for one second at most", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "funded", "light", "&hold=incoming_transfers");
+  const hero = page.getByTestId("hero-amount");
+  await page.getByTestId("breakdown-core").waitFor();
+  await page.clock.runFor(1_100);
+  await expect(hero).not.toHaveAttribute("data-settling");
+  await expect(hero).toHaveText(/32\.04/);
+});

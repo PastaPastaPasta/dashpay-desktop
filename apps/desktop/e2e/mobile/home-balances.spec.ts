@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
 // Home's balance on a phone: CoinJoin's money is one Mixing row while the mixer runs and part of
-// Dash once it stops; the total waits for every balance that feeds it; no network says so.
+// Dash once it stops; no network says so. A cold start's total: home-cold-start.spec.ts.
 
 test("a stopped mixer leaves no Mixing or Mixed row: that money is part of Dash, and the total is unchanged", async ({ page }) => {
   await openPhone(page, "coinjoin-resume", "light", "&coinjoin=on");
@@ -23,19 +23,6 @@ test("a running mixer is one Mixing row holding what CoinJoin has", async ({ pag
   await expect(breakdown.getByTestId("breakdown-mixing")).toContainText("30.19");
   await expect(breakdown.getByTestId("breakdown-mixed")).toHaveCount(0);
   await expect(breakdown.getByTestId("breakdown-core")).toContainText("0.20");
-});
-
-test("the total shows no number until Shielded is read, then the whole of it", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&hold=shielded_status");
-  const hero = page.getByTestId("hero-amount");
-  await expect(hero).toHaveAttribute("data-settling", "");
-  await expect(hero).toHaveAccessibleName("Loading…");
-  await expect(hero).not.toHaveText(/\d/);
-  const band = (await page.getByTestId("hero-band").boundingBox())!.height;
-  await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
-  await expect(hero).not.toHaveAttribute("data-settling");
-  await expect(hero).toHaveText(/32\.04/);
-  expect((await page.getByTestId("hero-band").boundingBox())!.height).toBe(band);
 });
 
 for (const os of ["ios", "android"] as const) {
@@ -80,14 +67,4 @@ test("a balance that cannot be read yet is not waited for: watch-only, mixing-on
     await expect(hero.first()).toBeVisible();
     if (await page.getByTestId("hero-amount").isVisible()) await expect(page.getByTestId("hero-amount"), scenario).not.toHaveAttribute("data-settling");
   }
-});
-
-test("the total waits 30 s at most for a read that does not answer, then shows what is known", async ({ page }) => {
-  await page.clock.install();
-  await openPhone(page, "funded", "light", "&hold=shielded_status");
-  const hero = page.getByTestId("hero-amount");
-  await expect(hero).toHaveAttribute("data-settling", "");
-  await page.clock.runFor(31_000);
-  await expect(hero).not.toHaveAttribute("data-settling");
-  await expect(hero).toHaveText(/\d/);
 });

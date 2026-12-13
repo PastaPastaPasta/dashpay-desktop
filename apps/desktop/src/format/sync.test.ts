@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncStatus } from "../api/generated/types";
-import { isSyncing, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, syncState, type Settled } from "./sync";
+import { heightsAtTarget, isSyncing, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, syncState, type Settled } from "./sync";
 
 const base: SyncStatus = {
   running: true,
@@ -29,6 +29,23 @@ describe("syncPercent", () => {
     };
     expect(syncPercent(s)).toBe(62.5);
     expect(syncPercent({ ...s, caughtUp: true })).toBe(100);
+  });
+});
+
+describe("heightsAtTarget", () => {
+  it("is true once every phase with a height is at its target, while the engine is not caught up yet", () => {
+    const at: SyncStatus = {
+      ...base,
+      phases: [
+        { phase: "headers", currentHeight: 100, targetHeight: 100, done: true },
+        { phase: "filters", currentHeight: 100, targetHeight: 100, done: false },
+        { phase: "masternodes", currentHeight: null, targetHeight: null, done: false },
+      ],
+    };
+    expect(heightsAtTarget(at)).toBe(true);
+    expect(syncPercent(at)).toBe(99.9);
+    expect(heightsAtTarget({ ...at, phases: [...at.phases.slice(0, 1), { phase: "filters", currentHeight: 99, targetHeight: 100, done: false }] })).toBe(false);
+    expect(heightsAtTarget(base)).toBe(false);
   });
 });
 

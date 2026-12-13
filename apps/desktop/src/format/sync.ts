@@ -50,6 +50,10 @@ export interface Settled {
 
 export const NOT_SETTLED: Settled = { synced: false, heldSince: null };
 
+/** Every phase with a height is at its target: what is left (the wallet's own blocks, the masternode
+ * list's last step) has no height, so a percentage would sit at its cap; none is shown then. */
+export const heightsAtTarget = (s: SyncStatus): boolean => within(s, 0);
+
 /** Whether every phase that reports a target is within `blocks` of it. */
 function within(s: SyncStatus, blocks: number): boolean {
   const known = s.phases.filter((p) => p.targetHeight !== null && p.targetHeight > 0);
