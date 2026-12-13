@@ -206,7 +206,7 @@ test("testnet's Buy Dash offers the faucet and the Swap preview", async ({ page 
   await expect(page.getByTestId("explore-buy-swap")).toBeVisible();
   // Each provider shows its own mark.
   await expect(page.getByTestId("explore-buy-providers").locator("img.is-provider-logo")).toHaveCount(4);
-  await page.getByTestId("explore-buy-faucet").getByRole("button").click();
+  await page.getByTestId("explore-buy-faucet").click();
   await expect.poll(async () => (await calls(page)).filter((c) => c === "explore_open_buy").length).toBe(1);
 });
 

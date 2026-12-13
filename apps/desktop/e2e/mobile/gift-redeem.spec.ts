@@ -65,10 +65,15 @@ async function pay(page: Page) {
   await page.getByTestId("gift-redeem").waitFor();
 }
 
-/** Each text row under the code holds one line. */
+/** Each text row under the code holds one line, unless its value is too long for the line: then it
+ * wraps whole, never cut (a code the till reads may never be shortened). */
 async function oneLine(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
-  expect(box.height, testId).toBeLessThanOrEqual(48);
+  const row = page.getByTestId(testId);
+  const box = (await row.boundingBox())!;
+  const value = row.locator(".copy-value > .mono");
+  const wrapped = await value.evaluate((e) => e.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(e).lineHeight)).catch(() => false);
+  if (!wrapped) expect(box.height, testId).toBeLessThanOrEqual(48);
+  else expect(await value.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && !(e.textContent ?? "").includes("…")), `${testId} whole`).toBe(true);
 }
 
 for (const theme of THEMES) {

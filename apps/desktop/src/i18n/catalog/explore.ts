@@ -45,8 +45,10 @@ export const explore = {
     all: "All",
   },
   search: {
-    merchants: "Search",
-    atms: "Search",
+    merchants: "Search merchants",
+    atms: "Search ATMs",
+    /** A phone's search field's placeholder: the screen says what it searches. */
+    short: "Search",
     clear: "Clear search",
   },
   location: {

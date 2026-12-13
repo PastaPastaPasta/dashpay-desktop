@@ -208,7 +208,7 @@
 
 .gift-redeem-row .copy-value > .mono {
   min-width: 0;
-  font-size: var(--dw-type-body-size);
+  font-size: var(--dw-type-subhead-size);
   overflow-wrap: anywhere;
 }
 

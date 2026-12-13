@@ -189,8 +189,9 @@
 
 /* ------------------------------------------------------------------ gift cards: the purchase and the card */
 
-/* The top bar names the merchant; the card under it does not again. */
-[data-layout="compact"] .page-explore .gift-detail-pane .gift-detail-title-group > h2 {
+/* Bought from Stores, the top bar names the merchant; the card under it does not again. (From My gift
+   cards the top bar says that, and the card keeps the merchant's name.) */
+[data-layout="compact"] .page-explore .explore-buying .gift-detail-pane .gift-detail-title-group > h2 {
   display: none;
 }
 
