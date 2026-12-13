@@ -25,6 +25,10 @@
   background: var(--dw-role-accent-tint);
 }
 
+[data-layout="compact"] .overflow-button[aria-disabled="true"] {
+  color: var(--dw-role-text-tertiary);
+}
+
 [data-layout="compact"] .overflow-icon {
   width: 22px;
   height: 22px;
@@ -108,7 +112,7 @@
 
 /* ------------------------------------------------------------------ Activity */
 
-/* The header keeps the title and the More button; Export and the List/Table switch live in the menu. */
+/* The header keeps the title and one Export button: the List/Table switch stays off a phone. */
 [data-layout="compact"] .page-activity [data-testid="tx-export-csv"],
 [data-layout="compact"] .page-activity [data-testid="tx-export-csv"] + .why-line,
 [data-layout="compact"] .page-activity .tx-filter-notes {

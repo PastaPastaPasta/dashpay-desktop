@@ -57,20 +57,31 @@ test("Activity: the minimum amount filters in the sheet, and Clear all takes eve
   await expect(page.getByTestId("tx-active-filters")).toHaveCount(0);
 });
 
-test("Activity: Export is in the header's More menu; the day header sticks while its rows scroll", async ({ page }) => {
+test("Activity: Export is one tap from the header's Export CSV button; the day header sticks while its rows scroll", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
-  await page.getByTestId("tx-more").tap();
-  await expect(page.getByTestId("tx-more-sheet")).toBeVisible();
-  await expect(page.getByTestId("tx-more-export")).toHaveText(/Export CSV/);
-  await page.getByTestId("tx-more-sheet").getByRole("button", { name: "Close" }).tap();
-  await expect(page.getByTestId("tx-more-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("tx-more")).toHaveCount(0);
+  await page.getByRole("button", { name: "Export CSV" }).tap();
+  await expect(page.getByTestId("tx-export-sheet")).toBeVisible();
+  await page.getByTestId("tx-export-sheet").getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByTestId("tx-export-sheet")).toHaveCount(0);
   const header = page.getByTestId("tx-group-0").locator(".tx-group-header");
   await expect(header).toHaveCSS("position", "sticky");
-  for (const id of ["tx-filter-open", "tx-more"]) {
+  for (const id of ["tx-filter-open", "tx-export-open"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("Activity with nothing to export: the Export CSV button says why instead of opening", async ({ page }) => {
+  await openPhone(page, "empty");
+  await tab(page, "activity");
+  await page.getByTestId("page-activity").waitFor();
+  const button = page.getByRole("button", { name: "Export CSV" });
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await button.tap({ force: true });
+  await expect(page.locator(".toast").first()).toContainText("There are no transactions to export yet.");
+  await expect(page.getByTestId("tx-export-sheet")).toHaveCount(0);
 });
 
 test("transaction details: facts as two columns, a tap shows a shortened value whole, the label saves in place", async ({ page }) => {

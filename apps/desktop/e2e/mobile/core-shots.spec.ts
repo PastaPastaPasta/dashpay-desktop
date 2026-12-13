@@ -132,11 +132,11 @@ const CORE_SHOTS: Shot[] = [
     },
   },
   {
-    name: "19-activity-more",
+    name: "19-activity-export",
     go: async (p) => {
       await openActivity(p);
-      await p.getByTestId("tx-more").tap();
-      await p.getByTestId("tx-more-sheet").waitFor();
+      await p.getByTestId("tx-export-open").tap();
+      await p.getByTestId("tx-export-sheet").waitFor();
     },
   },
   {

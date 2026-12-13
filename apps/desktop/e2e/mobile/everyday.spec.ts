@@ -122,8 +122,7 @@ test.describe("tax categories on a phone", () => {
   test("the export sheet fits and offers the tax formats", async ({ page }) => {
     await openPhone(page);
     await openActivity(page);
-    await page.getByTestId("tx-more").tap();
-    await page.getByTestId("tx-more-export").tap();
+    await page.getByTestId("tx-export-open").tap();
     await expect(page.getByTestId("tx-export-sheet")).toBeVisible();
     for (const id of ["tx-export-core", "tx-export-taxReport", "tx-export-taxBit"]) await expect(page.getByTestId(id)).toBeVisible();
     await settle(page);

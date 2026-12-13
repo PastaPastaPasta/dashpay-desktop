@@ -13,7 +13,7 @@ import { navigate, ui, useUi, type ActivityFilter } from "../app/ui";
 import { useDebounced } from "../app/useDebounced";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
-import { OverflowMenu } from "../components/overflowMenu";
+import { VectorIcon } from "../components/icons/vector";
 import { SelectMenu } from "../components/SelectMenu";
 import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
@@ -226,13 +226,14 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // source has answered: until then the list is still arriving.
   const counted = listShowsCount(historyList, filtered);
   const exportWhy = exporting ? "Exporting…" : counted && !coreTotal ? "There are no transactions to export yet." : routeFilter ? "Remove the masternode filter to export." : null;
+  const exportOff = exporting || !coreTotal || routeFilter !== null;
   return (
     <Page
       route="activity"
       title="Activity"
       actions={
         <>
-          <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exporting || !coreTotal || routeFilter !== null} why={exportWhy} whyId="tx-export-why" onClick={() => setExportOpen(true)}>
+          <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exportOff} why={exportWhy} whyId="tx-export-why" onClick={() => setExportOpen(true)}>
             Export CSV
           </DashButton>
           <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
@@ -242,11 +243,20 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               </button>
             ))}
           </div>
-          <OverflowMenu
-            title={t("activity.list.actions")}
-            testId="tx-more"
-            items={[{ label: t("activity.list.exportCsv"), onSelect: () => setExportOpen(true), disabled: exporting || !coreTotal || routeFilter !== null, hint: exportWhy, testId: "tx-more-export" }]}
-          />
+          <button
+            type="button"
+            className="compact-only overflow-button"
+            aria-label={t("activity.list.exportCsv")}
+            aria-haspopup="dialog"
+            aria-disabled={exportOff || undefined}
+            data-testid="tx-export-open"
+            onClick={() => {
+              if (!exportOff) setExportOpen(true);
+              else if (exportWhy) showToast(exportWhy);
+            }}
+          >
+            <VectorIcon name="fileOut" size={22} />
+          </button>
         </>
       }
     >

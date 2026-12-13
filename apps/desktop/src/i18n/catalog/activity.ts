@@ -3,8 +3,6 @@ import type { Tree } from "../core";
 export const activity = {
   /** Activity on a phone: one search field, the filters in a sheet, the active ones as chips. */
   list: {
-    /** The sheet behind the header's More button. */
-    actions: "Activity",
     search: "Search",
     /** A phone's narrower field. */
     exportCsv: "Export CSV",
