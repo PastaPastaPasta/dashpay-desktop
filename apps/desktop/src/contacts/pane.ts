@@ -18,19 +18,24 @@ export type PaneActions =
 
 /** The actions of `c`'s relation; `hasKeys` is whether the main identity has its DashPay keys
  * (`undefined` while unknown: Accept stays offered and the engine refuses if need be). */
-export function paneActions(c: Pick<ContactSummaryInfo, "relation" | "channel">, hasKeys: boolean | undefined): PaneActions {
+export function paneActions(c: Pick<ContactSummaryInfo, "relation" | "channel" | "displayName" | "username" | "alias" | "contact">, hasKeys: boolean | undefined): PaneActions {
   switch (c.relation) {
     case "pendingIncoming":
       return { kind: "request", acceptBlocked: hasKeys === false ? t("contacts.pane.enableFirst") : null };
     case "pendingOutgoing":
       return { kind: "sent" };
     case "contact":
-      return { kind: "contact", payBlocked: c.channel === "broken" ? t("contacts.pane.broken") : null, payNote: payNote(c.channel) };
+      return { kind: "contact", payBlocked: c.channel === "broken" ? t("contacts.pane.cantPay", { name: payeeName(c) }) : null, payNote: payNote(c.channel) };
     case "ignored":
       return { kind: "ignored" };
     default:
       return { kind: "none" };
   }
+}
+
+/** Who a held-back Pay names: the display name, else the `@username`. */
+function payeeName(c: Pick<ContactSummaryInfo, "displayName" | "username" | "alias" | "contact">): string {
+  return c.displayName?.trim() || (c.username ? `@${c.username}` : shownName(c));
 }
 
 /** D9, by the DIP-15 channel: only a broken one holds Pay back (DP3-01 D19: a payment finishes a

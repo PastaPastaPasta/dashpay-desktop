@@ -129,6 +129,7 @@ export const contacts = {
     unignoring: "Unignoring…",
     enableFirst: "Enable DashPay first.",
     broken: "Payments to this contact cannot be sent right now.",
+    cantPay: "Can't pay {name} right now.",
     setupPending: "Payments with this contact are still being set up.",
     notEstablished: "Payments with this contact aren't set up yet, so a payment may not go through.",
     announce: "{name}, {relation}",

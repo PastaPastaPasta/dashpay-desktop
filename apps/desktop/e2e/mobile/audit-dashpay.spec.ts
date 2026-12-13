@@ -20,4 +20,20 @@ test.describe("DashPay design audit", () => {
     await hits.nth(1).tap();
     await expect(sheet.locator(".sheet-title")).toHaveText("Marta");
   });
+
+  test("C-13 a contact who can't be paid: the list stays quiet, the page says so in one line over a disabled Pay", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await page.evaluate(() => {
+      for (const c of window.__dwFixture!.world.dashpay!.contacts) if (c.summary.username === "dave") c.paymentLock = null;
+    });
+    await tab(page, "contacts");
+    const row = page.getByTestId("contact-row").filter({ hasText: "dave" });
+    await expect(row.getByTestId("contact-chip-unavailable")).toBeHidden();
+    await row.tap();
+    const note = page.getByTestId("contact-pane-note");
+    await expect(note).toHaveText("Can't pay @dave right now.");
+    const lines = await note.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines).toBe(1);
+    await expect(page.getByTestId("contact-pay")).toBeDisabled();
+  });
 });
