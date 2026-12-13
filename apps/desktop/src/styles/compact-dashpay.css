@@ -1770,9 +1770,14 @@
   padding-block: var(--dw-space-xl);
 }
 
-/* The fee screen's "Pay with": one grouped row over the actions. */
-[data-layout="compact"] .registration-pay-with-row {
-  margin-top: var(--dw-space-m);
+/* The fee screen's "Pay with": one grouped row (the shared row) over the actions, a group's step
+   under the fee's card, its text on the same edge as Details above it. */
+[data-layout="compact"] .registration-pay-with-row.ph-group {
+  margin-top: calc(var(--ph-group-gap) - var(--dw-space-l));
+}
+
+[data-layout="compact"] .registration-cost:has(+ .registration-pay-with-row) {
+  padding-bottom: 0;
 }
 
 /* Withdraw's To: the address on one line over the field (its middle elided) until the field is
@@ -1805,7 +1810,7 @@
 /* A username paid from a balance: Details is the card's last row, under a hairline like the Dash
    offer's fee rows. */
 [data-layout="compact"] .registration-offer > .fold-row {
-  min-height: var(--compact-tap);
+  min-height: var(--ph-row-min);
   margin-top: var(--dw-space-l);
   padding-inline: 0;
   border-top: 1px solid var(--dw-role-separator);

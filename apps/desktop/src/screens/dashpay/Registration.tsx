@@ -902,7 +902,7 @@ function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizar
   const chosen = offered.find((r) => r.source === (wiz.source ?? "core"));
   if (offered.length < 2) return null;
   return (
-    <InsetGroup className="registration-pay-with-row">
+    <InsetGroup className="registration-pay-with-row ph-group">
       <FoldOnPhone title={PAY_WITH_COPY.title} value={chosen?.label} testId="registration-source" disabled={wiz.running !== null}>
         {(close) => (
           <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
