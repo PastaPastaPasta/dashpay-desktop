@@ -5,7 +5,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
-import { device } from "../../app/device";
 import { useUi } from "../../app/ui";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
@@ -90,9 +89,6 @@ export function ReceivedToaster({ network, walletId, wallets }: { network: Netwo
     const offReceived = onReceived((batch) => {
       waiting = [...waiting, batch];
       void check();
-      // A payment in the background is announced by the shell (dw-app shell::notices); the OS
-      // asks for that permission here, at the first payment seen in the app, not at launch.
-      void device.notifications(true);
     });
     // A lock comes as a history change; after dropped events or a new session everything is read again.
     const offEvents = b.onEvent((e) => {

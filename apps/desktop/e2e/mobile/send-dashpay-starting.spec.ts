@@ -26,7 +26,7 @@ for (const theme of ["light", "dark"] as const)
     await page.getByTestId("tab-money").tap();
     await page.getByTestId("money-send").tap();
     const field = page.getByTestId("pay-address");
-    const starting = page.getByTestId("pay-picker-starting");
+    const starting = page.getByTestId("pay-contact-starting");
     // A name no saved address matches still opens the list, which says DashPay is starting.
     await field.fill("mar");
     await expect(starting).toBeVisible();

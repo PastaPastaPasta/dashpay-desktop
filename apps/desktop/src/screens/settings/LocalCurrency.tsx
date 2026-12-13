@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { CurrencyRate, RatesSettings } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
-import { FoldOnPhone, PhoneRowIcon, SheetSearch } from "../../components/adaptive";
+import { FoldOnPhone, SheetSearch, SwitchRow } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { device, type DeviceOs } from "../../app/device";
 import { InfoTip } from "../../components/InfoTip";
@@ -44,26 +44,23 @@ export function LocalCurrencyCard() {
   const status = ratesStatusText(view, b.locale);
   return (
     <SettingsCard title={t("settings.currency.title")} testId="settings-currency">
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-currency-on"
-          aria-label={t("settings.currency.switchLabel")}
-          checked={on}
-          disabled={busy}
-          // On: a first currency comes from the system region.
-          onChange={(e) =>
-            void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
-          }
-        />
-        <PhoneRowIcon name="cash" tone="green" />
-        <span>
-          {t("settings.currency.switchLabel")}{" "}
-          <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
-            <p className="sheet-text">{t("rates.disclosure")}</p>
-          </InfoTip>
-        </span>
-      </label>
+      <SwitchRow
+        icon="cash"
+        tone="green"
+        data-testid="settings-currency-on"
+        aria-label={t("settings.currency.switchLabel")}
+        checked={on}
+        disabled={busy}
+        // On: a first currency comes from the system region.
+        onChange={(e) =>
+          void save(e.target.checked ? { enabled: true, disclosed: true, currency: firstCurrency(view.settings.currency, b.regionLocale) } : { enabled: false })
+        }
+      >
+        {t("settings.currency.switchLabel")}{" "}
+        <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="settings-currency-privacy">
+          <p className="sheet-text">{t("rates.disclosure")}</p>
+        </InfoTip>
+      </SwitchRow>
       {on && (
         <FoldOnPhone title={t("settings.currency.row")} value={view.settings.currency ?? undefined} icon="flag" tone="blue" testId="settings-currency-fold">
           {(close) => (

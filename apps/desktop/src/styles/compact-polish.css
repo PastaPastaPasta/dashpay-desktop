@@ -89,6 +89,7 @@
    and strongest. Every note and the passphrase stay as the window has them. */
 [data-layout="compact"] .sheet[data-testid="pay-confirm"] {
   background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] .confirm .card-l1 {
@@ -98,6 +99,7 @@
 /* A transfer's or a Shielded payment's review reads as Send's: its card of facts on the canvas. */
 [data-layout="compact"] .sheet:has(.review-summary) {
   background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] .review-summary .review-summary-rows {
@@ -189,6 +191,7 @@
 
 [data-layout="compact"] .sheet[data-testid="transfer-sheet"] {
   background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] .transfer-end {
@@ -583,6 +586,7 @@
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has([data-testid="recovery-words"]) {
   background: var(--dw-role-canvas);
+  --ph-sheet-surface: var(--dw-role-canvas);
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] {

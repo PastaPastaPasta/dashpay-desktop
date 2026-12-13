@@ -454,7 +454,7 @@ export function RecipientField({
             )}
             {identity === null ? (
               owner.kind === "starting" ? (
-                <p role="status" className="pay-picker-starting" data-testid="pay-picker-starting">
+                <p role="status" className="pay-contact-starting" data-testid="pay-contact-starting">
                   <span className="spinner" aria-hidden="true" />
                   {t("pay.contact.starting")}
                 </p>

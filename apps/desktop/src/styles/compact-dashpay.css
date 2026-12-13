@@ -2124,3 +2124,18 @@
 [data-layout="compact"] .crop-zoom input[type="range"]:disabled {
   opacity: 0.4;
 }
+
+/* Notifications refused in the OS: one grouped row, the state and the way to the OS settings. */
+[data-layout="compact"] .notifications-off {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  min-height: var(--compact-tap);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-space-s) var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}

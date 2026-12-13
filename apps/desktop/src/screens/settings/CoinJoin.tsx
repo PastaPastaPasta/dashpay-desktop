@@ -6,7 +6,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
-import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, StepperOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
 import type { VectorName } from "../../components/icons/vector";
 import { device } from "../../app/device";
 import { DashButton } from "../../components/basics";
@@ -170,27 +170,26 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
 
   const box = (testId: string, label: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>, icon: VectorName) => (
     <div className="coinjoin-setting">
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid={testId}
-          checked={on}
-          disabled={saving}
-          onChange={(e) => {
-            const p = patch(e.target.checked);
-            setTurning(p);
-            void write({ ...current, ...p }).then((ok) => {
-              if (!ok) return setTurning(NONE);
-              if (p.multiSession !== false) return;
-              // Parallel sessions went off with it: what was typed there is dropped.
-              setEdits(({ maxSessions: _, ...rest }) => rest);
-              setWrong((w) => (w === "maxSessions" ? null : w));
-            });
-          }}
-        />
-        <PhoneRowIcon name={icon} tone="deep" />
+      <SwitchRow
+        icon={icon}
+        tone="deep"
+        data-testid={testId}
+        checked={on}
+        disabled={saving}
+        onChange={(e) => {
+          const p = patch(e.target.checked);
+          setTurning(p);
+          void write({ ...current, ...p }).then((ok) => {
+            if (!ok) return setTurning(NONE);
+            if (p.multiSession !== false) return;
+            // Parallel sessions went off with it: what was typed there is dropped.
+            setEdits(({ maxSessions: _, ...rest }) => rest);
+            setWrong((w) => (w === "maxSessions" ? null : w));
+          });
+        }}
+      >
         {label}
-      </label>
+      </SwitchRow>
     </div>
   );
 

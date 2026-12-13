@@ -13,7 +13,7 @@ import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { device } from "../app/device";
-import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly } from "../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
@@ -558,7 +558,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
           ) : (
               <label className="checkbox-row">
-                <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+                <SwitchInput data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
                 {t("receive.request.includeUsername")}
               </label>
             )
@@ -579,7 +579,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
               <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
             ) : (
                 <label className="checkbox-row">
-                  <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+                  <SwitchInput data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
                   {t("receive.request.includeUsername")}
                 </label>
               )

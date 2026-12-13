@@ -9,7 +9,7 @@ import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { device } from "../app/device";
+import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/types";
@@ -34,6 +34,7 @@ import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
+import { SwitchInput } from "../components/adaptive";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "hardware",
@@ -418,7 +419,8 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
   }, [compact, onCancel, wait, picker.firstRun, busy, model]);
   const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" assumed={compact ? "mainnet" : undefined} />;
-  const fileRestore = model.file && !restoreOnly && (
+  // A phone offers a file only once its picker hands back a file the app can read: never a typed path.
+  const fileRestore = model.file && !restoreOnly && canPickFiles() && (
     <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
       {t("onboarding.welcome.restoreFile")}
     </DashButton>
@@ -472,8 +474,7 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         <AdvancedDisclosure testId="onboarding-advanced" summary={t("onboarding.advanced")}>
           {compact && picked}
           <label className="check-row">
-            <input
-              type="checkbox"
+            <SwitchInput
               data-testid="onboarding-24-words"
               checked={model.wordCount === 24}
               onChange={(e) => model.setWordCount(e.target.checked ? 24 : 12)}
@@ -554,7 +555,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
           <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={reading} onClick={() => void choose()}>
             {t("onboarding.file.choose")}
           </DashButton>
-          <div className="form-field">
+          {device.info.capabilities.fileManager && <div className="form-field">
             <label htmlFor={`${id}-path`}>{t("onboarding.file.path")}</label>
             <input
               id={`${id}-path`}
@@ -570,7 +571,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
             <p id={`${id}-path-help`} className="form-hint">
               {t("onboarding.file.pathHelp")}
             </p>
-          </div>
+          </div>}
           {(file.error || chooseError) && (
             <p className="form-problem" role="alert" data-testid="restore-file-error">
               {chooseError ?? file.error}
@@ -1062,8 +1063,7 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
         onChange={(text) => model.setBip39Passphrase(text)}
       />
       <label className="check-row">
-        <input
-          type="checkbox"
+        <SwitchInput
           data-testid="restore-core-compat"
           checked={coreCompat}
           disabled={model.entry.coreOnly}

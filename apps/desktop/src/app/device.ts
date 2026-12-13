@@ -40,6 +40,10 @@ export interface DeviceCapabilities {
   pasteText: boolean;
   /** A file manager the app can show a folder in, and folders the user browses (a computer). */
   fileManager: boolean;
+  /** The OS's open dialog hands back a file the app can read. A computer's does; a phone's document
+   * picker gives a content URL the shell cannot read yet, so a phone says so when its shell can
+   * (`canPickFiles`). */
+  filePicker?: boolean;
   /** The app can start with the user's session (a computer's login items). */
   launchAtLogin: boolean;
   /** The app downloads and installs its own updates (an app store updates a phone's). */
@@ -158,9 +162,9 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
   // it has only a passcode or no lock (fixture/phone.ts); `?biometrics=1` keeps them on.
   const phoneLock = params.get("phoneLock");
   const biometrics = mobile && forced !== null && (phoneLock === null || phoneLock === "biometric" || params.get("biometrics") === "1");
-  // The fixture build can show OS notifications (`&notifications=1`, or `=granted` already allowed):
-  // `fixtureNotifications` records them.
-  const notifications = mobile && (params.get("notifications") === "1" || params.get("notifications") === "granted");
+  // The fixture build can show OS notifications (`&notifications=1`, `=granted` already allowed,
+  // `=refuse` refused when asked): `fixtureNotifications` records them.
+  const notifications = mobile && ["1", "granted", "refuse"].includes(params.get("notifications") ?? "");
   // The fixture build can set the OS text size (`?textScale=1.3`).
   const textScale = Number(params.get("textScale"));
   return {
@@ -177,6 +181,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       screenCapture: !mobile,
       pasteText: typeof nav?.clipboard?.readText === "function",
       fileManager: !mobile,
+      // The fixture build's phone can pick a file (`&filePicker=1`).
+      ...(mobile && params.get("filePicker") === "1" ? { filePicker: true } : {}),
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
       screenProtection: false,
@@ -277,16 +283,22 @@ function fixtureScreen(web: DeviceBridge): DeviceBridge {
 }
 
 /** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:
- * already), and each one shown lands in `window.__dwNotified` for the e2e to read. */
+ * already; `=refuse`: refused), each one shown lands in `window.__dwNotified` and each time the OS
+ * would ask counts in `window.__dwNotifyAsked`, for the e2e to read. */
 function fixtureNotifications(web: DeviceBridge): DeviceBridge {
   if (!web.info.capabilities.notifications || typeof window === "undefined") return web;
   const shown: { title: string; body: string }[] = [];
-  (window as { __dwNotified?: typeof shown }).__dwNotified = shown;
+  const w = window as { __dwNotified?: typeof shown; __dwNotifyAsked?: number };
+  w.__dwNotified = shown;
+  w.__dwNotifyAsked = 0;
   let permission: NotificationPermission = search.includes("notifications=granted") ? "granted" : "prompt";
   return {
     ...web,
     notifications: async (ask) => {
-      if (ask && permission === "prompt") permission = "granted";
+      if (ask && permission === "prompt") {
+        w.__dwNotifyAsked = (w.__dwNotifyAsked ?? 0) + 1;
+        permission = search.includes("notifications=refuse") ? "denied" : "granted";
+      }
       return permission;
     },
     notify: async (title, body) => {
@@ -539,3 +551,7 @@ export function fixtureSafeAreas(query: string, root: HTMLElement | undefined = 
     if (px > 0) root.style.setProperty(`--native-safe-${side}`, `${px}px`);
   }
 }
+
+/** Whether a file can be picked to open: a phone only once its shell says its picker hands back a
+ * readable file. */
+export const canPickFiles = (info: DeviceInfo = device.info): boolean => info.capabilities.filePicker ?? info.capabilities.fileManager;

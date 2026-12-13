@@ -23,15 +23,25 @@ const HERO = '[data-testid="hero-amount"], [data-testid="hero-fiat-row"], [data-
 const NEXT = '[data-testid="home-notices"] > *, .page-overview .page-column > :not(.transfer-sheet):not(:empty)';
 
 async function header(page: Page) {
+  await page.getByTestId("shortcut-card").waitFor();
+  await expect(page.getByTestId("hero-amount")).toBeVisible();
   return page.evaluate(
     ({ hero, next }) => {
-      const box = (el: Element) => {
+      const box = (el: Element | Range) => {
         const r = el.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom, height: r.height };
       };
       const card = box(document.querySelector('[data-testid="shortcut-card"]')!);
       const parts = [...document.querySelectorAll(hero)].filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => ({ id: e.getAttribute("data-testid")!, ...box(e) }));
-      const after = [...document.querySelectorAll(next)].map(box).filter((b) => b.height > 0 && b.top >= card.top).sort((a, b) => a.top - b.top)[0];
+      // A heading counts from its text, which sits inside its box.
+      const visible = (el: Element) => {
+        const title = el.classList.contains("history-header") ? el.querySelector(".history-title") : null;
+        if (!title) return box(el);
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        return box(range);
+      };
+      const after = [...document.querySelectorAll(next)].map(visible).filter((b) => b.height > 0 && b.top >= card.top).sort((a, b) => a.top - b.top)[0];
       return { card, parts, gap: after ? after.top - card.bottom : null };
     },
     { hero: HERO, next: NEXT },
@@ -70,4 +80,19 @@ test("a pool that appears while Home is open moves nothing in the hero", async (
   const after = await header(page);
   for (const id of ["hero-amount", "hero-fiat-row"]) expect(after.parts.find((p) => p.id === id)?.top, id).toBe(before.parts.find((p) => p.id === id)?.top);
   for (const p of after.parts) expect(p.bottom, p.id).toBeLessThanOrEqual(after.card.top + 0.5);
+});
+
+test("the first payment moves nothing under the balance: an empty wallet keeps the line its price and pending take", async ({ page }, info) => {
+  test.skip(info.project.name === "iphone-chromium");
+  const os = info.project.name === "android-chromium" ? "android" : "ios";
+  await openPhone(page, "empty-activity", "light", "&safeTop=47&safeBottom=34", os);
+  await settle(page);
+  const empty = await header(page);
+  // The same wallet once paid: a price and "0.20 pending" under the balance, Dash alone.
+  await openPhone(page, "fiat-testnet-dash-only", "light", "&safeTop=47&safeBottom=34", os);
+  await settle(page);
+  await expect(page.getByTestId("hero-pending")).toBeVisible();
+  await expect(page.getByTestId("hero-fiat-row")).toBeVisible();
+  const paid = await header(page);
+  expect(paid.card.top).toBe(empty.card.top);
 });

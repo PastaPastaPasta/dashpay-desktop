@@ -3059,6 +3059,15 @@ select.verbatim,
   line-height: var(--dw-type-subhead-line);
 }
 
+/* Send's names while DashPay starts: the busy mark and its few words, quietly. */
+.pay-contact-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+}
+
 .loading-state {
   display: flex;
   align-items: center;
@@ -4055,6 +4064,10 @@ select.verbatim,
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-linecap: round;
+}
+
+.hero-sub {
+  display: contents;
 }
 
 .hero-pending {
@@ -11945,15 +11958,6 @@ html:not([data-layout="compact"]) .compact-only {
   .contact-row[data-arriving] {
     animation-name: contact-arrive-fade;
   }
-}
-
-/* Send's recipient list while DashPay starts: one quiet line with the shared spinner. */
-.pay-picker-starting {
-  display: flex;
-  align-items: center;
-  gap: var(--dw-space-s);
-  margin: 0;
-  color: var(--dw-role-text-secondary);
 }
 
 /* Paste: the clipboard glyph, and in a window its word beside it. */

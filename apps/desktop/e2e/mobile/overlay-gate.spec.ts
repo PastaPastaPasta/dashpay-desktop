@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone, overlayBox, settle, tab } from "./phone";
+import { fakeKeyboard, fromMore, keyboardHeight, openPhone, overlayBox, raiseKeyboard, settle, tab } from "./phone";
 
 // The overlay gate: on every main screen, at 360 (Android), 390 (iOS) and SE, every control is
 // pressed once, and every tip, menu, dropdown, popover, toast and sheet it opens sits inside the
@@ -214,5 +214,137 @@ for (const size of SIZES)
       }
       if (process.env.DW_GATE_LOG) console.log(`${size.name} ${screen.name}: ${checked.length} overlays\n  ${checked.join("\n  ")}`);
       expect(checked.length, "overlays checked").toBeGreaterThan(0);
+      expect(failures, failures.join("\n")).toEqual([]);
+    });
+
+// Keyboard up: every sheet with a field to type in, opened from the main screens and the settings
+// and tools pages, keeps its field and its primary action above the software keyboard (simulated:
+// iOS shrinks the visual viewport, Android the window) at SE and Android 360.
+const KEYBOARD_SIZES = [SIZES[2], SIZES[0], { ...SIZES[2], name: "SE large text", insets: `${SIZES[2].insets}&textScale=1.3` }] as const;
+const viaMore = (row: string, root: string) => async (page: Page) => {
+  await fromMore(page, row);
+  await page.getByTestId(root).waitFor();
+};
+const FORM_SCREENS: Screen[] = [
+  ...SCREENS.filter((s) => s.name !== "Home, CoinJoin on"),
+  { name: "Receive", scenario: "fiat-contacts", open: async (page) => {
+    await page.getByTestId("tab-money").tap();
+    await page.getByTestId("money-receive").tap();
+    await page.getByTestId("page-receive").waitFor();
+  }, root: "page-receive" },
+  { name: "Profile", scenario: "fiat-contacts", open: viaMore("profile", "page-profile"), root: "page-profile" },
+  { name: "Security (passphrase)", scenario: "funded", extra: "&unlock=passphrase", open: viaMore("settings-security", "page-settings"), root: "page-settings" },
+  { name: "Security (device)", scenario: "funded", extra: "&unlock=device", open: viaMore("settings-security", "page-settings"), root: "page-settings" },
+  { name: "General", scenario: "fiat-contacts", open: viaMore("settings-general", "page-settings"), root: "page-settings" },
+  { name: "Advanced", scenario: "fiat-contacts", open: viaMore("settings-advanced", "page-settings"), root: "page-settings" },
+  { name: "Backups", scenario: "fiat-contacts", extra: "&filePicker=1", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
+  { name: "Wallets", scenario: "fiat-contacts", open: viaMore("settings-wallets", "page-settings"), root: "page-settings" },
+  { name: "Address book", scenario: "fiat-contacts", open: viaMore("tools-addressBook", "page-tools"), root: "page-tools" },
+];
+
+const TYPED = 'input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="button"], [type="submit"], [type="file"], [type="range"], [inputmode="none"], [readonly], :disabled), textarea:not([readonly], :disabled)';
+
+/** Focuses the sheet's first field to type in; false when it has none. */
+async function focusField(page: Page, key: string) {
+  const field = page.locator(`[data-gate-overlay="${key}"]`).locator(TYPED).filter({ visible: true }).first();
+  if ((await field.count()) === 0) return null;
+  await field.tap({ timeout: 2_000 }).catch(() => field.focus());
+  return field;
+}
+
+/** What the keyboard covers: the focused field, or the sheet's primary action (the field's form's
+ * submit, else its filled button), measured against what stays visible above the keyboard. */
+async function covered(page: Page, key: string, keyboard: number, os: "ios" | "android") {
+  return page.evaluate(
+    ({ key, keyboard, os }) => {
+      const sheet = document.querySelector<HTMLElement>(`[data-gate-overlay="${key}"]`);
+      const field = document.activeElement as HTMLElement | null;
+      if (!sheet || !field || !sheet.contains(field)) return ["focus left the sheet"];
+      const bottom = os === "ios" ? window.innerHeight - keyboard : window.innerHeight;
+      const visible = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return false;
+        for (const y of [r.top + 2, r.top + r.height / 2, r.bottom - 2]) {
+          if (y < 0 || y > bottom) return false;
+          const hit = document.elementFromPoint(r.left + r.width / 2, y);
+          if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) return false;
+        }
+        return true;
+      };
+      const form = field.closest("form");
+      const shown = (b: HTMLElement) => b.getBoundingClientRect().width > 2;
+      const primary =
+        [...(form?.querySelectorAll<HTMLElement>('button[type="submit"]') ?? [])].find(shown) ??
+        [...sheet.querySelectorAll<HTMLElement>(".dash-button-filledBlue, .dash-button-filledRed")].find(shown) ??
+        null;
+      const bad: string[] = [];
+      if (!visible(field)) {
+        const r = field.getBoundingClientRect();
+        const under = [r.top + 2, r.top + r.height / 2, r.bottom - 2]
+          .map((y) => document.elementFromPoint(r.left + r.width / 2, y) as HTMLElement | null)
+          .filter((hit) => hit && !(hit === field || field.contains(hit) || hit.contains(field)))
+          .map((hit) => hit!.dataset.testid ?? hit!.className);
+        bad.push(`field ${field.dataset.testid ?? field.id} at ${r.top.toFixed(0)}–${r.bottom.toFixed(0)}, visible to ${bottom}${under.length ? `, under ${under.join(" ")}` : ""}`);
+      }
+      if (primary && !visible(primary)) {
+        const r = primary.getBoundingClientRect();
+        bad.push(`primary ${primary.dataset.testid ?? primary.textContent?.trim()} at ${r.top.toFixed(0)}–${r.bottom.toFixed(0)}, visible to ${bottom}`);
+      }
+      return bad;
+    },
+    { key, keyboard, os },
+  );
+}
+
+for (const size of KEYBOARD_SIZES)
+  for (const screen of FORM_SCREENS)
+    test(`${size.name}, keyboard up: every form sheet ${screen.name} opens keeps its field and primary action above the keyboard`, async ({ page }, info) => {
+      test.skip(info.project.name !== size.project);
+      test.setTimeout(360_000);
+      const full = { width: size.width, height: size.height };
+      const keyboard = keyboardHeight(size.os, size.height);
+      await page.setViewportSize(full);
+      await fakeKeyboard(page);
+      const failures: string[] = [];
+      const checked: string[] = [];
+      const base = new Set<string>();
+      const reopen = async () => {
+        await page.setViewportSize(full);
+        await openPhone(page, screen.scenario, "light", `${size.insets}${screen.extra ?? ""}`, size.os);
+        await settle(page);
+        await screen.open(page);
+        await settle(page);
+        base.clear();
+        for (const o of await overlays(page, new Set())) base.add(o.key);
+      };
+      await reopen();
+      const names = await markControls(page, screen.root);
+      const kinds = new Map<string, number>();
+      for (let i = 0; i < Math.min(names.length, PER_SCREEN); i++) {
+        const kind = names[i].replace(/[-:][0-9a-z]{6,}(-\d+)?$/i, "");
+        kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+        if (kinds.get(kind)! > 1) continue;
+        if ((await page.locator(`[data-gate="${i}"]`).count()) === 0) {
+          await reopen();
+          await markControls(page, screen.root);
+        }
+        const control = page.locator(`[data-gate="${i}"]`).first();
+        if (!(await control.isVisible().catch(() => false))) continue;
+        await press(control);
+        await page.waitForTimeout(350);
+        await settle(page).catch(() => undefined);
+        const sheet = (await overlays(page, base)).find((o) => o.sheet);
+        if (sheet && (await focusField(page, sheet.key))) {
+          await raiseKeyboard(page, size.os, keyboard, full);
+          await settle(page).catch(() => undefined);
+          checked.push(`${names[i]} › ${sheet.label}`);
+          const bad = await covered(page, sheet.key, keyboard, size.os);
+          if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${sheet.label}: ${bad.join(", ")}`);
+          await raiseKeyboard(page, size.os, 0, full);
+        }
+        await reopen();
+        await markControls(page, screen.root);
+      }
+      if (process.env.DW_GATE_LOG) console.log(`${size.name} ${screen.name}: ${checked.length} form sheets\n  ${checked.join("\n  ")}`);
       expect(failures, failures.join("\n")).toEqual([]);
     });
