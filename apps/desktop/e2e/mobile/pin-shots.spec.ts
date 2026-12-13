@@ -219,6 +219,9 @@ const SHOTS: Shot[] = [
       await p.getByTestId("proposal-row-dash-incubator-nov").tap();
       await p.getByTestId("proposal-vote").tap();
       await p.getByTestId("vote-sheet").waitFor();
+      await p.getByTestId("vote-outcome-yes").tap();
+      await p.getByTestId("vote-send").tap();
+      await p.getByTestId("vote-pin-keys").waitFor();
     },
   },
   {

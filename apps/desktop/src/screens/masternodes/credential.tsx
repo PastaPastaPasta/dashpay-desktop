@@ -2,9 +2,11 @@
 // a governance or spend grant. The prompt follows the lock and "Require authentication for every
 // payment" (a failed read counts as on); a vote always asks on an encrypted vault, as the signing
 // window covers payments only; a vault that asks anyway shows the field; a wrong passphrase says
-// so and holds the button for the vault's wait.
+// so and holds the button for the vault's wait. A PIN wallet's PIN is the confirmation's own step: the
+// sheet's primary opens it, its pad takes the sheet's place, and the last digit authorises.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { hasCode, isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, GrantPurposeSpec } from "../../api/generated/types";
 import { useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy } from "../../api/queries";
@@ -15,8 +17,15 @@ import { useDeviceProtected, useDeviceUnlock, usePinRecheck, usePinWaitUntil } f
 import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt } from "../pay/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
-import { PinPadView, usePinEntry } from "../../components/PinPad";
+import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
+import { useArmed } from "../../components/arm";
+import { DashButton } from "../../components/basics";
+import { SheetStep } from "../../components/sheet";
+import { useBackHandler } from "../../app/navigation";
+
+/** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
+export type StepAnswer = { kind: "pin"; marker: string; verdict: (ok: boolean) => void } | { kind: "biometric" } | null;
 
 export interface Credential {
   /** The policy and the vault's wait are read: the confirming button may act. */
@@ -24,22 +33,19 @@ export interface Credential {
   prompt: "passphrase" | "none";
   /** The wallet is device-protected: the phone's prompt stands for the passphrase, no field. */
   device: boolean;
-  /** A PIN wallet (briefs/pin-unlock.md): its biometric confirms while `padShown` is false; the
-   * pad holds the PIN as the field would, until the sheet's button takes it. */
+  /** A PIN wallet (briefs/pin-unlock.md): its biometric confirms first where the purpose allows it;
+   * the PIN is asked in the PIN step, which the confirming press opens. */
   pin: boolean;
   pinBiometric: boolean;
-  padShown: boolean;
-  setPadShown: (shown: boolean) => void;
-  /** Bumped by each refused PIN: the dots shake. */
-  refusals: number;
-  /** The pad holds a whole PIN for the button; the PIN itself is in a ref, never in state. */
-  pinHeld: boolean;
+  /** The PIN step is open: `authorize` waits on its pad. */
+  stepOpen: boolean;
+  /** The step's answer: the PIN's marker with the call that reports how it went, the biometric, or
+   * `null` (Back, or the step gone). */
+  answerStep: (answer: StepAnswer) => void;
   /** The last attempt took the PIN: only the recovery phrase opens the wallet now. */
   pinGone: boolean;
   /** A refused PIN's status is being read again: the pad waits for it. */
   rechecking: boolean;
-  /** Holds the PIN's credential marker for the button, or drops it (`""`). */
-  holdPin: (marker: string) => void;
   passphrase: string;
   setPassphrase: (p: string) => void;
   error: string | null;
@@ -47,9 +53,12 @@ export interface Credential {
   waitSecs: number;
   /** The PIN's attempts left from the first wrong one, before the last one destroys it (the phone's). */
   attemptsLeft: number | null;
-  /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again). Throws
-   * what is not the vault's credential refusal. */
+  /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again), or Back from
+   * the PIN step. Throws what is not the vault's credential refusal. */
   authorize: (purpose: GrantPurposeSpec) => Promise<AuthGrant | null>;
+  /** A `CredentialField` that can draw the PIN step: the first one mounted draws it. */
+  claimStep: (field: object) => () => void;
+  ownsStep: (field: object) => boolean;
 }
 
 /** `windowAmount`: what the grant would charge the signing window, in duffs, or `null` for a grant
@@ -68,23 +77,34 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   // A PIN's wait is the phone's (`pinWaitSecs`): the pad counts it down before the next try.
   const pinWaitUntil = usePinWaitUntil(active);
   const { rechecking, recheck } = usePinRecheck();
-  const [refusals, setRefusals] = useState(0);
   const lock = useLockStatus(active);
   const policy = usePaymentAuthentication(active);
   const quick = useQuickUnlockPolicy(active && policy.data === false);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
-  const heldPin = useRef("");
-  const [pinHeld, setPinHeld] = useState(false);
-  const holdPin = useCallback((marker: string) => {
-    heldPin.current = marker;
-    setPinHeld(marker !== "");
-  }, []);
-  useEffect(() => () => void (heldPin.current = ""), []);
   const [error, setError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [waitKnown, setWaitKnown] = useState(false);
   const [, tick] = useState(0);
+  // The PIN step: `authorize` waits on `pending` while it is open.
+  const [stepOpen, setStepOpen] = useState(false);
+  const pending = useRef<((answer: StepAnswer) => void) | null>(null);
+  const answerStep = useCallback((answer: StepAnswer) => {
+    const resolve = pending.current;
+    pending.current = null;
+    if (answer === null) setStepOpen(false);
+    resolve?.(answer);
+  }, []);
+  const fields = useRef<object[]>([]);
+  const claimStep = useCallback((field: object) => {
+    fields.current = [...fields.current, field];
+    return () => {
+      fields.current = fields.current.filter((f) => f !== field);
+    };
+  }, []);
+  const ownsStep = useCallback((field: object) => fields.current[0] === field, []);
+  // Gone with the sheet: a press waiting on the step ends as Back would end it.
+  useEffect(() => () => answerStep(null), [answerStep]);
   useEffect(() => {
     if (retryAt === null) return;
     const t = window.setInterval(() => (monotonicMs() >= retryAt ? setRetryAt(null) : tick((n) => n + 1)), 250);
@@ -96,11 +116,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
       // Held again: what was typed, refused or waited on goes, and the wait is read afresh on return.
       setWaitKnown(false);
       setPassphrase("");
-      holdPin("");
       setError(null);
       setRetryAt(null);
       setAskAnyway(false);
       setPadAsked(false);
+      answerStep(null);
       return;
     }
     let live = true;
@@ -115,7 +135,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     return () => {
       live = false;
     };
-  }, [b, active, holdPin]);
+  }, [b, active, answerStep]);
   const windowNeeded = policy.data === false;
   const cover =
     quick.isSuccess && windowAmount !== null
@@ -134,41 +154,86 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   }, [pin, active, pinWaitUntil]);
   const waitSecs = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - monotonicMs()) / 1000));
 
-  const padShown = pin && (padAsked || !pinBiometric);
+  /** The PIN step's next answer; `null` at once when no field can draw the step. */
+  const askStep = () =>
+    new Promise<StepAnswer>((resolve) => {
+      if (fields.current.length === 0) return resolve(null);
+      pending.current?.(null);
+      pending.current = resolve;
+      setStepOpen(true);
+    });
+
+  const authorizeWithPin = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+    setError(null);
+    let asking = prompt === "passphrase";
+    // The biometric first where the purpose takes it and the pad was not asked for; else the step.
+    let secret: string | null = !asking ? "" : padAsked || !pinBiometric ? null : BIOMETRIC_CREDENTIAL;
+    let verdict: ((ok: boolean) => void) | null = null;
+    for (;;) {
+      if (secret === null) {
+        const answer = await askStep();
+        if (answer === null) return null;
+        if (answer.kind === "biometric") {
+          secret = BIOMETRIC_CREDENTIAL;
+          verdict = null;
+        } else {
+          secret = answer.marker;
+          verdict = answer.verdict;
+        }
+      }
+      const credential: CredentialSpec = asking ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
+      const typed = isPinCredential(secret);
+      secret = null;
+      try {
+        const grant = await b.authorize(purpose, walletId, credential);
+        verdict?.(true);
+        setStepOpen(false);
+        return grant;
+      } catch (e) {
+        const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
+        if (hasCode(e, "app.pin_destroyed")) {
+          verdict?.(true);
+          setStepOpen(false);
+          setPinLost(true);
+          void recheck();
+          return null;
+        }
+        if (refusal.kind === "other") {
+          verdict?.(true);
+          setStepOpen(false);
+          throw e;
+        }
+        // A cancelled or failed biometric, a wrong PIN, or a vault that asks anyway: the step's pad
+        // takes it from here. A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
+        void recheck();
+        asking = true;
+        setAskAnyway(true);
+        setPadAsked(true);
+        setError(refusal.kind === "wrongPassphrase" && typed ? refusal.text || null : null);
+        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
+          reportedWait.current = false;
+          setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
+        }
+        verdict?.(!typed);
+        verdict = null;
+      }
+    }
+  };
+
   const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
-    const typed = pin && padShown ? heldPin.current : passphrase;
-    if (prompt === "passphrase" && (pin ? padShown : !device) && typed === "") {
-      setError(pin ? null : ask);
+    if (pin) return authorizeWithPin(purpose);
+    if (prompt === "passphrase" && !device && passphrase === "") {
+      setError(ask);
       return null;
     }
-    const secret = pin ? (padShown ? typed : BIOMETRIC_CREDENTIAL) : device ? DEVICE_CREDENTIAL : passphrase;
+    const secret = device ? DEVICE_CREDENTIAL : passphrase;
     const credential: CredentialSpec = prompt === "passphrase" ? { kind: "passphrase", passphrase: secret } : { kind: "unencrypted" };
     setPassphrase("");
-    holdPin("");
     setError(null);
     try {
       return await b.authorize(purpose, walletId, credential);
     } catch (e) {
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
-      if (pin && hasCode(e, "app.pin_destroyed")) {
-        setPinLost(true);
-        void recheck();
-        return null;
-      }
-      if (pin && refusal.kind !== "other") {
-        // A wrong PIN may have started a wait: the phone's `pinWaitSecs`, read again.
-        void recheck();
-        // A cancelled or failed biometric, or a wrong PIN: the pad takes it from here.
-        setAskAnyway(true);
-        setPadAsked(true);
-        if (isPinCredential(secret)) setRefusals((n) => n + 1);
-        setError(refusal.kind === "wrongPassphrase" && isPinCredential(secret) ? refusal.text || null : null);
-        if (refusal.kind === "wrongPassphrase" && refusal.waitSecs > 0) {
-          reportedWait.current = false;
-          setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-        }
-        return null;
-      }
       if (refusal.kind === "needsPassphrase") {
         setAskAnyway(true);
         setError(device ? null : ask);
@@ -189,11 +254,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     device,
     pin,
     pinBiometric,
-    padShown,
-    setPadShown: setPadAsked,
-    refusals,
-    pinHeld,
-    holdPin,
+    stepOpen,
+    answerStep,
     pinGone,
     rechecking,
     passphrase,
@@ -203,71 +265,127 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
     waitSecs,
     attemptsLeft: status?.pinAttemptsLeft ?? null,
     authorize,
+    claimStep,
+    ownsStep,
   };
 }
 
-/** A PIN wallet's pad in a sheet: the PIN is held, as a typed passphrase is, until the button. */
-function CredentialPin({ c, busy, testId }: { c: Credential; busy: boolean; testId: string }) {
+/** The PIN step: the sheet's body and actions give way to the pad, which the press that opened it
+ * cannot also press (it arms first). The last digit authorises; Back, system back and Escape return
+ * to the sheet, dropping what was typed. Closing the sheet is allowed while no PIN is being checked. */
+function PinStep({ c, testId }: { c: Credential; testId: string }) {
   const t = useT();
+  const armed = useArmed();
+  const step = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const disabled = !armed || c.waitSecs > 0 || c.rechecking;
   const entry = usePinEntry({
-    hold: true,
-    disabled: busy || c.waitSecs > 0 || c.rechecking,
-    onComplete: (pin) => c.holdPin(pinCredential(pin)),
-    onClear: () => c.holdPin(""),
+    disabled,
+    onComplete: (pin) => new Promise<boolean>((verdict) => c.answerStep({ kind: "pin", marker: pinCredential(pin), verdict })),
   });
-  // The sheet's button took the PIN (or a refusal dropped it): the dots go with it.
-  const { refuse, reset } = entry;
+  const key = useBiometricKey(() => c.answerStep({ kind: "biometric" }));
+  const back = () => {
+    if (entry.busy) return;
+    c.answerStep(null);
+    requestAnimationFrame(() => {
+      if (opener.current?.isConnected) opener.current.focus();
+    });
+  };
+  useBackHandler(true, back);
+  const sheetStep = useContext(SheetStep);
   useEffect(() => {
-    if (!c.pinHeld) reset();
-  }, [c.pinHeld, reset]);
-  // Shake for a refusal made while this pad was up, not again when it mounts after one.
-  const seen = useRef(c.refusals);
-  useEffect(() => {
-    if (c.refusals > seen.current) refuse();
-    seen.current = c.refusals;
-  }, [c.refusals, refuse]);
-  const key = useBiometricKey(() => {
-    // Back to the biometric: a PIN held for the button goes.
-    c.holdPin("");
-    c.setPadShown(false);
-  });
+    sheetStep?.(!entry.busy);
+  }, [sheetStep, entry.busy]);
+  useEffect(() => () => sheetStep?.(false), [sheetStep]);
+  // Leaving the step (Back, the sheet closed, the field gone) ends a press still waiting on it.
+  useEffect(() => () => c.answerStep(null), [c.answerStep]);
+  useLayoutEffect(() => {
+    const panel = step.current?.closest<HTMLElement>(".sheet");
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
+    if (panel) {
+      // The sheet keeps at least the height it had: the step never pulls its top edge down.
+      panel.style.minHeight = `${panel.getBoundingClientRect().height}px`;
+      panel.dataset.pinStep = "";
+    }
+    step.current?.focus({ preventScroll: true });
+    return () => {
+      if (!panel) return;
+      panel.style.minHeight = "";
+      delete panel.dataset.pinStep;
+    };
+  }, []);
   return (
-    <PinPadView
-      title={t("lock.pin.enter")}
-      testId={`${testId}-pin`}
-      entry={entry}
-      disabled={busy || c.waitSecs > 0 || c.rechecking}
-      biometric={c.pinBiometric ? key : null}
-      status={c.error}
-      attemptsLeft={c.attemptsLeft}
-      waitSecs={c.waitSecs > 0 ? c.waitSecs : null}
-      verifying
-    />
+    <div
+      ref={step}
+      className="cred-step"
+      data-testid={`${testId}-pin-step`}
+      role="group"
+      tabIndex={-1}
+      aria-label={t("lock.pin.enter")}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        back();
+      }}
+    >
+      <div className="cred-step-pad">
+        <PinPadView
+          title={t("lock.pin.enter")}
+          testId={`${testId}-pin`}
+          entry={entry}
+          disabled={disabled}
+          biometric={c.pinBiometric ? key : null}
+          status={c.error}
+          attemptsLeft={c.attemptsLeft}
+          waitSecs={c.waitSecs > 0 ? c.waitSecs : null}
+          verifying
+        />
+      </div>
+      <DashButton variant="plainBlue" size="medium" className="cred-step-back" data-testid={`${testId}-pin-back`} disabled={entry.busy} onClick={back}>
+        {t("shell.mobile.back")}
+      </DashButton>
+    </div>
   );
 }
 
-/** The passphrase field (when asked), the refusal and the wait. */
+/** The passphrase field (when asked), the refusal and the wait. On a PIN wallet the sheet shows the
+ * refusal, a wait and a lost PIN here; the pad itself is the PIN step, drawn in the sheet's credential
+ * place over its body while `authorize` waits on it. */
 export function CredentialField({ c, busy, testId, className }: { c: Credential; busy: boolean; testId: string; className?: string }) {
   const t = useT();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const [self] = useState(() => ({}));
+  const { claimStep } = c;
+  useLayoutEffect(() => claimStep(self), [claimStep, self]);
+  // Where the step draws: the sheet's credential place (`null`: here); unknown until the step opens.
+  const [slot, setSlot] = useState<HTMLElement | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    setSlot(c.stepOpen ? (anchor.current?.closest(".sheet-body")?.querySelector<HTMLElement>(":scope > .sheet-credential") ?? null) : undefined);
+  }, [c.stepOpen]);
   useEffect(() => {
     if (!busy && c.error) field.current?.focus();
   }, [busy, c.error]);
-  if (c.prompt === "passphrase" && c.pin)
+  if (c.pin) {
+    const step = c.stepOpen && slot !== undefined && c.ownsStep(self) ? <PinStep c={c} testId={testId} /> : null;
     return (
-      <div className={className ? `mg-credential ${className}` : "mg-credential"} data-pin>
+      <div ref={anchor} className={className ? `mg-credential ${className}` : "mg-credential"} data-pin>
         {c.pinGone ? (
           <PinGone testId={`${testId}-pin`} />
-        ) : c.padShown ? (
-          <CredentialPin c={c} busy={busy} testId={testId} />
         ) : (
-          <p className="form-problem" role="alert" data-testid={`${testId}-error`}>
-            {c.error}
-          </p>
+          <>
+            <p className="form-problem" role="alert" data-testid={`${testId}-error`}>
+              {c.stepOpen ? null : c.error}
+            </p>
+            {c.waitSecs > 0 && !c.stepOpen && <PinStatus testId={`${testId}-wait`} attemptsLeft={c.attemptsLeft} waitSecs={c.waitSecs} />}
+          </>
         )}
+        {step && (slot ? createPortal(step, slot) : step)}
       </div>
     );
+  }
   return (
     <div className={className ? `mg-credential ${className}` : "mg-credential"}>
       {c.prompt === "passphrase" && c.device && <DeviceConfirmNote testId={`${testId}-device`} />}
