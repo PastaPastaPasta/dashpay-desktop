@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { armRecorder, expectSaid, heardBy, liveRegion, liveState } from "./liveRegion";
 
 // H-05 O5a: each DashPay task done with the keyboard alone (Tab, Shift+Tab, Enter, Space, Escape,
@@ -42,6 +42,8 @@ const rendered = (page: Page) => page.evaluate(() => new Promise((r) => requestA
 /** Presses Tab (Shift+Tab with `back`) until `target` has focus: how a keyboard user gets there. */
 async function tabTo(page: Page, target: Locator, { back = false, max = 60 } = {}) {
   await target.waitFor();
+  // A review's confirming action takes no key until it has armed (QT-059).
+  await armed(target);
   const path: string[] = [];
   for (let i = 0; i <= max; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
