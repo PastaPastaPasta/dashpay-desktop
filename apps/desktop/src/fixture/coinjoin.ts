@@ -83,8 +83,8 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 const notShielded = () => fail("platform.not_implemented", "not implemented: move_mixed_coins.shielded", { kind: "call", call: "move_mixed_coins.shielded" });
 
 function unavailableOf(settings: CoinJoinSettings, w: FixtureWallet): CoinJoinStatus["unavailable"] {
-  if (!settings.enabled) return { kind: "disabled" };
   if (w.summary.watchOnly) return { kind: "watchOnly" };
+  if (!settings.enabled) return { kind: "disabled" };
   const total = w.summary.balances?.confirmed ?? 0;
   if (total < COINJOIN_LIMITS.minMixingBalance) return { kind: "insufficientFunds", minDuffs: COINJOIN_LIMITS.minMixingBalance };
   return null;

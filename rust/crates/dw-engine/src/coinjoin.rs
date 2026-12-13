@@ -1789,11 +1789,10 @@ impl NetworkSession {
         });
         let max =
             progress::max_to_anonymize(b.anonymizable, b.fully_mixed, settings.target_amount_dash);
-        let watch_only = !self.vault.has_wallet_secret(&wallet_id.0);
-        let unavailable = if !settings.enabled {
-            Some(Unavailable::Disabled)
-        } else if watch_only {
+        let unavailable = if !self.vault.has_wallet_secret(&wallet_id.0) {
             Some(Unavailable::WatchOnly)
+        } else if !settings.enabled {
+            Some(Unavailable::Disabled)
         } else if view.total < MIN_MIXING_BALANCE {
             Some(Unavailable::InsufficientFunds {
                 min_duffs: MIN_MIXING_BALANCE,
@@ -5408,6 +5407,16 @@ mod tests {
             spends.snapshot(&wallet),
             HashSet::from([outpoint(0), outpoint(1)])
         );
+    }
+
+    #[test]
+    fn watch_only_status_takes_precedence_over_the_network_setting() {
+        let f = crate::platform::lease::session_tests::fixture(false);
+        assert!(f.session.vault().delete_wallet_secret(&f.wallet.0).unwrap());
+        let reason = || f.session.coinjoin_status(f.wallet).unwrap().unavailable;
+        assert_eq!(reason(), Some(Unavailable::WatchOnly));
+        f.enable_coinjoin();
+        assert_eq!(reason(), Some(Unavailable::WatchOnly));
     }
 
     #[test]

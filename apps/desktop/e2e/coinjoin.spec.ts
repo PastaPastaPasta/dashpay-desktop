@@ -128,6 +128,12 @@ for (const theme of THEMES) {
   });
 }
 
+test("a watch-only wallet never prompts to enable CoinJoin", async ({ page }) => {
+  await openPage(page, "watch-only");
+  await expect(status(page)).toHaveAttribute("data-state", "watchOnly");
+  await expect(page.getByTestId("coinjoin-action")).toHaveCount(0);
+});
+
 test("acceptance: mixing starts and stops from the page", async ({ page }) => {
   const errors = await openPage(page, "funded");
   await expect(status(page)).toHaveAttribute("data-state", "disabled");
