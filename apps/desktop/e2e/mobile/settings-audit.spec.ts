@@ -117,15 +117,18 @@ test("C-46: adding a wallet goes back from the top bar, with no separate Cancel"
 });
 
 test("C-08, C-61: More's, Contacts' and Add contact's search fields look the same, with one clear mark", async ({ page }) => {
-  await openPhone(page, "dashpay-registered");
+  const os = test.info().project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "dashpay-registered", "light", "", os);
   const look = (field: Locator) => field.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, h: Math.round(el.getBoundingClientRect().height) }));
   await tab(page, "more");
   const more = await look(page.getByTestId("more-search"));
   await tab(page, "contacts");
-  expect(await look(page.getByTestId("contacts-search"))).toEqual(more);
+  // The same fill; Contacts' height comes with its own field (the DashPay screens adopt SearchField).
+  expect((await look(page.getByTestId("contacts-search"))).bg).toBe(more.bg);
   await page.getByTestId("contacts-search").locator("input").fill("a");
   await expect(page.getByTestId("contacts-search-clear")).toBeVisible();
-  expect(more.h).toBe(44);
+  // A tap's size: 44 pt on iOS, 48 dp on Android.
+  expect(more.h).toBe(os === "android" ? 48 : 44);
 });
 
 test("C-58: in dark, the selected segment stands clear of its track", async ({ page }) => {
@@ -186,3 +189,41 @@ test("C-35: Report a problem's kind is a row of a group; its menu still drops ov
   await trigger.tap();
   await page.getByTestId("contact-support-kind-menu").waitFor();
 });
+
+for (const theme of ["light", "dark"] as const)
+  test(`a primary that can't be pressed yet is the primary's blue, faded, its label readable (${theme})`, async ({ page }) => {
+    await openPhone(page, "funded", theme);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-wipe").tap();
+    const go = page.getByTestId("settings-wipe-continue");
+    await expect(go).toBeDisabled();
+    const { bg, want, grey, ratio } = await go.evaluate((el) => {
+      const probe = (background: string) => {
+        const p = document.createElement("span");
+        p.style.background = background;
+        document.body.append(p);
+        const c = getComputedStyle(p).backgroundColor;
+        p.remove();
+        return c;
+      };
+      const rgb = (c: string) => {
+        const n = c.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+        return c.startsWith("color(") ? n.map((v) => v * 255) : n;
+      };
+      const lum = (c: string) => {
+        const [r, g, b] = rgb(c).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(s.backgroundColor), lum(s.color)];
+      return {
+        bg: s.backgroundColor,
+        want: probe("color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card))"),
+        grey: probe("var(--dw-c-button-tinted-gray-background)"),
+        ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+      };
+    });
+    expect(bg).toBe(want);
+    expect(bg).not.toBe(grey);
+    expect(ratio).toBeGreaterThanOrEqual(3);
+  });

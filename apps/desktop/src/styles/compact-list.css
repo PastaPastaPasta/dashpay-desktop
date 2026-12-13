@@ -13,6 +13,12 @@
   /* Where a row's text starts with a glyph tile before it; its hairline starts there too. */
   --ph-row-text: calc(var(--ph-row-inset) + var(--ph-row-icon) + var(--ph-row-gap));
   --ph-group-gap: var(--dw-space-xxl);
+  /* A control's tap target: 44 pt on iOS, 48 dp on Android (search fields, their clear, icon buttons). */
+  --ph-tap: var(--compact-tap);
+}
+
+[data-layout="compact"][data-os="android"] {
+  --ph-tap: 48px;
 }
 
 /* ------------------------------------------------------------------ the group */
@@ -82,6 +88,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--dw-role-text-primary);
   font-family: inherit;
   font-size: var(--dw-type-body-size);
@@ -214,10 +221,10 @@
 [data-layout="compact"] .ph-search-field {
   box-sizing: border-box;
   width: 100%;
-  height: var(--compact-tap);
+  height: var(--ph-tap);
   margin: 0;
   padding-block: 0;
-  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--compact-tap);
+  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--ph-tap);
   border: 0;
   border-radius: var(--dw-radius-search-field);
   background: var(--dw-role-neutral-tint);
@@ -244,8 +251,8 @@
   inset-inline-end: 0;
   display: grid;
   place-items: center;
-  width: var(--compact-tap);
-  height: var(--compact-tap);
+  width: var(--ph-tap);
+  height: var(--ph-tap);
   padding: 0;
   border: 0;
   background: transparent;
@@ -272,7 +279,7 @@
 /* A screen's own `.search-field` (a label around the glass and the input) takes the same look, and
    its clear (`.search-clear`) the same mark; the engine's own cancel glyph never shows. */
 [data-layout="compact"] .search-field {
-  height: var(--compact-tap);
+  height: var(--ph-tap);
   border-color: transparent;
   background: var(--dw-role-neutral-tint);
 }
@@ -286,8 +293,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--compact-tap);
-  height: var(--compact-tap);
+  width: var(--ph-tap);
+  height: var(--ph-tap);
   margin-inline-end: calc(-1 * var(--dw-space-sm));
   padding: 0;
   border: 0;
@@ -323,7 +330,7 @@
 
 [data-layout="compact"] .ph-select-row .select-trigger {
   width: auto;
-  min-height: var(--compact-tap);
+  min-height: var(--ph-tap);
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -345,8 +352,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: var(--compact-tap);
-  height: var(--compact-tap);
+  width: var(--ph-tap);
+  height: var(--ph-tap);
   padding: 0;
   border: 0;
   border-radius: var(--dw-radius-search-field);
@@ -378,9 +385,10 @@
   min-height: var(--ph-button-large);
 }
 
-/* A primary that can't be pressed yet keeps its shape and colour, faded: never the secondary's look. */
-[data-layout="compact"] .dash-button-filledBlue:disabled {
-  background: var(--dw-role-accent);
+/* A primary that can't be pressed yet keeps its shape and its blue, faded toward the card, with its
+   label still readable (3.2:1 light, 7.4:1 dark): never the grey secondary's look. Outranks app.css's
+   grey disabled rule for every button (`.dash-button:disabled:not(…)×3`). */
+[data-layout="compact"] .dash-button.dash-button-filledBlue:disabled:not([data-arming]):not(.accept-button) {
+  background: color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card));
   color: var(--dw-role-text-on-hero);
-  opacity: 0.4;
 }
