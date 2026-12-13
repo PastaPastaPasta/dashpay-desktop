@@ -7,15 +7,23 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
 import { BackendContext } from "../../api/queries";
-import { useCredential, type Credential } from "./credential";
+import { pinCredential } from "../../app/deviceUnlock";
+import { useCredential, type Credential, type StepAnswer } from "./credential";
 
 let calls: string[];
 let lockAnswer: Promise<unknown> | null;
+// A PIN wallet without its biometric (`pinWallet`), and what each `authorize` answers, in turn.
+let pinWallet = false;
+let authorizeAnswers: (() => Promise<unknown>)[] = [];
+let revoked: string[] = [];
 const backend = new Proxy({} as Backend, {
-  get: (_, name: string) => () => {
+  get: (_, name: string) => (...args: unknown[]) => {
     calls.push(name);
     if (name === "lockStatus") return lockAnswer ?? Promise.resolve({ encrypted: true, locked: false, retryAfterSecs: null });
     if (name === "paymentAuthentication") return Promise.resolve(true);
+    if (name === "deviceUnlockStatus") return Promise.resolve(pinWallet ? { pin: true, protected: true, biometricUnlock: false, biometrics: false, keyLost: false, pinAttemptsLeft: null, pinWaitSecs: 0 } : null);
+    if (name === "authorize") return authorizeAnswers.shift()?.() ?? Promise.reject(new Error("unexpected authorize"));
+    if (name === "revokeGrant") revoked.push(args[0] as string);
     return Promise.resolve(null);
   },
 });
@@ -37,6 +45,9 @@ describe("useCredential", () => {
     const noop = () => {};
     calls = [];
     lockAnswer = null;
+    pinWallet = false;
+    authorizeAnswers = [];
+    revoked = [];
     seen = null;
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.stubGlobal("window", { HTMLIFrameElement: class {}, setInterval, clearInterval });
@@ -79,5 +90,95 @@ describe("useCredential", () => {
     expect(seen?.ready).toBe(false);
     await act(async () => answer({ encrypted: true, locked: false, retryAfterSecs: null }));
     expect(seen?.ready).toBe(true);
+  });
+  describe("authorize on a PIN wallet: the PIN step's loop", () => {
+    const purpose = { kind: "governance" } as never;
+    const authorizes = () => calls.filter((c) => c === "authorize").length;
+    const refusal = () => Promise.reject({ code: "app.pin_wrong", message: "Wrong PIN" });
+    const granted = (id: string) => () => Promise.resolve({ id });
+    /** The step's PIN answer; its verdict once the step hears it. */
+    const typed = (pin: string) => {
+      let verdict: boolean | null = null;
+      const answer: StepAnswer = { kind: "pin", marker: pinCredential(pin), verdict: (ok) => void (verdict = ok) };
+      return { answer, verdict: () => verdict };
+    };
+    const start = async () => {
+      pinWallet = true;
+      await show(true);
+      // The device-unlock read follows the lock's.
+      for (let i = 0; i < 5 && !seen?.pin; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(seen?.pin).toBe(true);
+      await act(async () => void seen!.claimStep({ read: () => ({ height: null, line: "", title: "" }) }));
+      let result: unknown = "pending";
+      let settled = 0;
+      await act(async () => {
+        void seen!.authorize(purpose).then((r) => {
+          result = r;
+          settled += 1;
+        });
+      });
+      return { result: () => result, settled: () => settled };
+    };
+    const answer = (a: StepAnswer) => act(async () => seen!.answerStep(a));
+
+    it("asks nothing before the PIN; a refused PIN asks again, and the right one gives one grant", async () => {
+      const run = await start();
+      expect(seen?.stepOpen).toBe(true);
+      expect(authorizes()).toBe(0);
+      authorizeAnswers.push(refusal, granted("g-1"));
+      const wrong = typed("000000");
+      await answer(wrong.answer);
+      expect(wrong.verdict()).toBe(false);
+      expect(authorizes()).toBe(1);
+      expect(seen?.stepOpen).toBe(true);
+      expect(run.result()).toBe("pending");
+      const right = typed("123456");
+      await answer(right.answer);
+      expect(right.verdict()).toBe(true);
+      expect(authorizes()).toBe(2);
+      expect(run.result()).toEqual({ id: "g-1" });
+      expect(run.settled()).toBe(1);
+      expect(seen?.stepOpen).toBe(false);
+      // A PIN with nothing waiting for it authorises nothing.
+      const late = typed("123456");
+      await answer(late.answer);
+      expect(late.verdict()).toBe(true);
+      expect(authorizes()).toBe(2);
+    });
+
+    it("Back before a PIN: nothing is asked, and the press ends with nothing", async () => {
+      const run = await start();
+      await answer(null);
+      expect(run.result()).toBeNull();
+      expect(authorizes()).toBe(0);
+      expect(seen?.stepOpen).toBe(false);
+    });
+
+    it("left while its PIN is checked: the grant that comes back is revoked, and the press ends with nothing", async () => {
+      const run = await start();
+      let grant: (g: unknown) => void = () => {};
+      authorizeAnswers.push(() => new Promise((r) => (grant = r)));
+      await answer(typed("123456").answer);
+      expect(seen?.answering).toBe(true);
+      expect(authorizes()).toBe(1);
+      await answer(null);
+      await act(async () => grant({ id: "g-late" }));
+      expect(run.result()).toBeNull();
+      expect(revoked).toEqual(["g-late"]);
+    });
+
+    it("a second press while the first one runs gets nothing, and the first one goes on", async () => {
+      const run = await start();
+      let second: unknown = "pending";
+      await act(async () => {
+        second = await seen!.authorize(purpose);
+      });
+      expect(second).toBeNull();
+      expect(seen?.stepOpen).toBe(true);
+      authorizeAnswers.push(granted("g-1"));
+      await answer(typed("123456").answer);
+      expect(run.result()).toEqual({ id: "g-1" });
+      expect(authorizes()).toBe(1);
+    });
   });
 });
