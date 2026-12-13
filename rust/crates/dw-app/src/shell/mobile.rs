@@ -824,6 +824,7 @@ impl NativeDevice for Phone {
                 PasteMode::IconAndLabel => "iconAndLabel",
             }),
             clear: p.clear,
+            radius: p.radius,
         });
         self.app
             .dw_device()

@@ -485,9 +485,11 @@ size by itself. It is read at start.
   session locks without the engine's admission (`lock_vault_unadmitted`: a
   full lock, so mixing stops; it still revokes leases and emits the lock the
   renderer closes its screens on); and an owed lock that still leaves the
-  vault unlocked runs again every 250 ms, with no `front` meanwhile. The
-  native covers keep their own bounds without a `front` (Android 32 s, iOS
-  1.5 s after the app is active). The signing window ends at `Suspended` the
+  vault unlocked runs again every 250 ms, with no `front` meanwhile. The iOS
+  cover stays up until a `front`: it lifts by itself only for a page that
+  heard one (8 s once drawn if its uncover was lost, 64 s while still
+  drawing) and logs every 32 s while none came. Android's cover still lifts
+  32 s after the app is active without a `front`. The signing window ends at `Suspended` the
   same way, never skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
