@@ -35,6 +35,9 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   /** Stopped since the last start: the next start is a return the shell decides. */
   private var stopped = false
 
+  /** When the current return started (uptime), for the test hold. */
+  private var returnedAt = 0L
+
   /** Started again, with the return's `front` still waiting for [settled]. */
   private var settling = false
 
@@ -93,6 +96,7 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     }
     stopped = false
     settling = true
+    returnedAt = android.os.SystemClock.uptimeMillis()
     // After a cover, the browser's queued word on where the user went lands first.
     main.postDelayed(settled, if (state == COVERED || state == BROWSING) SETTLE_MS else 0)
   }
@@ -113,9 +117,10 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
   }
 
   /**
-   * TEST ONLY: a debuggable build on the emulator holds a return's `front` back while
-   * `debug.dw.presence.hold_front` is `1` (only adb sets it), as the shell does while it locks, to
-   * prove the cover stays up until `front`. A release build is never debuggable.
+   * TEST ONLY: a debuggable build on the emulator holds a return's `front` back, as the shell does
+   * while it locks, to prove the cover stays up until `front`. `debug.dw.presence.hold_front`
+   * (only adb sets it): `1` holds while it stays `1`; a larger number holds that many ms from the
+   * return. A release build is never debuggable.
    */
   private val debuggableEmulator by lazy {
     activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
@@ -126,7 +131,11 @@ class Presence(private val activity: Activity, private val send: (String) -> Uni
     ProcessBuilder("getprop", name).start().inputStream.bufferedReader().use { it.readText().trim() }
   }.getOrDefault("")
 
-  private fun frontHeldForTest(): Boolean = debuggableEmulator && prop("debug.dw.presence.hold_front") == "1"
+  private fun frontHeldForTest(): Boolean {
+    if (!debuggableEmulator) return false
+    val hold = prop("debug.dw.presence.hold_front").toLongOrNull() ?: return false
+    return hold == 1L || (hold > 1 && android.os.SystemClock.uptimeMillis() - returnedAt < hold)
+  }
 
   private fun reset() {
     ownScreen = false

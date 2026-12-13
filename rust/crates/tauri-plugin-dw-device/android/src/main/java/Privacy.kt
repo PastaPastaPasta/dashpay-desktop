@@ -25,15 +25,16 @@ import androidx.lifecycle.LifecycleOwner
  * - The return: once the app stopped (the user left, or a full-screen screen of ours went over
  *   it), a cover in the window's colour lies over the web view until the renderer says it drew
  *   the return ([uncover]): the lock screen when Auto-Lock locked, else the app. So the frame from
- *   before leaving never shows again. The cover lifts on its own only from a page whose root reads
- *   `data-dw-return="drawn"`: it heard the shell's `front` and drew the return, and only the call
- *   to lift was lost. Before `front` (the shell may hold it back while it locks), while the
- *   return is decided, or with no answer at all, the cover stays: a safe failure, said in the log
- *   each time what the page reads changes.
+ *   before leaving never shows again. The cover lifts on its own only for a page that heard this
+ *   return's `front` (the shell was told it, [fronted]) and lost the call to lift: its root has no
+ *   `data-dw-return` left (drawn) once this cover's "away" is known to have landed, or still reads
+ *   "pending" after [STUCK_MS]. Before `front` (the shell holds it back while it locks) the page
+ *   reads "away" and the cover stays, whatever the page asks: a safe failure, said in the log.
  */
 object Privacy {
   private const val TAG = "dw-privacy"
   private const val REVEAL_WAIT_MS = 8_000L
+  private const val STUCK_MS = 64_000L
 
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
@@ -46,8 +47,14 @@ object Privacy {
   /** The [epoch] whose return the shell was told was `front` ([fronted]); only then may the cover lift. */
   private var frontedEpoch = -1L
 
+  /** The [epoch] whose "away" mark the page is known to hold: only then does no mark mean drawn. */
+  private var awayMarkedEpoch = -1L
+
   /** What the page read at the last check since the cover went up, for the log. */
   private var lastRead: String? = null
+
+  /** How long the late checks of this return have waited. */
+  private var waited = 0L
 
   /** A secret screen asked for FLAG_SECURE (the phrase, the keys). */
   @Volatile
@@ -60,14 +67,16 @@ object Privacy {
       view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
         if (cover == null) return@evaluateJavascript
         val read = answer?.trim('"')?.takeUnless { it == "null" } ?: "no answer"
-        if (read == "drawn" && frontedEpoch == epoch) {
-          Log.w(TAG, "the page drew its return but the cover was still up; uncovering")
+        waited += REVEAL_WAIT_MS
+        val heardFront = frontedEpoch == epoch && (read == "pending" || (read == "idle" && awayMarkedEpoch == epoch))
+        if (heardFront && (read == "idle" || waited >= STUCK_MS)) {
+          Log.w(TAG, "the page heard front but did not uncover (it reads $read after ${waited / 1000} s); uncovering")
           uncover()
           return@evaluateJavascript
         }
         if (read != lastRead) {
           lastRead = read
-          Log.w(TAG, "still covered: the page reads $read (away: no front yet; pending: deciding; idle: no return)")
+          Log.w(TAG, "still covered ${waited / 1000} s after the return: the page reads $read, ${if (frontedEpoch == epoch) "front sent" else "no front yet"}")
         }
         main.postDelayed(this, REVEAL_WAIT_MS)
       }
@@ -112,7 +121,10 @@ object Privacy {
       lastRead = null
       main.removeCallbacks(revealLate)
       matchTaskColour(host)
-      webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'", null)
+      val mine = epoch
+      webView?.evaluateJavascript("document.documentElement.dataset.dwReturn = 'away'") { answer ->
+        if (answer == "\"away\"") awayMarkedEpoch = mine
+      }
       if (cover != null) return@post
       val view = View(host).apply {
         background = windowBackground(host)
@@ -130,6 +142,7 @@ object Privacy {
   fun returned() {
     main.post {
       main.removeCallbacks(revealLate)
+      waited = 0
       if (cover != null) main.postDelayed(revealLate, REVEAL_WAIT_MS)
     }
   }
