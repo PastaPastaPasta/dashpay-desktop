@@ -881,30 +881,6 @@
   padding-bottom: calc(50px + var(--compact-tap) + 2 * var(--dw-space-m) + var(--dw-layout-section-gap));
 }
 
-/* Voting and About: rows of a list, each leading to its sheet. */
-[data-layout="compact"] .join-links {
-  flex-direction: column;
-  gap: 0;
-  overflow: hidden;
-  border-radius: var(--dw-radius-card);
-  background: var(--dw-role-card);
-}
-
-[data-layout="compact"] .join-links > .dash-button {
-  position: relative;
-  justify-content: flex-start;
-  min-height: 52px;
-  padding-inline: var(--dw-space-l);
-  border-radius: 0;
-  background: transparent;
-  font-size: var(--dw-type-callout-size);
-}
-
-[data-layout="compact"] .join-links > .dash-button + .dash-button {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-[data-layout="compact"] .join-links > .dash-button::after,
 [data-layout="compact"] .notifications button.bell-row-open > .bell-row-text::after {
   content: "";
   position: absolute;
@@ -916,6 +892,11 @@
   background: var(--dw-role-text-tertiary);
   -webkit-mask: var(--rc-glyph-chevron) center / contain no-repeat;
   mask: var(--rc-glyph-chevron) center / contain no-repeat;
+}
+
+/* About DashPay and Advanced: two rows of one group, no gap between them. */
+[data-layout="compact"] .join-links.ph-group {
+  gap: 0;
 }
 
 /* ------------------------------------------------------------------ the registration wizard */
@@ -1670,7 +1651,7 @@
 }
 
 /* Chevrons point the way the page goes: leftwards in a right-to-left language. */
-[data-layout="compact"][dir="rtl"] :is(.join-links > .dash-button, .notifications button.bell-row-open > .bell-row-text)::after {
+[data-layout="compact"][dir="rtl"] .notifications button.bell-row-open > .bell-row-text::after {
   transform: scaleX(-1);
 }
 
