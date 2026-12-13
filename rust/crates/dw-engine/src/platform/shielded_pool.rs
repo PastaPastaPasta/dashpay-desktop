@@ -1032,10 +1032,11 @@ pub(crate) fn write_rest_clock(
 /// When a spent note can have arrived at the latest: the earliest time the
 /// clock holds for a note after it in the commitment tree, which is in chain
 /// order. A row a scan derives late (a library upgrade that splits an old
-/// receipt out of another row) is first seen long after its note arrived; a
-/// note the engine saw unspent was recorded in the pass that found it and
-/// keeps its time. A note of a row this device recorded (`recorded`) is no
-/// bound: its time may be from before it reached the chain.
+/// receipt out of another row) is first seen long after its note arrived.
+/// Only a spent note is bounded: one the engine saw unspent was recorded in
+/// the pass that found it, so the bound has nothing to add once it is spent.
+/// A note of a row this device recorded (`recorded`) is no bound: its time
+/// may be from before it reached the chain.
 pub(crate) struct ChainOrder {
     spent: HashMap<[u8; 32], u64>,
     after: Vec<(u64, u64)>,
@@ -1191,7 +1192,10 @@ pub(crate) async fn history(
     }
     let recorded: HashSet<[u8; 32]> = (entries.iter())
         .filter(|e| !scanned(e))
-        .flat_map(|e| e.note_cmxs.iter().copied())
+        .flat_map(|e| {
+            let id = e.note_cmxs.is_empty().then_some(e.id);
+            e.note_cmxs.iter().copied().chain(id)
+        })
         .collect();
     let restored = match (fees, &notes) {
         // Rows the notes cannot be read against show as the library has them.

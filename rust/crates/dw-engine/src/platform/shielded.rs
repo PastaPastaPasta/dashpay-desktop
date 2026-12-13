@@ -598,8 +598,9 @@ pub struct ShieldedActivity {
     pub status: ShieldedActivityStatus,
     /// Unix seconds when this device recorded it, or for a row a scan
     /// derived (another wallet's payment), when the engine first saw its
-    /// notes after the wallet's first scan, or the earlier time the notes
-    /// after them in the commitment tree were seen; `None` for a row of
+    /// notes after the wallet's first scan, or for a spent note the earlier
+    /// time a note after it in the commitment tree was first seen (a note
+    /// of a row this device recorded does not count); `None` for a row of
     /// that first scan (restored) or before it, and for one a scan derived
     /// that is not incoming.
     pub created_at: Option<u64>,
