@@ -10,7 +10,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, Sheet, stepLine, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lineAsPressed, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -40,9 +40,9 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     // The review sheet's height before the step is drawn into it: the step keeps it.
     const sheet = host?.panel.classList.contains("sheet") ? host.panel : null;
     // The review as the grant is asked for, read before the step is drawn into it: its height (the
-    // step keeps it), its title, and the total it authorises (a later refresh of the hidden review
-    // never changes what this request was for).
-    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? stepLine(host.panel) : "" };
+    // step keeps it), its title, and its total as it read at the press that asked (a refresh after
+    // that press, while the grant is asked or the review hidden, is not what was authorised).
+    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? lineAsPressed(host.panel) : "" };
     began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
   if (!request) began.current = null;
@@ -69,8 +69,11 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
   const { height, line } = before;
-  // The step is named by what it authorises: the sheet's title and its total.
-  const name = [before.title, line].filter(Boolean).join(", ");
+  // A PIN step takes its review's place (styles in app.css): it is named by what it authorises, the
+  // sheet's title and its total. Beside a review still on screen (a passphrase), it is the step that
+  // authorises it.
+  const takesPlace = isPinWallet(useDeviceUnlock());
+  const name = (takesPlace && [before.title, line].filter(Boolean).join(", ")) || t("tools.grant.title");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -139,7 +142,7 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
       data-testid="grant-sheet"
       role="group"
       tabIndex={-1}
-      aria-label={name || t("tools.grant.title")}
+      aria-label={name}
       onKeyDown={(e) => {
         // Tab stays in the review: the step is in its panel but, a portal of a component outside
         // it, not under its own key handling.

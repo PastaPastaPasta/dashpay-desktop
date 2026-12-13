@@ -5,6 +5,7 @@ import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 import { expectOnePad } from "./geometry";
 import { boxOf, expectWhole } from "./reach";
+import { capOf, changeAtPress, grantAsks, lineDuffs, recordGrants } from "./grant-line";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
 // opens the PIN step, whose pad takes the sheet's place, whole on screen and under nothing, on the
@@ -24,6 +25,35 @@ async function voteSheet(page: Page, extra: string) {
   await page.getByTestId("proposal-row-dash-incubator-nov").tap();
   await page.getByTestId("proposal-vote").tap();
   await page.getByTestId("vote-sheet").waitFor();
+}
+
+async function createReview(page: Page) {
+  await openPhone(page, "governance", "light", "&unlock=pin-nobio");
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("governance-create").tap();
+  await page.getByTestId("create-name").fill("desktop-translations");
+  await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+  await page.getByTestId("create-continue").tap();
+  await page.getByTestId("create-amount").fill("10");
+  await page.getByTestId("create-continue").tap();
+  await expect(page.getByTestId("create-review-total")).toBeVisible();
+}
+
+async function registerReview(page: Page) {
+  await openPhone(page, "reg", "light", "&unlock=pin-nobio");
+  await fromMore(page, "masternodes");
+  await page.getByTestId("mn-set-up").tap();
+  await page.getByTestId("reg-step-type").waitFor();
+  await page.getByTestId("reg-continue").tap();
+  await page.getByTestId("reg-step-collateral").waitFor();
+  await page.getByTestId("reg-continue").tap();
+  await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
+  await page.getByTestId("reg-service").fill("1.2.3.20:19999");
+  await page.getByTestId("reg-continue").tap();
+  await page.getByTestId("reg-owner").waitFor();
+  await page.getByTestId("reg-continue").tap();
+  await expect(page.getByTestId("reg-review-total")).toBeVisible();
 }
 
 async function pinStep(page: Page, pad: string) {
@@ -142,15 +172,7 @@ test.describe("the PIN step", () => {
   });
 
   test("Create a proposal: its PIN step's line is the review's total, as the review words it", async ({ page }) => {
-    await openPhone(page, "governance", "light", "&unlock=pin-nobio");
-    await fromMore(page, "masternodes");
-    await page.getByTestId("masternodes-tabs-governance").tap();
-    await page.getByTestId("governance-create").tap();
-    await page.getByTestId("create-name").fill("desktop-translations");
-    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
-    await page.getByTestId("create-continue").tap();
-    await page.getByTestId("create-amount").fill("10");
-    await page.getByTestId("create-continue").tap();
+    await createReview(page);
     const total = page.getByTestId("create-review-total");
     await expect(total).toBeVisible();
     const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
@@ -169,19 +191,39 @@ test.describe("the PIN step", () => {
     await expect(page.getByTestId("create-pin-step")).toHaveAttribute("aria-label", name!);
   });
 
+  test("Create a proposal: the line is the total as pressed, whatever the review shows between the press and the step", async ({ page }) => {
+    await createReview(page);
+    const total = page.getByTestId("create-review-total");
+    const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
+    await changeAtPress(page.getByTestId("create-pay"), "9.99");
+    await page.getByTestId("create-pay").tap();
+    await pinStep(page, "create");
+    await expect(total.locator(".detail-value")).toContainText("9.99");
+    await expect(page.getByTestId("create-pin-line")).toHaveText(shown);
+  });
+
+  // Create a proposal's "You pay" and Register's "Leaves this wallet" are the previewed debit; their
+  // grants add MG D29's margin (the engine picks the coins again when it sends): the figure is not
+  // yet the cap. Known, and waiting on a decision on those rows.
+  for (const sheet of ["create", "reg"] as const)
+    test(`${sheet === "create" ? "Create a proposal" : "Register"}: the line's figure is the grant's cap`, async ({ page }, info) => {
+      test.fail(true, "the row shows the previewed debit; the grant's cap adds D29's margin: decision pending on that row");
+      if (sheet === "create") await createReview(page);
+      else await registerReview(page);
+      await recordGrants(page);
+      await page.getByTestId(sheet === "create" ? "create-pay" : "reg-register").tap();
+      await pinStep(page, sheet);
+      const line = await page.getByTestId(`${sheet}-pin-line`).innerText();
+      await enterPin(page, `${sheet}-pin`, PIN);
+      await expect.poll(async () => (await grantAsks(page)).length).toBeGreaterThan(0);
+      const [ask] = await grantAsks(page);
+      const cap = (ask.args.purposes ?? [ask.args.purpose!]).reduce((sum, p) => sum + capOf(p), 0);
+      info.annotations.push({ type: "cap", description: `${line} | cap ${cap} duffs` });
+      expect(Math.floor(cap), `"${line}" against the grant's cap`).toBe(lineDuffs(line));
+    });
+
   test("Register: its PIN step's line is the review's total; the sheet does not close while the PIN is checked", async ({ page }) => {
-    await openPhone(page, "reg", "light", "&unlock=pin-nobio");
-    await fromMore(page, "masternodes");
-    await page.getByTestId("mn-set-up").tap();
-    await page.getByTestId("reg-step-type").waitFor();
-    await page.getByTestId("reg-continue").tap();
-    await page.getByTestId("reg-step-collateral").waitFor();
-    await page.getByTestId("reg-continue").tap();
-    await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
-    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
-    await page.getByTestId("reg-continue").tap();
-    await page.getByTestId("reg-owner").waitFor();
-    await page.getByTestId("reg-continue").tap();
+    await registerReview(page);
     const total = page.getByTestId("reg-review-total");
     await expect(total).toBeVisible();
     const shown = `${(await total.locator(".detail-label").innerText()).trim()} ${(await total.locator(".detail-value").textContent())!.replace(/\s+/g, " ").trim()}`;
