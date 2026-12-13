@@ -34,7 +34,7 @@ test("both menus list each balance with its amount", async ({ page }) => {
   const picker = page.getByTestId("transfer-picker");
 
   await page.getByTestId("transfer-to").click();
-  await expect(picker).toHaveAttribute("role", "listbox");
+  await expect(picker).toBeVisible();
   for (const pool of ["shielded", "platform"]) {
     await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
   }
@@ -126,7 +126,7 @@ test("the To picker excludes From, including after a source change", async ({ pa
 
   await to.click();
   await expect(picker.getByTestId("transfer-picker-core")).toHaveCount(0);
-  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveAttribute("aria-selected", "true");
+  await expect(picker.getByTestId("transfer-picker-shielded")).toHaveAttribute("aria-pressed", "true");
 
   await page.getByTestId("transfer-from").click();
   await picker.getByTestId("transfer-picker-shielded").click();
@@ -134,7 +134,7 @@ test("the To picker excludes From, including after a source change", async ({ pa
   await expect(to).toHaveAttribute("data-pool", "core");
   await to.click();
   await expect(picker.getByTestId("transfer-picker-shielded")).toHaveCount(0);
-  await expect(picker.getByTestId("transfer-picker-core")).toHaveAttribute("aria-selected", "true");
+  await expect(picker.getByTestId("transfer-picker-core")).toHaveAttribute("aria-pressed", "true");
 });
 
 for (const route of ["coreToShielded", "coreToPlatform"] as const) {

@@ -220,8 +220,8 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-close").click();
     await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.payRoute("route-1"));
-    // The first payment is paid and still on its card.
-    await expect(page.getByTestId("pay-route-row")).toContainText("Payment sent.");
+    // The first payment is paid (its history row keeps it; Pay has no card).
+    await expect.poll(() => page.evaluate(() => Object.values(window.__dwFixture!.world.sendRoutes!)[0][0].state.kind)).toBe("sent");
     await page.getByTestId("pay-amount").fill("0.1");
     await page.getByTestId("pay-address").fill(ADDRESSES.core);
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();
@@ -297,7 +297,7 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`SEND-MATRIX a payment left while it sends goes on in its card (${theme})`, async ({ page }) => {
+  test(`SEND-MATRIX a payment left while it sends goes on in its history row (${theme})`, async ({ page }) => {
     await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
     await page.evaluate(() => { window.__dwFixture!.world.sendRoutePaysAfterMs = null; });
@@ -306,11 +306,16 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sending");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
-    const row = page.getByTestId("pay-route-row");
-    await expect(row).toHaveAttribute("data-auto", "armed");
-    await expect(row).toHaveAttribute("data-state", "moving");
-    await expect(page.getByTestId("pay-route-row-to")).toHaveText(ADDRESSES.core);
-    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    // No card on Pay: the payment goes on in its history row, whose sheet shows it on its way.
+    await page.getByTestId("sidebar-home").click();
+    const row = page.locator('[data-txid="route:route-1"]');
+    await expect(row).toContainText("Pending");
+    await row.click();
+    const facts = page.getByTestId("route-sheet-facts");
+    await expect(facts).toHaveAttribute("data-auto", "armed");
+    await expect(facts).toHaveAttribute("data-state", "moving");
+    await expect(page.getByTestId("route-sheet-to")).toContainText(ADDRESSES.core);
+    await expect(page.getByTestId("route-sheet-finish")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss"))).toHaveLength(0);
   });
 
@@ -576,7 +581,7 @@ for (const theme of THEMES) {
       await page.getByTestId("transfer-from").click();
       const fromItem = page.getByTestId(`transfer-picker-${from}`);
       // An empty balance is listed but not offered as the source.
-      if ((await fromItem.count()) === 0 || (await fromItem.getAttribute("aria-disabled")) === "true") {
+      if ((await fromItem.count()) === 0 || (await fromItem.isDisabled())) {
         await page.getByTestId("transfer-from").click();
         continue;
       }

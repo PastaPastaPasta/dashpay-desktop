@@ -300,7 +300,7 @@ export async function transferSourceNotOffered(page: Page, pool: "shielded" | "p
   await page.getByTestId("shortcut-transfer").click();
   await page.getByTestId("transfer-body").waitFor();
   await page.getByTestId("transfer-from").click();
-  await expect(page.getByTestId(`transfer-picker-${pool}`)).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId(`transfer-picker-${pool}`)).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
   await expect(page.getByTestId("transfer-from")).not.toHaveAttribute("data-pool", pool);

@@ -50,10 +50,12 @@ test("one stable unlock action, with device prompts only on explicit activation"
   expect(await device.boundingBox()).toEqual(position);
   await field.press("Tab");
   await expect(device).toBeFocused();
-  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("unlock_with_device");
+  // The window's Touch ID / Windows Hello unlock is `quick_unlock` on this branch (`unlock_with_device` is a
+  // phone's device-protected wallet).
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("quick_unlock");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "unlock_with_device"))).toHaveLength(1);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "quick_unlock"))).toHaveLength(1);
 });
 
 async function review(page: Page) {
