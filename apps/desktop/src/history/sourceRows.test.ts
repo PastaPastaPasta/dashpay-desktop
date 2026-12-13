@@ -243,6 +243,8 @@ describe("platform activity rows", () => {
     expect(platformRow(act("d-2", { credits: "1000" }))).not.toHaveProperty("belowDuff");
     expect(platformRow(act("d-3", { credits: "0" }))).not.toHaveProperty("belowDuff");
     expect(platformRow(act("d-4", { credits: "420", state: "replaced" }))).not.toHaveProperty("belowDuff");
+    // A move that names what arrives (0) from credits worth duffs reads its 0, not a sub-duff amount.
+    expect(platformRow(act("d-7", { kind: "moveToCore", credits: "5000000", expectedDuffs: 0 }))).not.toHaveProperty("belowDuff");
     expect(shieldedRow({ ...shield("d-5"), credits: "999" })).toMatchObject({ amount: 0, belowDuff: true });
     expect(shieldedRow({ ...shield("d-6"), credits: "1000" })).not.toHaveProperty("belowDuff");
   });

@@ -112,6 +112,9 @@ function discs(page: Page, selector: string) {
 
 test("A-13: the bar's and the list's round buttons are one size and one fill on a page", async ({ page }) => {
   await home(page, "funded");
+  for (const d of await discs(page, ".compact-topbar .compact-icon-button:not(.compact-profile, .compact-back)")) expect(d.disc, `Home ${d.id}`).toBe(36);
+  const avatar = await page.evaluate(() => document.querySelector(".compact-profile > .contact-avatar")?.getBoundingClientRect().width ?? 36);
+  expect(avatar).toBe(36);
   await openActivity(page);
   await settle(page);
   const list = await discs(page, ".page-activity :is(.overflow-button, .filter-button), .compact-topbar .compact-icon-button:not(.compact-profile, .compact-back)");
@@ -261,8 +264,9 @@ for (const [scenario, testId] of [
     expect(lines).toBeLessThanOrEqual(2);
     if (lines === 1) expect(m.height).toBe(offer);
     expect(m.badge).toBe(true);
-    expect(await rowCentres(page.locator("body"), `[data-testid="${testId}"]`, { lead: ".vbadge", text: ".home-notice-text" })).toHaveLength(1);
-    expectRowsCentred(await rowCentres(page.locator("body"), `[data-testid="${testId}"]`, { lead: ".vbadge", text: ".home-notice-text" }));
+    const centres = await rowCentres(page.locator("body"), `[data-testid="${testId}"]`, { lead: ".vbadge", text: ".home-notice-text" });
+    expect(centres).toHaveLength(1);
+    expectRowsCentred(centres);
   });
 
 test("A-69: Edit shortcuts marks the four on Home with a check, not a repeated label, and its separators start at the text", async ({ page }) => {
