@@ -234,8 +234,10 @@ fn reading() -> away::Left {
 }
 
 /// The app left the screen (Android `onPause`; iOS `willResignActive`,
-/// which Control Center or a system alert also send, with no `Resumed`
-/// after them). The signing window ends, as on a desktop sleep, and
+/// which the app's own Face ID prompt, a permission alert or Control Center
+/// also send, with no `Resumed` after them). The signing window stays: it
+/// ends when the user leaves ([`went_away`]), or here when no presence
+/// events tell leaving apart ([`super::vault_lock::window_after_pause`]).
 /// Auto-Lock runs from here: the web view's timers may be paused, so the
 /// shell locks the vault itself once the deadline passes while the app is
 /// still not active, or at the latest on return.
@@ -244,7 +246,7 @@ fn suspended(app: &AppHandle<Wry>) {
     eprintln!("dw-lifecycle: suspended");
     // Never skipped for a command holding the session slot.
     if let Some(state) = app.try_state::<AppState>() {
-        super::vault_lock::end_signing_window(&state);
+        super::vault_lock::window_after_pause(&state, PRESENCE_EVENTS.load(Ordering::SeqCst));
     }
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).
@@ -256,10 +258,14 @@ fn suspended(app: &AppHandle<Wry>) {
     }
 }
 
-/// The user left the app: Auto-Lock's clock starts from this reading. The
-/// absence changes where the lifecycle event arrives (the main thread), so
-/// the events' order holds; the rest runs off that thread.
+/// The user left the app: the signing window ends, and Auto-Lock's clock
+/// starts from this reading. The absence changes where the lifecycle event
+/// arrives (the main thread), so the events' order holds; the rest runs off
+/// that thread.
 fn went_away(app: &AppHandle<Wry>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        super::vault_lock::window_after_presence(&state, super::Presence::Away);
+    }
     let at = reading();
     let event = note(|a| a.away(at));
     send_absent(app, super::Presence::Away);

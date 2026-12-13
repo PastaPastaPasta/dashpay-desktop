@@ -325,8 +325,7 @@ export class OnboardingModel extends Model {
     this.#skipEncryption = false;
     this.#enrollBiometric = false;
     this.passphraseError = null;
-    if (offerBiometric && this.phone && this.flow === "restore") this.#enrollBiometric = true;
-    else if (offerBiometric) return this.#go("biometricOffer");
+    if (offerBiometric) return this.#go("biometricOffer");
     await this.#exclusive(() => this.#afterPassphrase());
   }
 

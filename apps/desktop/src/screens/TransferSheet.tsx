@@ -784,7 +784,7 @@ function TransferSheetDialog({
 }) {
   const tr = useT();
   return (
-    <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
+    <Sheet title={T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
       <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (

@@ -93,6 +93,12 @@ export async function authorize(page: Page, passphrase = "demo") {
   const deviceButton = page.getByTestId("grant-sheet-device").or(page.getByTestId("grant-sheet-biometric"));
   const pad = page.getByTestId("grant-sheet-pin-keys");
   await field.or(deviceButton).or(pad).first().waitFor();
+  // A phone's step asks its biometric at once: it ends the step, or leaves the pad.
+  const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
+  await expect
+    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
+    .toBe(true);
+  if (await gone()) return;
   if (await deviceButton.isVisible()) await deviceButton.click();
   else if (await pad.isVisible()) for (const d of "123456") await page.getByTestId(`grant-sheet-pin-key-${d}`).click();
   else {

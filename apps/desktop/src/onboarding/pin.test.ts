@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { isPinCredential, isPinWallet, isWellFormedPin, PIN_LENGTH, pinCredential } from "../app/pin";
 import { authRefusal } from "../screens/pay/model";
-import { BIOMETRIC_CREDENTIAL, devicePrompt, engineCredential } from "../app/deviceUnlock";
+import type { DeviceInfo } from "../app/device";
+import { BIOMETRIC_CREDENTIAL, biometricIcon, devicePrompt, engineCredential } from "../app/deviceUnlock";
 import { waitText } from "../components/PinPad";
 import { t } from "../i18n";
 import { LockModel } from "./lock";
@@ -310,16 +311,37 @@ describe("a phone's backup can wait (create's Later)", () => {
     expect(model.step).toBe("showPhrase");
   });
 
-  it("restore on a phone: no Use Face ID? question; the system prompt asks as the wallet is made", async () => {
+  it("restore on a phone asks Use Face ID? after the PIN, as create does", async () => {
     const { world, model, enrolled } = phone();
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
     await model.finishRestore();
     expect(model.step).toBe("choosePassphrase");
     await model.choosePin(PIN, true);
+    expect(model.step).toBe("biometricOffer");
+    expect(enrolled).toEqual([]);
+    await model.answerBiometric(true);
     expect(model.step).toBe("done");
     expect(enrolled).toEqual([pinCredential(PIN)]);
     expect(world.backups.get(model.walletId!)).toBe("verified");
+  });
+
+  it("restore: Not now makes the wallet with the PIN alone; no biometric on the phone, no question", async () => {
+    const declined = phone();
+    await declined.model.startRestore();
+    await declined.model.updateRestoreText(PHRASE);
+    await declined.model.finishRestore();
+    await declined.model.choosePin(PIN, true);
+    await declined.model.answerBiometric(false);
+    expect(declined.model.step).toBe("done");
+    expect(declined.enrolled).toEqual([]);
+    const none = phone();
+    await none.model.startRestore();
+    await none.model.updateRestoreText(PHRASE);
+    await none.model.finishRestore();
+    await none.model.choosePin(PIN, false);
+    expect(none.model.step).toBe("done");
+    expect(none.enrolled).toEqual([]);
   });
 });
 
@@ -334,6 +356,19 @@ describe("a PIN wallet's system prompts say PIN, never passphrase", () => {
     expect(devicePrompt("pinConfirm").title).not.toMatch(/unlock/i);
     // A passphrase wallet's biometric still goes back to its passphrase.
     expect(devicePrompt("biometricUnlock").cancel).toBe("Use passphrase");
+  });
+
+  it("a biometric-only prompt names the phone's one sensor, and both when it has both or does not say", () => {
+    const phone = (os: "ios" | "android", biometricKind?: "face" | "fingerprint"): DeviceInfo => ({ os, mobile: true, ...(biometricKind ? { biometricKind } : {}), capabilities: { biometrics: true } }) as DeviceInfo;
+    const subtitles = (info: DeviceInfo) => (["biometricUnlock", "biometricEnroll", "pinUnlock", "pinConfirm", "pinEnroll"] as const).map((k) => devicePrompt(k, info).subtitle);
+    expect(subtitles(phone("android", "fingerprint"))).toEqual(["Use your fingerprint to unlock the wallet.", "Confirm with your fingerprint. Your passphrase is not stored.", "Use your fingerprint to unlock the wallet.", "Use your fingerprint to continue", "Confirm with your fingerprint."]);
+    expect(subtitles(phone("android", "face"))).toEqual(["Use your face to unlock the wallet.", "Confirm with your face. Your passphrase is not stored.", "Use your face to unlock the wallet.", "Use your face to continue", "Confirm with your face."]);
+    expect(subtitles(phone("android"))).toEqual(["Use your fingerprint or face to unlock the wallet.", "Confirm with your fingerprint or face. Your passphrase is not stored.", "Use your fingerprint or face to unlock the wallet.", "Use your fingerprint or face to continue", "Confirm with your fingerprint or face."]);
+    expect(devicePrompt("pinConfirm", phone("ios", "face")).subtitle).toBe("Use Face ID to continue");
+    expect(devicePrompt("pinConfirm", phone("ios", "fingerprint")).subtitle).toBe("Use Touch ID to continue");
+    // The screen lock's own prompts name every way it opens.
+    expect(devicePrompt("confirm", phone("android", "fingerprint")).subtitle).toBe("Use your fingerprint, face or screen lock to continue");
+    expect([phone("android", "face"), phone("android", "fingerprint"), phone("android"), phone("ios", "face"), phone("ios", "fingerprint")].map((p) => biometricIcon(p))).toEqual(["faceId", "fingerprint", "fingerprint", "faceId", "fingerprint"]);
   });
 
   it("a grant's biometric marker asks to confirm, not to unlock", () => {

@@ -545,7 +545,7 @@ test.describe("onboarding", () => {
     await expect(page.getByRole("heading", { name: "Use Face ID?" })).toBeVisible();
   });
 
-  test("restore: the phrase, Restore, 12 digits, Home (Face ID asks by itself); the PIN opens it", async ({ page }) => {
+  test("restore: the phrase, Restore, 12 digits, Use Face ID? as create asks it, Home; the PIN opens it", async ({ page }) => {
     await openPhone(page, "no-wallet");
     const c = counter(page);
     await c.tap("onboarding-restore");
@@ -554,10 +554,13 @@ test.describe("onboarding", () => {
     const before = await world<number>(page, "phone.prompts");
     await c.pin(PIN);
     await c.pin(PIN);
+    await expect(page.getByRole("heading", { name: "Use Face ID?" })).toBeVisible();
+    await expect(page.getByTestId("onboarding-biometric-yes")).toHaveText("Turn on");
+    await expect(page.getByTestId("onboarding-biometric-no")).toBeVisible();
+    await c.tap("onboarding-biometric-yes");
     await onboarded(page);
-    // Restore + Continue + 6 + 6, and the phrase typed; official iOS: 2 + the phrase + 8 digits.
-    expect(c.taps).toBe(14);
-    // Asked once the wallet is added, over Home.
+    // Restore + Continue + 6 + 6 + Turn on, and the phrase typed.
+    expect(c.taps).toBe(15);
     await expect.poll(() => world<number>(page, "phone.prompts")).toBe(before + 1);
     await expect.poll(() => world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(true);
     await expect(page.getByTestId("home-phrase-backup")).toHaveCount(0);
@@ -574,10 +577,28 @@ test.describe("onboarding", () => {
     await page.getByTestId("restore-finish").tap();
     await enterPin(page, "onboarding-pin", PIN);
     await enterPin(page, "onboarding-pin", PIN);
+    await page.getByTestId("onboarding-biometric-yes").tap();
     await onboarded(page);
     expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(false);
     await lock(page);
     await expect(page.getByTestId("lock-pin-biometric")).toHaveCount(0);
+  });
+
+  test("restore: Not now, and a phone without Face ID is not asked; the PIN alone either way", async ({ page }) => {
+    for (const extra of ["", "&phoneLock=passcode"]) {
+      await openPhone(page, "no-wallet", "light", extra);
+      await page.getByTestId("onboarding-restore").tap();
+      await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+      await page.getByTestId("restore-finish").tap();
+      const before = await world<number>(page, "phone.prompts");
+      await enterPin(page, "onboarding-pin", PIN);
+      await enterPin(page, "onboarding-pin", PIN);
+      if (extra === "") await page.getByTestId("onboarding-biometric-no").tap();
+      else await expect(page.getByTestId("onboarding-biometric-yes")).toHaveCount(0);
+      await onboarded(page);
+      expect(await world<number>(page, "phone.prompts")).toBe(before);
+      expect(await world<boolean>(page, "lock.quickUnlockEnrolled")).toBe(false);
+    }
   });
 
   test("restore whose Face ID prompt never answers: the wallet is added, the PIN opens it", async ({ page }) => {
@@ -587,6 +608,7 @@ test.describe("onboarding", () => {
     await page.getByTestId("restore-finish").tap();
     await enterPin(page, "onboarding-pin", PIN);
     await enterPin(page, "onboarding-pin", PIN);
+    await page.getByTestId("onboarding-biometric-yes").tap();
     // The prompt is up and unanswered; nothing waits on it.
     await page.getByTestId("fixture-system-prompt").waitFor();
     await onboarded(page);
@@ -906,20 +928,22 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
   }
   const finished = (page: Page) => expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/, { timeout: 20_000 });
 
-  test("Face ID finishes it", async ({ page }) => {
+  test("Finish is the confirmation: Face ID asks at once, in the same sheet, and finishes it", async ({ page }) => {
     await openPhone(page, "home-pending-shield-ask");
-    await finish(page);
     const before = await prompts(page);
-    await page.getByTestId("grant-sheet-biometric").tap();
+    await finish(page);
     await finished(page);
     expect(await prompts(page)).toBe(before + 1);
+    await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
   });
 
   test("a cancelled Face ID leaves the pad; a wrong PIN shakes; the PIN finishes it", async ({ page }) => {
     await openPhone(page, "home-pending-shield-ask", "light", "&prompt=cancel");
     await finish(page);
-    await page.getByTestId("grant-sheet-biometric").tap();
+    // Finish opens its transfer: the pad is that sheet's step, not a sheet of its own.
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Transfer" }).getByTestId("grant-sheet")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
     await enterPin(page, "grant-sheet-pin", "000000");
     await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);

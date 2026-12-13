@@ -177,3 +177,57 @@ fn the_locks_read_the_session_the_slot_held_last() {
     assert!(state.session_for_lock().is_none());
     drop(open);
 }
+
+fn spend_of(spend: &serde_json::Value, duffs: u64) -> serde_json::Value {
+    let mut over = spend.clone();
+    over["purpose"]["maxDuffs"] = json!(duffs);
+    over
+}
+
+/// After an unlock, the app's own prompts and the system surfaces opened from inside it (a pause,
+/// then `covered`: the biometric prompt, a permission alert) leave the window open: a payment
+/// under the limit asks for nothing. Over the limit it always asks.
+#[test]
+fn the_apps_own_prompts_and_alerts_keep_the_signing_window() {
+    let (demo, spend) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    window_after_pause(&state, true);
+    window_after_presence(&state, crate::shell::Presence::Covered);
+    window_after_pause(&state, true);
+    window_after_presence(&state, crate::shell::Presence::Front);
+    demo.ok("authorize", spend.clone());
+    // The default limit is 0.5 DASH; one duff over asks, the window or not.
+    demo.err(
+        "authorize",
+        spend_of(&spend, 50_000_001),
+        "vault.credential_required",
+    );
+    demo.ok("authorize", spend);
+}
+
+/// Leaving the app (`away`: home, another app, the lock screen) ends the window, though the vault
+/// stays unlocked until Auto-Lock's limit; a payment after the return asks. The next unlock opens
+/// a new window.
+#[test]
+fn leaving_the_app_ends_the_signing_window() {
+    let (demo, spend) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    window_after_pause(&state, true);
+    window_after_presence(&state, crate::shell::Presence::Away);
+    window_after_presence(&state, crate::shell::Presence::Front);
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    demo.err("authorize", spend.clone(), "vault.credential_required");
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    demo.ok("authorize", spend);
+}
+
+/// Without the plugin's presence events nothing tells the app's own prompts from leaving: every
+/// pause ends the window.
+#[test]
+fn without_presence_events_a_pause_ends_the_signing_window() {
+    let (demo, spend) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    window_after_pause(&state, false);
+    demo.err("authorize", spend, "vault.credential_required");
+}

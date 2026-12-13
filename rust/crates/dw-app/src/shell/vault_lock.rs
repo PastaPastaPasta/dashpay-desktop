@@ -19,6 +19,25 @@ pub(crate) fn end_signing_window(state: &AppState) {
     }
 }
 
+/// A phone's pause (Android `onPause`, iOS `willResignActive`): the app's own prompts and the
+/// system surfaces opened from inside it (the biometric prompt, a permission alert, the share
+/// sheet, Paste, the photo picker, the camera) pause it too, so a pause alone does not end the
+/// signing window. Without the plugin's presence events nothing tells those apart from leaving:
+/// then every pause ends it.
+pub(crate) fn window_after_pause(state: &AppState, presence_events: bool) {
+    if !presence_events {
+        end_signing_window(state);
+    }
+}
+
+/// A phone's presence change: leaving the app (`away`) ends the signing window. Being covered
+/// (`covered`, the in-app browser) does not; past its allowance the return locks, which ends it.
+pub(crate) fn window_after_presence(state: &AppState, presence: super::Presence) {
+    if presence == super::Presence::Away {
+        end_signing_window(state);
+    }
+}
+
 fn reads_unlocked(vault: &dw_vault::Vault) -> bool {
     let status = vault.status();
     status.encrypted

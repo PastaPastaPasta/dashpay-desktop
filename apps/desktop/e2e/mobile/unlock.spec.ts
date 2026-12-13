@@ -421,7 +421,8 @@ test("restore on a phone: one screen with the options under Advanced, then the P
   await page.getByTestId("restore-advanced-sheet").locator(".sheet-close").tap();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await page.getByTestId("restore-finish").tap();
-  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "2");
+  // The phrase, the PIN, and Use Face ID? as create asks it.
+  await expect(page.getByTestId("onboarding-progress")).toHaveAttribute("aria-valuemax", "3");
   await protectWallet(page);
   await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
   expect(await page.evaluate(() => window.__dwFixture!.world.phone!.pin)).toBe(true);

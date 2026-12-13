@@ -14,7 +14,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
-import { Sheet, useLayeredSheet } from "../../components/sheet";
+import { CredentialPlace, Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { useCoreGapText } from "../../payments/coreGap";
 import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
@@ -374,7 +374,7 @@ function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: Re
   const text = useRef<HTMLParagraphElement>(null);
   useFocusFallback(wiz, () => text.current?.closest<HTMLElement>('[role="dialog"]'));
   return (
-    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" onClose={() => wiz.dismissWedge()}>
+    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" grants={wiz.grants} onClose={() => wiz.dismissWedge()}>
       <p className="sheet-text" ref={text}>{REG_COPY.wedge.text}</p>
       <ErrorLine wiz={wiz} inputs={inputs} />
       <div className="sheet-actions">
@@ -624,7 +624,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         </p>
       )}
       {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <ActionBar className="registration-actions">
+      <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -644,6 +644,8 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
         </DashButton>
       </ActionBar>
+      {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
+      <CredentialPlace grants={wiz.grants} />
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {identity !== null && shortfall !== null && (
         <IdentityTopUp

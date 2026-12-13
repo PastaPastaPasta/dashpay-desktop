@@ -109,8 +109,14 @@ export async function confirmPrompt(page: Page, prefix: string) {
   const pad = page.getByTestId(`${prefix}-pin-keys`);
   const field = page.getByTestId(`${prefix}-field`);
   await deviceButton.or(pad).or(field).first().waitFor();
-  if (await deviceButton.isVisible()) return deviceButton.tap();
+  // A review's own step asks the phone's biometric at once: it ends the step, or leaves the pad.
+  const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
+  await expect
+    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
+    .toBe(true);
+  if (await gone()) return;
   if (await pad.isVisible()) return tapPin(page, `${prefix}-pin`);
+  if (await deviceButton.isVisible()) return deviceButton.tap();
   await field.fill("demo");
   await field.press("Enter");
 }
@@ -126,7 +132,7 @@ export async function protectWallet(page: Page) {
     await page.getByRole("heading", { name: "Confirm PIN" }).waitFor();
     await tapPin(page, "onboarding-pin");
     const yes = page.getByTestId("onboarding-biometric-yes");
-    // Create asks "Use Face ID?"; a restore raises the system prompt itself and goes on.
+    // Create and restore ask "Use Face ID?" where the phone has it.
     await yes.or(page.getByTestId("onboarding-backup-now")).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
     if (await yes.isVisible().catch(() => false)) await yes.tap();
     return;

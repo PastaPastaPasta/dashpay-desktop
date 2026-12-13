@@ -443,6 +443,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
         title={TOPUP_COPY.title}
         width="small"
         testId="topup-sheet"
+        grants={flow.grants}
         closable={!inline || (!flow.running && flow.rowRunning === null)}
         focusKey={inline ? `${step}:${outcome?.state.kind ?? ""}` : undefined}
         onClose={() => close(applied)}

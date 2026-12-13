@@ -143,6 +143,9 @@ test("buying a listed name asks for the passphrase, then the name is the wallet'
   await page.getByTestId("marketplace-buy").click();
   await expect(page.getByTestId("marketplace-buy-sheet")).toContainText("Buy bob-shop for 0.50 tDASH.");
   await page.getByTestId("marketplace-buy-confirm").click();
+  // Buy is the authorisation: its credential step is the buy sheet's own, not a second sheet.
+  await expect(page.getByTestId("marketplace-buy-sheet").getByTestId("grant-sheet")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
   await authorize(page);
   await expect(page.getByTestId("marketplace-buy-sheet")).toHaveCount(0);
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("bob-shop is yours now.");

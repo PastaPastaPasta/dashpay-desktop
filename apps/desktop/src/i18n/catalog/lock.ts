@@ -126,6 +126,31 @@ export const lock = {
       biometricConfirmText: "Use your fingerprint or face to continue",
       pinEnrollText: "Confirm with your fingerprint or face.",
       usePin: "Use PIN",
+      /** The biometric-only texts above on a phone with one sensor, as the OS names it. */
+      faceId: {
+        biometricText: "Use Face ID to unlock the wallet.",
+        enrollText: "Confirm with Face ID. Your passphrase is not stored.",
+        biometricConfirmText: "Use Face ID to continue",
+        pinEnrollText: "Confirm with Face ID.",
+      },
+      touchId: {
+        biometricText: "Use Touch ID to unlock the wallet.",
+        enrollText: "Confirm with Touch ID. Your passphrase is not stored.",
+        biometricConfirmText: "Use Touch ID to continue",
+        pinEnrollText: "Confirm with Touch ID.",
+      },
+      face: {
+        biometricText: "Use your face to unlock the wallet.",
+        enrollText: "Confirm with your face. Your passphrase is not stored.",
+        biometricConfirmText: "Use your face to continue",
+        pinEnrollText: "Confirm with your face.",
+      },
+      fingerprint: {
+        biometricText: "Use your fingerprint to unlock the wallet.",
+        enrollText: "Confirm with your fingerprint. Your passphrase is not stored.",
+        biometricConfirmText: "Use your fingerprint to continue",
+        pinEnrollText: "Confirm with your fingerprint.",
+      },
     },
   },
   minutes: { one: "{count} minute", other: "{count} minutes" },

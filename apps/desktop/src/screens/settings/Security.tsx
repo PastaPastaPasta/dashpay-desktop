@@ -11,7 +11,7 @@ import { hasCode } from "../../api/backend";
 import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
-import { DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
+import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, SwitchRow } from "../../components/adaptive";
@@ -117,7 +117,7 @@ function BiometricUnlockRow({ encrypted }: { encrypted: boolean }) {
   return (
     <>
       <SwitchRow
-        icon={device.info.os === "android" || device.info.biometricKind === "fingerprint" ? "fingerprint" : "faceId"}
+        icon={biometricIcon()}
         rowTestId="settings-biometric-row"
         data-testid="settings-biometric-unlock"
         checked={on === true}

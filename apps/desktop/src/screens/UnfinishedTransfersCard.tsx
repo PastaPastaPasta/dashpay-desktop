@@ -389,7 +389,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
     mainnet,
   );
   return (
-    <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" onClose={onClose}>
+    <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" grants={model.grants} onClose={onClose}>
       {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       {copy.intros.map((l) => (
         <p key={l.kind} className="sheet-text" data-testid="unfinished-intro-recover">

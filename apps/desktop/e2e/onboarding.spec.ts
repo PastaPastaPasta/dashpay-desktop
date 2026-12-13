@@ -572,6 +572,8 @@ test("only the latest protection request counts: an older answer opens nothing (
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
+  // The protection ends a frame after the secret is gone: then "off" is asked.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(() => setTimeout(r)))));
   await command(page, { kind: "recoveryPhrase" });
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   // The first answer arrives while "off" is still on its way: the sheet keeps waiting.

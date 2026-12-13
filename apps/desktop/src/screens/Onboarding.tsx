@@ -8,7 +8,7 @@ import { isPinWallet } from "../app/pin";
 import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
@@ -78,14 +78,14 @@ export function Onboarding({
   useEffect(() => {
     if (step === "done" || step === "welcome") setRestoreText("");
   }, [step]);
-  // The whole flow, from Welcome: no step shows until the window is kept out of screen
-  // captures (D15, D27).
-  const protection = useSecretScreen();
-  const ready = protection === "on" || protection === "unavailable";
+  // On a phone only the steps that show or take a secret keep the screen out of captures and the
+  // app switcher (D15, D27), each waiting for that before it shows (`SecretStep`); a computer's
+  // window is kept out of captures for the whole flow, from Welcome.
+  const whole = !device.info.mobile;
   // System back (compact layout) steps back through the flow, or closes Add Wallet at Welcome;
   // the pages under the flow never take it.
   useBackSuspended(true);
-  const stepsBack = ready && BACK_STEPS.has(step);
+  const stepsBack = BACK_STEPS.has(step);
   useBackHandler(!inert && (stepsBack || (step === "welcome" && onCancel !== null)), () => {
     if (model.busy) return;
     if (BACK_STEPS.has(model.step)) model.back();
@@ -96,10 +96,10 @@ export function Onboarding({
   // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
   // A phone's first welcome is a brand screen (compact-core.css): blue under the status bar.
-  const hero = ready && step === "welcome" && onCancel === null;
+  const hero = step === "welcome" && onCancel === null;
   useStatusBarOver("light", compact && hero);
   const focusStep = () => focusStepIn(body.current, compact);
-  useEffect(focusStep, [step, ready, model.file?.step]);
+  useEffect(focusStep, [step, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
     if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
@@ -121,7 +121,7 @@ export function Onboarding({
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">
-            {ready && BACK_STEPS.has(step) && (
+            {BACK_STEPS.has(step) && (
               <DashButton variant="tintedGray" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => model.back()}>
                 {t("onboarding.back")}
               </DashButton>
@@ -132,29 +132,55 @@ export function Onboarding({
             <NetworkCapsule network={network} />
           </span>
           <span className="onboarding-header-side" />
-          {ready && <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />}
+          <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />
         </header>
-        <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
-          {ready ? (
-            <>
+        <main className="onboarding-body" ref={body} data-testid={`onboarding-${step}`}>
+          <SecretSteps.Provider value={{ onCancel, focus: focusStep, whole }}>
+            {whole ? (
+              <ProtectedStep>
+                <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+              </ProtectedStep>
+            ) : (
               <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
-            </>
-          ) : (
-            <ProtectionPending protection={protection} onCancel={onCancel} />
-          )}
+            )}
+          </SecretSteps.Provider>
         </main>
       </div>
     </div>
   );
 }
 
+/** The flow's Cancel and its focus, for a step that waits for the screen protection; `whole` when
+ * the whole flow already waits for it. */
+const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void; whole: boolean }>({ onCancel: null, focus: () => undefined, whole: false });
+
+/** A step that shows or takes a secret (a recovery phrase, its check, a restore, a passphrase):
+ * shown only once the window is kept out of screen captures and the app switcher (D15, D27), and
+ * that protection lasts until a frame after it is gone (`useSecretScreen`). `when` false: no
+ * secret here, shown as it is. */
+function SecretStep({ when = true, children }: { when?: boolean; children: ReactNode }) {
+  const { whole } = useContext(SecretSteps);
+  return when && !whole ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
+}
+
+function ProtectedStep({ children }: { children: ReactNode }) {
+  const { onCancel, focus } = useContext(SecretSteps);
+  const protection = useSecretScreen();
+  const ready = protection === "on" || protection === "unavailable";
+  useEffect(() => {
+    if (ready) focus();
+  }, [ready]);
+  return ready ? <>{children}</> : <ProtectionPending protection={protection} onCancel={onCancel} />;
+}
+
 /** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
- * vault yet, and a new wallet's "Use Face ID?" as a step of its own where the phone offers it.
+ * vault yet, and a new vault's "Use Face ID?" (create and restore) as a step of its own where the
+ * phone offers it.
  * Welcome, unlocking an existing vault and the end show none. */
 function flowSteps(flow: string | null, newVault: boolean, biometric = false): OnboardingStep[] {
   const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
   if (flow === "create") return [...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : []), "showPhrase", "verifyPhrase"];
-  if (flow === "restore") return ["restorePhrase", ...passphrase];
+  if (flow === "restore") return ["restorePhrase", ...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : [])];
   if (flow === "file") return ["restoreFile", ...passphrase];
   return [];
 }
@@ -244,25 +270,35 @@ function Step({
         <>
           <Title>{t("onboarding.unlock.title")}</Title>
           {!pinVault && <p className="onboarding-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("onboarding.unlock.text")}</p>}
-          <PassphrasePrompt
-            testId="onboarding-unlock"
-            error={model.lock.message}
-            busy={model.busy}
-            disabled={model.lock.blocked}
-            submitLabel={t("onboarding.unlock.submit")}
-            onSubmit={(p) => model.unlockVault(p)}
-          />
+          <SecretStep when={!pinVault && !deviceLock}>
+            <PassphrasePrompt
+              testId="onboarding-unlock"
+              error={model.lock.message}
+              busy={model.busy}
+              disabled={model.lock.blocked}
+              submitLabel={t("onboarding.unlock.submit")}
+              onSubmit={(p) => model.unlockVault(p)}
+            />
+          </SecretStep>
         </>
       );
     case "backupOffer":
       return <BackupOffer model={model} />;
     case "showPhrase":
-      return <ShowPhrase model={model} />;
+      return (
+        <SecretStep>
+          <ShowPhrase model={model} />
+        </SecretStep>
+      );
     case "verifyPhrase":
-      return <VerifyPhrase model={model} />;
+      return (
+        <SecretStep>
+          <VerifyPhrase model={model} />
+        </SecretStep>
+      );
     case "restorePhrase":
       return (
-        <>
+        <SecretStep>
           <Title>{t("onboarding.restore.title")}</Title>
           <PhraseInput
             testId="restore"
@@ -285,10 +321,14 @@ function Step({
           >
             {t(model.vaultState === "noVault" ? "onboarding.continue" : "onboarding.options.finish")}
           </DashButton>
-        </>
+        </SecretStep>
       );
     case "restoreFile":
-      return <RestoreFile model={model} network={network.dirName} />;
+      return (
+        <SecretStep>
+          <RestoreFile model={model} network={network.dirName} />
+        </SecretStep>
+      );
     case "working":
       return (
         <>
@@ -734,7 +774,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
       </>
     );
   return (
-    <>
+    <SecretStep>
       <Title>{t("onboarding.passphrase.title")}</Title>
       {phone && !pinSupported && !unlock.available ? (
         <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
@@ -778,7 +818,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         )}
       </AdvancedDisclosure>
       )}
-    </>
+    </SecretStep>
   );
 }
 

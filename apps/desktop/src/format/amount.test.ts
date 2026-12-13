@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { brief, compact, floorWithUnit, format, formatAmount, formatWithUnit, masked, THIN_SP, trimDecimals, type Unit } from "./amount";
+import { brief, briefDuffs, compact, floorWithUnit, format, formatAmount, formatWithUnit, masked, THIN_SP, trimDecimals, type Unit } from "./amount";
 
 // The dash-qt oracle vectors rust/crates/dw-units is tested against.
 const vectors = JSON.parse(readFileSync(resolve(__dirname, "../../../../testdata/amount_format.json"), "utf8"));
@@ -81,5 +81,17 @@ describe("UX-SPEC §5.2 styles", () => {
 
   it("masks with the floored width", () => {
     expect(masked()).toBe("#.##");
+  });
+});
+
+describe("briefDuffs", () => {
+  it("is the amount brief shows, the dropped digits dropped, never rounded up", () => {
+    expect(brief(109_800_000, false)).toBe("1.09");
+    expect(briefDuffs(109_800_000)).toBe(109_000_000);
+    expect(briefDuffs(-109_800_000)).toBe(-109_000_000);
+    expect(briefDuffs(1_234_567)).toBe(1_230_000);
+    expect(briefDuffs(1)).toBe(1);
+    expect(briefDuffs(109_800_000, "DASH", 3)).toBe(109_800_000);
+    expect(briefDuffs(12_345, "duffs")).toBe(12_345);
   });
 });

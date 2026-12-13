@@ -473,7 +473,7 @@ function AppConnectSheetContent({
   const shortfall = flow.phase === "sheet" && flow.quoteError !== dismissed ? identityShortfall(flow.quoteError) : null;
   return (
     <>
-      <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" closable={flow.closable} onClose={() => flow.close()}>
+      <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" grants={flow.grants} closable={flow.closable} onClose={() => flow.close()}>
         <div className="connect-body" data-testid="connect-body" data-phase={flow.phase}>
           <AppHeader flow={flow} walletConnect={walletConnect} />
           <Body flow={flow} network={network} walletConnect={walletConnect} />

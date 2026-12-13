@@ -475,7 +475,7 @@ export function EditProfileSheet({ model, letters, username, network }: { model:
   if (!m.open || m.identity === null) return <GrantSheet grants={m.grants} />;
   return (
     <>
-      <Sheet title={C.title} width="medium" testId="edit-profile-sheet" focusKey={m.step} closable={m.saving === null} onClose={() => m.requestClose()}>
+      <Sheet title={C.title} width="medium" testId="edit-profile-sheet" grants={m.grants} focusKey={m.step} closable={m.saving === null} onClose={() => m.requestClose()}>
         <div ref={body} className="edit-profile-body" data-testid="edit-profile-body" data-step={m.step} data-saving={m.saving ?? undefined}>
           {m.step === "form" && <Form m={m} letters={letters} username={username} />}
           {(m.step === "url" || m.step === "gravatar") && <SourceStep m={m} kind={m.step} />}

@@ -104,7 +104,15 @@ async function authorizeFrom(page: Page, opener: Locator) {
   const sheet = page.getByTestId("grant-sheet");
   const field = sheet.locator("input[type=password]");
   await expect(field).toBeFocused();
-  await checkModal(page, sheet, "Authorize");
+  // Asked from a sheet's step it is that sheet's next step, in place; from a page, a sheet of its own.
+  if ((await sheet.getAttribute("role")) === "group") {
+    await expect(sheet).toHaveAccessibleName("Authorize");
+    await expect(opener).toBeHidden();
+    await expectAxeClean(page);
+    // In a sheet, Tab stays in that sheet's dialog.
+    const host = sheet.locator("xpath=ancestor::*[@role='dialog'][1]");
+    if ((await host.count()) > 0) await expectTabTrapped(page, host);
+  } else await checkModal(page, sheet, "Authorize");
   await escapeReturnsTo(page, sheet, opener);
   await page.keyboard.press("Enter");
   await expect(field).toBeFocused();

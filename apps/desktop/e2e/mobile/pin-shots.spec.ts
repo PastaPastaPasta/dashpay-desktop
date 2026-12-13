@@ -300,7 +300,7 @@ const SHOTS: Shot[] = [
       await p.getByTestId("breakdown-shielded").tap();
       await settle(p);
       await p.getByTestId("balance-info-sheet").getByTestId("pending-finish").tap();
-      await p.getByTestId("grant-sheet-biometric").tap();
+      // Face ID asks at once and is cancelled: the pad is left.
       await p.getByTestId("grant-sheet-pin-keys").waitFor();
     },
   },

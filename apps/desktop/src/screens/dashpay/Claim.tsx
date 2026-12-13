@@ -16,7 +16,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
-import { Sheet } from "../../components/sheet";
+import { CredentialPlace, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
@@ -199,7 +199,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
         </p>
       )}
       <ErrorLine wiz={wiz} inputs={inputs} />
-      <ActionBar className="registration-actions">
+      <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -214,6 +214,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {CLAIM_COPY.confirm.claim}
         </DashButton>
       </ActionBar>
+      <CredentialPlace grants={wiz.grants} />
       <GrantSheet grants={wiz.grants} />
     </section>
   );
