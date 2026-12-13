@@ -26,6 +26,10 @@ for (const os of ["ios", "android"] as const) {
   test(`${os}: Home's shortcuts have their own accessible boxes, side by side in the card`, async ({ page }) => {
     await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34", os);
     await settle(page);
+    // Home's balance rows may still arrive and move the card: measure once it has stopped moving.
+    const where = () => page.getByTestId("shortcut-card").evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(el.getBoundingClientRect().y)))));
+    let last = await where();
+    await expect.poll(async () => last === (last = await where())).toBe(true);
     const card = (await page.getByTestId("shortcut-card").boundingBox())!;
     const boxes = [];
     for (const name of ["Receive", "Send", "Scan", "Transfer"]) {

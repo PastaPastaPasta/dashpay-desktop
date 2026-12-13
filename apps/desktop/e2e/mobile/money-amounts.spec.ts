@@ -56,6 +56,8 @@ test("Home: balances shortened, a tap on the balance hides it, every decimal in 
 
 test("Home: a balance's sheet gives the total and every balance whole, named, with what it holds and its value, and Home stays put", async ({ page }) => {
   await openPhone(page, "fiat-testnet");
+  await page.getByTestId("breakdown-platform").waitFor();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="hero-amount"]')?.hasAttribute("data-settling"));
   await settle(page);
   const before = (await page.getByTestId("hero").boundingBox())!;
   await page.getByTestId("breakdown-shielded").tap();
