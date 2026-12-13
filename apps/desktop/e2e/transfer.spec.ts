@@ -741,8 +741,17 @@ test("Transfer lists CoinJoin as a separate source and reviews its move to Core"
   await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
 });
 
+test("Transfer cannot start mixing until CoinJoin is enabled", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToMixing");
+  await page.getByTestId("mix-amount-amount").fill("1.5");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("CoinJoin is turned off in Settings ▸ CoinJoin.");
+  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+  expect(await callsOf(page, "start_mixing")).toBe(0);
+});
+
 test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to the amount and starts mixing", async ({ page }) => {
-  const errors = await open(page, "funded");
+  const errors = await open(page, "coinjoin-enabled");
   expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(1000);
   await openTransfer(page, "coreToMixing");
   await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "mixing");
@@ -765,7 +774,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
 });
 
 test("finishing a mixing start does not close a newly opened Shielded transfer", async ({ page }) => {
-  await open(page, "funded");
+  await open(page, "coinjoin-enabled");
   await openTransfer(page, "coreToMixing");
   await page.getByTestId("mix-amount-amount").fill("1.5");
   const start = await page.evaluateHandle(() => window.__dwFixture!.hold("start_mixing"));

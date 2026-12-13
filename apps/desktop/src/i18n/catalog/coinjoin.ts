@@ -101,7 +101,7 @@ export const coinjoin = {
   denomsMaximum: "Maximum",
   restoreDefaults: "Restore defaults…",
   restoreTitle: "Restore the CoinJoin defaults?",
-  restoreMessage: "Every value on this tab goes back to Dash Core's default. Mixing that runs keeps running.",
+  restoreMessage: "This resets all CoinJoin settings and turns off CoinJoin. Mixing stops in every wallet on this network.",
   saved: "Saved.",
   notSaved: "The settings were not saved: {why}",
   settingsCheck: {

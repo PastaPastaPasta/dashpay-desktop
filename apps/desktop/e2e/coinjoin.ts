@@ -8,7 +8,7 @@ import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 export const STATES: Record<string, { scenario: string; extra?: string; start?: true; title: string; home: boolean }> = {
   readFailed: { scenario: "funded", extra: "&fail=coinjoin_status:none", title: "Could not read the mixing status", home: false },
   stopping: { scenario: "coinjoin-stopping", title: "Stopping…", home: true },
-  starting: { scenario: "funded", start: true, title: "Starting…", home: true },
+  starting: { scenario: "coinjoin-enabled", start: true, title: "Starting…", home: true },
   paused: { scenario: "coinjoin-paused", title: "Paused", home: true },
   finished: { scenario: "coinjoin-finished", title: "Fully Mixed", home: true },
   mixing: { scenario: "coinjoin-mixing", title: "Mixing", home: true },
@@ -16,9 +16,9 @@ export const STATES: Record<string, { scenario: string; extra?: string; start?: 
   watchOnly: { scenario: "coinjoin-watch-only", title: "Watch-only wallets cannot mix.", home: false },
   locked: { scenario: "coinjoin-locked", title: "Mixing stopped", home: true },
   error: { scenario: "coinjoin-error", title: "Mixing stopped", home: true },
-  tooLittle: { scenario: "empty", title: "Not Started", home: false },
+  tooLittle: { scenario: "coinjoin-empty", title: "Not Started", home: false },
   done: { scenario: "coinjoin-custom", title: "Fully Mixed", home: false },
-  off: { scenario: "funded", title: "Not Started", home: false },
+  off: { scenario: "coinjoin-enabled", title: "Not Started", home: false },
 };
 
 /** Tests of mixing itself start with the CoinJoin explainer already seen. */

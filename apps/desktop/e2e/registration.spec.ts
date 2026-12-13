@@ -323,8 +323,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
 
   await radio("core").check();
   await page.getByTestId("registration-next").click();
-  await expect(page.getByTestId("mix-dash-first")).toBeVisible();
-  await page.getByTestId("mix-dash-first-continue").click();
+  await expect(page.getByTestId("mix-dash-first")).toHaveCount(0);
   await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
   await chooseName(page, LABEL);
   await page.getByTestId("registration-back").click();
@@ -343,7 +342,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
 });
 
 test("Mix Dash First keeps registration paused until the wallet owner continues", async ({ page }) => {
-  await open(page, "dashpay-no-identity-mainnet");
+  await open(page, "coinjoin-enabled", "light", "&network=mainnet");
   await toJoin(page);
   await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
   await page.getByTestId("join-create").click();

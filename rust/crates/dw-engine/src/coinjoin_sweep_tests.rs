@@ -330,6 +330,7 @@ fn move_running(r: Result<(), EngineError>) {
 #[test]
 fn mixing_does_not_start_while_a_move_runs() {
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -353,6 +354,7 @@ fn mixing_does_not_start_while_a_move_runs() {
     // A start read its view, then the move claimed the account: the start
     // is refused when it would set the flag.
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -378,6 +380,7 @@ fn mixing_does_not_start_while_a_move_runs() {
 
     // Between the chunks of a multi-chunk broadcast.
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -2641,6 +2644,7 @@ fn a_reset_of_chain_data_waits_for_mixing_and_a_signed_rounds_inputs() {
 #[test]
 fn mixing_does_not_start_while_chain_data_is_reset() {
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }

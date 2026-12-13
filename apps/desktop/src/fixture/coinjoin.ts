@@ -26,7 +26,7 @@ export const COINJOIN_LIMITS: CoinJoinLimits = {
   maxAmountDash: 21_000_000,
   minDenoms: 10,
   maxDenoms: 100_000,
-  defaults: { enabled: true, multiSession: false, maxSessions: 4, rounds: 4, targetAmountDash: 1000, denomsGoal: 50, denomsHardCap: 300 },
+  defaults: { enabled: false, multiSession: false, maxSessions: 4, rounds: 4, targetAmountDash: 1000, denomsGoal: 50, denomsHardCap: 300 },
 };
 
 /** One wallet's mixer: what the engine keeps in memory (`Mixer`) and its last computed progress. */
@@ -418,9 +418,14 @@ const SESSION: CoinJoinSession = {
   lastMessage: null,
 };
 
+export function withCoinJoin(w: World): World {
+  w.coinjoin.settings.enabled = true;
+  return w;
+}
+
 function mixing(w: World, m: Partial<FixtureMixer>): World {
   w.coinjoin.mixers[w.wallets[0].summary.walletId] = { ...idleMixer(), state: "mixing", ...m };
-  return w;
+  return withCoinJoin(w);
 }
 
 type Base = (theme: ThemeName | null) => World;
@@ -529,14 +534,10 @@ export function coinjoinScenarios(base: Base) {
     /** S14 with progress: the app quit mid-mix and opened again. */
     "coinjoin-restarted": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { state: "idle", stopReason: null, progress: PROGRESS_42 }), 3),
     /** S8: CoinJoin features turned off in Settings. */
-    "coinjoin-disabled": (t: ThemeName | null) => {
-      const w = base(t);
-      w.coinjoin.settings = { ...w.coinjoin.settings, enabled: false };
-      return w;
-    },
+    "coinjoin-disabled": base,
     /** S9: a watch-only wallet cannot mix. */
     "coinjoin-watch-only": (t: ThemeName | null) => {
-      const w = base(t);
+      const w = withCoinJoin(base(t));
       w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
       return w;
     },

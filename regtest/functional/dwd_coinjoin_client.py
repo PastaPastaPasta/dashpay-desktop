@@ -172,7 +172,7 @@ class DwdCoinJoinClient(DashTestFramework):
             dw.run("init-vault")
             wallet = re.search(r"wallet_id (\w+)", dw.run("create").stdout).group(1)
             dw.run("coinjoin-settings", "--set", f"rounds={rounds}", "--set", "amount=4",
-                   "--set", "goal=10", "--set", "multi=0")
+                   "--set", "goal=10", "--set", "multi=0", "--set", "enabled=1")
             return dw, wallet
 
         self.dw, self.wallet = new_client("dwcli", 2)

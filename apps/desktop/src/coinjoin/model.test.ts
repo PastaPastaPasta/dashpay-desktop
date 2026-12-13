@@ -58,7 +58,7 @@ const LIMITS: CoinJoinLimits = {
   maxAmountDash: 21_000_000,
   minDenoms: 10,
   maxDenoms: 100_000,
-  defaults: { enabled: true, multiSession: false, maxSessions: 4, rounds: 4, targetAmountDash: 1000, denomsGoal: 50, denomsHardCap: 300 },
+  defaults: { enabled: false, multiSession: false, maxSessions: 4, rounds: 4, targetAmountDash: 1000, denomsGoal: 50, denomsHardCap: 300 },
 };
 
 const appError = (code: AppError["code"], data: AppError["data"] = null): AppError => ({ code, message: "m", data });

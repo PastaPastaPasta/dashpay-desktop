@@ -5187,6 +5187,19 @@ pub(crate) fn conversions_allowed(network: &crate::DashNetwork) -> bool {
 }
 
 #[cfg(test)]
+impl crate::platform::lease::session_tests::Fixture {
+    fn enable_coinjoin(&self) {
+        let settings = CoinJoinSettings {
+            enabled: true,
+            ..self.session.coinjoin_settings().unwrap()
+        };
+        self.engine
+            .block_on(self.session.set_coinjoin_settings(settings))
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
 #[path = "coinjoin_sweep_tests.rs"]
 mod sweep_tests;
 
@@ -5395,6 +5408,19 @@ mod tests {
             spends.snapshot(&wallet),
             HashSet::from([outpoint(0), outpoint(1)])
         );
+    }
+
+    #[test]
+    fn coinjoin_requires_opt_in_and_remembers_it_on_reopen() {
+        let mut f = crate::platform::lease::session_tests::fixture(false);
+        assert!(!f.session.coinjoin_settings().unwrap().enabled);
+        assert!(matches!(
+            f.engine.block_on(f.session.start_mixing(f.wallet)),
+            Err(EngineError::CoinJoin(CoinJoinFailure::Disabled))
+        ));
+        f.enable_coinjoin();
+        f.reopen();
+        assert!(f.session.coinjoin_settings().unwrap().enabled);
     }
 
     #[test]

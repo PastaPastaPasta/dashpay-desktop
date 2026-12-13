@@ -70,7 +70,7 @@ const STATES: Record<string, State> = {
   "page-empty": {
     roots: ["page-coinJoin"],
     open: async (page, theme, lang) => {
-      await openCoinJoin(page, "empty", theme, lang);
+      await openCoinJoin(page, "coinjoin-empty", theme, lang);
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "tooLittle");
       await page.getByTestId("coinjoin-details").locator("summary").click();
       await expect(page.getByTestId("coinjoin-sessions")).toBeVisible();
