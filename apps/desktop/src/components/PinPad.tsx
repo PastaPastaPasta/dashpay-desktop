@@ -32,9 +32,8 @@ export interface PinEntry {
   reset(): void;
 }
 
-/** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
 /** Whether `pad` is under something: in inert content, or in a sheet another sheet is open over. */
-function covered(pad: HTMLElement | null): boolean {
+export function padCovered(pad: HTMLElement | null): boolean {
   if (!pad) return false;
   if (pad.closest("[inert]")) return true;
   const own = pad.closest('[aria-modal="true"]');
@@ -43,6 +42,7 @@ function covered(pad: HTMLElement | null): boolean {
   return open[open.length - 1] !== own;
 }
 
+/** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
 export function usePinEntry({
   onComplete,
   disabled = false,
@@ -153,7 +153,7 @@ export function usePinEntry({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
-      if (covered(root.current)) return;
+      if (padCovered(root.current)) return;
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === "Backspace") remove();
       else return;

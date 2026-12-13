@@ -241,10 +241,11 @@ describe("takePress", () => {
     expect(takePress(host(9_400))).toBe(true);
   });
 
-  it("takes no press in the credential step itself (a PIN key, its Cancel)", () => {
+  it("takes no press in a credential step (a PIN key, its Cancel), nor one that opened the review from there", () => {
     at(10_000);
     notePress(inStep, 9_000);
     expect(takePress(host(1_000))).toBe(false);
+    expect(takePress(host(9_400))).toBe(false);
   });
 
   it("takes no press from long ago", () => {

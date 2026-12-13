@@ -115,9 +115,10 @@ export function hostOpen(host: SheetHost): boolean {
 export function takePress(host: SheetHost): boolean {
   const p = lastPress;
   if (!p || p.taken || performance.now() - p.at >= ASKED_BY_PRESS_MS) return false;
+  // A press in a credential step (a PIN key, Face ID, Cancel) answered that step: it asks nothing more.
+  if (p.el.closest(".sheet-credential")) return false;
   const opened = host.openedAt >= p.at && host.openedAt - p.at < OPENED_BY_PRESS_MS;
-  const inReview = host.panel.contains(p.el) && !p.el.closest(".sheet-credential");
-  if (!inReview && !opened) return false;
+  if (!host.panel.contains(p.el) && !opened) return false;
   p.taken = true;
   return true;
 }

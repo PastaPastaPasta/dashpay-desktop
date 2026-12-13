@@ -69,7 +69,8 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
   }, [host]);
   useLayoutEffect(() => {
     const active = document.activeElement;
-    opener.current = active instanceof HTMLElement && host.panel.contains(active) ? active : null;
+    // Read once: a second run (StrictMode) would find the step itself focused.
+    opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     host.panel.dataset.authorizing = "";
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
@@ -77,7 +78,8 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
     const covered = new Set<Element>();
     const cover = () => {
       for (const el of parent?.children ?? []) {
-        if (el === host.slot || covered.has(el) || el.hasAttribute("inert")) continue;
+        // A sheet opened from the review meanwhile is above the step, not behind it.
+        if (el === host.slot || covered.has(el) || el.hasAttribute("inert") || el.classList.contains("sheet-scrim")) continue;
         el.setAttribute("inert", "");
         covered.add(el);
       }
