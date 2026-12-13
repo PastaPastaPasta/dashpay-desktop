@@ -16,6 +16,7 @@
 
 import type { CredentialSpec, DevicePrompt } from "../api/generated/types";
 import { t } from "../i18n";
+import { device, type DeviceInfo } from "./device";
 
 /** Stands for "the device lock" where a flow passes the vault passphrase. */
 export const DEVICE_CREDENTIAL = "\u0000dw:device-lock";
@@ -43,21 +44,42 @@ export const pinOf = (credential: string): string => credential.slice(PIN_MARKER
 /** A PIN as the engine takes it: exactly `PIN_LENGTH` digits. */
 export const isWellFormedPin = (pin: string): boolean => pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
 
+/** How the phone's prompt opens the wallet, as the OS names it: its biometric when one is
+ * enrolled, else its passcode (iOS) or screen lock (Android). */
+export type UnlockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "biometrics" | "passcode" | "screenLock";
+
+/** The phone's biometric, as the OS names it, whether or not one is enrolled. */
+export function biometricMethod(info: DeviceInfo = device.info): Exclude<UnlockMethod, "passcode" | "screenLock"> {
+  if (info.os === "ios") return info.biometricKind === "fingerprint" ? "touchId" : "faceId";
+  return info.biometricKind === "face" ? "face" : info.biometricKind === "fingerprint" ? "fingerprint" : "biometrics";
+}
+
+/** The biometric's icon: the face for Face ID or face unlock, else the fingerprint (an Android
+ * phone that does not say which). */
+export function biometricIcon(info: DeviceInfo = device.info): "faceId" | "fingerprint" {
+  const method = biometricMethod(info);
+  return method === "faceId" || method === "face" || (method === "biometrics" && info.os !== "android") ? "faceId" : "fingerprint";
+}
+
 export type DevicePromptKind = "unlock" | "confirm" | "create" | "addPassphrase" | "biometricUnlock" | "biometricEnroll" | "pinUnlock" | "pinConfirm" | "pinEnroll";
 
 /** The system prompt's text for `kind`, in the language in use. */
-export function devicePrompt(kind: DevicePromptKind): DevicePrompt {
+export function devicePrompt(kind: DevicePromptKind, info: DeviceInfo = device.info): DevicePrompt {
+  // A biometric-only prompt names the phone's one sensor; "fingerprint or face" when it has both or
+  // does not say.
+  const method = biometricMethod(info);
+  const sensor = method === "biometrics" ? "lock.device.system" : (`lock.device.system.${method}` as const);
   const text = {
     unlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.unlockText")],
     confirm: [t("lock.device.system.confirmTitle"), t("lock.device.system.confirmText")],
     create: [t("lock.device.system.createTitle"), t("lock.device.system.createText")],
     addPassphrase: [t("lock.device.system.confirmTitle"), t("lock.device.system.addPassphraseText")],
-    biometricUnlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.biometricText")],
-    biometricEnroll: [t("lock.device.system.enrollTitle"), t("lock.device.system.enrollText")],
+    biometricUnlock: [t("lock.device.system.unlockTitle"), t(`${sensor}.biometricText`)],
+    biometricEnroll: [t("lock.device.system.enrollTitle"), t(`${sensor}.enrollText`)],
     // A PIN wallet's biometric: its button is the way back to the pad.
-    pinUnlock: [t("lock.device.system.unlockTitle"), t("lock.device.system.biometricText")],
-    pinConfirm: [t("lock.device.system.confirmTitle"), t("lock.device.system.biometricConfirmText")],
-    pinEnroll: [t("lock.device.system.enrollTitle"), t("lock.device.system.pinEnrollText")],
+    pinUnlock: [t("lock.device.system.unlockTitle"), t(`${sensor}.biometricText`)],
+    pinConfirm: [t("lock.device.system.confirmTitle"), t(`${sensor}.biometricConfirmText`)],
+    pinEnroll: [t("lock.device.system.enrollTitle"), t(`${sensor}.pinEnrollText`)],
   }[kind];
   // A biometric-only prompt's button is the way back to the passphrase, or to a PIN wallet's pad.
   const cancel = kind === "biometricUnlock" ? t("lock.device.system.usePassphrase") : kind === "pinUnlock" || kind === "pinConfirm" ? t("lock.device.system.usePin") : t("common.cancel");

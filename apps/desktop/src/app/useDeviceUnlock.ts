@@ -80,20 +80,14 @@ export function useDeviceProtected(enabled = true): boolean {
   return useDeviceUnlockQuery(enabled).data?.protected === true;
 }
 
-/** How the phone's prompt opens the wallet, as the OS names it: its biometric when one is
- * enrolled, else its passcode (iOS) or screen lock (Android). */
-export type UnlockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "biometrics" | "passcode" | "screenLock";
+import { biometricMethod, type UnlockMethod } from "./deviceUnlock";
+
+export { biometricIcon, biometricMethod, type UnlockMethod } from "./deviceUnlock";
 
 export function unlockMethod(status: DeviceUnlockStatus | null, info: DeviceInfo = device.info): UnlockMethod {
   const biometric = status ? status.biometrics : info.capabilities.biometrics;
   if (!biometric) return info.os === "ios" ? "passcode" : "screenLock";
   return biometricMethod(info);
-}
-
-/** The phone's biometric, as the OS names it, whether or not one is enrolled. */
-export function biometricMethod(info: DeviceInfo = device.info): Exclude<UnlockMethod, "passcode" | "screenLock"> {
-  if (info.os === "ios") return info.biometricKind === "fingerprint" ? "touchId" : "faceId";
-  return info.biometricKind === "face" ? "face" : info.biometricKind === "fingerprint" ? "fingerprint" : "biometrics";
 }
 
 /** The open wallet's unlock method, named for a sentence ("Face ID", "passcode"). */
