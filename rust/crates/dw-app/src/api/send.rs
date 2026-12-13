@@ -302,12 +302,16 @@ commands! {
 
     /// "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
     /// cap and broadcasts it. Returns the txid.
-    #[facade("NetworkSession::broadcast_psbt")]
-    fn broadcast_psbt(state, psbt: String) -> String {
+    #[facade("NetworkSession::broadcast_psbt", "TxDraft::broadcast_psbt")]
+    fn broadcast_psbt(state, psbt: String, draft: Option<u64>) -> String {
         let psbt = parse_psbt(&psbt)?;
         let session = state.session().await?;
         let _in_flight = state.broadcasting();
-        Ok(session.broadcast_psbt(psbt).await?.to_string())
+        let txid = match draft {
+            Some(id) => state.sends.for_payment(id, None)?.broadcast_psbt(psbt).await?,
+            None => session.broadcast_psbt(psbt).await?,
+        };
+        Ok(txid.to_string())
     }
 
     /// The coin control list of a wallet, largest first.

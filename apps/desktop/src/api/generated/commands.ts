@@ -1689,8 +1689,8 @@ export function trezorSignPsbt(walletId: string, psbt: string, grantId: string, 
  * "Broadcast Tx": finalizes a complete base64 PSBT, checks the fee rate
  * cap and broadcasts it. Returns the txid.
  */
-export function broadcastPsbt(psbt: string): Promise<string> {
-  return invoke<string>("broadcast_psbt", { psbt });
+export function broadcastPsbt(psbt: string, draft: number | null): Promise<string> {
+  return invoke<string>("broadcast_psbt", { psbt, draft });
 }
 
 /**
@@ -4934,7 +4934,7 @@ export type CommandArgs = {
   analyze_psbt: { walletId: string | null; psbt: string };
   sign_psbt: { walletId: string; psbt: string; grantId: string };
   trezor_sign_psbt: { walletId: string; psbt: string; grantId: string; operationId: string };
-  broadcast_psbt: { psbt: string };
+  broadcast_psbt: { psbt: string; draft: number | null };
   utxos: { walletId: string; filter: UtxoFilter };
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
   unlock_outpoints: { walletId: string; outpoints: Array<OutPoint> };

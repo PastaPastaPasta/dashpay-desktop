@@ -643,7 +643,7 @@ export interface Backend {
   verifyMessage(address: string, signature: string, message: string): Promise<VerifyMessageResult>;
   analyzePsbt(walletId: string | null, psbt: string): Promise<PsbtAnalysis>;
   signPsbt(walletId: string, psbt: string, grantId: string): Promise<string>;
-  broadcastPsbt(psbt: string): Promise<string>;
+  broadcastPsbt(psbt: string, draft?: number): Promise<string>;
   /** dash-qt "Create Unsigned": the draft as a base64 PSBT; signs and reserves nothing. */
   draftCreateUnsigned(draft: number): Promise<string>;
   lockOutpoints(walletId: string, outpoints: OutPoint[]): Promise<null>;

@@ -35,7 +35,7 @@ interface Payment {
   walletId: string;
   grantId: string;
   confirmed: Confirmed;
-  create: () => Promise<string>;
+  create: () => Promise<{ draft: number; psbt: string }>;
   signal: AbortSignal;
   stage: (s: TrezorStage) => void;
   broadcasting: (sent: Sending) => void;
@@ -43,12 +43,15 @@ interface Payment {
 
 /** A string keeps the review open for a fresh attempt. After handoff only a network outcome is possible. */
 export async function sendOnTrezor({ api, walletId, grantId, confirmed, create, signal, stage, broadcasting }: Payment): Promise<Outcome | string> {
+  let draft: number;
   let signed: string;
   let tx: string;
   let finalized: string;
   try {
     signal.throwIfAborted();
-    const psbt = await create();
+    const payment = await create();
+    draft = payment.draft;
+    const { psbt } = payment;
     signal.throwIfAborted();
     const before = await api.analyzePsbt(walletId, psbt);
     signal.throwIfAborted();
@@ -76,13 +79,14 @@ export async function sendOnTrezor({ api, walletId, grantId, confirmed, create, 
   SESSION_BROADCASTS.set(tx, { kind: "pending" });
   broadcasting(sent);
   try {
-    const txid = await api.broadcastPsbt(signed);
+    const txid = await api.broadcastPsbt(signed, draft);
     if (txid === finalized) {
       SESSION_BROADCASTS.set(tx, { kind: "sent", txid });
       return { kind: "sent", ...sent, txid };
     }
   } catch (e) {
-    if (refusedWhileLocked(e) || hasCode(e, "psbt.no_peers") || hasCode(e, "psbt.broadcast_rejected") ||
+    if (refusedWhileLocked(e) || hasCode(e, "send.cancelled") || hasCode(e, "app.unknown_handle") ||
+        hasCode(e, "psbt.no_peers") || hasCode(e, "psbt.broadcast_rejected") ||
         hasCode(e, "psbt.not_complete") || hasCode(e, "send.held_until_restart")) {
       SESSION_BROADCASTS.set(tx, null);
       return { kind: "failed", text: psbtErrorText(e) };

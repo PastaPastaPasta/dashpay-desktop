@@ -53,7 +53,7 @@ export interface DraftApi {
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,
    * QT-077): nothing is signed or reserved. */
-  createUnsigned(spec: DraftSpec): Promise<string>;
+  createUnsigned(spec: DraftSpec): Promise<{ draft: number; psbt: string }>;
   /** `draftBroadcast`, counted as running until it settles (DEC-67's line on close). */
   broadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   /** Releases a prepared transaction that will not be sent. */
@@ -180,7 +180,7 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
   const createUnsigned = useCallback(
     (spec: DraftSpec) => {
       const gen = generation.current;
-      return serial(() => write(gen, spec, (d) => b.draftCreateUnsigned(d), false));
+      return serial(() => write(gen, spec, async (d) => ({ draft: d, psbt: await b.draftCreateUnsigned(d) }), false));
     },
     [b, serial, write],
   );

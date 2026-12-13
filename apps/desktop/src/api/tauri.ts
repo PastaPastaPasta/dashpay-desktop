@@ -480,7 +480,7 @@ export class IpcBackend implements Backend {
   verifyMessage = cmd.verifyMessage;
   analyzePsbt = cmd.analyzePsbt;
   signPsbt = cmd.signPsbt;
-  broadcastPsbt = cmd.broadcastPsbt;
+  broadcastPsbt = (psbt: string, draft?: number) => cmd.broadcastPsbt(psbt, draft ?? null);
   draftCreateUnsigned = cmd.draftCreateUnsigned;
   lockOutpoints = cmd.lockOutpoints;
   unlockOutpoints = cmd.unlockOutpoints;

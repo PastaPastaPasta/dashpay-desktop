@@ -226,7 +226,7 @@ for (const theme of THEMES) {
   });
 }
 
-async function reviewTrezor(page: Page, theme: Theme) {
+async function reviewTrezor(page: Page, theme: Theme, addNote = false) {
   const errors = await open(page, "trezor", theme);
   await expect(page.getByTestId("pay-continue")).toHaveText("Review");
   await expect(page.getByTestId("pay-trezor-source")).toContainText("Trezor");
@@ -236,6 +236,11 @@ async function reviewTrezor(page: Page, theme: Theme) {
   await expect(page.getByTestId("pay-from")).toHaveCount(0);
   await expect(page.getByTestId("pay-more-options")).toBeHidden();
   await enter(page);
+  if (addNote) {
+    await openPaySection(page, "pay-add-note");
+    await page.getByTestId("pay-label").fill("Studio");
+    await page.getByTestId("pay-message").fill("December rent");
+  }
   await page.getByTestId("pay-continue").click();
   const sheet = page.getByTestId("pay-confirm");
   await expect(sheet).toContainText("Approving on the device sends the payment.");
@@ -246,6 +251,16 @@ async function reviewTrezor(page: Page, theme: Theme) {
   return errors;
 }
 
+async function savedNote(page: Page) {
+  return page.evaluate((address) => {
+    const { tools, wallets } = window.__dwFixture!.world;
+    const id = wallets[0].summary.walletId;
+    const label = tools.addressBook[id].find((e) => e.address === address)?.label;
+    const messages = Object.entries(tools.messages).filter(([key]) => key.startsWith(id + ":")).map(([, message]) => message);
+    return { label, messages };
+  }, PAYEE);
+}
+
 async function approveTrezor(page: Page) {
   await page.getByTestId("pay-confirm-passphrase").fill("demo");
   await page.getByTestId("pay-confirm-send").click();
@@ -253,7 +268,7 @@ async function approveTrezor(page: Page) {
 
 for (const theme of THEMES) {
   test(`Trezor Send ${theme}: approve directly from review without exporting or opening Tools`, async ({ page }) => {
-    const errors = await reviewTrezor(page, theme);
+    const errors = await reviewTrezor(page, theme, true);
     expect(await seriousAxeViolations(page)).toEqual([]);
     const from = await callCount(page);
     if (theme === "light") {
@@ -271,6 +286,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     await page.getByTestId("pay-result-details-toggle").click();
     await expect(page.getByTestId("pay-result-txid")).toBeVisible();
+    expect(await savedNote(page)).toEqual({ label: "Studio", messages: ["December rent"] });
     expect((await callsSince(page, from)).filter((c) => SIGNS_OR_SENDS.includes(c))).toEqual(["authorize", "trezor_sign_psbt", "broadcast_psbt"]);
     expect(await copied(page)).toBeUndefined();
     expect(errors).toEqual([]);
@@ -296,7 +312,7 @@ test("Trezor Send: a refusal keeps the review open and retry needs fresh approva
 });
 
 test("Trezor Send: Cancel discards even a late device approval", async ({ page }) => {
-  const errors = await reviewTrezor(page, "dark");
+  const errors = await reviewTrezor(page, "dark", true);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("trezor_sign_psbt"));
   const from = await callCount(page);
   await approveTrezor(page);
@@ -306,6 +322,7 @@ test("Trezor Send: Cancel discards even a late device approval", async ({ page }
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   expect(await callsSince(page, from)).toContain("trezor_cancel");
+  expect(await savedNote(page)).toEqual({ label: undefined, messages: [] });
   expect(await callsSince(page, from)).not.toContain("broadcast_psbt");
   expect(errors).toEqual([]);
 });

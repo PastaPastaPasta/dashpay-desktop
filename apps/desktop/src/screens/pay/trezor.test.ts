@@ -30,7 +30,7 @@ function payment() {
   };
   const broadcasting = vi.fn();
   const send = () => sendOnTrezor({
-    api, walletId: "wallet", grantId: "grant", confirmed, create: async () => "draft",
+    api, walletId: "wallet", grantId: "grant", confirmed, create: async () => ({ draft: 42, psbt: "draft" }),
     signal: controller.signal, stage: vi.fn(), broadcasting,
   });
   return { api, send, controller, broadcasting };
@@ -42,7 +42,7 @@ it("submits the approved payment once and shares its status with Tools", async (
   const { api, send, broadcasting } = payment();
   expect(await send()).toEqual({ kind: "sent", amount, fee, txid: after.finalizedTxid });
   expect(broadcasting).toHaveBeenCalledWith({ amount, fee });
-  expect(api.broadcastPsbt).toHaveBeenCalledWith("signed");
+  expect(api.broadcastPsbt).toHaveBeenCalledWith("signed", 42);
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toEqual({ kind: "sent", txid: after.finalizedTxid });
   await send();
   expect(api.trezorSignPsbt).toHaveBeenCalledOnce();
@@ -108,9 +108,9 @@ it("never reports success for a receipt belonging to a different payment", async
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toEqual({ kind: "unknown" });
 });
 
-it("a definite refusal releases the broadcast entry", async () => {
+it.each(["psbt.no_peers", "send.cancelled", "app.unknown_handle"])("a definite refusal releases the broadcast entry (%s)", async (code) => {
   const { api, send } = payment();
-  api.broadcastPsbt.mockRejectedValueOnce({ code: "psbt.no_peers", message: "", data: null });
+  api.broadcastPsbt.mockRejectedValueOnce({ code, message: "", data: null });
   expect(await send()).toMatchObject({ kind: "failed" });
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toBeNull();
 });

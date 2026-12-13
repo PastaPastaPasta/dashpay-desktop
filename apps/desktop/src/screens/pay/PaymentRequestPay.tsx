@@ -107,7 +107,7 @@ function useRequestDraft(walletId: string, locked: boolean, request: Bip70Reques
     [b, ensureDraft, serial, expiresAt],
   );
 
-  const createUnsigned = useCallback(async (): Promise<string> => {
+  const createUnsigned = useCallback(async () => {
     throw { code: "invalid_argument", message: "A payment request is paid from this wallet only.", data: null };
   }, []);
 

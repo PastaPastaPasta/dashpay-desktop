@@ -500,7 +500,7 @@ export function ConfirmSheet({
     setError(null);
     let psbt: string;
     try {
-      psbt = await draft.createUnsigned(spec);
+      psbt = (await draft.createUnsigned(spec)).psbt;
     } catch (e) {
       if (!mounted.current) return;
       unsignedFailed.current = true;

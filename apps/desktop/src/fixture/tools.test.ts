@@ -203,14 +203,14 @@ describe("fixture PSBT", () => {
     expect((await cmd.analyzePsbt(null, FIXTURE_PSBT.unsigned)).signability).toBe("noWallet");
     expect((await cmd.analyzePsbt(W, FIXTURE_PSBT.foreign)).signability).toBe("noMatchingKeys");
     expect(await code(cmd.analyzePsbt(W, "bm90IGEgcHNidA=="))).toBe("psbt.invalid");
-    expect(await code(cmd.broadcastPsbt(FIXTURE_PSBT.unsigned))).toBe("psbt.not_complete");
+    expect(await code(cmd.broadcastPsbt(FIXTURE_PSBT.unsigned, null))).toBe("psbt.not_complete");
 
     const short = await cmd.authorize({ kind: "spend", maxDuffs: a.total! - 1 }, W, PASS);
     expect(await code(cmd.signPsbt(W, FIXTURE_PSBT.unsigned, short.id))).toBe("psbt.grant_exceeded");
     const grant = await cmd.authorize({ kind: "spend", maxDuffs: a.total! }, W, PASS);
     const signed = await cmd.signPsbt(W, FIXTURE_PSBT.unsigned, grant.id);
     expect(await cmd.analyzePsbt(W, signed)).toMatchObject({ status: "complete", unsignedInputs: 0 });
-    expect(await cmd.broadcastPsbt(signed)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await cmd.broadcastPsbt(signed, null)).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("Create Unsigned makes a PSBT of the draft that the PSBT tab can read (QT-077)", async () => {

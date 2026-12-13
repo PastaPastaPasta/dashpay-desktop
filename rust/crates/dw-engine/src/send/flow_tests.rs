@@ -7900,67 +7900,131 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
 
 #[test]
 fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
-    struct Offline;
+    use platform_wallet::broadcaster::BroadcastError;
+    #[derive(Clone, Copy)]
+    enum Offline {
+        Accepted,
+        MaybeSent,
+        Rejected,
+        Tools,
+    }
     impl super::psbt::PsbtBroadcaster for Offline {
         fn broadcast(
             &self,
             tx: &dashcore::Transaction,
-        ) -> std::pin::Pin<
-            Box<
-                dyn std::future::Future<
-                        Output = Result<Txid, platform_wallet::broadcaster::BroadcastError>,
-                    > + Send,
-            >,
-        > {
-            Box::pin(std::future::ready(Ok(tx.txid())))
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Txid, BroadcastError>> + Send>>
+        {
+            Box::pin(std::future::ready(match self {
+                Self::Accepted | Self::Tools => Ok(tx.txid()),
+                Self::MaybeSent => Err(BroadcastError::MaybeSent {
+                    reason: "lost receipt".into(),
+                }),
+                Self::Rejected => Err(BroadcastError::Rejected {
+                    reason: "rejected".into(),
+                }),
+            }))
         }
     }
 
-    let mut f = fixture_on(DashNetwork::Testnet, false);
-    let software = f.wallet;
-    let device = f.import_watch_only(&f.first_xpub()).unwrap();
-    f.wallet = device;
-    f.remember_previous(f.credit_with_prev(110, COIN));
-    let draft = f.draft(vec![pay(FOREIGN, COIN / 2)]);
-    let estimate = f.engine.block_on(draft.estimate()).unwrap();
-    let payment = f.engine.block_on(draft.create_unsigned()).unwrap();
-    let before = f
-        .engine
-        .block_on(f.session.analyze_psbt(Some(device), payment.clone()))
-        .unwrap();
-    assert_eq!(before.signability, PsbtSignability::Trezor);
-    assert_eq!(before.fee, Some(estimate.fee));
-    assert_eq!(before.total, Some(COIN / 2 + estimate.fee));
-    assert_eq!(before.finalized_txid, None);
-    f.wallet = software;
-    let mut signed = f.sign_psbt(&payment, f.spend_grant(COIN)).unwrap();
-    assert!(dw_psbt::finalize(&mut signed));
-    f.wallet = device;
-    let result = f
-        .engine
-        .block_on(f.session.sign_device_payment(
-            device,
-            payment,
-            f.spend_grant(before.total.unwrap()),
-            "send".into(),
-            move |_, original, _, change, _| {
-                assert!(change.is_some());
-                assert_eq!(original.unsigned_tx, signed.unsigned_tx);
-                Ok(signed)
-            },
-        ))
-        .unwrap();
-    let after = f
-        .engine
-        .block_on(f.session.analyze_psbt(Some(device), result.clone()))
-        .unwrap();
-    assert_eq!(after.unsigned_txid, before.unsigned_txid);
-    assert_eq!(after.total, before.total);
-    assert_eq!(after.unsigned_inputs, 0);
-    *f.session.psbt_broadcaster.lock().unwrap() = Some(Arc::new(Offline));
-    let sent = f.engine.block_on(f.session.broadcast_psbt(result)).unwrap();
-    assert_ne!(sent, before.unsigned_txid);
-    assert_eq!(after.finalized_txid, Some(sent));
+    for outcome in [
+        Offline::Accepted,
+        Offline::MaybeSent,
+        Offline::Rejected,
+        Offline::Tools,
+    ] {
+        let mut f = fixture_on(DashNetwork::Testnet, false);
+        let software = f.wallet;
+        let device = f.import_watch_only(&f.first_xpub()).unwrap();
+        f.wallet = device;
+        f.remember_previous(f.credit_with_prev(110, COIN));
+        let draft = f.draft(vec![Recipient {
+            label: Some("Studio".into()),
+            message: Some("December rent".into()),
+            ..pay(FOREIGN, COIN / 2)
+        }]);
+        let estimate = f.engine.block_on(draft.estimate()).unwrap();
+        let payment = f.engine.block_on(draft.create_unsigned()).unwrap();
+        let before = f
+            .engine
+            .block_on(f.session.analyze_psbt(Some(device), payment.clone()))
+            .unwrap();
+        assert_eq!(before.signability, PsbtSignability::Trezor);
+        assert_eq!(before.fee, Some(estimate.fee));
+        assert_eq!(before.total, Some(COIN / 2 + estimate.fee));
+        assert_eq!(before.finalized_txid, None);
+        f.wallet = software;
+        let mut signed = f.sign_psbt(&payment, f.spend_grant(COIN)).unwrap();
+        assert!(dw_psbt::finalize(&mut signed));
+        f.wallet = device;
+        let result = f
+            .engine
+            .block_on(f.session.sign_device_payment(
+                device,
+                payment,
+                f.spend_grant(before.total.unwrap()),
+                "send".into(),
+                move |_, original, _, change, _| {
+                    assert!(change.is_some());
+                    assert_eq!(original.unsigned_tx, signed.unsigned_tx);
+                    Ok(signed)
+                },
+            ))
+            .unwrap();
+        let after = f
+            .engine
+            .block_on(f.session.analyze_psbt(Some(device), result.clone()))
+            .unwrap();
+        assert_eq!(after.unsigned_txid, before.unsigned_txid);
+        assert_eq!(after.total, before.total);
+        assert_eq!(after.unsigned_inputs, 0);
+        let sent = after.finalized_txid.unwrap();
+        assert_ne!(sent, before.unsigned_txid);
+        *f.session.psbt_broadcaster.lock().unwrap() = Some(Arc::new(outcome));
+        let mut other = result.clone();
+        other.unsigned_tx.output[0].value -= 1;
+        assert!(matches!(
+            f.engine.block_on(draft.broadcast_psbt(other)),
+            Err(EngineError::Send(SendFailure::Cancelled))
+        ));
+        draft.set_recipients(vec![pay(FOREIGN, COIN / 2)]).unwrap();
+        let receipt = match outcome {
+            Offline::Tools => f.engine.block_on(f.session.broadcast_psbt(result)),
+            _ => f.engine.block_on(draft.broadcast_psbt(result)),
+        };
+        match outcome {
+            Offline::Accepted | Offline::Tools => assert_eq!(receipt.unwrap(), sent),
+            Offline::MaybeSent => assert!(matches!(
+                receipt,
+                Err(EngineError::Psbt(PsbtFailure::BroadcastUnknown { .. }))
+            )),
+            Offline::Rejected => assert!(matches!(
+                receipt,
+                Err(EngineError::Psbt(PsbtFailure::BroadcastRejected { .. }))
+            )),
+        }
+        let saved = matches!(outcome, Offline::Accepted | Offline::MaybeSent);
+        let message = |wallet, id: Txid| {
+            f.engine
+                .block_on(f.session.tx_message(wallet, id.to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            message(device, sent).as_deref(),
+            saved.then_some("December rent")
+        );
+        assert_eq!(message(device, before.unsigned_txid), None);
+        assert_eq!(message(software, sent), None);
+        let book = f
+            .engine
+            .block_on(f.session.address_book(device, None, None))
+            .unwrap();
+        assert_eq!(
+            book.iter()
+                .find(|e| e.address == FOREIGN)
+                .map(|e| e.label.as_str()),
+            saved.then_some("Studio")
+        );
+    }
 }
 
 fn signed_trezor_payment(
