@@ -415,6 +415,60 @@ fn foreign_change_counts_against_the_cap() {
 }
 
 #[test]
+fn coins_spent_whole_make_no_change_and_only_when_chosen() {
+    let f = fixture(false);
+    let a = f.credit(1, 10_000_000 + 1_000);
+    f.credit(2, COIN);
+    // What the coin holds beyond the amount is the fee: no change output,
+    // though the remainder would be change otherwise.
+    let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    draft.set_source(CoinSource::Outpoints(vec![a])).unwrap();
+    let with_change = f.engine.block_on(draft.estimate()).unwrap();
+    assert!(with_change.change.is_some(), "{with_change:?}");
+    draft.spend_whole();
+    let whole = f.engine.block_on(draft.estimate()).unwrap();
+    assert_eq!((whole.fee, whole.change), (1_000, None));
+    // The fee is outflow the grant caps like any other.
+    let r = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(10_000_000 + 999)));
+    assert!(matches!(send_failure(r), SendFailure::GrantExceeded { .. }));
+    let p = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(10_000_000 + 1_000)))
+        .unwrap();
+    let summary = p.summary();
+    assert_eq!(
+        summary
+            .inputs
+            .iter()
+            .map(|i| i.outpoint)
+            .collect::<Vec<_>>(),
+        vec![a]
+    );
+    assert_eq!(summary.outputs.len(), 1, "{summary:?}");
+    assert_eq!((summary.fee, summary.total_debit), (1_000, 10_001_000));
+    f.engine.block_on(draft.abandon(p)).unwrap();
+
+    // Never with automatic selection, nor with a recipient that pays the fee.
+    let any = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    any.spend_whole();
+    assert!(matches!(
+        f.engine.block_on(any.estimate()),
+        Err(EngineError::InvalidArgument(_))
+    ));
+    let mut payer = pay(FOREIGN, 10_000_000);
+    payer.subtract_fee_from_amount = true;
+    let subtract = f.draft(vec![payer]);
+    subtract.set_source(CoinSource::Outpoints(vec![a])).unwrap();
+    subtract.spend_whole();
+    assert!(matches!(
+        f.engine.block_on(subtract.estimate()),
+        Err(EngineError::InvalidArgument(_))
+    ));
+}
+
+#[test]
 fn subtract_fee_and_coin_control() {
     let f = fixture(false);
     let a = f.credit(1, COIN);

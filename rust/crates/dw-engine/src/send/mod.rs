@@ -23,6 +23,7 @@ mod contact;
 mod contact_tests;
 #[cfg(test)]
 mod flow_tests;
+pub(crate) mod payout;
 pub(crate) mod plan;
 pub(crate) mod psbt;
 pub mod route;
@@ -725,6 +726,10 @@ struct DraftState {
     /// Cleared by `keep_out_of_address_book`: a broadcast adds no
     /// address-book entry for its recipients.
     address_book: bool,
+    /// Set by `spend_whole`: the chosen coins are spent whole. The
+    /// transaction has no change output, and what the coins hold beyond the
+    /// recipients is its fee.
+    whole: bool,
 }
 
 static NEXT_DRAFT_ID: AtomicU64 = AtomicU64::new(1);
@@ -792,9 +797,10 @@ struct Resolved {
     /// The wallet's processed height the plan was made at (coinbase
     /// maturity in key-wallet's selector).
     height: u32,
-    /// Funded by fully mixed CoinJoin coins (no change; signed by the
-    /// engine, not key-wallet's builder, which would add change).
-    coinjoin: bool,
+    /// No change output: funded by fully mixed CoinJoin coins, or chosen
+    /// coins spent whole. Signed by the engine, not key-wallet's builder,
+    /// which would add change.
+    no_change: bool,
     fully_mixed_only: bool,
     /// A contact payment's pair (DP3-01): `recipients[0]` pays it.
     contact: Option<Pair>,
@@ -859,7 +865,7 @@ impl Resolved {
     /// change address, or for `Auto` the first input's P2PKH address, which
     /// has the length of the fresh change address `prepare` derives.
     fn dry_run(&self) -> Result<(), EngineError> {
-        if self.coinjoin || self.data.is_some() || self.swap_memo.is_some() {
+        if self.no_change || self.data.is_some() || self.swap_memo.is_some() {
             return Ok(());
         }
         let change = match (&self.change, self.plan.inputs.first()) {
@@ -1008,6 +1014,7 @@ impl NetworkSession {
                 data: None,
                 swap_memo: None,
                 address_book: true,
+                whole: false,
             }),
             exempt,
             coinjoin_exempt,
@@ -1088,9 +1095,10 @@ impl NetworkSession {
 
 /// The CoinJoin source's rule, then the fee cap. dash-qt's CoinJoin page
 /// makes no change output, so the rest is fee (`CoinType::ONLY_FULLY_MIXED`,
-/// Dash Core v24.0.0-rc.6 8d195f18 wallet/spend.cpp:995-999).
-fn finish(mut plan: Plan, coinjoin: bool, change_len: usize) -> Result<Plan, SendFailure> {
-    if coinjoin && let Some(change) = plan.change.take() {
+/// Dash Core v24.0.0-rc.6 8d195f18 wallet/spend.cpp:995-999). Coins spent
+/// whole (`no_change`) follow the same rule.
+fn finish(mut plan: Plan, no_change: bool, change_len: usize) -> Result<Plan, SendFailure> {
+    if no_change && let Some(change) = plan.change.take() {
         plan.fee += change;
         plan.estimated_size -= plan::output_size(change_len);
     }
@@ -1200,6 +1208,16 @@ impl TxDraft {
         Ok(())
     }
 
+    /// Spends the chosen coins whole: no change output, and what they hold
+    /// beyond the recipients is the fee (still capped by `absurd_fee`). For
+    /// a payment whose coins were moved in for it, where change would be a
+    /// leftover too small to be worth a coin. Only with chosen coins
+    /// ([`CoinSource::Outpoints`]), automatic change and recipients that pay
+    /// no fee.
+    pub(crate) fn spend_whole(&self) {
+        self.state().whole = true;
+    }
+
     /// Adds `output`, an `OP_RETURN` script with a value, after the
     /// recipients: a governance proposal's fee (MG-06 D1). Its change can
     /// only be automatic, so every other output is P2PKH.
@@ -1303,6 +1321,20 @@ impl TxDraft {
                     .into(),
             ));
         }
+        if state.whole
+            && (!matches!(state.source, CoinSource::Outpoints(_))
+                || !matches!(state.change, ChangeTarget::Auto)
+                || state.contact.is_some()
+                || state.data.is_some()
+                || state.swap_memo.is_some()
+                || state.recipients.iter().any(|r| r.subtract_fee))
+        {
+            return Err(EngineError::InvalidArgument(
+                "coins are spent whole only when chosen, with automatic change and no recipient paying the fee"
+                    .into(),
+            ));
+        }
+        let no_change = coinjoin || state.whole;
         let (coins, height) = self
             .session
             .source_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
@@ -1349,7 +1381,7 @@ impl TxDraft {
             CoinSource::Outpoints(_) => InputChoice::UseAll(&coins),
             _ => InputChoice::Select(&coins),
         };
-        let plan = plan::plan_with(choice, &outputs, state.fee, change_len, height, coinjoin)
+        let plan = plan::plan_with(choice, &outputs, state.fee, change_len, height, no_change)
             .map_err(|e| match e {
                 // The CoinJoin page's own message (dash-qt "Insufficient
                 // mixed funds").
@@ -1361,14 +1393,14 @@ impl TxDraft {
                 }
                 e => SendFailure::from(e),
             })?;
-        let plan = finish(plan, coinjoin, change_len)?;
+        let plan = finish(plan, no_change, change_len)?;
         let resolved = Resolved {
             plan,
             recipients: state.recipients,
             change: state.change,
             fee_rate: state.fee,
             height,
-            coinjoin,
+            no_change,
             fully_mixed_only,
             contact: state.contact,
             data: state.data,
@@ -1641,7 +1673,8 @@ impl TxDraft {
 
         // Assembled and signed by the engine, input by input: a proposal's
         // fee (MG-06 D1, D2), checked first so its data output is never
-        // dropped, or a CoinJoin payment.
+        // dropped, or a payment with no change output (CoinJoin, or coins
+        // spent whole).
         let assembled = if let Some(data) = &r.data {
             // The data output and the change to a fresh BIP44 internal
             // address, at a random position.
@@ -1710,7 +1743,7 @@ impl TxDraft {
                 .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
                 .collect();
             Some((tx, change_script, records))
-        } else if r.coinjoin {
+        } else if r.no_change {
             let outputs: Vec<TxOut> = r
                 .recipients
                 .iter()

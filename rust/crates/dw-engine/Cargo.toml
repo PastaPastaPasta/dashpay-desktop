@@ -46,7 +46,7 @@ dpp = { workspace = true }
 drive = { workspace = true }
 # `eddsa`: the masternode keychain's platform node keys (already on in the
 # graph through platform-wallet).
-dashcore = { workspace = true, features = ["eddsa"] }
+dashcore = { workspace = true, features = ["bls", "eddsa"] }
 key-wallet = { workspace = true }
 dash-spv = { workspace = true }
 # Validate the DAPI CA file at open the way the SDK's TLS stack will parse it

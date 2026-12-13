@@ -160,6 +160,12 @@ fn shapes(outputs: &[usize], change_len: usize, inputs: usize) -> Shapes {
     }
 }
 
+/// The fee at `rate` of a payment that spends `inputs` coins whole to
+/// `outputs` (script lengths), with no change output; `None` on overflow.
+pub(crate) fn whole_fee(rate: FeeRate, outputs: &[usize], inputs: usize) -> Option<u64> {
+    fee_for(rate, base_without_budget(outputs) + INPUT_SIZE * inputs)
+}
+
 /// Plans a payment of `outputs` from `choice` at `rate`, with change to a
 /// script of `change_len` bytes. `height` is the wallet's processed height
 /// (coinbase maturity). Tests only: the engine plans with [`plan_with`].
