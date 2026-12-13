@@ -23,7 +23,7 @@ import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
-import { coreGap } from "../format/spendable";
+import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
 import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
@@ -323,10 +323,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     const exact = (duffs: number) => shown.exact(duffs);
     const listed = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
     const whole = home ? rowFigures(home, listed.map((row) => row.pool), extra) : null;
-    const inCoinJoin = balances && home ? (coreGap(home.pools.core, 0, { balance: balances, status: coinjoin, coins: null, elsewhere: [home.pools.mixing, home.pools.mixed].filter(known).reduce((a, b) => a + b, 0) })?.coinjoin ?? 0) : 0;
+    const inCoinJoin = (() => {
+      const money = coinJoinMoney(coinjoin, shown.phone);
+      return money?.inHomeDash ? money.duffs : 0;
+    })();
     const entries = listed.map(({ pool, title }) => {
       const said = describe(pool, exact);
-      const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", pool === "core" ? "" : said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? tr("home.core.gap.coinjoin", { amount: exact(inCoinJoin) }) : ""];
+      const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", pool === "core" ? "" : said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? inCoinJoinText(exact(inCoinJoin)) : ""];
       const facts = [...new Set(lines.flatMap((line) => line.split(tr("home.core.separator"))).filter(Boolean))];
       const reading = home ? home.pools[pool] : "loading";
       return { pool, title, duffs: whole?.figures[pool] ?? null, failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };

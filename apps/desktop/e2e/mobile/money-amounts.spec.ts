@@ -74,6 +74,15 @@ test("Home: a balance's sheet gives the total and every balance whole, named, wi
   expect((await page.getByTestId("hero").boundingBox())!).toEqual(before);
 });
 
+test("Home: Dash's sheet names the coins mixing left in CoinJoin, with their figure", async ({ page }) => {
+  await openPhone(page, "coinjoin-held");
+  await page.getByTestId("hero").waitFor();
+  const core = page.getByTestId("breakdown-core");
+  if (await core.count()) await core.tap();
+  else await page.getByTestId("hero-pending").tap();
+  await expect(page.getByTestId("exact-core")).toContainText(/\d\.\d+ in CoinJoin/);
+});
+
 test("Home: a wallet with Dash alone shows one balance, its pending line opening Dash's sheet", async ({ page }) => {
   await openPhone(page, "fiat-testnet-dash-only");
   await page.getByTestId("hero").waitFor();
