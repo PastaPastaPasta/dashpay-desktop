@@ -33,7 +33,8 @@ describe("paneActions", () => {
       payBlocked: null,
       payNote: "Payments with this contact are still being set up.",
     });
-    expect(paneActions(row({ channel: "broken" }), true)).toEqual({ kind: "contact", payBlocked: "Payments to this contact cannot be sent right now.", payNote: null });
+    expect(paneActions(row({ channel: "broken" }), true)).toEqual({ kind: "contact", payBlocked: "Can't pay Grace Hopper right now.", payNote: null });
+    expect(paneActions(row({ channel: "broken", displayName: null }), true)).toMatchObject({ payBlocked: "Can't pay @grace right now." });
     expect(paneActions(row({ channel: "notEstablished" }), true)).toMatchObject({ kind: "contact", payBlocked: null, payNote: expect.stringContaining("aren't set up yet") });
   });
 
