@@ -31,7 +31,7 @@ test("from Home's action card, Done returns to Home with the payment in its hist
   await page.getByTestId("shortcut-send").tap();
   await payAddress(page);
   await expect(page.getByTestId("hero")).toBeVisible();
-  await expect(page.locator("main")).toContainText("-0.10");
+  await expect(page.locator("main")).toContainText("\u22120.10");
 });
 
 test("from the money button over Activity, Done returns to Activity", async ({ page }) => {
@@ -41,7 +41,7 @@ test("from the money button over Activity, Done returns to Activity", async ({ p
   await page.getByTestId("money-send").tap();
   await payAddress(page);
   await expect(page.getByTestId("tab-activity")).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("main")).toContainText("-0.10");
+  await expect(page.locator("main")).toContainText("\u22120.10");
 });
 
 test("from a contact's page, Done returns to that contact", async ({ page }) => {

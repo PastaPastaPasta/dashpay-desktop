@@ -1,7 +1,7 @@
 // Show Recovery Phrase (IOS-003, IOS-108, U-02 D13): Wallet ▸ Show Recovery Phrase…. The phrase
 // is in the view model only while the sheet shows it; closing the sheet drops it.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
@@ -16,6 +16,36 @@ import { useModel } from "../onboarding/model";
 import { useT } from "../i18n";
 import { RecoveryPhraseModel, RecoveryText } from "../onboarding/recovery";
 import { useLockTimer } from "./LockScreen";
+import { useCompact } from "../app/layout";
+
+/** A step of a sheet that keeps one height (the rule for stepped sheets): its content, laid out in the
+ * room of the taller step `ghost` draws, unseen and out of reach. Without a ghost, the content alone. */
+function StepHeight({ ghost, children }: { ghost: ReactNode; children: ReactNode }) {
+  if (!ghost) return <>{children}</>;
+  return (
+    <div className="sheet-step-stack">
+      <div className="sheet-step">{children}</div>
+      <div className="sheet-step-ghost" aria-hidden="true" inert>
+        {ghost}
+      </div>
+    </div>
+  );
+}
+
+/** The words step's frame with no word in it: the height the PIN step keeps, so Done's step does not
+ * grow the sheet. Twelve places, the phrase's usual length. */
+function WordsGhost({ backup }: { backup: boolean }) {
+  const t = useT();
+  return (
+    <>
+      <p className="sheet-text">{RecoveryText.writeDown}</p>
+      <PhraseGrid words={Array.from({ length: 12 }, () => "\u00a0")} testId="recovery-words-ghost" />
+      <DashButton variant="filledBlue" size="large" fill tabIndex={-1}>
+        {backup ? t("onboarding.continue") : t("onboarding.done")}
+      </DashButton>
+    </>
+  );
+}
 
 /** `backup`: Home's or Security's "Back up your wallet": the phrase, then its check. */
 export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { walletId: string | null; backup?: boolean; onClose: () => void }) {
@@ -33,6 +63,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
   const verified = model.step === "verified";
   const client = useQueryClient();
+  const compact = useCompact();
   useEffect(() => {
     if (!verified) return;
     // dw-app recorded the backup: Home's row and Security's entry read it again.
@@ -65,7 +96,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
             </>
           )}
           {model.step === "confirm" && (
-            <>
+            <StepHeight ghost={compact ? <WordsGhost backup={model.backup} /> : null}>
               {name && model.wallets.length > 1 && (
                 <p className="sheet-text">
                   <WalletName name={name} />
@@ -96,7 +127,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
                   </DashButton>
                 </>
               )}
-            </>
+            </StepHeight>
           )}
           {model.step === "shown" && (
             <>

@@ -113,8 +113,9 @@
   --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
   --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
   --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-  --ph-segment-thumb-shadow: none;
+  /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+  --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
   --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
   --ph-toast-text: var(--dw-role-text-primary);
   --ph-tab-active: var(--dw-role-text-link);
@@ -131,8 +132,9 @@
     --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
     --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
     --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-    --ph-segment-thumb-shadow: none;
+    /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+    --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
     --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
     --ph-toast-text: var(--dw-role-text-primary);
     --ph-tab-active: var(--dw-role-text-link);
@@ -234,7 +236,7 @@
   outline: none;
 }
 
-[data-layout="compact"] .dash-button:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   filter: brightness(0.9);
 }
 
@@ -272,7 +274,7 @@
   color: var(--ph-tint-button-text);
 }
 
-[data-layout="compact"] .dash-button-tintedBlue:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button-tintedBlue[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   background: var(--ph-tint-button-pressed);
   filter: none;
 }
@@ -282,7 +284,7 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .dash-button-tintedGray:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button-tintedGray[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
   filter: none;
 }
@@ -367,7 +369,7 @@
   stroke-width: 2.6;
 }
 
-[data-layout="compact"] .sheet-close:active {
+[data-layout="compact"] .sheet-close[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
 }
 
@@ -489,7 +491,7 @@
 
 /* ------------------------------------------------------------------ list rows */
 
-[data-layout="compact"] :is(.more-row, .choice-row, .money-action, .wallet-menu-item):active {
+[data-layout="compact"] :is(.more-row, .choice-row, .money-action, .wallet-menu-item)[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -575,13 +577,27 @@
   align-self: center;
 }
 
+/* The sync or connection pill takes the network capsule's place rather than pushing it aside: one
+   pill at the row's centre, in the network's colour off mainnet, so the network stays marked. The
+   capsule stays for assistive tech. */
 [data-layout="compact"] .hero-band > .hero > .hero-sync {
   grid-row: 1;
-  grid-column: 3;
+  grid-column: 2 / 4;
 }
 
-[data-layout="compact"] .hero-band > .hero > .hero-heading:has(> .network-capsule) + .hero-sync {
-  margin-inline-start: var(--dw-space-s);
+[data-layout="compact"] .hero-band > .hero:has(> .hero-sync) > .hero-heading > .network-capsule {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .hero-band > .hero:has(> .hero-heading > .network-capsule) > .hero-sync {
+  background: color-mix(in srgb, var(--dw-role-network-capsule) calc(var(--dw-opacity-network-capsule) * 100%), transparent);
 }
 
 [data-layout="compact"] .hero-sync {
@@ -609,7 +625,7 @@
   inset: -9px 0;
 }
 
-[data-layout="compact"] .hero-sync:active {
+[data-layout="compact"] .hero-sync[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-hero-card) 26%, transparent);
 }
 
@@ -645,6 +661,7 @@
 
 /* The shortcut card: one row of discs, one label size, an immediate press. */
 [data-layout="compact"] .shortcut-card {
+  border: 0;
   border-radius: var(--dw-radius-card);
   box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
@@ -653,11 +670,11 @@
   transition: transform var(--dw-motion-hover);
 }
 
-[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) {
+[data-layout="compact"] .shortcut-item[data-pressed]:not([aria-disabled="true"]) {
   background: transparent;
 }
 
-[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) .vbadge {
+[data-layout="compact"] .shortcut-item[data-pressed]:not([aria-disabled="true"]) .vbadge {
   transform: scale(0.92);
   transition: none;
 }
@@ -689,11 +706,13 @@
   text-align: start;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon) {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon),
+[data-layout="compact"] .page-overview [data-testid="history-loading"] > .spinner {
   display: none;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message) {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-title, .empty-state-message),
+[data-layout="compact"] .page-overview [data-testid="history-loading"] > :not(.spinner) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -703,7 +722,8 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after {
+[data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"])::after,
+[data-layout="compact"] .page-overview [data-testid="history-loading"]::after {
   --sk: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
   content: "";
   display: block;
@@ -730,12 +750,12 @@
   font-weight: var(--ph-weight-semibold);
 }
 
-[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger:active,
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[data-pressed],
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[aria-expanded="true"] {
   background: var(--ph-pressed);
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is(:active, [aria-expanded="true"]) {
+[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is([data-pressed], [aria-expanded="true"]) {
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
@@ -854,16 +874,29 @@
   display: none;
 }
 
-/* Home's shortcut editor: what is on Home reads quietly, the slot being filled carries the check. */
+/* Home's shortcut editor: each of the four on Home carries a check, quiet, and the slot being
+   filled carries it in the accent; the separators start at the text, as a list's do. */
 [data-layout="compact"] .shortcut-choice-on {
   color: var(--dw-role-text-tertiary);
-  font-size: var(--ph-footnote-size);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-bold);
 }
 
 [data-layout="compact"] .shortcut-choice[aria-current="true"] .shortcut-choice-on {
   color: var(--dw-role-accent);
-  font-size: var(--ph-headline-size);
-  font-weight: var(--ph-weight-bold);
+}
+
+[data-layout="compact"] .shortcut-choices > li + li {
+  position: relative;
+  border-top: 0;
+}
+
+[data-layout="compact"] .shortcut-choices > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: calc(var(--dw-space-xs) + 36px + var(--dw-space-m)) 0;
+  border-top: var(--ph-hairline) solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .shortcut-edit {
@@ -896,15 +929,113 @@
    stays AA over every step (4.7:1 at the very top, 6:1 at the foot); the band's small text is
    full white, not faded, to keep it so. */
 [data-layout="compact"] {
-  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--dw-role-hero));
+  --ph-hero-end: var(--dw-role-hero);
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--ph-hero-end));
+}
+
+/* Dark: the band a step down from light's brightness, so the brand block does not glare against
+   the near-black page. */
+[data-layout="compact"][data-theme="dark"] {
+  --ph-hero-end: color-mix(in srgb, var(--dw-role-hero) 70%, var(--dw-c-primary-background));
+  --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 30%, var(--ph-hero-end));
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-layout="compact"]:not([data-theme="light"]) {
+    --ph-hero-end: color-mix(in srgb, var(--dw-role-hero) 70%, var(--dw-c-primary-background));
+    --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 30%, var(--ph-hero-end));
+  }
+}
+
+/* As Home scrolls, the bar takes the band's colour at its own edge (`--ph-band-t`, set as the band
+   passes under it: 0 at rest, 1 once the band's gradient has ended), so the band never meets the
+   bar with a step. What is behind the page is that colour too: anything scrolled to the edge fades
+   into the bar rather than being cut. */
+[data-layout="compact"] {
+  --ph-band-edge: color-mix(in srgb, var(--ph-hero-end) calc(var(--ph-band-t, 0) * 100%), var(--ph-hero-top));
 }
 
 [data-layout="compact"] .compact-topbar[data-hero] {
+  background: var(--ph-band-edge);
+}
+
+[data-layout="compact"] .app-body:has(> .app-pages > .app-page > .page-overview) {
+  background: var(--ph-band-edge);
+}
+
+[data-layout="compact"] .page-overview {
+  background: var(--dw-role-canvas);
+}
+
+/* The band's foot, beside the action card that laps over it, fades into the page instead of ending
+   in an edge. */
+[data-layout="compact"] .page-overview .hero-band {
+  background:
+    linear-gradient(180deg, var(--ph-hero-top), var(--ph-hero-end) 72%) top / 100% calc(100% - var(--ph-card-overlap)) no-repeat,
+    linear-gradient(180deg, var(--ph-hero-end), transparent) bottom / 100% var(--ph-card-overlap) no-repeat;
+}
+
+/* Pulled down past its top, Home shows more band, never the page: the band reaches far above the
+   scroller in its top colour, which is the bar's colour at rest. */
+[data-layout="compact"] .page-overview .hero-band::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 100vh;
   background: var(--ph-hero-top);
 }
 
-[data-layout="compact"] .page-overview .hero-band {
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+/* Once the balance has gone under the bar, the bar shows it, small, where the brand was. */
+[data-layout="compact"] .compact-topbar-centre:has(> .compact-topbar-total) {
+  display: grid;
+  place-items: center;
+}
+
+[data-layout="compact"] .compact-topbar-centre > * {
+  grid-area: 1 / 1;
+  transition: opacity 150ms ease-out;
+}
+
+[data-layout="compact"] .compact-topbar-total {
+  opacity: 0;
+  font-family: var(--ph-font-display, inherit);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-headline-line);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-total {
+  opacity: 1;
+}
+
+[data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-logo {
+  opacity: 0;
+}
+
+/* One round button for every bar and list header: a 36 px disc on a 44 px target, faint primary ink
+   on the page and translucent white on Home's band. The pressed state deepens the disc. */
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button),
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)[data-pressed] {
+  background: transparent;
+}
+
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+}
+
+[data-layout="compact"] :is(.compact-icon-button:not(.compact-profile, .compact-back), .overflow-button, .filter-button)[data-pressed]::before {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
+}
+
+[data-layout="compact"] :is(.compact-icon-button, .overflow-button, .filter-button) > :is(svg, .vicon) {
+  position: relative;
 }
 
 /* The bar's buttons on the band sit in tinted circles, as the phone wallets draw them. */
@@ -916,17 +1047,32 @@
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
+/* The profile is one of the bar's buttons: their size, and on the band their tinted circle. */
+[data-layout="compact"] .compact-profile > .contact-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+  color: inherit;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile[data-pressed] > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
+}
+
 [data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button > .vicon {
   position: relative;
   width: 20px;
   height: 20px;
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active {
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button[data-pressed] {
   background: transparent;
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active::before {
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button[data-pressed]::before {
   background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
 }
 
@@ -936,7 +1082,7 @@
   transition: transform 120ms var(--compact-ease);
 }
 
-[data-layout="compact"] .page-overview .hero-amount:active {
+[data-layout="compact"] .page-overview .hero-amount[data-pressed] {
   transform: scale(0.97);
 }
 
@@ -958,7 +1104,23 @@
   overflow: visible;
   margin-top: var(--dw-space-m);
   border-radius: var(--ph-radius-card);
+  background: none;
+}
+
+/* The strip's tint is each row's own, so a row fading under the bar takes its tint with it. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
+  border-radius: 0;
   background: color-mix(in srgb, var(--dw-role-hero-card) 6%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
+  border-start-start-radius: var(--ph-radius-card);
+  border-start-end-radius: var(--ph-radius-card);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):last-child {
+  border-end-start-radius: var(--ph-radius-card);
+  border-end-end-radius: var(--ph-radius-card);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
@@ -1007,6 +1169,26 @@
   opacity: 1;
 }
 
+/* One rule for a row whose figures take two lines: its label sits on the row's centre line, with its
+   icon. A label alone spans both lines and centres; a label with a caption keeps the two together,
+   meeting on that line. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title {
+  align-self: end;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-subtitle {
+  align-self: start;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:has(> .breakdown-subtitle:empty) > .breakdown-subtitle {
+  display: none;
+}
+
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts,
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-amount {
   grid-row: 1 / span 2;
@@ -1027,7 +1209,7 @@
   opacity: 1;
 }
 
-[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:active {
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-hero-card) 10%, transparent);
 }
 
@@ -1112,8 +1294,20 @@
   background: var(--ph-success-solid);
 }
 
+/* A row's title and amount are its primary line, the size of a balance row's; the time under them
+   stays a caption. */
+[data-layout="compact"] :is(.tx-row-title, .tx-row-amount) {
+  font-size: var(--ph-subhead-size);
+  line-height: var(--ph-subhead-line);
+}
+
 [data-layout="compact"] .tx-row-title {
   font-weight: var(--ph-weight-medium);
+}
+
+/* A payment that did not go through reads quiet, its amount as its title does. */
+[data-layout="compact"] .tx-row:has(> .tx-row-text > .tx-row-title.is-problem) .tx-row-amount {
+  color: var(--dw-role-text-secondary);
 }
 
 /* At a large text size a history row grows rather than breaking: its title takes the room and wraps
@@ -1144,7 +1338,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-layout="compact"] .tx-row:active {
+[data-layout="compact"] .tx-row[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1174,7 +1368,7 @@
   --ph-tab-icon: 24px;
   --ph-tab-indicator-width: 32px;
   --ph-tab-indicator-height: 26px;
-  --ph-glass: color-mix(in srgb, var(--dw-role-card) 92%, transparent);
+  --ph-glass: color-mix(in srgb, var(--dw-role-card) 97%, transparent);
   --ph-tab-idle: var(--dw-role-text-secondary); /* AA on the glass over any page */
   --ph-tab-active: var(--ph-tint-button-text); /* AA on the selected pill, light and dark */
   --ph-glass-border: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
@@ -1256,11 +1450,11 @@
   background: var(--ph-tab-selected);
 }
 
-[data-layout="compact"][data-os="ios"] .tab-bar-item:active {
+[data-layout="compact"][data-os="ios"] .tab-bar-item[data-pressed] {
   transform: scale(0.94);
 }
 
-[data-layout="compact"][data-os="ios"] .tab-bar-item:active .tab-bar-icon-wrap {
+[data-layout="compact"][data-os="ios"] .tab-bar-item[data-pressed] .tab-bar-icon-wrap {
   transform: none;
 }
 
@@ -1345,7 +1539,7 @@
   content: "";
   position: absolute;
   top: 0;
-  inset-inline: calc(var(--dw-space-m) + 40px + var(--dw-space-m)) 0;
+  inset-inline: calc(var(--dw-space-m) + 36px + var(--dw-space-m)) 0;
   border-top: var(--ph-hairline) solid var(--dw-role-separator);
 }
 
@@ -1370,7 +1564,7 @@
 /* The lock screen and the welcome take Home's band: the same brand gradient, so the app opens on
    the surface it shows next. */
 [data-layout="compact"] :is(.lock-screen, .onboarding[data-hero]) {
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 70%);
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--ph-hero-end) 70%);
 }
 
 /* Protect your wallet: the emblem sits a settled distance under the progress, not floating in the
@@ -1434,7 +1628,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .home-join-open:active {
+[data-layout="compact"] .home-join-open[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1464,8 +1658,53 @@
   color: var(--dw-role-text-tertiary);
 }
 
-[data-layout="compact"] .home-join-dismiss:active {
+[data-layout="compact"] .home-join-dismiss[data-pressed] {
   background: var(--ph-pressed);
+}
+
+/* A notice in the same row: its title and an optional caption, each one line; a failure to put it
+   away wraps under the row. */
+[data-layout="compact"] .home-notice {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"] .home-notice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A title is one line at the usual text size; a larger one wraps it to a second rather than cut it. */
+[data-layout="compact"] .home-notice .home-join-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+[data-layout="compact"] .home-notice .home-notice-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .home-notice-caption {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-footnote-size);
+  line-height: var(--ph-footnote-line);
+}
+
+[data-layout="compact"] .home-notice-problem {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 var(--dw-space-l) var(--dw-space-s);
+}
+
+[data-layout="compact"] .home-notice > .home-join-open:not(button) {
+  border-radius: var(--ph-radius-card);
+  padding-inline-end: var(--dw-space-l);
 }
 
 /* ------------------------------------------------------------------ the lock screen without the extra words */
@@ -1546,9 +1785,9 @@
   background: var(--ph-tint-button);
 }
 
-[data-layout="compact"] .compact-back:active,
+[data-layout="compact"] .compact-back[data-pressed],
 [data-layout="compact"] .onboarding-header [data-testid="onboarding-back"],
-[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"][data-pressed] {
   background-color: transparent;
 }
 
@@ -1557,8 +1796,8 @@
   border-color: var(--ph-tint-button-text);
 }
 
-[data-layout="compact"] .compact-back:active::before,
-[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+[data-layout="compact"] .compact-back[data-pressed]::before,
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"][data-pressed]::after {
   background: var(--ph-tint-button-pressed);
 }
 
@@ -1592,8 +1831,8 @@
   background: transparent;
 }
 
-[data-layout="compact"][data-os="android"] .compact-back:active::before,
-[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+[data-layout="compact"][data-os="android"] .compact-back[data-pressed]::before,
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"][data-pressed]::after {
   background: var(--ph-pressed);
 }
 
@@ -1672,8 +1911,14 @@
   scrollbar-width: none;
 }
 
+/* The frequent contacts share their card's width, each an equal column, rather than packing left. */
+[data-layout="compact"] .page-overview .home-frequent .pay-frequent-chips > li {
+  display: flex;
+  flex: 1 0 68px;
+}
+
 [data-layout="compact"] .page-overview .home-frequent .pay-frequent-chip {
-  width: auto;
+  width: 100%;
   min-width: 68px;
   max-width: 128px;
   padding: var(--dw-space-xxs);
@@ -1716,7 +1961,7 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .money-product:active {
+[data-layout="compact"] .money-product[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1740,9 +1985,19 @@
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
-/* Except a balance never read on this install: it says the total leaves it out. */
-[data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing][data-uncounted] .breakdown-subtitle {
+/* The marks Home measures a card between: no size of their own. */
+[data-layout="compact"] .page-overview .home-kept-mark {
   display: block;
+  height: 0;
+}
+
+/* Room for the balance rows still to come: the band keeps their height and shows nothing there. */
+[data-layout="compact"] .page-overview .hero-band .hero-room {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
+  margin-top: 0;
 }
 
 [data-layout="compact"] .breakdown-sync {
@@ -1765,12 +2020,8 @@
 }
 
 /* One notice at a time above History: something that needs the user puts the join offer away. */
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup) {
+[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .home-join-row:not(.phrase-backup, .home-notice) {
   display: none;
-}
-
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
-  padding-top: var(--dw-space-s);
 }
 
 [data-layout="compact"] .page-overview .transfer-attention {
@@ -1786,7 +2037,7 @@
    side, each still opening its sheet. The join offer, which the DashPay tab makes too, gives way.
    History keeps the room: three rows on an iPhone SE. */
 @media (max-height: 720px) {
-  [data-layout="compact"] .page-overview .home-join-row {
+  [data-layout="compact"] .page-overview .home-join-row:not(.home-notice) {
     display: none;
   }
 
@@ -1799,12 +2050,12 @@
   }
 
   [data-layout="compact"] .page-overview .tx-group-rows {
-    padding-bottom: 0;
+    padding-block: 0;
   }
 
   [data-layout="compact"] .page-overview .tx-row {
-    min-height: 54px;
-    padding-block: var(--dw-space-s);
+    min-height: 52px;
+    padding-block: var(--dw-space-xs);
   }
 
   [data-layout="compact"] .page-overview .hero-amount {
@@ -1823,6 +2074,27 @@
      caption wraps under its amount, so every balance stays on screen. */
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
     flex: 1 1 auto;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
+    border-radius: 0;
+    border-start-start-radius: var(--ph-radius-card);
+    border-end-start-radius: var(--ph-radius-card);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):last-child {
+    border-radius: 0;
+    border-start-end-radius: var(--ph-radius-card);
+    border-end-end-radius: var(--ph-radius-card);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):only-child {
+    border-radius: var(--ph-radius-card);
+  }
+
+  /* Folded, the strip is one line whatever it holds: its room is that line until the strip is there. */
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown:not(.hero-room) + .hero-room {
+    display: none;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {
@@ -1858,7 +2130,9 @@
     align-items: flex-start;
   }
 
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-title {
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title,
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+    align-self: auto;
     grid-row: 1;
     grid-column: 3;
     font-size: 0;
@@ -1933,11 +2207,25 @@
   padding-inline-start: var(--dw-space-m);
 }
 
-/* Home's History before the first payment: one quiet line where the rows will be. */
-[data-layout="compact"] .page-overview .history-empty-line {
+/* History's states before or instead of its rows (still arriving, loading, no payments yet, hidden,
+   failed) are one card, the rows' own, at three rows' height, so nothing under it moves from one
+   state to the next: placeholder rows while it waits, else one quiet line at its centre (a failure
+   with its way to try again). */
+[data-layout="compact"] .page-overview :is([data-testid="history-syncing"], [data-testid="history-loading"], [data-testid="history-empty"], [data-testid="history-hidden"], [data-testid="history-error"]) {
+  box-sizing: border-box;
+  min-height: 200px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+[data-layout="compact"] .page-overview :is([data-testid="history-empty"], [data-testid="history-hidden"], [data-testid="history-error"]) {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--dw-space-s);
   padding: var(--dw-space-l) var(--dw-space-m);
   color: var(--dw-role-text-secondary);
@@ -1946,19 +2234,42 @@
   text-align: center;
 }
 
+[data-layout="compact"] .page-overview [data-testid="history-loading"] {
+  position: relative;
+  display: grid;
+  padding: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-overview [data-testid="history-hidden"] .empty-state-icon {
+  display: none;
+}
+
+[data-layout="compact"] .page-overview [data-testid="history-hidden"] .empty-state-title {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-subhead-size);
+  font-weight: var(--ph-weight-regular, 400);
+  line-height: var(--ph-subhead-line);
+}
+
+[data-layout="compact"] .page-overview .history-empty-line {
+  display: flex;
+}
+
 [data-layout="compact"] .page-overview .history-empty-line > p {
   margin: 0;
 }
 
-/* One step under the action card: card to block, block to block and block to History read the same.
-   The heading's text sits 10 px into its box, so it pulls up by that much (collapsing with the
-   block's gap above it, or out of the column's top padding when nothing comes before it). */
-[data-layout="compact"] .page-overview .page-column > :has(~ .history-header) {
+/* One step under the action card: card to block, block to block and any card (a notice included)
+   to History's title read the same 16. The title's text sits half the box's spare height into its
+   36 px box, so the box pulls up by that much (collapsing with the block's gap above it, or out of
+   the column's top padding when a notice or nothing comes before it). */
+[data-layout="compact"] .page-overview .page-column > :has(~ .history-header):not(.home-kept-mark) {
   margin-bottom: var(--dw-space-l);
 }
 
 [data-layout="compact"] .page-overview .page-column > .history-header {
-  margin-top: -10px;
+  margin-top: min(0px, calc((var(--ph-section-line) - 36px) / 2));
 }
 
 /* Under the balance, one line that is always there: the price and, for Dash alone, what is pending

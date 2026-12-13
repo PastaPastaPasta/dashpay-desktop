@@ -30,7 +30,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const t = useT();
   const b = useBackend();
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => shown.briefWithUnit(duffs);
   const client = useQueryClient();
   const spendsOff = !shieldedSpendsKnownOn(useShieldedSyncInfo(wallet.walletId).data);
   const spendsOffNow = useRef(spendsOff);

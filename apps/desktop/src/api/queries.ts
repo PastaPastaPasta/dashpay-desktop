@@ -2,7 +2,7 @@
 // signal names exactly the queries to refetch (events.ts).
 
 import { mark } from "../app/startup";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
 import type { Backend } from "./backend";
@@ -519,6 +519,13 @@ export function useUnfinishedTransfers(walletId: string) {
   return useQuery({ queryKey: keys.unfinishedTransfers(walletId), queryFn: () => b.unfinishedTransfers(walletId), retry: false });
 }
 
+/** The account's activity with its moves of several transitions folded (history/shieldedMoves.ts). A
+ * moves read that fails leaves the rows as they are. */
+export async function readShieldedHistoryWithMoves(backend: Pick<Backend, "shieldedHistory" | "shieldedMoves">, walletId: string, signal: AbortSignal) {
+  const [records, moves] = await Promise.all([readShieldedHistory(backend, walletId, signal), backend.shieldedMoves(walletId).catch(() => null)]);
+  return records && moves?.length ? withShieldedMoves(records, moves) : records;
+}
+
 export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistory">, walletId: string, signal: AbortSignal) {
   const limit = 500;
   const rows = new Map<string, ShieldedActivity>();
@@ -532,12 +539,11 @@ export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistor
   }
 }
 
-/** The account's activity, each move of several transitions as one row (history/shieldedMoves.ts). */
-export function useShieldedHistory(walletId: string) {
+/** The account's activity, each move of several transitions as one row (history/shieldedMoves.ts): the
+ * moves are read with the rows, so a move's rows are one from the first frame. */
+export function useShieldedHistory(walletId: string, enabled = true) {
   const b = useBackend();
-  const moves = useShieldedMoves(walletId).data;
-  const select = useCallback((records: ShieldedActivity[] | null) => (records && moves?.length ? withShieldedMoves(records, moves) : records), [moves]);
-  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false, select });
+  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistoryWithMoves(b, walletId, signal), retry: false, enabled });
 }
 
 /** A quote of either kind, with the grant it asks for. */

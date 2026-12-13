@@ -49,7 +49,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
   const display = useDisplay(network);
-  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
+  const exact = (duffs: number) => masked ?? display.withUnit(duffs);
   const credits = (c: string) => amount(creditsToDuffs(c));
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;

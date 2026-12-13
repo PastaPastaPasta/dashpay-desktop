@@ -97,6 +97,8 @@
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
+  /* A phone's keypad reads 1 2 3 left to right in every language, Arabic too (audit C-66). */
+  direction: ltr;
 }
 
 .pin-key,
@@ -266,7 +268,9 @@ html .lock-screen[data-unlock="pin"] {
   cursor: pointer;
 }
 
-.pin-lock .pin-lock-quick .lock-tile:active {
+/* A phone draws the press itself (app/press.ts), so a scroll that starts on a tile never leaves it pressed. */
+:where(:root:not([data-layout="compact"])) .pin-lock .pin-lock-quick .lock-tile:active,
+:where(:root[data-layout="compact"]) .pin-lock .pin-lock-quick .lock-tile[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 14%, transparent);
 }
 

@@ -48,7 +48,7 @@ export const transfer = {
     platformFeePaid: "Platform fee paid: {fee}",
     withdrawalMined: "Dash Platform confirmed the transfer. The funds arrive when the withdrawal is mined.",
     addedToShielded: "About {amount} was added to Shielded.",
-    movedToPlatform: "Moved to Platform",
+    movedToPlatform: "Top Up",
     addedToPlatform: "{amount} was added to your Platform balance.",
     balance: "New balance {balance}",
     refreshing: "Updating your balance in the background.",
@@ -128,8 +128,8 @@ export const transfer = {
     sent: "Sent",
     sending: "Sending…",
     /** A transfer on its way, in history: where it goes (with its Pending chip). */
-    toShielded: "To Shielded",
-    toPlatform: "To Platform",
+    toShielded: "Shield",
+    toPlatform: "Top Up",
     failed: "Transfer failed",
     settledUnknown: {
       title: "Settled with another payment or move",
@@ -177,20 +177,20 @@ export const transfer = {
   pauseMixing: "Pause mixing",
   routeNames: {
     coreToMixing: "Mix an amount",
-    coreToPlatform: "Add to Platform",
-    shieldedToCore: "Move from Shielded to Dash wallet",
-    shieldedToPlatform: "Move from Shielded to Platform",
-    platformToCore: "Move from Platform to Dash wallet",
-    platformToShielded: "Move from Platform to Shielded",
+    coreToPlatform: "Top Up",
+    shieldedToCore: "Unshield",
+    shieldedToPlatform: "Unshield",
+    platformToCore: "Withdraw",
+    platformToShielded: "Shield",
   },
   /** Platform → Shielded in one step (platform/shield.ts). */
   platformShield: {
     intro: "Move from your Platform balance into Shielded. The fee comes from your Platform balance.",
     quoting: "Working out the fee…",
     back: "Back",
-    go: "Confirm & move",
+    go: "Shield",
     running: { title: "Moving…", text: "Dash Platform confirms the move. You can close this: Activity shows it." },
-    done: { title: "Moved to Shielded", text: "{amount} is in your Shielded balance after its next sync." },
+    done: { title: "Shielded", text: "{amount} is in your Shielded balance after its next sync." },
     pending: { title: "Waiting for Dash Platform", text: "This move may still go through. Don't move this balance again until it's done." },
     refused: "Nothing was moved.",
     belowMinimum: "The least you can move to Shielded is {min}.",
@@ -205,10 +205,10 @@ export const transfer = {
     quoting: "Working out the fee…",
     quoteFailed: "The fee could not be worked out.",
     back: "Back",
-    go: "Confirm & move",
+    go: "Withdraw",
     running: { title: "Moving…", text: "Dash Platform confirms the move. You can close this: Activity shows it." },
     done: {
-      title: "Moved",
+      title: "Withdrawn",
       text: "About {amount} is on its way to your Dash wallet.",
       textWithFee: "About {amount} is on its way to your Dash wallet. Network fee: {fee}.",
       debitOnly: "{taken} left your Platform addresses. Activity shows what arrives in your Dash wallet.",
@@ -310,14 +310,14 @@ export const transfer = {
         receive: "You receive about",
       },
       back: "Back",
-      go: "Confirm & move",
+      go: "Top Up",
     },
     running: {
       title: "Working…",
       text: "You can close this: Activity shows it.",
     },
     done: {
-      applied: { title: "Added to Platform", text: "About {amount} was added to your Platform balance." },
+      applied: { title: "Topped Up", text: "About {amount} was added to your Platform balance." },
       /** `text`: the Add to Platform address result, which has no Check again button: Home's line has it. */
       checking: {
         title: "Checking",
@@ -395,7 +395,7 @@ export const transfer = {
       one: "{amount} is held for a payment that may still go through. If the network shows it can no longer go through, the amount comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
       other: "{amount} is held for {count} payments that may still go through. If the network shows one can no longer go through, its part comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
     },
-    titles: { add: "Add to Shielded", receive: "Receive in Shielded" },
+    titles: { add: "Shield", receive: "Receive in Shielded" },
     /** Transfer's route lines. */
     form: {
       add: "Move Dash into Shielded to pay privately.",
@@ -420,6 +420,8 @@ export const transfer = {
       slowFirst: "The first Shielded payment takes a little longer.",
       back: "Back",
       go: "Confirm",
+      shield: "Shield",
+      unshield: "Unshield",
     },
     running: {
       title: "Working…",
@@ -451,7 +453,7 @@ export const transfer = {
       checkActivity: "Check Activity for the result of your transfer.",
     },
     done: {
-      add: { title: "Added to Shielded", text: "Your Shielded balance on Home updates after sync." },
+      add: { title: "Shielded", text: "Your Shielded balance on Home updates after sync." },
       backgroundRefresh: "Your Shielded balance is refreshing.",
       /** A move to Shielded on its way. */
       waiting: { title: "Pending", text: "It shows as pending on Home until it lands." },
@@ -473,7 +475,7 @@ export const transfer = {
         text: "Not enough people use Shielded yet for this. The amount returns to Shielded once it's safe. Don't send it again until it's back.",
       },
       out: { title: "On its way", text: "About {amount} will arrive in your Dash wallet." },
-      toPlatform: { text: "Moved to your Platform address {addr}." },
+      toPlatform: { title: "Unshielded", text: "Moved to your Platform address {addr}." },
     },
     unrecorded: {
       title: "An earlier payment may still go through",

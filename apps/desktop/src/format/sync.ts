@@ -19,6 +19,10 @@ export function syncPercent(s: ShownSync): number | null {
 export const percentText = (percent: number, locale?: string) =>
   new Intl.NumberFormat(locale ?? formatLocale(undefined), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(percent / 100);
 
+/** A sync percentage as the phone shows it: a whole number, cut down, so it never reads 100 before
+ * the sync is done. The pill on Home and the sync sheet show this same figure. */
+export const wholePercent = (percent: number) => new Intl.NumberFormat(formatLocale(undefined), { maximumFractionDigits: 0 }).format(Math.floor(percent));
+
 /** A sync percentage with one decimal, as `toFixed(1)` rounds it, in the formatting locale. */
 export const oneDecimal = (percent: number) => new Intl.NumberFormat(formatLocale(undefined), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(percent.toFixed(1)));
 

@@ -46,23 +46,22 @@ const storageKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
-test("Shielded never read: the total and the Dash row show with the Dash balance; Shielded is syncing and not in the total", async ({ page }) => {
+test("Shielded never read: no row and no placeholder for it; the total and the rows with figures show at once, and its row arrives without moving the cards", async ({ page }) => {
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);
   expect(first.text).toMatch(/30\.79/);
-  const shielded = page.getByTestId("breakdown-shielded");
-  await expect(shielded).toHaveAttribute("data-syncing", "true");
-  await expect(shielded.locator(".breakdown-subtitle")).toBeVisible();
-  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("Not in the total yet");
-  const before = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
+  await expect(page.getByTestId("breakdown-platform")).toBeVisible();
+  await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).not.toContainText("…");
+  const before = { hero: await box(page, "hero-amount"), card: await box(page, "shortcut-card") };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
   await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
-  await expect(shielded).not.toHaveAttribute("data-syncing");
-  const after = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
+  await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+  await settle(page);
+  const after = { hero: await box(page, "hero-amount"), card: await box(page, "shortcut-card") };
   expect(after.hero.y).toBe(before.hero.y);
-  expect(after.row.height).toBe(before.row.height);
-  expect(after.platform.y).toBe(before.platform.y);
+  expect(after.card.y).toBe(before.card.y);
 });
 
 test("Shielded read before: its last figure counts, with a syncing mark, and the fresh one replaces it in place", async ({ page }) => {
@@ -148,41 +147,24 @@ test("once every phase with a height is at its target, the sync pill says syncin
   await expect(page.getByText(/99\.9/)).toHaveCount(0);
 });
 
-test("a Shielded account that cannot be read until a full unlock (or ever, watch-only) is not said to be syncing", async ({ page }) => {
+test("a Shielded account that cannot be read until a full unlock (or ever, watch-only) has no row while it has no figure", async ({ page }) => {
   for (const scenario of ["shielded-watch-only", "shielded-mixing-only"]) {
     await openPhone(page, scenario);
     await settle(page);
-    const row = page.getByTestId("breakdown-shielded");
-    if (scenario === "shielded-watch-only") await expect(row).toBeVisible();
-    else if ((await row.count()) === 0) continue;
-    await expect(row, scenario).not.toHaveAttribute("data-syncing");
-    await expect(row, scenario).toContainText("Not in the total yet");
+    await expect(page.getByTestId("hero-amount"), scenario).toHaveText(/\d/);
+    await expect(page.getByTestId("breakdown-shielded"), scenario).toHaveCount(0);
   }
 });
 
-/** The Shielded row's caption, whole: no line of it cut, all of it inside its row and on screen. */
-function shieldedCaptionCut(page: Page) {
-  return page.evaluate(() => {
-    const row = document.querySelector('[data-testid="breakdown-shielded"]')!.getBoundingClientRect();
-    const caption = document.querySelector<HTMLElement>('[data-testid="breakdown-shielded"] .breakdown-subtitle')!;
-    const box = caption.getBoundingClientRect();
-    const cut = caption.scrollWidth > caption.clientWidth + 1 || caption.scrollHeight > caption.clientHeight + 1;
-    const outside = box.left < Math.max(row.left, 0) - 0.5 || box.right > Math.min(row.right, innerWidth) + 0.5 || box.bottom > row.bottom + 0.5;
-    return { text: caption.textContent, cut, outside, visible: box.height > 0 };
-  });
-}
-
 for (const textScale of ["1", "1.3"])
-  test(`an iPhone SE at text size ${textScale}: Shielded's "Not in the total yet" shows whole in the folded balances`, async ({ page }) => {
+  test(`an iPhone SE at text size ${textScale}: a balance not read yet has no place in the folded balances, and every balance shown fits`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    for (const [scenario, hold] of [["funded", "&hold=shielded_status"], ["shielded-watch-only", ""]]) {
-      await openPhone(page, scenario, "light", `&textScale=${textScale}${hold}`);
-      if (!hold) await settle(page);
-      await expect(page.getByTestId("breakdown-shielded")).toContainText("Not in the total yet");
-      expect(await shieldedCaptionCut(page), scenario).toEqual({ text: "Not in the total yet", cut: false, outside: false, visible: true });
-      const strip = await page.getByTestId("hero-breakdown").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(strip.scroll, `${scenario}: every balance on screen`).toBeLessThanOrEqual(strip.client);
-    }
+    await openPhone(page, "funded", "light", `&textScale=${textScale}&hold=shielded_status`);
+    await page.getByTestId("breakdown-platform").waitFor();
+    await settle(page);
+    await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
+    const strip = await page.getByTestId("hero-breakdown").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(strip.scroll, "every balance on screen").toBeLessThanOrEqual(strip.client);
   });
 
 test("figures an earlier build kept in the web view's storage move to the app's store once, and leave web storage", async ({ page }) => {

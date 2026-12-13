@@ -316,7 +316,7 @@ export function RegisterSheet({
         {errors[f]}
       </span>
     );
-  const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} />;
+  const amount = (duffs: number) => <AmountText text={shown.exact(duffs)} unitName={shown.name} />;
   const dash = collateralDash(d.kind);
   const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false, field?: Field) => (
     <label className="mg-choice" data-testid={testId}>

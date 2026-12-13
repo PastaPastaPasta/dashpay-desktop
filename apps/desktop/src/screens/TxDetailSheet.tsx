@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
-import { keys, useBackend, useDexOrders, usePlatformActivity, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
@@ -24,7 +24,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { isPlatformFund, platformFundId } from "../history/sourceRows";
+import { isPlatformFund, platformFundId, withShieldedLegs } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -686,6 +686,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
+  // A lock or unlock the engine has no record of reads as Shielded names it, as its History row does.
+  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
+  const shieldedLegs = useShieldedHistory(walletId, unnamed).data;
+  const pendingShields = useShieldedStatus(walletId, false, unnamed).data?.pendingShields;
+  const named = row && unnamed ? withShieldedLegs([row], shieldedLegs, pendingShields)[0] : row;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
@@ -704,7 +709,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const contact = contactName(row?.counterparty);
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
-    : dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
+    : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -763,7 +768,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -835,7 +840,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.full(d.fee)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -858,7 +863,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.full(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -871,7 +876,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
                 {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
               </span>
-              <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={false} />
             </li>
           ))}
         </ul>

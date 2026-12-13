@@ -189,7 +189,7 @@ export function CoinTable({ coins, shown, selected, onToggle, detail }: Props) {
 /** dash-qt's coin control summary; estimates carry "≈". */
 export function CoinSummary({ summary: s, shown }: { summary: CoinSelectionSummary; shown: Display }) {
   const t = useT();
-  const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} glyph={false} />;
+  const amount = (duffs: number) => <AmountText text={shown.exact(duffs)} unitName={shown.name} glyph={false} />;
   return (
     <dl className="coin-summary" data-testid="coin-summary" aria-live="polite">
       <div>

@@ -72,7 +72,7 @@ for (const theme of THEMES) {
     // Every payment asks for the passphrase here: the wallet can't finish it alone, the sheet's Finish asks.
     await page.getByTestId("breakdown-shielded").click();
     await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("pending-finish"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     await expect(caption("shielded")).not.toHaveText(/pending/);
     // An add whose lock has no proof yet finishes by itself once it has: no Finish.
@@ -97,7 +97,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("transfer-attention").getByTestId(`${prefix}-unseen`)).toBeVisible();
       for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
       await page.getByTestId(`${prefix}-unseen-action`).click();
-      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /added to Shielded/i : /added to Platform/i);
+      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /^Shielded$/ : /^Topped Up$/);
     });
   }
 }
@@ -134,7 +134,7 @@ test("An open Shielded passphrase prompt survives a pending amount appearing and
   await input.pressSequentially("mo");
   await input.press("Enter");
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
 });
 
 for (const theme of THEMES) {
@@ -286,13 +286,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
-  test(`a pool never read keeps a placeholder row that says it is not in the total, which shows at once (${theme})`, async ({ page }) => {
+  test(`a pool never read keeps a placeholder row in a window, which shows at once, with no caption (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&hold=shielded_status"));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     const row = page.getByTestId("breakdown-shielded");
     await expect(row).toContainText("…");
     await expect(row).toContainText("loading");
-    await expect(row).toContainText("Not in the total yet");
+    await expect(row.locator(".breakdown-subtitle")).toHaveText("");
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79698287 tDASH");
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");

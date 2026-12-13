@@ -415,7 +415,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToShielded");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     },
   },
   {
@@ -518,7 +518,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToPlatform");
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     },
   },
   {
@@ -672,7 +672,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Unshielded");
       await page.getByTestId("shielded-details-toggle").click();
       await expect(page.getByTestId("shielded-details")).toContainText("Moved to your Platform address");
     },
@@ -712,7 +712,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       // Runs on mainnet as on test networks.
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved to Platform");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Unshielded");
       expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     },
   },
@@ -888,7 +888,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
       await page.getByTestId("transfer-continue").click();
       await authorize(page, page.getByTestId("platform-shield-go"));
-      await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Moved to Shielded");
+      await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Shielded");
       await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
       expect(await callsOf(page, "platform_shield")).toBe(1);
       expect(await callsOf(page, "platform_move_to_core")).toBe(0);
@@ -929,7 +929,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(dialog.getByTestId("shielded-details-toggle")).toBeVisible();
       expect(await callsOf(page, "shield_from_core")).toBe(1);
       await release(page);
-      await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+      await expect(dialog.getByTestId("shielded-outcome-title")).toHaveText("Shielded");
       await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
       expect(await callsOf(page, "shield_from_core")).toBe(1);
     },

@@ -10,7 +10,6 @@ export const TxTitle = {
   received: "Received",
   sent: "Sent",
   sentToYourself: "Sent to yourself",
-  internalTransfer: "Internal transfer",
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
   get mixing() {
     return t("components.history.coinjoin");
@@ -19,15 +18,17 @@ export const TxTitle = {
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  /** A lock whose purpose the engine has not said yet: Dash moved to the wallet's Platform side. */
-  assetLock: "Moved to Platform",
-  shield: "Added to Shielded",
-  platformTopUp: "Moved to Platform",
+  /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
+  shield: "Shield",
+  /** Shielded out to the wallet's Dash or Platform balance. */
+  unshield: "Unshield",
+  /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
+  topUp: "Top Up",
+  /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
+   * someone else's payment from Platform or Shielded arrives as one too. */
+  withdraw: "Withdraw",
   identityRegistration: "Identity created",
-  identityTopUp: "Identity balance top-up",
   invitation: "Invitation",
-  fromPlatform: "From Platform",
-  fromShielded: "From Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -68,9 +69,9 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
     case "masternodeUpdate":
       return TxTitle.providerTransaction;
     case "assetLock":
-      return TxTitle.assetLock;
+      return TxTitle.topUp;
     case "platformTransfer":
-      return TxTitle.internalTransfer;
+      return TxTitle.received;
     default:
       return MIXING.includes(type) ? TxTitle.mixing : amount >= 0 ? TxTitle.received : TxTitle.sent;
   }
@@ -87,17 +88,16 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
     case "shieldPayment":
       return t("pay.route.sentToShielded");
     case "platformTopUp":
-      return TxTitle.platformTopUp;
+    case "identityTopUp":
+      return TxTitle.topUp;
     case "identityRegistration":
       return TxTitle.identityRegistration;
-    case "identityTopUp":
-      return TxTitle.identityTopUp;
     case "invitation":
       return TxTitle.invitation;
     case "fromPlatform":
-      return TxTitle.fromPlatform;
+      return TxTitle.withdraw;
     case "fromShielded":
-      return TxTitle.fromShielded;
+      return TxTitle.unshield;
     default:
       return null;
   }
@@ -349,7 +349,7 @@ export function relativeDay(day: Date, now: Date): "today" | "yesterday" | null 
 export function dayTitle(day: Date, now: Date, locale?: string): string {
   const relative = relativeDay(day, now);
   if (relative) return TxTitle[relative];
-  return day.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
+  return day.toLocaleDateString(locale, { ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }), month: "long", day: "numeric" });
 }
 
 export const weekday = (day: Date, locale?: string) => day.toLocaleDateString(locale, { weekday: "long" });
