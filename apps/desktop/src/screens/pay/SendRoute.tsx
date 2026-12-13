@@ -27,11 +27,10 @@ function Row({ label, testId, children, address }: { label: string; testId: stri
 
 /** A payment the sheet started, from Send to its result: on its way, paid, or stopped. Sending and
  * sent share one footprint, so nothing moves when the payment lands; a stopped one says more. */
-function RouteProgressView({ progress, amount, recipient, fee, refused, starting, resuming, onResume, onClose, onDone }: {
+function RouteProgressView({ progress, amount, recipient, refused, starting, resuming, onResume, onClose, onDone }: {
   progress: RouteProgress;
   amount: string;
   recipient: string;
-  fee: string;
   /** Why Resume did not send it. */
   refused: string | null;
   /** Start still runs: the payment can't be left yet. */
@@ -59,7 +58,7 @@ function RouteProgressView({ progress, amount, recipient, fee, refused, starting
           {stopped ? stopped.text : t.rich(sent ? "pay.route.sheet.sentTo" : "pay.route.sheet.sendingTo", { recipient: to })}
         </p>
         <p className="pay-route-progress-note" data-testid="pay-route-progress-note">
-          {sent ? t("pay.route.sheet.fee", { fee }) : progress.kind === "sending" && !starting ? t("pay.route.sheet.keepsGoing") : null}
+          {progress.kind === "sending" && !starting ? t("pay.route.sheet.keepsGoing") : null}
         </p>
       </div>
       {refused && (
@@ -144,6 +143,13 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     after();
     onClose(true);
   };
+  // Resume's answer is the route as it stands: shown at once, so Resume can't be pressed again
+  // before the list is read.
+  const resume = async (v: SendRouteView) => {
+    const paid = await flow.finish(v);
+    if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
+    after();
+  };
   const start = async () => {
     authorized.current = false;
     setLaunching(true);
@@ -161,16 +167,15 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     const stopped = progress.kind === "stopped" ? progress : null;
     const title = progress.kind === "sending" ? t("pay.result.sendingTitle") : progress.kind === "sent" ? t("pay.result.title.sent") : stopped?.ended ? t("pay.result.title.failed") : t("pay.route.pendingTitle");
     return (
-      <Sheet title={title} width="small" testId="pay-route-sheet" focusKey={progress.kind} onClose={progress.kind === "sent" ? () => void done() : close}>
+      <Sheet title={title} width="small" testId="pay-route-sheet" focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? () => void done() : close}>
         <RouteProgressView
           progress={progress}
           amount={fmt.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
-          fee={fmt.duffs(total - quote.amountDuffs)}
           refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
           resuming={flow.busy === "finish"}
-          onResume={() => route && void flow.finish(route).then(after)}
+          onResume={() => route && void resume(route)}
           onClose={close}
           onDone={() => void done()}
         />

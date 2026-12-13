@@ -124,8 +124,8 @@ for (const theme of THEMES) {
     await expect(progress).toHaveAttribute("data-state", "sending");
     await expect(page.getByTestId("pay-route-progress-text")).toHaveText(`Sending to ${ADDRESSES.core}`);
     await expect(page.getByTestId("pay-route-progress-note")).toHaveText("You can close this. The payment keeps going.");
-    // Focus stayed in the sheet when Send went away, so Escape and a screen reader still reach it.
-    expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null)).toBe(true);
+    // Focus stayed in the sheet when Send went away, on the one thing to do there.
+    await expect(page.getByTestId("pay-route-close")).toBeFocused();
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-sending.png`), fullPage: true });
     const sending = await page.getByTestId("pay-route-sheet").boundingBox();
@@ -133,7 +133,7 @@ for (const theme of THEMES) {
     // The network pays it: the sheet turns to its result where it stands.
     expect(await page.evaluate(() => window.__dwFixture!.payRoute("route-1"))).toBe(true);
     await expect(progress).toHaveAttribute("data-state", "sent");
-    await expect(page.getByTestId("pay-route-progress-note")).toContainText("Network fee");
+    await expect(page.getByTestId("pay-route-progress-note")).toHaveText("");
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-sheet-sent.png`), fullPage: true });
     expect(await page.getByTestId("pay-route-sheet").boundingBox()).toEqual(sending);
     expect(await page.getByTestId("pay-route-done").boundingBox()).toEqual(closeAt);
@@ -184,6 +184,9 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-route-resume").click();
     await grantIfAsked(page, page.locator('[data-testid="pay-route-progress"][data-state="sent"]'));
     await expect(progress).toHaveAttribute("data-state", "sent");
+    // Resume's own answer showed it sent: no second Resume, and no refusal under a paid payment.
+    await expect(page.getByTestId("pay-route-resume")).toHaveCount(0);
+    await expect(page.getByTestId("pay-route-refused")).toHaveCount(0);
     await page.getByTestId("pay-route-done").click();
     await expect(page.getByTestId("pay-routes")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
