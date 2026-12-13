@@ -598,8 +598,10 @@ pub struct ShieldedActivity {
     pub status: ShieldedActivityStatus,
     /// Unix seconds when this device recorded it, or for a row a scan
     /// derived (another wallet's payment), when the engine first saw its
-    /// notes after the wallet's first scan; `None` for a row of that first
-    /// scan (restored) and for one a scan derived that is not incoming.
+    /// notes after the wallet's first scan, or the earlier time the notes
+    /// after them in the commitment tree were seen; `None` for a row of
+    /// that first scan (restored) or before it, and for one a scan derived
+    /// that is not incoming.
     pub created_at: Option<u64>,
     /// The DashPay contact a withdrawal paid (C-funding P10): from the
     /// contact payout's row, else by the destination address.
