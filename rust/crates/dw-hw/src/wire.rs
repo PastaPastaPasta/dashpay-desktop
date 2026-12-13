@@ -250,7 +250,7 @@ impl<LinkType: Link> Wire<LinkType> {
                     if auth.on_device {
                         self.write(42, proto::PassphraseAck { on_device: true })?;
                     } else {
-                        self.host_reply(42, auth.passphrase.ok_or(Error::Protocol)?)?;
+                        self.host_reply(42, auth.passphrase.take().ok_or(Error::Protocol)?)?;
                     }
                 }
                 _ if reply == expect => {
@@ -262,9 +262,18 @@ impl<LinkType: Link> Wire<LinkType> {
         Err(Error::Protocol)
     }
 
+    pub fn preview_address(&mut self, address: String) -> Result<()> {
+        let deadline = self.deadline.min(Instant::now() + RESPONSE_WAIT);
+        let reply = self.link.prompt(Prompt::PairAddress(address), deadline)?;
+        if !reply.answer.is_empty() || reply.confirmation.is_some() {
+            return Err(Error::InvalidInput);
+        }
+        Ok(())
+    }
+
     fn host_reply(&mut self, kind: u16, prompt: Prompt) -> Result<()> {
         let deadline = self.deadline.min(Instant::now() + Duration::from_secs(180));
-        let ack = prompt.ack(self.link.prompt(prompt, deadline)?)?;
+        let ack = prompt.clone().ack(self.link.prompt(prompt, deadline)?)?;
         if Instant::now() >= deadline {
             return Err(Error::Transport);
         }
@@ -348,6 +357,52 @@ mod tests {
         fn receive(&mut self, timeout: Duration) -> Result<[u8; 64]> {
             self.2.push(timeout);
             self.0.pop_front().ok_or(Error::Transport)
+        }
+    }
+
+    #[test]
+    fn pairing_previews_the_derived_address_before_requesting_device_confirmation() {
+        use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
+        let account: ExtendedPubKey = crate::tests::ACCOUNT.parse().unwrap();
+        let first = account.derive_pub(&[ChildNumber::from(0); 2]).unwrap();
+        let address =
+            dashcore::Address::p2pkh(&dashcore::PublicKey::new(first.public_key), account.network);
+        let mut wire = Wire::new(Loopback::default());
+        let preview = Prompt::PairAddress(address.to_string());
+        wire.link
+            .1
+            .push_back((preview.clone(), Err(Error::Cancelled)));
+        assert_eq!(
+            crate::pair_device(&mut wire, &account),
+            Err(Error::Cancelled)
+        );
+        assert!(wire.link.0.is_empty());
+        for matches in [false, true] {
+            wire.link.1.push_back((
+                preview.clone(),
+                Ok(Reply {
+                    answer: Zeroizing::new(String::new()),
+                    confirmation: None,
+                }),
+            ));
+            wire.write(
+                30,
+                proto::Address {
+                    address: if matches {
+                        address.to_string()
+                    } else {
+                        "other".into()
+                    },
+                },
+            )
+            .unwrap();
+            let result = crate::pair_device(&mut wire, &account);
+            assert_eq!(wire.read(false).unwrap().0, 29);
+            if matches {
+                assert_eq!(result, Ok((account, address.clone())));
+            } else {
+                assert_eq!(result, Err(Error::Mismatch));
+            }
         }
     }
 

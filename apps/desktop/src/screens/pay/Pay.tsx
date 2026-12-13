@@ -919,7 +919,7 @@ export function Pay({
         )}
       </form>
       {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
-      {contact === null && <SendRoutesCard walletId={walletId} network={network} />}
+      {!trezor && contact === null && <SendRoutesCard walletId={walletId} network={network} />}
       {contact === null && <TransferSheet walletId={walletId} network={network} />}
       {routeConfirm && (
         <RouteConfirmSheet

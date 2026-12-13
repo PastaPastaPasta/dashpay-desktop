@@ -148,28 +148,11 @@ function Step({
       return (
         <>
           <Title>{t("onboarding.hardware.title")}</Title>
-          {model.account ? (
-            <>
-              <p className="onboarding-text">{t("onboarding.hardware.check")}</p>
-              <p className="address-full" data-testid="hardware-address">{model.account.firstAddress}</p>
-              <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="hardware-redisplay" onClick={() => void model.connectHardware()}>
-                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.redisplay")}
-              </DashButton>
-              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-confirm" onClick={() => void model.confirmHardware()}>
-                {t("onboarding.hardware.confirm")}
-              </DashButton>
-            </>
-          ) : (
-            <>
-              <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
-              <p className="onboarding-text">{t("onboarding.hardware.entry")}</p>
-              <p className="onboarding-text">{t("onboarding.hardware.scope")}</p>
-              <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
-                {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
-              </DashButton>
-              {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
-            </>
-          )}
+          <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
+          <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
+            {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
+          </DashButton>
+          {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
         </>
       );
     case "choosePassphrase":

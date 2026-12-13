@@ -12,7 +12,7 @@ export type ShownTrezorPrompt = TrezorPrompt & { operationId: string };
 
 export const POLL_MS = 200;
 
-const KINDS: ReadonlySet<string> = new Set<TrezorPrompt["kind"]>(["pin", "passphrase", "pairPassphrase"]);
+const KINDS: ReadonlySet<string> = new Set<TrezorPrompt["kind"]>(["pin", "passphrase", "pairPassphrase", "pairAddress"]);
 
 const hardwareError = (reason: HardwareReason): AppError => ({ code: "hardware", message: `trezor: ${reason}`, data: { kind: "hardware", reason } });
 
@@ -83,13 +83,15 @@ class Session {
       }
       if (this.over) return;
       this.#see(prompt);
+      // This is the last prompt. Keep it visible until the device accepts or refuses.
+      if (prompt?.kind === "pairAddress") return;
     }
   }
 
   #see(prompt: TrezorPrompt | null) {
     if (prompt === null) return this.#hide();
     if (this.answered.has(prompt.promptId) || this.prompt?.promptId === prompt.promptId) return;
-    if (!KINDS.has(prompt.kind)) return this.fail(hardwareError("protocol"));
+    if (!KINDS.has(prompt.kind) || (prompt.kind === "pairAddress" && !prompt.address)) return this.fail(hardwareError("protocol"));
     this.prompt = { ...prompt, operationId: this.operationId };
     show(this.prompt);
   }
@@ -103,7 +105,7 @@ class Session {
   async answer(promptId: string, answer: string | null, confirmation: string | null) {
     if (this.answered.has(promptId)) return;
     this.answered.add(promptId);
-    if (this.prompt?.promptId === promptId) this.#hide();
+    if (this.prompt?.promptId === promptId && this.prompt.kind !== "pairAddress") this.#hide();
     let accepted: boolean;
     try {
       accepted = await this.api.trezorReply(this.operationId, promptId, answer, confirmation);

@@ -222,9 +222,13 @@ fn display(
     device: &mut Wire<impl Link>,
     key: &ExtendedPubKey,
     path: &DerivationPath,
+    pairing: bool,
 ) -> Result<Address> {
     let (address_n, public) = derive(key, path)?;
     let expected = Address::p2pkh(&public, key.network);
+    if pairing {
+        device.preview_address(expected.to_string())?;
+    }
     let shown: proto::Address = device.call(
         29,
         proto::GetAddress {
@@ -246,7 +250,7 @@ fn pair_device(
 ) -> Result<(ExtendedPubKey, Address)> {
     let mut path = coin(key.network)?.1.map(ChildNumber::from).to_vec();
     path.extend([ChildNumber::from(0); 2]);
-    let address = display(device, key, &DerivationPath::from(path))?;
+    let address = display(device, key, &DerivationPath::from(path), true)?;
     Ok((*key, address))
 }
 
@@ -261,7 +265,7 @@ pub fn verify_address(
     interaction: Interaction<'_>,
 ) -> Result<()> {
     usb(key.network, Some(key), interaction, |device, key| {
-        if display(device, key, path)? != *address {
+        if display(device, key, path, false)? != *address {
             return Err(Error::Mismatch);
         }
         Ok(())

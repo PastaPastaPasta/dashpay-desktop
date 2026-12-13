@@ -548,9 +548,9 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         </div>
         <div className="page-column">
           {!trezor && <HomeDashPayCard walletId={walletId} network={network} />}
-          <TransferSheet walletId={walletId} network={network} />
+          {!trezor && <TransferSheet walletId={walletId} network={network} />}
           {/* Who the wallet pays most is payment history: discreet mode hides it too (D8). */}
-          {!discreet && <HomeFrequent walletId={walletId} />}
+          {!trezor && !discreet && <HomeFrequent walletId={walletId} />}
           <div className="history-header" data-testid="history-header">
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
@@ -601,17 +601,17 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <RestoredStatePanel />
         <UpgradeNoticeBanner />
         <HistoryGapNotice />
-        <ShieldedClosedNotice walletId={walletId} />
+        {!trezor && <ShieldedClosedNotice walletId={walletId} />}
         <UpgradeReplayNotice walletId={walletId} />
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
-        <UnfinishedTransfersCard walletId={walletId} network={network} />
-        <SendRoutesCard walletId={walletId} network={network} />
+        {!trezor && <UnfinishedTransfersCard walletId={walletId} network={network} />}
+        {!trezor && <SendRoutesCard walletId={walletId} network={network} />}
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
-        <BackupReminder walletId={walletId} />
-        <CoinJoinCard walletId={walletId} network={network} />
+        {!trezor && <BackupReminder walletId={walletId} />}
+        {!trezor && <CoinJoinCard walletId={walletId} network={network} />}
       </div>
     </main>
   );

@@ -178,9 +178,10 @@ export function RecipientField({
     none: namesFinished && prefix !== null && saved.length === 0 ? "anyone" : null,
   });
   const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending;
-  const username = useUsernameCheck(identity === null && unmatched ? search.replace(/^@/, "") : "");
-  const problem = parsed.kind === "userLink" || username.data?.valid ? usernameProblem(owner) : null;
-  const invalid = fallbackMatched ? null
+  const username = useUsernameCheck(!addressOnly && identity === null && unmatched ? search.replace(/^@/, "") : "");
+  const problem = !addressOnly && (parsed.kind === "userLink" || username.data?.valid) ? usernameProblem(owner) : null;
+  const invalid = addressOnly && parsed.kind === "userLink" ? t("pay.error.invalidAddress")
+    : fallbackMatched ? null
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : problem ? problem.text

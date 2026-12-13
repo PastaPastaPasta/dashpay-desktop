@@ -333,21 +333,13 @@ pub struct TrezorAccount {
     pub first_address: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub enum TrezorPromptKind {
-    Pin,
-    Passphrase,
-    PairPassphrase,
-}
-
-mirror_enum!(dw_engine::TrezorPromptKind => TrezorPromptKind { Pin, Passphrase, PairPassphrase });
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct TrezorPrompt {
-    pub prompt_id: String,
-    pub kind: TrezorPromptKind,
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum TrezorPrompt {
+    Pin { prompt_id: String },
+    Passphrase { prompt_id: String },
+    PairPassphrase { prompt_id: String },
+    PairAddress { prompt_id: String, address: String },
 }
 
 /// An account-level extended public key (IOS-111).
@@ -502,8 +494,14 @@ commands! {
 
     #[facade("NetworkSession::trezor_prompt")]
     fn trezor_prompt(state, operation_id: String) -> Option<TrezorPrompt> {
+        use dw_engine::TrezorPromptKind as Kind;
         Ok(state.session().await?.trezor_prompt(&operation_id)
-            .map(|(prompt_id, kind)| TrezorPrompt { prompt_id, kind: kind.into() }))
+            .map(|(prompt_id, kind)| match kind {
+                Kind::Pin => TrezorPrompt::Pin { prompt_id },
+                Kind::Passphrase => TrezorPrompt::Passphrase { prompt_id },
+                Kind::PairPassphrase => TrezorPrompt::PairPassphrase { prompt_id },
+                Kind::PairAddress(address) => TrezorPrompt::PairAddress { prompt_id, address },
+            }))
     }
 
     #[facade("NetworkSession::trezor_cancel")]

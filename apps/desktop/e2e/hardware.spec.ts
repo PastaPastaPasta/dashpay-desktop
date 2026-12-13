@@ -38,7 +38,7 @@ test("Model One PIN positions follow the device in right-to-left languages", asy
   expect(first!.y).toBeLessThan(last!.y);
   await pressPin(page, [[1, 1], [3, 3]]);
   await page.getByTestId("trezor-pin-submit").click();
-  await expect(page.getByTestId("hardware-address")).toBeVisible();
+  await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
 });
 
 test("a failed prompt read releases the pending Trezor operation before retry", async ({ page }) => {
@@ -51,15 +51,73 @@ test("a failed prompt read releases the pending Trezor operation before retry", 
   await page.getByTestId("hardware-connect").click();
   await pressPin(page, [[1, 1], [3, 3]]);
   await page.getByTestId("trezor-pin-submit").click();
+  await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+});
+
+test("cancelling an address comparison discards late device approval", async ({ page }) => {
+  await page.goto(fixtureUrl("no-wallet", "light", "&hold=trezor_account"));
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-connect").click();
   await expect(page.getByTestId("hardware-address")).toBeVisible();
+  await page.getByTestId("hardware-cancel").click();
+  await page.evaluate(() => window.__dwFixture!.release("trezor_account"));
+  await expect(page.getByTestId("hardware-connect")).toBeEnabled();
+  await expect(page.getByTestId("hardware-address")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("import_trezor_account");
+});
+
+test("a Trezor still reports a failed Core history read", async ({ page }) => {
+  await page.goto(fixtureUrl("trezor", "light", "&fail=history_page:none"));
+  await expect(page.getByTestId("history-retry")).toBeVisible();
+  await page.evaluate(() => window.__dwFixture!.fail("history_page", null));
+  await page.getByTestId("history-retry").click();
+  await expect(page.locator(".tx-row").first()).toBeVisible();
+  await expect(page.getByTestId("history-error")).toHaveCount(0);
 });
 
 for (const theme of THEMES) {
+  test(`the pairing address stays visible while the device is waiting (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("no-wallet", theme, "&hold=trezor_account"));
+    await page.getByTestId("onboarding-trezor").click();
+    await page.getByTestId("hardware-connect").click();
+    const address = page.getByTestId("hardware-address");
+    await expect(address).toHaveText(/^[a-zA-Z0-9]{34}$/);
+    await expect.poll(() => replies(page)).toBe(1);
+    await expect(page.getByTestId("onboarding-passphrase-new")).toHaveCount(0);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await expect(address).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.release("trezor_account"));
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+    await expect(address).toHaveCount(0);
+  });
+
+  test(`Trezor history only reads Core and Receive keeps three actions (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    const unsupported = ["platform_activity", "platform_addresses", "pending_platform_funds", "unfinished_transfers", "shielded_history", "shielded_status", "shielded_sync_info", "send_routes"];
+    await page.goto(fixtureUrl("trezor", theme, unsupported.map((cmd) => `&fail=${cmd}:none`).join("")));
+    await expect(page.getByTestId("page-home").locator(".tx-row").first()).toBeVisible();
+    for (const id of ["history-error", "breakdown-platform", "breakdown-shielded", "unfinished-card"]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+    await page.getByTestId("sidebar-activity").click();
+    await expect(page.getByTestId("tx-list").locator(".tx-row").first()).toBeVisible();
+    await expect(page.getByTestId("tx-error")).toHaveCount(0);
+    await page.getByTestId("sidebar-receive").click();
+    await expect(page.getByTestId("receive-verify")).toHaveAccessibleName("Verify on Trezor");
+    await expect(page.getByTestId("receive-card").locator(".card-actions button")).toHaveCount(3);
+    await expect(page.getByTestId("platform-receive-toggle")).toHaveCount(0);
+    await expect(page.getByTestId("request-include-username")).toHaveCount(0);
+    await page.getByTestId("receive-verify").click();
+    await expect(page.getByTestId("receive-verify")).toHaveAccessibleName("Address verified on Trezor");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter((cmd) => unsupported.includes(cmd))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme));
     await page.getByTestId("onboarding-trezor").click();
     await page.getByTestId("hardware-connect").click();
-    await page.getByTestId("hardware-confirm").click();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
     await page.evaluate(() => { window.__dwFixture!.world.settings.trezorPairedAt = Date.now() - 600_000; });
     await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
@@ -77,14 +135,12 @@ for (const theme of THEMES) {
     await page.evaluate(() => window.__dwFixture!.fail("trezor_account", "hardware"));
     await page.getByTestId("hardware-connect").click();
     await expect(page.getByRole("alert")).toContainText("does not match");
-    await expect(page.getByTestId("hardware-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("hardware-address")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.fail("trezor_account", null));
     await page.getByTestId("hardware-connect").click();
-    await expect(page.getByTestId("hardware-address")).toBeVisible();
-    await page.getByTestId("hardware-redisplay").click();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.world.wallets.length)).toBe(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("hardware-confirm").click();
     await expect(page.getByText("Never enter its recovery words", { exact: false })).toBeVisible();
     await page.getByText("Advanced options").click();
     await expect(page.getByText("Spending still requires your Trezor.", { exact: false })).toBeVisible();
@@ -146,7 +202,7 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("no-wallet", theme, "&trezorPin=73&trezorPassphrase=standard"));
     await page.getByTestId("onboarding-trezor").click();
-    await expect(page.getByText("A Model One shows its PIN grid on the device")).toBeVisible();
+    await expect(page.getByText("Close Trezor Suite and plug in your Model One or Model T by USB.")).toBeVisible();
     await page.getByTestId("hardware-connect").click();
     const prompt = page.getByTestId("trezor-prompt");
     await expect(prompt.getByRole("heading", { name: "Enter your Trezor PIN" })).toBeVisible();
@@ -179,7 +235,7 @@ for (const theme of THEMES) {
     const form = page.getByTestId("trezor-passphrase");
     await expect(form).toHaveAttribute("data-kind", "pairPassphrase");
     await expect(prompt.getByRole("heading", { name: "Open a wallet on your Trezor" })).toBeVisible();
-    await expect(page.getByTestId("trezor-passphrase-trust")).toContainText("Do this only on a computer you trust.");
+    await expect(page.getByTestId("trezor-passphrase-trust")).toContainText("you trust this computer.");
     await expect(form).toContainText("Never enter your recovery words on this computer.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     const sent = await replies(page);
@@ -196,7 +252,7 @@ for (const theme of THEMES) {
     await page.getByTestId("trezor-passphrase-repeat").fill(HIDDEN);
     await page.getByTestId("trezor-passphrase-submit").click();
     await expect(prompt).toHaveCount(0);
-    await expect(page.getByTestId("hardware-address")).toBeVisible();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.world.settings.trezor)).toMatchObject({ account: "hidden" });
     await expectNothingKept(page, [HIDDEN]);
     expect(errors).toEqual([]);

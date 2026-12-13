@@ -196,7 +196,6 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expectRestoreOnly(page);
     await page.getByTestId("onboarding-trezor").click();
     await page.getByTestId("hardware-connect").click();
-    await page.getByTestId("hardware-confirm").click();
     await page.getByTestId("onboarding-passphrase-new").fill("restored pass");
     await page.getByTestId("onboarding-passphrase-repeat").fill("restored pass");
     await page.getByTestId("onboarding-passphrase-submit").click();

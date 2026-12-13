@@ -51,6 +51,24 @@ afterEach(async () => {
 });
 
 describe("Trezor prompts", () => {
+  it("keeps the first address on screen through device confirmation and acknowledges rendering only once", async () => {
+    const address = { promptId: "first", kind: "pairAddress", address: "fixture" } as const;
+    const api = device([address, null]);
+    const { ids, result, op } = start<string>(api);
+    await tick();
+    const prompt = currentTrezorPrompt()!;
+    answerTrezorPrompt(prompt, "");
+    answerTrezorPrompt(prompt, "");
+    await tick();
+    expect(api.trezorReply).toHaveBeenCalledTimes(1);
+    expect(api.trezorReply).toHaveBeenCalledWith(ids[0], "first", "", null);
+    expect(api.trezorPrompt).toHaveBeenCalledTimes(1);
+    expect(currentTrezorPrompt()).toEqual({ operationId: ids[0], ...address });
+    op.resolve("confirmed");
+    await expect(result).resolves.toBe("confirmed");
+    expect(currentTrezorPrompt()).toBeNull();
+  });
+
   it("reads the operation's own prompt while it is pending, sends the answer once and stops reading when it settles", async () => {
     const api = device([PIN]);
     const { op, ids, result } = start<string>(api);
@@ -209,7 +227,7 @@ describe("Trezor prompts", () => {
   });
 
   it("cancels a prompt of a kind it does not know and fails the operation", async () => {
-    const api = device([{ promptId: "p9", kind: "button" as TrezorPrompt["kind"] }]);
+    const api = device([{ promptId: "p9", kind: "button" as never }]);
     const { ids, result } = start<null>(api);
     await tick();
     await expect(result).rejects.toMatchObject({ data: { kind: "hardware", reason: "protocol" } });

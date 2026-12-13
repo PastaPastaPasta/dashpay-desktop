@@ -5,8 +5,9 @@ use zeroize::Zeroizing;
 
 use crate::{Error, Result, proto};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
+    PairAddress(String),
     Pin,
     PairPassphrase,
     Passphrase,
@@ -36,6 +37,7 @@ fn normalize(text: &str) -> Result<Zeroizing<String>> {
 impl Prompt {
     pub(crate) fn ack(self, reply: Reply) -> Result<proto::HostAck> {
         let mut value = match self {
+            Self::PairAddress(_) => return Err(Error::Protocol),
             Self::Pin => {
                 if !(1..=50).contains(&reply.answer.len())
                     || !reply

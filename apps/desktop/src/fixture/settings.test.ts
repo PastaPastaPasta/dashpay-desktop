@@ -100,7 +100,11 @@ describe("fixture settings engine", () => {
   });
 
   it("pairs a loaded account in place without replacing its name or adding keys", async () => {
-    const { xpub } = await cmd.trezorAccount("test");
+    const account = cmd.trezorAccount("test");
+    const prompt = await cmd.trezorPrompt("test");
+    expect(prompt?.kind).toBe("pairAddress");
+    await cmd.trezorReply("test", prompt!.promptId, "", null);
+    const { xpub } = await account;
     const id = await cmd.importWatchOnly(xpub, { name: "Travel", birthHeight: null, lookahead: null });
     expect(await cmd.importTrezorAccount(xpub)).toBe(id);
     expect(await cmd.walletInfo(id)).toMatchObject({ name: "Travel", watchOnly: true, trezor: true, hasMnemonic: false });

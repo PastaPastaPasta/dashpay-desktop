@@ -19,7 +19,7 @@ const settle = (p: Promise<void> | null) => p?.then(() => "ran", (e: { data?: { 
 describe("the fixture's Trezor prompts", () => {
   it("runs at once with no PIN and passphrases off, and refuses a missing or reused operation id", async () => {
     const { world } = setup(undefined);
-    expect(trezorPromptsFor(world, "trezor_account", { operationId: "a" })).toBeNull();
+    expect(trezorPromptsFor(world, "trezor_verify_address", { operationId: "a" })).toBeNull();
     expect(trezorPromptsFor(world, "import_trezor_account", {})).toBeNull();
     await expect(trezorPromptsFor(world, "trezor_account", {})).rejects.toMatchObject({ code: "invalid_argument" });
     const paired = setup({ pin: "7" });
@@ -56,6 +56,8 @@ describe("the fixture's Trezor prompts", () => {
     await expect(mismatch).resolves.toBe("passphraseMismatch");
     const paired = settle(trezorPromptsFor(world, "trezor_account", { operationId: "p" }));
     reply("p", prompt("p")!.promptId, "Fixture hidden wallet", "Fixture hidden wallet");
+    expect(prompt("p")?.kind).toBe("pairAddress");
+    reply("p", prompt("p")!.promptId, "");
     await expect(paired).resolves.toBe("ran");
     expect(world.settings.trezor).toEqual({ passphrase: true, account: "hidden" });
     expect(JSON.stringify(world)).not.toContain("Fixture hidden wallet");

@@ -4964,9 +4964,7 @@ export type TransfersReport = { kind: LockKind, resumed: number, completed: numb
 
 export type TrezorAccount = { xpub: string, firstAddress: string, };
 
-export type TrezorPrompt = { promptId: string, kind: TrezorPromptKind, };
-
-export type TrezorPromptKind = "pin" | "passphrase" | "pairPassphrase";
+export type TrezorPrompt = { "kind": "pin", promptId: string, } | { "kind": "passphrase", promptId: string, } | { "kind": "pairPassphrase", promptId: string, } | { "kind": "pairAddress", promptId: string, address: string, };
 
 /**
  * Why `abandon_transaction` or `resend_transaction` refused (QT-105).

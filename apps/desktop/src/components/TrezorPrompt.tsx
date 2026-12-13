@@ -13,7 +13,21 @@ export function TrezorPromptHost() {
   const wallet = useUi((s) => s.walletId);
   useLayoutEffect(() => closeTrezorPrompts, [route, tool, wallet]);
   if (!prompt) return null;
+  if (prompt.kind === "pairAddress") return <PairAddress prompt={prompt} />;
   return <TrezorPromptSheet key={`${prompt.operationId}:${prompt.promptId}`} prompt={prompt} />;
+}
+
+function PairAddress({ prompt }: { prompt: Extract<ShownTrezorPrompt, { kind: "pairAddress" }> }) {
+  const t = useT();
+  // Acknowledge rendering only. The device still needs the user's approval.
+  useEffect(() => answerTrezorPrompt(prompt, ""), [prompt]);
+  return (
+    <Sheet title={t("onboarding.hardware.checkTitle")} width="small" testId="trezor-compare" onClose={closeTrezorPrompts}>
+      <p className="sheet-text">{t("onboarding.hardware.check")}</p>
+      <p className="address-full trezor-address" dir="ltr" data-testid="hardware-address">{prompt.address}</p>
+      <DashButton variant="tintedGray" fill data-testid="hardware-cancel" onClick={closeTrezorPrompts}>{t("common.cancel")}</DashButton>
+    </Sheet>
+  );
 }
 
 function TrezorPromptSheet({ prompt }: { prompt: ShownTrezorPrompt }) {
@@ -49,16 +63,18 @@ function PinPad({ prompt, onCancel }: { prompt: ShownTrezorPrompt; onCancel: () 
     if (positions) answerTrezorPrompt(prompt, positions);
   };
   return (
-    <form className="secret-form" data-testid="trezor-pin" onSubmit={submit}>
+    <form className="secret-form trezor-pin" data-testid="trezor-pin" onSubmit={submit}>
       <p className="sheet-text">{t("onboarding.hardware.prompt.pinText")}</p>
       <div className="trezor-pin-entered">
         <p className="trezor-pin-dots" data-testid="trezor-pin-entered" data-count={count} aria-live="polite">
           {Array.from({ length: count }, (_, index) => <span aria-hidden="true" key={index} />)}
           <VisuallyHidden>{count ? t("onboarding.hardware.prompt.pinEntered", { count }) : t("onboarding.hardware.prompt.pinNone")}</VisuallyHidden>
         </p>
-        <DashButton variant="tintedGray" size="small" data-testid="trezor-pin-backspace" disabled={count === 0} onClick={backspace}>
-          {t("onboarding.hardware.prompt.backspace")}
-        </DashButton>
+        <button type="button" className="trezor-erase" aria-label={t("onboarding.hardware.prompt.backspace")} data-testid="trezor-pin-backspace" disabled={count === 0} onClick={backspace}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7zM12 9l6 6m0-6-6 6" />
+          </svg>
+        </button>
       </div>
       <div className="trezor-pin-grid" dir="ltr" role="group" aria-label={t("onboarding.hardware.prompt.pinTitle")}>
         {PIN_GRID.map((row, rowIndex) =>
@@ -76,7 +92,6 @@ function PinPad({ prompt, onCancel }: { prompt: ShownTrezorPrompt; onCancel: () 
           )),
         )}
       </div>
-      <p className="form-hint">{t("onboarding.hardware.prompt.recovery")}</p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" data-testid="trezor-prompt-cancel" onClick={onCancel}>
           {t("common.cancel")}

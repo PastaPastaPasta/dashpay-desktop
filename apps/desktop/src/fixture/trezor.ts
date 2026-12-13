@@ -4,6 +4,9 @@ import type { AppError } from "../api/generated/commands";
 import type { HardwareReason, TrezorPrompt } from "../api/generated/types";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
+import { makeIds, prng } from "./wallet";
+
+export const fixtureTrezorAddress = () => makeIds(prng(444)).address();
 
 export interface FixtureTrezor {
   pin?: string;
@@ -41,7 +44,8 @@ function next(op: Operation) {
     op.prompt = null;
     return op.end();
   }
-  op.prompt = { promptId: `prompt-${++promptSeq}`, kind };
+  const promptId = `prompt-${++promptSeq}`;
+  op.prompt = kind === "pairAddress" ? { promptId, kind, address: fixtureTrezorAddress() } : { promptId, kind };
 }
 
 export function trezorPromptsFor(world: World, command: string, payload: unknown): Promise<void> | null {
@@ -55,6 +59,7 @@ export function trezorPromptsFor(world: World, command: string, payload: unknown
   const rest: TrezorPrompt["kind"][] = [];
   if (device?.pin) rest.push("pin");
   if (device?.passphrase) rest.push(command === "trezor_account" ? "pairPassphrase" : "passphrase");
+  if (command === "trezor_account") rest.push("pairAddress");
   if (rest.length === 0) return null;
   return new Promise<void>((resolve, reject) => {
     const op: Operation = {
@@ -72,6 +77,7 @@ export function trezorPromptsFor(world: World, command: string, payload: unknown
 }
 
 function checkAnswer(kind: TrezorPrompt["kind"], answer: string, confirmation: string | null, device: FixtureTrezor): HardwareReason | null {
+  if (kind === "pairAddress") return answer === "" && confirmation === null ? null : "invalidInput";
   if (kind === "pin") {
     if (confirmation !== null || !/^[1-9]{1,50}$/.test(answer)) return "invalidInput";
     return answer === device.pin ? null : "wrongPin";

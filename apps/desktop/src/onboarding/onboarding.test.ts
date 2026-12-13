@@ -32,22 +32,20 @@ async function solve(model: OnboardingModel) {
 }
 
 describe("hardware onboarding", () => {
-  it("drops the pending import if rechecking returns another account", async () => {
+  it("does not import a wallet when the device rejects the address", async () => {
     const device = {
-      trezorAccount: vi.fn().mockResolvedValueOnce({ xpub: "first", firstAddress: "address" }).mockResolvedValueOnce({ xpub: "other", firstAddress: "address" }),
+      trezorAccount: vi.fn().mockRejectedValue({ code: "hardware", message: "", data: { kind: "hardware", reason: "mismatch" } }),
       importTrezorAccount: vi.fn(),
     };
     const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
     model.startHardware();
     await model.connectHardware();
-    await model.connectHardware();
     expect(model.account).toBeNull();
     expect(model.failure).toContain("does not match");
-    await model.confirmHardware();
     expect(device.importTrezorAccount).not.toHaveBeenCalled();
   });
 
-  it("waits for address confirmation and imports only the public account", async () => {
+  it("imports the public account once the device confirms the address", async () => {
     const world = unlockedWorld();
     const device = {
       trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
@@ -56,9 +54,6 @@ describe("hardware onboarding", () => {
     const model = new OnboardingModel(world, "testnet", { device });
     model.startHardware();
     await model.connectHardware();
-    expect(model.account?.firstAddress).toBe("address");
-    expect(device.importTrezorAccount).not.toHaveBeenCalled();
-    await model.confirmHardware();
     expect(device.importTrezorAccount).toHaveBeenCalledWith("tpub");
     expect(model.walletId).toBe(NEXT_WALLET);
     expect(model.step).toBe("done");

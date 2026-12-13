@@ -50,10 +50,11 @@ impl Link for Emulator {
     fn begin_cleanup(&mut self) {}
 
     fn prompt(&mut self, prompt: Prompt, _: Instant) -> Result<Reply> {
-        if Some(prompt) == self.cancel_at {
+        if Some(&prompt) == self.cancel_at.as_ref() {
             return Err(Error::Cancelled);
         }
         let answer = match prompt {
+            Prompt::PairAddress(_) => String::new(),
             Prompt::Pin => {
                 #[derive(Clone, PartialEq, prost::Message)]
                 struct DebugState {
@@ -68,7 +69,7 @@ impl Link for Emulator {
                     .collect()
             }
             _ if self.hidden_prompt.is_some() => {
-                assert_eq!(Some(prompt), self.hidden_prompt);
+                assert_eq!(Some(&prompt), self.hidden_prompt.as_ref());
                 "fixture".to_owned()
             }
             _ => String::new(),
@@ -174,7 +175,7 @@ fn emulator() {
     let path = DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap();
     let next = DerivationPath::from_str("m/44'/1'/0'/0/1").unwrap();
     let shown = session(Emulator::new(true), network, Some(&key), |device, key| {
-        display(device, key, &next)
+        display(device, key, &next, false)
     })
     .unwrap();
     assert_ne!(shown, address);

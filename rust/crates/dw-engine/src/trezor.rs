@@ -57,7 +57,7 @@ impl Prompts {
             .lock()
             .unwrap()
             .as_ref()
-            .map(|pending| (pending.id.clone(), pending.kind))
+            .map(|pending| (pending.id.clone(), pending.kind.clone()))
     }
 
     fn respond(&self, operation: &str, id: &str, reply: Option<Reply>) -> bool {

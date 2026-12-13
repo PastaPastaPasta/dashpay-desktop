@@ -10,11 +10,11 @@
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { noIdentity } from "./dashpay";
-import type { FixtureTrezor } from "./trezor";
+import { fixtureTrezorAddress, type FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
-import { BASE58, FIXTURE_NOW, makeIds, prng, secs } from "./wallet";
+import { BASE58, FIXTURE_NOW, secs } from "./wallet";
 
 /** dw-app's `settings.rs` defaults and bounds. */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
@@ -381,7 +381,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     trezor_account: (_, { world }) => {
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fakeKey("tpub", "device"), firstAddress: makeIds(prng(444)).address() };
+      return { xpub: fakeKey("tpub", "device"), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
