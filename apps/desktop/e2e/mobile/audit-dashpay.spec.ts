@@ -464,7 +464,11 @@ async function markedTotal(review: Locator) {
 
 const PLATFORM_ADDRESS = "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 
-type TotalCase = { scenario: string; extra?: string; open: (page: Page) => Promise<Locator>; parts: (review: Locator) => Locator[]; label: RegExp; go: string };
+type TotalCase = { scenario: string; extra?: string; open: (page: Page) => Promise<Locator>; parts: (review: Locator) => Locator[]; label: RegExp; go: string; headroom?: bigint };
+
+/** The caps of the grants asked since `from`, in duffs (credits at 1,000 a duff). */
+const capsSince = (page: Page, from: number) =>
+  page.evaluate((n) => window.__dwFixture!.world.grants.slice(n).map(({ grant: { purpose: p } }) => ("maxDuffs" in p && p.maxDuffs > 0 ? String(p.maxDuffs) : "maxCredits" in p ? String(BigInt(p.maxCredits) / 1000n) : "0")), from);
 
 const topUpRows = (review: Locator) => [review.locator(".detail-row").nth(0).locator(".detail-value"), review.locator(".detail-row").nth(1).locator(".detail-value")];
 const topUpFrom = (source: "core" | "platform" | "shielded") => async (page: Page) => {
@@ -476,27 +480,9 @@ const topUpFrom = (source: "core" | "platform" | "shielded") => async (page: Pag
   return review;
 };
 
-const TOTALS: Record<string, TotalCase> = {
+const MARKED: Record<string, TotalCase> = {
   "Top up from the Dash wallet": { scenario: "dashpay-registered", open: topUpFrom("core"), parts: topUpRows, label: /^Total$/, go: "topup-pay" },
-  "Top up from Platform": { scenario: "dashpay-registered", open: topUpFrom("platform"), parts: topUpRows, label: /^Total, about$/, go: "topup-pay" },
   "Top up from Shielded": { scenario: "dashpay-registered", open: topUpFrom("shielded"), parts: topUpRows, label: /^Total from Shielded$/, go: "topup-pay" },
-  "Pay from Platform": {
-    scenario: "funded",
-    open: async (page) => {
-      await page.getByTestId("shortcut-send").tap();
-      await page.getByTestId("pay-address").fill(PLATFORM_ADDRESS);
-      await page.getByTestId("compact-title").tap();
-      await page.getByTestId("pay-amount").tap();
-      for (const k of "0.01") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
-      await page.getByTestId("pay-continue").tap();
-      const review = page.getByTestId("platform-send-confirm");
-      await expect(review).toBeVisible({ timeout: 20_000 });
-      return review;
-    },
-    parts: (review) => [review.getByTestId("platform-send-confirm-amount"), review.getByTestId("platform-send-confirm-fee")],
-    label: /^Total, about$/,
-    go: "platform-send-go",
-  },
   "Registration from the Dash wallet": {
     scenario: "dashpay-no-identity",
     extra: "&mainnetLook=1",
@@ -515,20 +501,60 @@ const TOTALS: Record<string, TotalCase> = {
     parts: (review) => [review.getByTestId("registration-fee"), review.getByTestId("registration-network-fee")],
     label: /^Total$/,
     go: "registration-pay",
+    // The identity step's proof signer needs one duff of budget past the lock and its fee; it is
+    // never charged (registration_flow.rs PROOF_AUTHORITY_DUFFS).
+    headroom: 1n,
   },
 };
 
-test.describe("a review's total is what its PIN authorises", () => {
-  for (const [name, c] of Object.entries(TOTALS))
-    test(`${name}: the marked total is the amount and its fees as shown, and the PIN step's line is that row`, async ({ page }, info) => {
+/** An estimate under a larger cap (the fee input's whole balance) is never the PIN step's line. */
+const UNMARKED: Record<string, { scenario: string; open: (page: Page) => Promise<Locator>; total: Locator | ((review: Locator) => Locator); label: string; go: string }> = {
+  "Top up from Platform": { scenario: "dashpay-registered", open: topUpFrom("platform"), total: (review) => review.locator(".topup-total .detail-label"), label: "Total", go: "topup-pay" },
+  "Pay from Platform": {
+    scenario: "funded",
+    open: async (page) => {
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").fill(PLATFORM_ADDRESS);
+      await page.getByTestId("compact-title").tap();
+      await page.getByTestId("pay-amount").tap();
+      for (const k of "0.01") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+      await page.getByTestId("pay-continue").tap();
+      const review = page.getByTestId("platform-send-confirm");
+      await expect(review).toBeVisible({ timeout: 20_000 });
+      return review;
+    },
+    total: (review) => review.locator(".topup-total .detail-label"),
+    label: "Taken from Platform, about",
+    go: "platform-send-go",
+  },
+};
+
+test.describe("a review's PIN step shows no less than the PIN binds", () => {
+  for (const [name, c] of Object.entries(MARKED))
+    test(`${name}: the marked total is the amount and its fees as shown and the grant's cap, and the PIN step's line is that row`, async ({ page }, info) => {
       await openPhone(page, c.scenario, "light", `&unlock=pin-nobio${c.extra ?? ""}`, os(info.project.name));
       const review = await c.open(page);
       const total = await markedTotal(review);
       expect(total.label).toMatch(c.label);
       const parts = await Promise.all(c.parts(review).map((l) => l.innerText()));
       expect(units(total.figure), `${parts.join(" + ")} = ${total.figure}`).toBe(parts.map(units).reduce((a, b) => a + b, 0n));
+      const before = await page.evaluate(() => window.__dwFixture!.world.grants.length);
       await confirm(page.getByTestId(c.go));
       await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("grant-sheet-line")).toHaveText(`${total.label} ${total.figure}`);
+      await tapPin(page, "grant-sheet-pin");
+      await expect.poll(() => capsSince(page, before).then((c) => c.length), { timeout: 20_000 }).toBeGreaterThan(0);
+      expect(await capsSince(page, before), "the cap the grant binds").toEqual([String(units(total.figure) + (c.headroom ?? 0n))]);
+    });
+
+  for (const [name, c] of Object.entries(UNMARKED))
+    test(`${name}: its estimate stays unmarked in its own words, and the PIN step shows the title alone`, async ({ page }, info) => {
+      await openPhone(page, c.scenario, "light", "&unlock=pin-nobio", os(info.project.name));
+      const review = await c.open(page);
+      await expect(review.locator(".review-summary-total")).toHaveCount(0);
+      await expect(typeof c.total === "function" ? c.total(review) : c.total).toHaveText(c.label);
+      await confirm(page.getByTestId(c.go));
+      await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId("grant-sheet-line")).toHaveText("");
     });
 });

@@ -283,7 +283,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
 
 /** T2 from Platform: the quote, the D-C3 confirm copy, Confirm & pay under the quote's grant. */
 function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string; discreet: boolean; masked: string }) {
-  const t = useT();
+  useT();
   const b = useBackend();
   const asked = platformAmount(flow.duffs);
   const quote = useQuery<TopUpFromPlatformQuote>({
@@ -327,8 +327,8 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
                 <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
               </dd>
             </div>
-            <div className="detail-row topup-total review-summary-total">
-              <dt className="detail-label">{t("transfer.review.rows.totalAbout")}</dt>
+            <div className="detail-row topup-total">
+              <dt className="detail-label">{TOPUP_COPY.confirm.total}</dt>
               <dd className="detail-value">
                 <bdi dir="ltr">{credits(String(BigInt(q.credits) + BigInt(q.feeCredits)))}</bdi>
               </dd>

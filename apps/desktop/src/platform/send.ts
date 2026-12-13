@@ -52,15 +52,14 @@ export const SEND_COPY = {
     get fee() {
       return t("pay.platform.rows.fee");
     },
-    /** The review's total: an estimate while the fee is metered, exact when the amount pays it. */
     get total() {
-      return t("transfer.review.rows.totalAbout");
+      return t("pay.platform.rows.total");
     },
     get feeSource() {
       return t("pay.platform.rows.feeSource");
     },
     get totalExact() {
-      return t("transfer.review.rows.total");
+      return t("pay.platform.rows.totalExact");
     },
     get recipientGets() {
       return t("pay.platform.rows.recipientGets");
