@@ -29,7 +29,8 @@ import { platformHoldText } from "../api/platformHold";
 
 /** Formats for the sheet: Dash in the display unit with its full decimals (UX-SPEC §5.2, as Pay's sheets), masked in
  * discreet mode. Home's card passes `compact`. */
-export function useFormats(network: NetworkInfo, style: "full" | "compact" = "full") {
+/** `exact`: a payment's amount, every duff (a phone trims the trailing zeros; a window shows `full`). */
+export function useFormats(network: NetworkInfo, style: "full" | "compact" | "exact" = "full") {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const duffs = (d: number) => (discreet ? shown.masked() : `${shown[style](d)} ${shown.name}`);

@@ -10,6 +10,7 @@ import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
 import { keys, SEND_ROUTE_WATCH_MS, useBackend, useSendRoutes, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
+import { device } from "../../app/device";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton, Icon } from "../../components/basics";
@@ -106,6 +107,8 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const client = useQueryClient();
   const flow = useModel(sendRouteFor(b, walletId));
   const fmt = useFormats(network);
+  // What is paid, its fee and total: every duff, without a phone's padding zeros.
+  const pay = useFormats(network, "exact");
   const total = paymentTotal(quote);
   const status = useShieldedStatus(walletId);
   const warning = quote.source === "shielded" && (!!status.data?.unrecordedSpends.length || isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend));
@@ -147,6 +150,10 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
   const onItsWay = progress?.kind === "sending";
+  const paidNow = progress?.kind === "sent";
+  useEffect(() => {
+    if (paidNow) device.haptic("success");
+  }, [paidNow]);
   useEffect(() => setWatching(onItsWay), [onItsWay]);
   const routeId = route?.id ?? null;
   useEffect(() => {
@@ -223,7 +230,7 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
       <Sheet title={title} width="small" testId="pay-route-sheet" grants={flow.grants} focusKey={route === null ? "starting" : progress.kind} onClose={progress.kind === "sent" ? done : close}>
         <RouteProgressView
           progress={progress}
-          amount={fmt.duffs(quote.amountDuffs)}
+          amount={pay.duffs(quote.amountDuffs)}
           recipient={quote.recipient}
           refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
           starting={route === null}
@@ -243,16 +250,16 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
             <AddressLine address={quote.recipient} />
           </Row>
           <Row label={t("pay.route.confirm.amount")} testId="pay-route-confirm-amount">
-            <bdi dir="ltr">{fmt.duffs(quote.amountDuffs)}</bdi>
+            <bdi dir="ltr">{pay.duffs(quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.route.confirm.from")} testId="pay-route-confirm-from">
             {sourceLabel(quote.source)}
           </Row>
           <Row label={t("pay.confirm.networkFee")} testId="pay-route-fee">
-            <bdi dir="ltr">{fmt.duffs(total - quote.amountDuffs)}</bdi>
+            <bdi dir="ltr">{pay.duffs(total - quote.amountDuffs)}</bdi>
           </Row>
           <Row label={t("pay.confirm.total")} testId="pay-route-total">
-            <bdi dir="ltr">{fmt.duffs(total)}</bdi>
+            <bdi dir="ltr">{pay.duffs(total)}</bdi>
           </Row>
         </dl>
         {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pendingNote")}</p>}

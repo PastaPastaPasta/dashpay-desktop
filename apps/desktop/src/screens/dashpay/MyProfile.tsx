@@ -6,7 +6,7 @@
 // dashpay/profile.ts, dashpay/topup.ts and dashpay/withdraw.ts;
 // the Settings card (D20) is here too. Edit Profile (DP4-03) is a sheet over the page.
 
-import { TipButton } from "../dashpay/TipAddresses";
+import { TipButton, TipRow } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/generated/types";
@@ -580,6 +580,7 @@ function PhoneProfile({
           </span>
           {CHEVRON}
         </button>
+        <TipRow walletId={walletId} identity={main.identity} network={network} />
         <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
           {tokens}
         </FoldOnPhone>
