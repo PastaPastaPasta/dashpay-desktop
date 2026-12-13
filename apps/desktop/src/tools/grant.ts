@@ -36,6 +36,10 @@ export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth
  * move, a withdrawal, a top-up): what a user thinks they are doing (DEC-1058 #8). */
 export const PAYMENT_PROMPT = "Enter your passphrase to authorize this payment.";
 
+/** How many grants this window has asked for, and how many of those have ended (given, refused or
+ * cancelled), whether or not a prompt showed: how a test knows the request its press caused is over. */
+export const grantActivity = { asked: 0, settled: 0 };
+
 export interface GrantRequest {
   purpose: GrantAsk;
   walletId: string | null;
@@ -72,6 +76,7 @@ export class GrantModel extends Model {
     if (since !== this.#epoch) return null;
     if (this.#asking) throw new Error("a grant is already being asked for");
     this.#asking = true;
+    grantActivity.asked++;
     const epoch = since;
     try {
       const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
@@ -95,6 +100,7 @@ export class GrantModel extends Model {
       return await answer;
     } finally {
       this.#asking = false;
+      grantActivity.settled++;
     }
   }
 

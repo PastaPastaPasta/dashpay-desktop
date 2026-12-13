@@ -85,8 +85,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-next").click();
     await expect(page.getByTestId("topup-quote")).toBeVisible();
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(sheet(page)).toHaveAttribute("data-step", "done");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -348,8 +347,7 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
   await expect(sheet(page)).toContainText("This amount is taken from your balance.");
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
@@ -361,8 +359,7 @@ test("IOS-069 D15: a pending top-up holds Top up; Finish applies it", async ({ p
   await expect(page.getByTestId("profile-top-up")).toBeDisabled();
   await expect(page.getByTestId("profile-top-up-reason")).toHaveText("Finish the pending top-up first.");
   await expect(page.getByTestId("profile-pending-arrived")).toHaveCount(0);
-  await page.getByTestId("profile-pending-finish").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("profile-pending-finish"));
   await expect(page.getByTestId("profile-pending-finish")).toHaveCount(0);
   await expect(page.getByTestId("profile-top-up")).toBeEnabled();
 });
@@ -383,8 +380,7 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   await expect(row).toContainText("A top-up of @alice's DashPay balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
   await expect(page.getByTestId("repair-confirm")).toContainText("It settles the top-up's payment");
-  await page.getByTestId("repair-confirm-ok").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("repair-confirm-ok"));
   await expect(page.getByTestId("repair-outcome")).toContainText("You can top up again once it confirms.");
   await expect(row).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
@@ -403,8 +399,7 @@ test("T8 / D16 / D22: a funding left unknown at pay routes to Repair, which list
   await openProfile(page, "dashpay-top-up-lost");
   await page.getByTestId("profile-top-up").click();
   await page.getByTestId("topup-next").click();
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(sheet(page)).toHaveAttribute("data-step", "refused");
   await expect(page.getByTestId("topup-refused-back")).toHaveCount(0);
   await page.getByTestId("topup-repair").click();
@@ -421,8 +416,7 @@ test("D14: a top-up that ends while the sheet is closed is offered on the page a
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("credits_top_up"));
   await page.getByTestId("profile-top-up").click();
   await page.getByTestId("topup-next").click();
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(sheet(page)).toHaveAttribute("data-step", "running");
   await page.getByTestId("topup-sheet").getByRole("button", { name: "Close" }).click();
   await expect(page.getByTestId("profile-top-up-reason")).toHaveText("Topping up…");

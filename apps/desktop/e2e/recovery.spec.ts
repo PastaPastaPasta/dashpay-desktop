@@ -37,8 +37,7 @@ test.describe("a restore's transfers on their way", () => {
     await expect(part.getByTestId("pending-restored-row")).toContainText("0.50 tDASH pending");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await part.getByTestId("unfinished-finish").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("pending-shielded")).toHaveCount(0);
     await closeSheet(page);
     await expect(pendingCaption(page, "shielded")).not.toHaveText(/pending/);
@@ -57,8 +56,7 @@ test.describe("a restore's transfers on their way", () => {
     await confirm.getByTestId("recover-confirm-cancel").click();
     await expect(confirm).toHaveCount(0);
     await page.getByTestId("restored-recoverable-action").click();
-    await page.getByTestId("recover-confirm-ok").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("recover-confirm-ok"));
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
@@ -118,12 +116,10 @@ test.describe("a restore's transfers on their way", () => {
   test("recovery-recover-fails: a recover that may have gone through says so and keeps the lock, and the next one recovers it", async ({ page }) => {
     await open(page, "recovery-recover-fails");
     await page.getByTestId("restored-recoverable-action").click();
-    await page.getByTestId("recover-confirm-ok").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("recover-confirm-ok"));
     await expect(page.getByTestId("restored-recoverable")).toContainText("DashPay Desktop can't tell yet whether the recovery went through. Trying again is safe: the same amount can't be recovered twice.");
     await page.getByTestId("restored-recoverable-action").click();
-    await page.getByTestId("recover-confirm-ok").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("recover-confirm-ok"));
     await expect(page.getByTestId("restored-recoverable")).toHaveCount(0);
   });
 
@@ -132,8 +128,7 @@ test.describe("a restore's transfers on their way", () => {
     const part = await sheet(page);
     await hold(page, "finish_transfer");
     await part.getByTestId("unfinished-finish").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(part.getByTestId("pending-restored-line")).toHaveText("Finishing…");
     await expect(part.getByTestId("transfer-preparing")).toHaveText("Preparing the transfer…");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -153,20 +148,17 @@ test.describe("a restore's transfers on their way", () => {
     await expect(page.getByTestId("unfinished-sheet")).not.toContainText(/funded on Core|already locked/);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-row-finish").first().click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("unfinished-row-result").first()).toHaveText("Added to Shielded");
   });
 
   test("recovery-finish-fails: the failure asks on Home with Retry, and the retry applies", async ({ page }) => {
     await open(page, "recovery-finish-fails");
     await (await sheet(page)).getByTestId("unfinished-finish").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await closeSheet(page);
     await expect(page.getByTestId("restored-failed")).toContainText("Dash Platform did not answer");
-    await page.getByTestId("restored-failed-action").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restored-failed-action"));
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     await expect(pendingCaption(page, "shielded")).not.toHaveText(/pending/);
   });
@@ -214,8 +206,7 @@ test.describe("a restore's transfers on their way", () => {
     await expect(pendingCaption(page, "shielded")).toHaveText("0.50 pending");
     const part = await sheet(page);
     await part.getByTestId("unfinished-finish").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("pending-shielded")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -225,13 +216,11 @@ test.describe("a restore's transfers on their way", () => {
     await open(page, "recovery-checking");
     await expect(page.getByTestId("restored-checking")).toHaveText(/^1 transfer couldn't be checked/);
     await page.getByTestId("restored-checking-action").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("restored-checking")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.checks)).toBe(1);
     await page.getByTestId("restored-checking-action").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
   });
 
@@ -239,9 +228,10 @@ test.describe("a restore's transfers on their way", () => {
     test(`${scenario}: a restored lock Platform already took reads checking, and Check again says it was already added`, async ({ page }) => {
       const errors = await open(page, scenario);
       await expect(page.getByTestId("restored-checking")).toHaveText(/^1 transfer couldn't be checked/);
-      await page.getByTestId("restored-checking-action").click();
-      if (scenario === "recovery-restored-finished") await page.getByTestId("restore-to-self").click();
-      await authorize(page);
+      await authorize(page, async () => {
+        await page.getByTestId("restored-checking-action").click();
+        if (scenario === "recovery-restored-finished") await page.getByTestId("restore-to-self").click();
+      });
       await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
       expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
       const part = await sheet(page, pool);
@@ -262,8 +252,7 @@ test.describe("a restore's transfers on their way", () => {
     await (await sheet(page)).getByTestId("unfinished-details").click();
     await expect(page.getByTestId("unfinished-row")).toHaveCount(3);
     await page.getByTestId("unfinished-row-checkAgain").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     const row = page.locator('[data-testid="unfinished-row"][data-state="reportedUsed"]');
     await expect(row.getByTestId("unfinished-row-result")).toHaveText("The network says this was already added. There's nothing left to finish.");
     await expect(row.getByTestId("unfinished-row-checkAgain")).toHaveCount(0);
@@ -273,8 +262,7 @@ test.describe("a restore's transfers on their way", () => {
     const errors = await open(page, "recovery-restored-unapplied");
     await expect(page.getByTestId("restored-checking")).toHaveText(/^1 transfer couldn't be checked/);
     await page.getByTestId("restored-checking-action").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
@@ -289,8 +277,7 @@ test.describe("a restore's transfers on their way", () => {
         window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" });
       });
       await expect(page.getByTestId("tools-tabs-repair")).toHaveAttribute("aria-selected", "true");
-      await page.getByTestId("repair-finish-transfers").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("repair-finish-transfers"));
       await expect(page.getByTestId("repair-outcome")).toBeVisible();
       expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(1);
     });
@@ -303,8 +290,7 @@ test.describe("a restore's transfers on their way", () => {
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
     const part = await sheet(page, "platform");
-    await part.getByTestId("unfinished-finish").click();
-    await authorize(page);
+    await authorize(page, part.getByTestId("unfinished-finish"));
     await closeSheet(page);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.89944");
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
@@ -319,14 +305,12 @@ test.describe("a restore's transfers on their way", () => {
     const errors = await open(page, "paddr-recovery-mixed");
     await expect(pendingCaption(page, "shielded")).toHaveText(/pending$/);
     await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
-    await (await sheet(page, "platform")).getByTestId("unfinished-finish").click();
-    await authorize(page);
+    await authorize(page, (await sheet(page, "platform")).getByTestId("unfinished-finish"));
     await closeSheet(page);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.64944");
     await (await sheet(page, "shielded")).getByTestId("unfinished-finish").click();
     // A restored Shielded lock's destination is reviewed before its grant.
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("restore-to-self"));
     await closeSheet(page);
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
@@ -339,8 +323,7 @@ test.describe("a restore's transfers on their way", () => {
       window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" });
     });
     await expect(page.getByTestId("tools-tabs-repair")).toHaveAttribute("aria-selected", "true");
-    await page.getByTestId("repair-finish-transfers").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("repair-finish-transfers"));
     await expect(page.getByTestId("repair-outcome")).toHaveText("1 resumed, 1 completed, 0 still pending. Add from Dash wallet: 1 completed.");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
@@ -354,8 +337,7 @@ test.describe("a restore's transfers on their way", () => {
       window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" });
     });
     await expect(page.getByTestId("repair-unfinished-unread")).toHaveText("Shielded transfers couldn't be checked; try again.");
-    await page.getByTestId("repair-finish-transfers").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("repair-finish-transfers"));
     await expect(page.getByTestId("repair-outcome")).toHaveText(
       "1 resumed, 1 completed, 0 still pending. Add from Dash wallet: 1 completed. Shielded transfers couldn't be checked; try again.",
     );

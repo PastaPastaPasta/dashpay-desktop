@@ -31,8 +31,7 @@ async function shieldMove(page: Page, theme: Theme, lang: string, prep: string) 
   await page.evaluate(prep);
   await page.getByTestId("coinjoin-move-shield").click();
   await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-  await page.getByTestId("move-mixed-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("move-mixed-confirm"));
 }
 
 /** Each way a move to Shielded ends, after approval: the fixture's lock and the text it shows. */
@@ -144,8 +143,7 @@ const STATES: Record<string, State> = {
       await openCoinJoin(page, "coinjoin-move-partial", theme, lang);
       await page.getByTestId("coinjoin-move-open").click();
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-      await page.getByTestId("move-mixed-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("move-mixed-confirm"));
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "partial");
     },
   },
@@ -155,8 +153,7 @@ const STATES: Record<string, State> = {
       await openCoinJoin(page, "coinjoin-move-unknown", theme, lang);
       await page.getByTestId("coinjoin-move-open").click();
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-      await page.getByTestId("move-mixed-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("move-mixed-confirm"));
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "unknown");
     },
   },
@@ -166,8 +163,7 @@ const STATES: Record<string, State> = {
       await openCoinJoin(page, "coinjoin-move-unknown", theme, lang);
       await page.getByTestId("coinjoin-move-open").click();
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-      await page.getByTestId("move-mixed-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("move-mixed-confirm"));
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "unknown");
       await page.getByTestId("move-mixed-resend").click();
       await expect(page.getByTestId("move-mixed-resent")).toBeVisible();
@@ -179,8 +175,7 @@ const STATES: Record<string, State> = {
       await openCoinJoin(page, "coinjoin-move", theme, lang);
       await page.getByTestId("coinjoin-move-open").click();
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-      await page.getByTestId("move-mixed-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("move-mixed-confirm"));
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "done");
     },
   },

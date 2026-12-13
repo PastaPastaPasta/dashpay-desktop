@@ -121,8 +121,7 @@ test.describe("Shielded spends off", () => {
       await shot(page, `${theme}-repair-blocked-off`);
       expect(await seriousAxeViolations(page)).toEqual([]);
       await page.getByTestId("repair-resolve-shield/0/funding").click();
-      await page.getByTestId("repair-confirm-ok").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("repair-confirm-ok"));
       const outcome = page.getByTestId("repair-outcome");
       await expect(outcome).toHaveText(/^The coins were sent back to your wallet \(transaction [0-9a-f]{64}\)\.$/);
       await outcome.scrollIntoViewIfNeeded();
@@ -146,8 +145,7 @@ test.describe("Shielded spends off", () => {
     await expect(priced).not.toContainText("into Shielded again");
     await expect(page.getByTestId("repair-stuck-shield/1/funding")).not.toContainText("New moves into Shielded");
     await page.getByTestId("repair-resolve-shield/0/funding").click();
-    await page.getByTestId("repair-confirm-ok").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("repair-confirm-ok"));
     await expect(page.getByTestId("repair-outcome")).toHaveText(/^The coins were sent back to your wallet \(transaction [0-9a-f]{64}\)\.$/);
     expect(errors).toEqual([]);
   });
@@ -202,8 +200,7 @@ test.describe("Shielded spends off", () => {
     const errors = await open(page, "shielded-spends-off-pending", "light");
     await page.getByTestId("breakdown-shielded").click();
     await expect(page.getByTestId("pending-finish")).toBeEnabled();
-    await page.getByTestId("pending-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pending-finish"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     // No sync has found the resumed lock's note yet: no "New balance".
     await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
@@ -217,8 +214,7 @@ test.describe("Shielded spends off", () => {
     const errors = await open(page, "shielded-spends-off-pending", "light");
     await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.resumeNotApplied = true));
     await page.getByTestId("breakdown-shielded").click();
-    await page.getByTestId("pending-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pending-finish"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Not added yet");
     await expect(page.getByTestId("shielded-refreshing")).toHaveCount(0);
     expect(await callsOf(page, "resume_shield")).toBe(1);
@@ -258,8 +254,7 @@ test.describe("Shielded spends off", () => {
     await page.getByTestId("sidebar-home").click();
     await toShieldedConfirm(page);
     for (const line of [REASON, SHIELD_IN, RECEIVE]) await expect(page.getByText(line)).toHaveCount(0);
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "done");
     expect(await callsOf(page, "shield_from_core")).toBe(1);
     expect(errors).toEqual([]);

@@ -82,8 +82,7 @@ async function maxBelow(page: Page, route: "coreToShielded" | "coreToPlatform", 
 /** Confirm, the passphrase, and the route's result. */
 async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">, toast = false) {
   await confirm(page, route);
-  await page.getByTestId(GO[route]).click();
-  await authorize(page);
+  await authorize(page, page.getByTestId(GO[route]));
   if (toast) {
     await expect(page.getByTestId("toast")).toBeVisible();
     await page.mouse.move(0, 0);
@@ -206,8 +205,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await hold(page, "platform_fund");
       await confirm(page, "coreToPlatform");
-      await page.getByTestId("platform-fund-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-fund-go"));
       await page.getByTestId("platform-fund-details-toggle").click();
       await expect(page.getByTestId("platform-fund-progress")).toBeVisible();
     },
@@ -244,8 +242,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await hold(page, "shield_from_core");
       await confirm(page, "coreToShielded");
-      await page.getByTestId("shielded-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("shielded-go"));
       await expect(page.getByTestId("shielded-progress")).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);

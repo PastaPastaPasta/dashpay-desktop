@@ -937,7 +937,7 @@ test.describe("Move to Dash wallet", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
@@ -965,8 +965,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("platform-card")).toHaveCount(0);
@@ -1003,8 +1002,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Activity settles the move after the sheet closes.
@@ -1027,8 +1025,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "refused"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-refusal")).toContainText("Dash Platform did not answer");
     await page.getByTestId("platform-move-close").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -1124,8 +1121,7 @@ test.describe("Shielded", () => {
       (await amountOf("shielded-quote-fee")) + (await amountOf("shielded-quote-pool-fee")) + (await amountOf("shielded-quote-gain")),
     );
     await shot(page, "light-shielded-add-quote");
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     // 1.25 plus the lock less the pool's fee, DASH.
@@ -1138,8 +1134,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.shield = "proofWaiting")`);
     await amountStep(page, "add", "0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Pending on Shielded's row, no card; once its proof is in, the sheet's Finish asks (every payment asks here).
@@ -1149,8 +1144,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.pendingShields = s.pendingShields.map((p) => ({ ...p, proved: true })))`);
     await page.evaluate(() => window.__dwFixture!.emit({ kind: "eventsOverflowed" }));
     await page.getByTestId("breakdown-shielded").click();
-    await page.getByTestId("pending-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pending-finish"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(caption).not.toHaveText(/pending/);
@@ -1173,8 +1167,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-slow")).toContainText("This takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-home").click();
@@ -1219,7 +1212,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-go").click();
     // What the prompt says for money moving (DEC-1058 #8).
     await expect(page.getByTestId("grant-sheet")).toContainText("Enter your passphrase to authorize this payment.");
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-activity").click();
@@ -1232,8 +1225,7 @@ test.describe("Shielded", () => {
     await open(page, "shielded-pool-small");
     await amountStep(page, "out", "0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-refusal")).toHaveText("Not enough people use Shielded yet for this. Try again later.");
     await shot(page, "light-shielded-pool-small");
   });
@@ -1280,8 +1272,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.next = "unknown")`);
     await amountStep(page, "out", "0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Home has no card for it while the engine lists the spend: Activity shows it pending.

@@ -631,8 +631,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
     reach: async (page) => {
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
@@ -646,8 +645,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.evaluate(() => (window.__dwFixture!.world.dashpay.temporaryRefused = true));
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
@@ -755,8 +753,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.getByTestId("registration-name-field").fill("alice-77");
       await expect(page.getByTestId("registration-next")).toBeEnabled();
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
@@ -1077,8 +1074,7 @@ for (const theme of THEMES) {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
     await page.getByTestId("coinjoin-move-open").click();
-    await page.getByTestId("move-mixed-confirm").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("move-mixed-confirm"));
     await page.locator("[data-testid=move-mixed-body][data-outcome=partial]").waitFor();
     await moveCardSettled(page);
     await shoot(page, "move-mixed-partial", theme);
@@ -1215,8 +1211,7 @@ for (const theme of THEMES) {
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-confirm", theme);
 
-    await page.getByTestId("registration-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("registration-pay"));
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-done", theme);
@@ -1246,8 +1241,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-quote").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-top-up-confirm", theme);
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await page.getByTestId("topup-done").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-top-up-done", theme);
@@ -1264,8 +1258,7 @@ for (const theme of THEMES) {
     await page.getByTestId("withdraw-quote").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-withdraw-confirm", theme);
-    await page.getByTestId("withdraw-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("withdraw-go"));
     await page.getByTestId("withdraw-done").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-withdraw-done", theme);
@@ -1320,8 +1313,7 @@ const EDIT_PROFILE: Record<string, { scenario: string; reach: (page: Page) => Pr
     scenario: "dashpay-profile-save-error",
     reach: async (p) => {
       await p.getByTestId("edit-profile-name").fill("Alice");
-      await p.getByTestId("edit-profile-save").click();
-      await authorize(p);
+      await authorize(p, p.getByTestId("edit-profile-save"));
       await p.getByTestId("edit-profile-error").waitFor();
     },
   },
@@ -1642,8 +1634,7 @@ for (const theme of THEMES) {
 // refusal, a failed approval, and keys not confirmed in time.
 const approveConnect = async (page: Page) => {
   await quoted(page);
-  await page.getByTestId("connect-approve").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("connect-approve"));
 };
 const CONNECT: Record<string, { outcome: ConnectOutcome; returnsTo?: string | null; extra?: string; reach: (page: Page) => Promise<unknown> }> = {
   sheet: { outcome: "ok", reach: quoted },
@@ -1753,8 +1744,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
       await page.evaluate(() => {
         window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
       });
-      await page.getByTestId("disconnect-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("disconnect-confirm"));
       await page.getByTestId("disconnect-error").waitFor();
     },
   },
@@ -1763,8 +1753,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
       await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
-      await page.getByTestId("disconnect-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("disconnect-confirm"));
       await page.getByTestId("connected-apps-done").waitFor();
       await expect(page.getByTestId("connected-app-row")).toHaveCount(1);
       await expect(page.getByTestId("connected-apps-refresh")).toHaveText("Refresh");
@@ -1848,8 +1837,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
     reach: async (page) => {
       await openDetails(page, "platform:moveToCore:pm-held:mayland");
       await page.getByTestId("source-detail-cancel").click();
-      await page.getByTestId("platform-cancel-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-cancel-go"));
       await page.getByTestId("platform-cancel-outcome").waitFor();
     },
   },
@@ -1878,8 +1866,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
       await openDetails(page, "platform:cancelMove:pc-held:mayland");
       await page.getByTestId("source-detail-move-to-core").click();
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       await page.getByTestId("platform-move-outcome-text").waitFor();
     },
   },
@@ -1899,8 +1886,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
       await openDetails(page, "platform:moveToCore:pm-held:mayland");
       await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.cancelPreCheck = "rulesUnsupported"));
       await page.getByTestId("source-detail-cancel").click();
-      await page.getByTestId("platform-cancel-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-cancel-go"));
       await page.getByTestId("platform-cancel-refused").waitFor();
     },
   },

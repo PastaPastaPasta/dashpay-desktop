@@ -15,8 +15,7 @@ test("a move from Shielded to the Dash wallet keeps the total: it arrives as Das
   await openTransfer(page, "shieldedToCore");
   await page.getByTestId("transfer-amount").fill("0.5");
   await page.getByTestId("transfer-continue").click();
-  await page.getByTestId("shielded-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("shielded-go"));
   await page.getByTestId("shielded-done").click();
   await expect(page.getByTestId("breakdown-core")).toContainText("0.70 pending");
   // Only the move's fee (0.00275191) left the wallet; on the base the total dropped to 31.54.

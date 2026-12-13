@@ -71,8 +71,7 @@ for (const theme of THEMES) {
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
     // Every payment asks for the passphrase here: the wallet can't finish it alone, the sheet's Finish asks.
     await page.getByTestId("breakdown-shielded").click();
-    await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("pending-finish"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(caption("shielded")).not.toHaveText(/pending/);
@@ -91,8 +90,7 @@ for (const theme of THEMES) {
       await openTransfer(page, pool === "shielded" ? "coreToShielded" : "coreToPlatform");
       await page.getByTestId("transfer-amount").fill("0.001");
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId(`${prefix}-go`).click();
-      await authorize(page);
+      await authorize(page, page.getByTestId(`${prefix}-go`));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await page.evaluate((command) => window.__dwFixture!.release(command as "shield_from_core" | "platform_fund"), command);
@@ -457,9 +455,8 @@ for (const [pool, scenario, route, go, resume] of [
     await openTransfer(page, route);
     await page.getByTestId("transfer-amount").fill("0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId(go).click();
     // Within the signing window the add itself asks for nothing; where it does, the user answers once.
-    if (await page.getByTestId("grant-sheet").isVisible()) await authorize(page);
+    await authorize(page, page.getByTestId(go));
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     const caption = page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
     await expect(caption).toHaveText(/pending$/);

@@ -89,8 +89,7 @@ export const STATES: Record<string, State> = {
   }),
   E6: sheet("dashpay-profile-save-error", async (p) => {
     await name(p).fill("Alice");
-    await p.getByTestId("edit-profile-save").click();
-    await authorize(p);
+    await authorize(p, p.getByTestId("edit-profile-save"));
     await expect(p.getByTestId("edit-profile-error")).toBeVisible();
   }),
   E9: sheet("dashpay-pictures-off", (p) => expect(p.getByTestId("edit-profile-pictures-off")).toBeVisible()),

@@ -172,8 +172,7 @@ test.describe("the join price", () => {
 test.describe("Let me know when it's done", () => {
   async function register(page: Page) {
     await toFee(page, "satoshi42");
-    await page.getByTestId("registration-pay").tap();
-    await authorize(page);
+    await authorize(page, page.getByTestId("registration-pay"));
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");
   }
 

@@ -118,26 +118,78 @@ export async function pressAsItShows(page: Page, testId: string, bring: () => Pr
   return page.evaluate(() => performance.now() - (window as unknown as { __shownAt: number }).__shownAt);
 }
 
-export async function authorize(page: Page, passphrase = "demo") {
-  const sheet = page.getByTestId("grant-sheet");
-  const field = sheet.locator("input[type=password]");
-  const deviceButton = page.getByTestId("grant-sheet-device").or(page.getByTestId("grant-sheet-biometric"));
-  const pad = page.getByTestId("grant-sheet-pin-keys");
-  await field.or(deviceButton).or(pad).first().waitFor();
-  // A phone's step asks its biometric at once: it ends the step, or leaves the pad.
-  const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
-  await expect
-    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await enabledNow(deviceButton)), { timeout: 15_000 })
-    .toBe(true);
-  if (await gone()) return;
-  if (await deviceButton.isVisible()) await deviceButton.click();
-  else if (await pad.isVisible()) for (const d of "123456") await page.getByTestId(`grant-sheet-pin-key-${d}`).click();
-  else {
-    await field.fill(passphrase);
-    await field.press("Enter");
+/** What asks for the grant: an action (pressed once it has armed), or the press itself (a key, a
+ * form's Enter); `"pending"`: the request a test has just looked at, already asked and waiting (a
+ * computer's step stays until answered); `null`: the next request after the last one this helper
+ * saw (a flow that asks twice). */
+export type GrantPress = Locator | (() => Promise<unknown>) | "pending" | null;
+
+type GrantState = { asked: number; settled: number; device: boolean; pad: boolean; field: boolean };
+const grantsSeen = new WeakMap<Page, number>();
+
+/** The fixture's grant counts and the credential step waiting for an answer, read at one moment. */
+const grantState = (page: Page): Promise<GrantState> =>
+  page.evaluate(() => {
+    const { asked, settled } = window.__dwFixture!.grants();
+    const usable = (sel: string) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      return !!el && el.getClientRects().length > 0 && !el.closest("[inert]") && !(el as HTMLButtonElement).disabled && el.getAttribute("aria-disabled") !== "true";
+    };
+    return {
+      asked,
+      settled,
+      device: usable('[data-testid="grant-sheet-device"]') || usable('[data-testid="grant-sheet-biometric"]'),
+      pad: usable('[data-testid="grant-sheet-pin-key-1"]'),
+      field: usable('[data-testid="grant-sheet"] input[type=password]'),
+    };
+  });
+
+/** Presses `press` and sees the grant it asks for through: answers the credential step if one waits
+ * (the device or biometric button once, else the fixture PIN, else `passphrase`) and returns when
+ * every request since the press has ended. It never needs to see the step: a phone's automatic
+ * prompt may end it before anything here looks. */
+export async function authorize(page: Page, press: GrantPress, opts: string | { passphrase?: string; or?: Locator } = {}) {
+  const { passphrase = "demo", or } = typeof opts === "string" ? { passphrase: opts } : opts;
+  let from: number;
+  if (press === "pending") {
+    await expect.poll(async () => { const s = await grantState(page); return s.asked > s.settled; }, { timeout: 20_000 }).toBe(true);
+    from = (await grantState(page)).asked - 1;
+  } else if (press === null) {
+    const seen = grantsSeen.get(page);
+    if (seen === undefined) throw new Error("authorize(page, null) follows an earlier authorize on this page");
+    from = seen;
+  } else {
+    from = (await grantState(page)).asked;
+    if (typeof press === "function") await press();
+    else {
+      await armed(press);
+      await press.click();
+    }
   }
-  await expect(sheet).toHaveCount(0);
+  let usedDevice = false;
+  for (;;) {
+    const s = await grantState(page);
+    if ((s.asked > from || (or && (await or.isVisible()))) && s.settled >= s.asked) {
+      grantsSeen.set(page, s.asked);
+      return;
+    }
+    const act = s.device && !usedDevice ? "device" : s.pad ? "pad" : s.field ? "field" : "none";
+    if (act === "device") {
+      usedDevice = true;
+      await page.getByTestId("grant-sheet-device").or(page.getByTestId("grant-sheet-biometric")).click({ timeout: 2_000 }).catch(() => undefined);
+    } else if (act === "pad") {
+      for (const d of FIXTURE_PIN) await page.getByTestId(`grant-sheet-pin-key-${d}`).click({ timeout: 2_000 }).catch(() => undefined);
+    } else if (act === "field") {
+      const field = page.getByTestId("grant-sheet").locator("input[type=password]");
+      await field.fill(passphrase, { timeout: 2_000 }).catch(() => undefined);
+      await field.press("Enter", { timeout: 2_000 }).catch(() => undefined);
+    }
+    // Then wait for the next change: an answer taken, a request ended, a step shown (or `or`).
+    await expect.poll(async () => JSON.stringify(await grantState(page)) !== JSON.stringify(s) || (!!or && s.asked === s.settled && (await or.isVisible())), { timeout: 20_000, intervals: [25, 50, 100] }).toBe(true);
+  }
 }
+
+const FIXTURE_PIN = "123456";
 
 /** Switches the active wallet through the header wallet switcher menu. */
 export async function selectWallet(page: Page, target: { label?: string; id?: string; index?: number }) {
