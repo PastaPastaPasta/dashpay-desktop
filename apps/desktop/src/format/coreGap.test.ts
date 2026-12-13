@@ -6,8 +6,8 @@ import { coreGap, coreGapParts, coreGapText, type CoreGap } from "./spendable";
 const COIN = 100_000_000;
 const balance = (unconfirmed = 0, locked = 0) => ({ confirmed: 0, unconfirmed, restoreHeld: 0, locked }) as unknown as Balances;
 const cj = (duffs: number, inHomeDash = true): CoinJoinMoney => ({ duffs, free: 0, held: duffs, inHomeDash });
-const coin = (amount: number, reserved: boolean, denominated = false) => ({ amount, reserved, userLocked: false, coinjoinDenominated: denominated, confirmations: 6, instantLocked: false }) as unknown as Utxo;
-const lockedCoin = (amount: number, confirmations = 6) => ({ amount, reserved: false, userLocked: true, coinjoinDenominated: false, confirmations, instantLocked: false }) as unknown as Utxo;
+const coin = (amount: number, reserved: boolean, denominated = false) => ({ amount, reserved, userLocked: false, coinjoinDenominated: denominated, confirmations: 6, instantLocked: false, isCoinbase: false, excluded: null }) as unknown as Utxo;
+const lockedCoin = (amount: number, confirmations = 6, more: Partial<Utxo> = {}) => ({ amount, reserved: false, userLocked: true, coinjoinDenominated: false, confirmations, instantLocked: false, isCoinbase: false, excluded: null, ...more }) as unknown as Utxo;
 const gap = (g: Partial<CoreGap>): CoreGap => ({ confirming: 0, coinjoin: 0, reserved: 0, locked: 0, unavailable: 0, ...g });
 const fmt = (d: number) => (d / COIN).toFixed(d < COIN / 100 ? 4 : 2);
 
@@ -53,6 +53,11 @@ describe("coreGap", () => {
     // A masternode collateral is locked in the wallet's own bucket, outside Home's figure: never said as locked.
     expect(coreGap(791_000_000, 569_000_000, { balance: balance(0, 1_000 * COIN), coins: [lockedCoin(1_000 * COIN)], coinjoin: cj(222_000_000) })).toEqual(gap({ coinjoin: 222_000_000 }));
     expect(coreGap(5 * COIN, 3 * COIN, { balance: balance(0, 1_000 * COIN), coins: [lockedCoin(1_000 * COIN), lockedCoin(COIN)], coinjoin: null })).toEqual(gap({ locked: COIN, unavailable: COIN }));
+    // Coins the wallet locks itself for a moment (no lock of the user's behind them) only under-count: never more locked.
+    expect(coreGap(5 * COIN, 3 * COIN, { balance: balance(0, COIN), coins: [lockedCoin(2 * COIN)], coinjoin: null })).toEqual(gap({ locked: COIN, unavailable: COIN }));
+    // A locked coinbase output still maturing, or a coin kept out of every balance, is not in Home's figure.
+    expect(coreGap(5 * COIN, 3 * COIN, { balance: balance(0), coins: [lockedCoin(2 * COIN, 40, { isCoinbase: true })], coinjoin: null })).toEqual(gap({ unavailable: 2 * COIN }));
+    expect(coreGap(5 * COIN, 3 * COIN, { balance: balance(0), coins: [lockedCoin(2 * COIN, 6, { excluded: {} as Utxo["excluded"] })], coinjoin: null })).toEqual(gap({ unavailable: 2 * COIN }));
     // A locked CoinJoin coin is in the CoinJoin figure, not said again as locked.
     expect(coreGap(5 * COIN, 3 * COIN, { balance: balance(0), coins: [{ ...lockedCoin(2 * COIN), coinjoinDenominated: true } as Utxo], coinjoin: cj(2 * COIN) })).toEqual(gap({ coinjoin: 2 * COIN }));
     // An unconfirmed locked coin is in what is confirming already.

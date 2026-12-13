@@ -3,6 +3,8 @@ import { inCoinJoinText, type CoinJoinMoney } from "../payments/coinJoinMoney";
 import { t } from "../i18n";
 
 const COIN = 100_000_000;
+/** Blocks before a coinbase output may be spent (key-wallet `is_mature`). */
+const COINBASE_MATURITY = 100;
 
 export function pendingCoreDuffs(balance: Balances | null | undefined): number {
   return balance ? Math.max(0, balance.unconfirmed - Math.max(0, balance.restoreHeld)) : 0;
@@ -51,9 +53,11 @@ export function coreGap(
   const coinjoin = rest > 0 && i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0;
   const reservedCoins = sum((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated);
   const reserved = shows(reservedCoins) ? take(reservedCoins) : 0;
-  // Settled coins only: an unconfirmed locked coin is in what is confirming already. A masternode collateral is
-  // locked too, but in the wallet's own lock bucket (`balance.locked`), outside Home's figure: not part of the gap.
-  const userLocked = sum((c) => c.userLocked && !c.reserved && !c.coinjoinDenominated && (c.confirmations > 0 || c.instantLocked));
+  // Locked coins Home's figure holds: settled (not pending), mature, not kept out of every balance. A masternode
+  // collateral is locked too, but in the wallet's own lock bucket (`balance.locked`), outside Home's figure. Any doubt
+  // under-counts: the rest is then said as not available now, never as locked.
+  const held = (c: Utxo) => (c.confirmations > 0 || c.instantLocked) && !(c.isCoinbase && c.confirmations < COINBASE_MATURITY) && c.excluded === null;
+  const userLocked = sum((c) => c.userLocked && !c.reserved && !c.coinjoinDenominated && held(c));
   const lockedCoins = Math.max(0, userLocked - Math.max(0, i.balance.locked));
   const locked = shows(lockedCoins) ? take(lockedCoins) : 0;
   // A reserve or lock too small to say still accounts for its share.
