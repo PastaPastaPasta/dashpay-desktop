@@ -20,7 +20,8 @@ import { Sheet } from "../components/sheet";
 import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
 import { useCoreGap } from "../payments/coreGap";
-import { CoinJoinFree } from "../components/CoinJoinFree";
+import { CoinJoinFree, useCoinJoinFree } from "../components/CoinJoinFree";
+import type { CoreGapPart } from "../format/spendable";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
 import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
@@ -98,10 +99,12 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const core = rescanHold ? 0 : (assetLockBalance(coinRows) ?? null);
   // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
   const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
+  const phone = useCompact();
   return {
     core,
-    coreGapText: gapParts && gapParts.map((p) => p.text).join(t("home.core.separator")),
-    coreGapCoinJoin: !!gapParts?.some((p) => p.kind === "coinjoin"),
+    // On a phone what is in CoinJoin is said apart, beside the action that frees it.
+    coreGapText: captionText(gapParts, phone),
+    coreGapCoinJoin: phone ? (gapParts?.find((p) => p.kind === "coinjoin")?.text ?? null) : null,
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
@@ -185,7 +188,9 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
 
 
-function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null }) {
+type Caption = { anchor: RefObject<HTMLSpanElement | null>; tucked: boolean };
+
+function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null; caption?: Caption }) {
   const tr = useT();
   const movesId = useId();
   const pendingId = useId();
@@ -200,9 +205,8 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
   const compact = useCompact();
-  const anchor = useRef<HTMLSpanElement>(null);
-  const tucked = useNoRoomForCaption(anchor, compact && end === "from" && pool === "core");
-  const options = listedPools(pools, end, t.from).map((p): DropdownOption<Pool> => {
+  const tucked = end === "from" && !!caption?.tucked;
+  const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
     const amount = p === "mixing" ? undefined : endBalance(p, pools);
     return {
       value: p,
@@ -224,9 +228,9 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
             </span>
           )}
           {/* The Dash wallet's difference from Home's figure, here too: where From has no room for it, a tap away. */}
-          {compact && end === "from" && p === "core" && pools.coreGapText && (
+          {compact && end === "from" && p === "core" && (pools.coreGapText || pools.coreGapCoinJoin) && (
             <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
-              {pools.coreGapText}
+              {[pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator"))}
             </span>
           )}
           {end === "from" && p === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
@@ -261,7 +265,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           <span className="transfer-end-balance">
             {shown !== null && <bdi dir="ltr">{shown}</bdi>}
           </span>
-          {end === "from" && <span ref={anchor} hidden />}
+          {end === "from" && caption && <span ref={caption.anchor} hidden />}
           {gap !== null ? (
             <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
               {gap}
@@ -286,6 +290,12 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   );
 }
 
+/** From's caption: the gap's parts, but on a phone what is in CoinJoin, which is said apart beside its action. */
+function captionText(parts: CoreGapPart[] | null, phone: boolean): string | null {
+  const said = (parts ?? []).filter((p) => !phone || p.kind !== "coinjoin");
+  return said.length ? said.map((p) => p.text).join(t("home.core.separator")) : null;
+}
+
 /** On a phone at a large text size, with the keypad up, the sheet can lack room for From's caption line: its body
  * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
  * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
@@ -305,7 +315,7 @@ function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boo
     const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
     if (!row || !body || !sheet || !scrim) return;
     if (tucked && before.current) {
-      saving.current = before.current - row.offsetHeight;
+      saving.current = before.current - body.scrollHeight;
       before.current = 0;
     }
     const room = () => {
@@ -314,7 +324,7 @@ function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boo
     };
     const check = () => {
       if (!tucked && body.scrollHeight - body.clientHeight > 1) {
-        before.current = row.offsetHeight;
+        before.current = body.scrollHeight;
         setTucked(true);
       } else if (tucked && sheet.offsetHeight + saving.current <= room()) setTucked(false);
     };
@@ -340,10 +350,10 @@ function MixedMoves({ pools, fmt, testId, id }: { pools: Pools; fmt: (d: number)
   );
 }
 
-export function TransferEndpoints({ t, pools, fmt, receive }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null }) {
+export function TransferEndpoints({ t, pools, fmt, receive, caption }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null; caption?: Caption }) {
   return (
     <div className="transfer-ends">
-      <End t={t} end="from" pools={pools} fmt={fmt} />
+      <End t={t} end="from" pools={pools} fmt={fmt} caption={caption} />
       <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet) || !offeredAsSource(t.to, pools)} onClick={() => t.swap()}>
         <Icon id="transfer" size={20} />
       </button>
@@ -694,6 +704,11 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const balanceFmt = useBalanceAmount(network);
   const compact = useCompact();
+  // From's caption and the CoinJoin row under the card tuck away together where the sheet has no room (a large
+  // text size with the keypad up): From's figure stays in view.
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tucked = useNoRoomForCaption(anchor, compact && t.from === "core");
+  const free = useCoinJoinFree(walletId, network, { moveInPlace: () => t.pick("from", "mixed", pools), sheetsMounted: true });
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
   if (t.awaitingDefault)
@@ -727,9 +742,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} />
-      {/* From's caption says what is in CoinJoin: the action that frees it, beside it. */}
-      {compact && t.from === "core" && pools.coreGapCoinJoin && <CoinJoinFree testId="transfer-coinjoin-free" before={() => t.close()} />}
+      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} caption={{ anchor, tucked }} />
+      {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
+      {compact && t.from === "core" && pools.coreGapCoinJoin && !tucked && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
@@ -936,6 +951,8 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
         />
       </SheetErrorBoundary>
       {grants}
+      {/* Return to wallet beside From's CoinJoin figure opens over the sheet, which keeps what was typed. */}
+      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
     </>
   );
 }

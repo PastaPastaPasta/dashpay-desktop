@@ -32,9 +32,12 @@ test("Transfer: From names what of Home's Dash it leaves out, and the parts add 
   await page.getByTestId("shortcut-transfer").tap();
   const from = page.getByTestId("transfer-from");
   const gap = page.getByTestId("transfer-from-gap");
-  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
+  // What is confirming under the figure; what is in CoinJoin beside its action, under the card.
+  await expect(gap).toHaveText("0.20 confirming");
+  const free = page.getByTestId("transfer-coinjoin-free");
+  await expect(free).toContainText("0.30 in CoinJoin");
   const figure = digits(await from.locator(".transfer-end-balance").innerText());
-  const named = parts(await gap.innerText());
+  const named = { ...parts(await gap.innerText()), ...parts(await free.innerText()) };
   expect(Math.round((figure + named["confirming"] + named["in CoinJoin"]) * 100)).toBe(Math.round(home * 100));
   // Max takes the figure shown.
   await page.getByTestId("transfer-max").tap();

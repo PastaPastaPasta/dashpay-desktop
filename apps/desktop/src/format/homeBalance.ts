@@ -8,6 +8,7 @@ import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";
 import { messageTable, t } from "../i18n";
+import { trimDecimals } from "./amount";
 import { pendingCoreDuffs } from "./spendable";
 import { hasPendingMove, isPendingPlatformCredit, type MoveBlock } from "../platform/move";
 
@@ -305,3 +306,7 @@ export function heroDigits(text: string, major = 2): { major: string; minor: str
   if (!/[1-9]/.test(head)) return { major: text, minor: "" };
   return { major: head, minor: text.slice(dot + 1 + major) };
 }
+
+/** A phone's exact amount in a transaction's details: trailing zeros left off (to two decimals), then split as
+ * `heroDigits` does, so −0.00100000 reads "−0.001" as the list has it. */
+export const phoneDigits = (text: string): { major: string; minor: string } => heroDigits(trimDecimals(text, 2));

@@ -39,14 +39,18 @@ describe("the From step (C-funding P16)", () => {
     });
   });
 
-  it("lists Mixed only while it can send something or is the choice: never as \"Mixed 0.00\"", () => {
-    const sources = (i: Partial<FromInputs>) => fromRows({ ...base, ...i }).map((r) => r.source);
+  it("lists Mixed on a phone only while it can send something, says why it cannot, or is the choice: never \"Mixed 0.00\"", () => {
+    const sources = (i: Partial<FromInputs>) => fromRows({ ...base, compact: true, ...i }).map((r) => r.source);
     expect(sources({ mixedDuffs: 0, mixedAvailable: 0 })).toEqual(["core", "shielded", "platform"]);
     // A balance held after mixing that none of can be sent: in CoinJoin (said under the Dash wallet), not a source.
     expect(sources({ mixedDuffs: 4e8, mixedAvailable: 0, mixedHeld: 4e8 })).toEqual(["core", "shielded", "platform"]);
-    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined })).toEqual(["core", "shielded", "platform"]);
+    // Its read failed, or waits with a balance there: listed (it says why, or is read soon).
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined, mixedFailed: true })).toEqual(["core", "mixed", "shielded", "platform"]);
+    expect(sources({ mixedDuffs: 4e8, mixedAvailable: undefined })).toEqual(["core", "mixed", "shielded", "platform"]);
     expect(sources({ mixedDuffs: 0, mixedAvailable: 0, chosen: "mixed" })).toEqual(["core", "mixed", "shielded", "platform"]);
     expect(sources({ mixedDuffs: 4e8, mixedAvailable: 1e8 })).toEqual(["core", "mixed", "shielded", "platform"]);
+    // A window lists its four tiles always.
+    expect(fromRows({ ...base, mixedDuffs: 0, mixedAvailable: 0 }).map((r) => r.source)).toEqual(["core", "mixed", "shielded", "platform"]);
   });
 
   it("says why a Mixed balance none of which can be sent cannot pay, never that there are no mixed funds (#2085)", () => {

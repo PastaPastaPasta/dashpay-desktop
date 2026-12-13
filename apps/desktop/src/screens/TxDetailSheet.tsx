@@ -31,7 +31,7 @@ import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHA
 import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
-import { heroDigits } from "../format/homeBalance";
+import { phoneDigits } from "../format/homeBalance";
 import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
@@ -677,11 +677,6 @@ function ContactFact({
 }
 
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
-function phoneDigits(text: string): { major: string; minor: string } {
-  const { major, minor } = heroDigits(text);
-  return { major, minor: minor.replace(/0+$/, "") };
-}
-
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
   const backend = useBackend();

@@ -558,13 +558,12 @@
 
 /* ------------------------------------------------------------------ Return to wallet, beside "in CoinJoin" */
 
-/* The action that frees what a From caption says is in CoinJoin (components/CoinJoinFree.tsx): a row of the card it
-   is beside, in the accent, its chevron at the end. */
+/* What is in CoinJoin and the action that frees it (components/CoinJoinFree.tsx): a row of the card it is beside,
+   the figure first, then the action in the accent, its chevron at the end. */
 [data-layout="compact"] .coinjoin-free {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--dw-space-s);
   width: 100%;
   min-height: 44px;
@@ -572,10 +571,23 @@
   border: 0;
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
-  color: var(--dw-role-accent);
+  color: var(--dw-role-text-secondary);
   font: inherit;
-  font-weight: var(--dw-type-subhead-medium-weight);
   text-align: start;
+}
+
+[data-layout="compact"] .coinjoin-free-figure {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .coinjoin-free-label {
+  flex: none;
+  color: var(--dw-role-accent);
+  font-weight: var(--dw-type-subhead-medium-weight);
 }
 
 [data-layout="compact"] .coinjoin-free-chevron {
@@ -594,9 +606,21 @@
   margin-top: calc(-1 * var(--dw-space-xs));
 }
 
-/* On Send, a row of From's card, under From: the card stays one with Options under it. */
+/* On Send, a row of From's card right under From (no gap, From's foot squared): the card stays one with Options
+   under it, or ends round where nothing is joined under it. */
 [data-layout="compact"] .pay-from > .coinjoin-free {
+  margin-top: calc(-1 * var(--dw-layout-form-label-gap));
   border-radius: 0;
+}
+
+[data-layout="compact"] .pay-from:has(> .coinjoin-free) > [data-testid="pay-from-fold"] {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+[data-layout="compact"] .pay-from:has(> .pay-from-said:not(:empty)) > .coinjoin-free {
+  border-end-start-radius: var(--dw-radius-standard);
+  border-end-end-radius: var(--dw-radius-standard);
 }
 
 [data-layout="compact"] .pay-from > .coinjoin-free::before,

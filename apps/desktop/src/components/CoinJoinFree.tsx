@@ -1,11 +1,42 @@
-// The action beside "in CoinJoin" wherever the figure is said (payments/coinJoinMoney): "Return to wallet",
-// which opens the CoinJoin page, where the coins are freed.
+// What is in CoinJoin and the action that frees it, wherever a screen says it beside a Dash figure
+// (payments/coinJoinMoney): "2.22 in CoinJoin   Return to wallet ›". The coins are freed in place, over the screen,
+// which keeps what was typed: held coins by "Return to wallet", free ones by the move to the Dash wallet.
 
-import { COINJOIN_FREE_ACTION } from "../payments/coinJoinMoney";
+import type { ReactNode } from "react";
+import type { NetworkInfo } from "../api/generated/types";
+import { useBackend } from "../api/queries";
+import { moveMixedFor, returnToCoreFor } from "../coinjoin/move";
+import { useCoinJoinStatus } from "../coinjoin/queries";
+import { COINJOIN_FREE_ACTION, coinJoinMoney } from "../payments/coinJoinMoney";
+import { MoveMixedSheet } from "../screens/coinjoin/MoveMixedSheet";
+import { ReturnToCoreSheet } from "../screens/coinjoin/ReturnToCoreSheet";
 import { Chevron } from "./adaptive";
 
-/** `before`: what the screen does first (a sheet closes before the page opens). */
-export function CoinJoinFree({ testId, before }: { testId: string; before?: () => void }) {
+/** How a screen frees what is in CoinJoin: `run` starts the right flow, `sheets` are its sheets to mount once.
+ * `moveInPlace`: the screen moves free coins itself (Transfer picks Mixed); `sheetsMounted`: the flows' sheets are
+ * mounted already (Home's Transfer sheet carries both, wherever it is mounted). */
+export function useCoinJoinFree(walletId: string, network: NetworkInfo, opts: { moveInPlace?: () => void; sheetsMounted?: boolean } = {}): { run: () => void; sheets: ReactNode } {
+  const b = useBackend();
+  const status = useCoinJoinStatus(walletId).data;
+  const returnFlow = returnToCoreFor(b, walletId);
+  const moveFlow = moveMixedFor(b, walletId);
+  const money = coinJoinMoney(status, true);
+  const run = () => {
+    if (money && money.held > 0) returnFlow.begin();
+    else if (opts.moveInPlace) opts.moveInPlace();
+    else moveFlow.begin("wallet");
+  };
+  const sheets = opts.sheetsMounted ? null : (
+    <>
+      <ReturnToCoreSheet flow={returnFlow} network={network} />
+      <MoveMixedSheet flow={moveFlow} network={network} />
+    </>
+  );
+  return { run, sheets };
+}
+
+/** The row: the figure in its one name, then the action. `before`: what the screen does first (a list closes). */
+export function CoinJoinFree({ text, onFree, testId, before }: { text: string; onFree: () => void; testId: string; before?: () => void }) {
   return (
     <button
       type="button"
@@ -13,9 +44,10 @@ export function CoinJoinFree({ testId, before }: { testId: string; before?: () =
       data-testid={testId}
       onClick={() => {
         before?.();
-        COINJOIN_FREE_ACTION.run();
+        onFree();
       }}
     >
+      <span className="coinjoin-free-figure">{text}</span>
       <span className="coinjoin-free-label">{COINJOIN_FREE_ACTION.label}</span>
       <Chevron className="coinjoin-free-chevron" />
     </button>

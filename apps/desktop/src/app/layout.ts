@@ -131,7 +131,8 @@ export function installKeyboardInset(win: Window = window) {
   win.document.addEventListener("focusin", (event) => {
     plainSearch(event.target);
     if (inset) win.requestAnimationFrame(() => revealFocus(win.document));
-    else if (layoutClass() === "compact" && raisesKeyboard(event.target) && guessesKeyboard(win)) {
+    // The guess is for the system keyboard: the app's keypad (its own inset) closes as the text field takes focus.
+    if (systemInset === 0 && layoutClass() === "compact" && raisesKeyboard(event.target) && guessesKeyboard(win)) {
       systemInset = lastKeyboard || (win.innerHeight >= 700 ? 336 : 260);
       guessUntil = Date.now() + GUESS_MS;
       applyInset?.();

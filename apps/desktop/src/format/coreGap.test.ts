@@ -21,6 +21,10 @@ describe("coreGap", () => {
     // Send takes the CoinJoin account's denominations while mixing is idle: Home 7.91, Send 6.65; CoinJoin holds 3.19.
     expect(coreGap(791_000_000, 665_000_000, { balance: balance(0), coins: [], coinjoin: cj(319_000_000) })).toEqual({ confirming: 0, coinjoin: 319_000_000, reserved: 0 });
   });
+  it("says a reserve beside the CoinJoin pointer, which takes nothing from it", () => {
+    // Home 7.91, Send 6.65, CoinJoin 3.19, 0.50 reserved: both said.
+    expect(coreGap(791_000_000, 665_000_000, { balance: balance(0), coins: [coin(50_000_000, true)], coinjoin: cj(319_000_000) })).toEqual({ confirming: 0, coinjoin: 319_000_000, reserved: 50_000_000 });
+  });
   it("says nothing of CoinJoin when the offer is Home's Dash but for what is confirming", () => {
     expect(coreGap(791_000_000, 790_000_000, { balance: balance(1_000_000), coins: [], coinjoin: cj(319_000_000) })).toEqual({ confirming: 1_000_000, coinjoin: 0, reserved: 0 });
   });

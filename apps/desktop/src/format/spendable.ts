@@ -43,10 +43,11 @@ export function coreGap(
     return part;
   };
   const confirming = take(pendingCoreDuffs(i.balance));
+  // A pointer, not a subtraction: it takes nothing from what a reserve may explain.
   const coinjoin = rest > 0 && i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0;
-  take(coinjoin);
   const reservedCoins = (i.coins ?? []).filter((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0);
-  const reserved = reservedCoins >= (home >= COIN ? COIN / 100 : COIN / 10_000) ? take(reservedCoins) : 0;
+  // Said when it would show in the last digit of the figure it sits under.
+  const reserved = reservedCoins >= (offered >= COIN ? COIN / 100 : COIN / 10_000) ? take(reservedCoins) : 0;
   return confirming + coinjoin + reserved > 0 ? { confirming, coinjoin, reserved } : null;
 }
 
