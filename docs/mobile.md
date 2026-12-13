@@ -214,8 +214,12 @@ Tauri's config does not reach:
   keyboard. The page's visual viewport then says nothing, so the plugin marks
   `data-keyboard` on `<html>` while a keyboard is up, and the phone layout's
   keyboard rules (the tab bar stepping aside, the lock screen hiding its
-  logo) key on it as well as on `--keyboard-inset`. The accessory bar stays:
-  a decimal pad has no return key.
+  logo) key on it as well as on `--keyboard-inset`. The web form accessory
+  bar (⌃ ⌄ ✓) is removed (`Keyboard.swift`: the content view answers no input
+  accessory view): a keyboard, a decimal pad included, closes with a tap
+  outside the field (WebKit blurs it), a field's own return key where the page
+  handles it, or the form's action pinned on the keyboard. iOS 15's wheel for a
+  `<select>` had its Done in that bar; the phone layout uses sheets instead.
 - **Text size.** `device_info.textScale` is the Dynamic Type scale; the phone
   layout follows it up to 1.5× (`MAX_TEXT_SCALE` in `app/device.ts`), past
   which its fixed bars and sheets no longer fit.
@@ -333,7 +337,7 @@ in `ios/`, the same methods on both).
 | `setShellTexts(texts)` (`app/shellTexts.ts`) | `device_set_texts` | `DevicePlugin.setShortcuts` (`ShortcutManagerCompat` dynamic shortcuts) | `DevicePlugin.setShortcuts` (`UIApplication.shortcutItems`) |
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
 | Paste (`PasteButton`) | `device_paste_button(place \| null)` → shell event `pasted {text}`; `device_paste_text`, `device_paste_hint` | `DevicePlugin.pasteText` reads the clipboard's text on the tap (an Android web view refuses `navigator.clipboard`; Android 12+ shows its "pasted" toast); an image or file reads as nothing. `pasteHint` reads only the clip's description. No system button (flag `pasteButton` absent): the renderer's own button | `UIPasteControl` over the renderer's button at `place` (iOS 16+): one tap, no prompt. `device_paste_text` reads `UIPasteboard` (iOS 16+ asks "Allow Paste" each time unless allowed in Settings; iOS 15 shows a banner); `device_paste_hint` says whether it holds text without reading it |
-| `copySecret(text)` (a masternode operator or Platform node key; a gift card's number, PIN, extra fields or redemption code: `CopyValue secret`) | `device_copy_secret` | `DevicePlugin.copySecret`: the clip is marked sensitive (`android.content.extra.IS_SENSITIVE`, the name `ClipDescription.EXTRA_IS_SENSITIVE` has from API 33 and Android 13+ honours; older versions ignore it), so the clipboard notice and keyboards' clipboard strips hide it; cleared after 60 s if the clipboard still holds it, known by its description's timestamp (no item read, so no "pasted" toast), at the app's next focus when it is away then (Android 10+ lets only the app in focus read the clipboard) | not yet: `UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true, .expirationDate: 60 s])` keeps it off Universal Clipboard and lets iOS clear it |
+| `copySecret(text)` (a masternode operator or Platform node key; a gift card's number, PIN, extra fields or redemption code: `CopyValue secret`) | `device_copy_secret` | `DevicePlugin.copySecret`: the clip is marked sensitive (`android.content.extra.IS_SENSITIVE`, the name `ClipDescription.EXTRA_IS_SENSITIVE` has from API 33 and Android 13+ honours; older versions ignore it), so the clipboard notice and keyboards' clipboard strips hide it; cleared after 60 s if the clipboard still holds it, known by its description's timestamp (no item read, so no "pasted" toast), at the app's next focus when it is away then (Android 10+ lets only the app in focus read the clipboard) | `DevicePlugin.copySecret` (`SecretCopy.swift`): `UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true, .expirationDate: clearAfterMs])`: off Universal Clipboard, and iOS clears it when due, also with the app away |
 | (not wired yet) Settings for a refused permission | `device_open_app_settings` | not yet | `UIApplication.openSettingsURLString` |
 | (not wired yet) A code at a till | `device_set_screen_bright(on)` | not yet | `UIScreen.brightness` 1.0 and `isIdleTimerDisabled`; the user's brightness returns on off and on `away`, and comes back on `front` |
 | `locate()` (`bridge.locate`) | `device_locate` → `Located` | not yet | `CLLocationManager` when-in-use, one fix (100 m, 20 s); `NSLocationWhenInUseUsageDescription` "To show stores near you." |
@@ -458,7 +462,12 @@ size by itself. It is read at start.
   background) and `front` (`willEnterForeground`, before a lock screen's
   biometric prompt, or `didBecomeActive` after a cover). A share sheet, photo
   picker or the camera are the app's own views and send nothing (the page
-  gets a `blur` for the photo picker, so `blur` is not leaving). Android's
+  gets a `blur` for the photo picker, so `blur` is not leaving). The in-app
+  browser (an SFSafariViewController, `openInApp`) leaves the app active, so
+  the plugin says `browsing` while it is up (`Browsing.swift`); a return from
+  the background while it is still up sends `front` (the shell decides the time
+  away) and then `browsing` again; Done lays the switcher cover and sends
+  `front`, and the renderer lifts the cover once it drew the return. Android's
   plugin (`Presence.kt`) keeps no clock: at `onStop` it sends `browsing` for
   the in-app browser (a Custom Tab with a session), `covered` for a screen the
   app opened for a result (the share chooser, the photo picker) and `away`
