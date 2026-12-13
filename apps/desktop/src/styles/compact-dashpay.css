@@ -1092,16 +1092,26 @@
   text-align: start;
 }
 
-[data-layout="compact"] .registration-offer-row {
-  display: flex;
+/* Each row: its label, then its amount over its value in a currency at the end. The total is the
+   review total's row (the PIN step reads it), in this card's type. */
+[data-layout="compact"] .registration-offer-rows > .registration-offer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
+  gap: 0 var(--dw-space-m);
+  padding: 0;
   font-size: var(--dw-type-subhead-size);
 }
 
-[data-layout="compact"] .registration-offer-row dt {
+[data-layout="compact"] .registration-offer-rows > .registration-offer-row > .registration-offer-row-fiat {
+  grid-column: 2;
+}
+
+[data-layout="compact"] .registration-offer-rows > .registration-offer-row > dt {
   color: var(--dw-role-text-secondary);
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
 }
 
 [data-layout="compact"] .registration-offer-row dd {

@@ -536,12 +536,12 @@ function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; qu
   const O = REG_COPY.confirm.offer;
   const value = (duffs: number, testId: string) => <FiatLine fiat={fiat} duffs={duffs} hidden={inputs.discreet} className="registration-offer-fiat" testId={testId} />;
   const row = (label: string, duffs: number, testId: string, total = false) => (
-    <div className={total ? "registration-offer-row is-total" : "registration-offer-row"}>
-      <dt>{label}</dt>
-      <dd data-testid={testId}>
+    <div className={total ? "registration-offer-row is-total detail-row review-summary-total" : "registration-offer-row"}>
+      <dt className={total ? "detail-label" : undefined}>{label}</dt>
+      <dd className={total ? "detail-value" : undefined} data-testid={testId}>
         {inputs.amount(duffs)}
-        {value(duffs, `${testId}-fiat`)}
       </dd>
+      <dd className="registration-offer-row-fiat">{value(duffs, `${testId}-fiat`)}</dd>
     </div>
   );
   return (

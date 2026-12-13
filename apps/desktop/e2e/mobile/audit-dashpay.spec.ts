@@ -445,3 +445,90 @@ test.describe("DashPay sheets after the shared sheet rules", () => {
       await expectWhole(page.getByTestId("grant-sheet-cancel"));
     });
 });
+
+/** A shown figure ("0.0300226 DASH", "usually about 0.00001 tDASH") in its smallest unit. */
+function units(text: string): bigint {
+  const m = text.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  if (!m) throw new Error(`no figure in "${text}"`);
+  const [whole, frac = ""] = m[0].split(".");
+  return BigInt(whole) * 10n ** 8n + BigInt((frac + "00000000").slice(0, 8));
+}
+
+/** The review's one marked total row ("Total, about" and its figure), as the PIN step reads it. */
+async function markedTotal(review: Locator) {
+  const rows = review.locator(".review-summary-total");
+  await expect(rows).toHaveCount(1);
+  const [label, figure] = await Promise.all([rows.locator(".detail-label").innerText(), rows.locator(".detail-value").innerText()]);
+  return { label: label.trim(), figure: figure.replace(/\s+/g, " ").trim() };
+}
+
+const PLATFORM_ADDRESS = "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
+
+type TotalCase = { scenario: string; extra?: string; open: (page: Page) => Promise<Locator>; parts: (review: Locator) => Locator[]; label: RegExp; go: string };
+
+const topUpRows = (review: Locator) => [review.locator(".detail-row").nth(0).locator(".detail-value"), review.locator(".detail-row").nth(1).locator(".detail-value")];
+const topUpFrom = (source: "core" | "platform" | "shielded") => async (page: Page) => {
+  await balanceSheet(page, "profile-top-up");
+  if (source !== "core") await page.getByTestId(`topup-source-${source}`).tap();
+  await page.getByTestId("topup-next").tap();
+  const review = page.getByTestId("topup-quote");
+  await expect(review).toBeVisible({ timeout: 20_000 });
+  return review;
+};
+
+const TOTALS: Record<string, TotalCase> = {
+  "Top up from the Dash wallet": { scenario: "dashpay-registered", open: topUpFrom("core"), parts: topUpRows, label: /^Total$/, go: "topup-pay" },
+  "Top up from Platform": { scenario: "dashpay-registered", open: topUpFrom("platform"), parts: topUpRows, label: /^Total, about$/, go: "topup-pay" },
+  "Top up from Shielded": { scenario: "dashpay-registered", open: topUpFrom("shielded"), parts: topUpRows, label: /^Total from Shielded$/, go: "topup-pay" },
+  "Pay from Platform": {
+    scenario: "funded",
+    open: async (page) => {
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").fill(PLATFORM_ADDRESS);
+      await page.getByTestId("compact-title").tap();
+      await page.getByTestId("pay-amount").tap();
+      for (const k of "0.01") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+      await page.getByTestId("pay-continue").tap();
+      const review = page.getByTestId("platform-send-confirm");
+      await expect(review).toBeVisible({ timeout: 20_000 });
+      return review;
+    },
+    parts: (review) => [review.getByTestId("platform-send-confirm-amount"), review.getByTestId("platform-send-confirm-fee")],
+    label: /^Total, about$/,
+    go: "platform-send-go",
+  },
+  "Registration from the Dash wallet": {
+    scenario: "dashpay-no-identity",
+    extra: "&mainnetLook=1",
+    open: async (page) => {
+      await tab(page, "contacts");
+      await page.getByTestId("join-create").tap();
+      await page.getByTestId("registration-name-field").fill("satoshi42");
+      await page.getByTestId("registration-next").tap();
+      const decline = page.getByTestId("instant-offer-decline");
+      await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+      if (await decline.isVisible()) await decline.tap();
+      const review = page.getByTestId("registration-offer");
+      await expect(review).toBeVisible();
+      return review;
+    },
+    parts: (review) => [review.getByTestId("registration-fee"), review.getByTestId("registration-network-fee")],
+    label: /^Total$/,
+    go: "registration-pay",
+  },
+};
+
+test.describe("a review's total is what its PIN authorises", () => {
+  for (const [name, c] of Object.entries(TOTALS))
+    test(`${name}: the marked total is the amount and its fees as shown, and the PIN step's line is that row`, async ({ page }, info) => {
+      await openPhone(page, c.scenario, "light", `&unlock=pin-nobio${c.extra ?? ""}`, os(info.project.name));
+      const review = await c.open(page);
+      const total = await markedTotal(review);
+      expect(total.label).toMatch(c.label);
+      const parts = await Promise.all(c.parts(review).map((l) => l.innerText()));
+      expect(units(total.figure), `${parts.join(" + ")} = ${total.figure}`).toBe(parts.map(units).reduce((a, b) => a + b, 0n));
+      await confirm(page.getByTestId(c.go));
+      await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId("grant-sheet-line")).toHaveText(`${total.label} ${total.figure}`);
+    });
+});

@@ -29,7 +29,7 @@ type Confirmed = { tip?: TipRecipient; quote: PlatformSendQuote; amount: Withdra
 
 function Row({ label, testId, children, total, address }: { label: string; testId: string; children: ReactNode; total?: boolean; address?: boolean }) {
   return (
-    <div className={total ? "detail-row topup-total" : "detail-row"}>
+    <div className={total ? "detail-row topup-total review-summary-total" : "detail-row"}>
       <dt className="detail-label">{label}</dt>
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
