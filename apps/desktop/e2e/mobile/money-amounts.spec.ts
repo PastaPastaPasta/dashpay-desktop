@@ -79,9 +79,8 @@ test("Home: a balance's sheet gives the total and every balance whole, named, wi
 test("Home: Dash's sheet names the coins mixing left in CoinJoin, with their figure", async ({ page }) => {
   await openPhone(page, "coinjoin-held");
   await page.getByTestId("hero").waitFor();
-  const core = page.getByTestId("breakdown-core");
-  if (await core.count()) await core.tap();
-  else await page.getByTestId("hero-pending").tap();
+  // Held coins keep a breakdown: Dash's row opens its sheet.
+  await page.getByTestId("breakdown-core").tap();
   await expect(page.getByTestId("exact-core")).toContainText(/\d\.\d+ in CoinJoin/);
 });
 
