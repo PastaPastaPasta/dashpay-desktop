@@ -1573,9 +1573,26 @@ fn payout(address: &str, index: u64, value: u64, version: u8) -> (Transaction, [
 }
 
 impl Fixture {
-    /// SPV verified the quorum that signs the tests' payouts, and this
-    /// session checks their stand-in signature.
+    /// SPV verified the quorum that signs the tests' payouts and reported
+    /// the peers' height, and this session checks their stand-in signature.
     fn quorum_verified(&self, key: [u8; 48]) {
+        self.quorum_known(key);
+        self.network_at(1);
+    }
+
+    /// The peers' best header is at `height`.
+    fn network_at(&self, height: u32) {
+        let mut headers = dash_spv::BlockHeadersProgress::default();
+        headers.update_target_height(height);
+        headers.update_tip_height(1);
+        headers.set_state(dash_spv::SyncState::Syncing);
+        let mut progress = dash_spv::SyncProgress::default();
+        progress.update_headers(headers);
+        self.session.hub.pin_progress(&progress);
+    }
+
+    /// As [`Self::quorum_verified`], with nothing heard of the peers' height.
+    fn quorum_known(&self, key: [u8; 48]) {
         *self.session.route_auto.payout_check.lock().unwrap() = Some(stand_in_check);
         use dashcore::sml::llmq_type::network::NetworkLLMQExt;
         let quorum_type = dashcore::Network::Regtest.platform_type();
@@ -1685,16 +1702,40 @@ fn a_wallet_behind_the_chain_does_not_take_an_old_payout_for_a_fresh_one() {
     );
     // The peers' best header is past half the payout's window, though the
     // wallet has processed no block that far.
-    let mut headers = dash_spv::BlockHeadersProgress::default();
-    headers.update_target_height(REQUESTED + 24);
-    headers.update_tip_height(1);
-    headers.set_state(dash_spv::SyncState::Syncing);
-    let mut progress = dash_spv::SyncProgress::default();
-    progress.update_headers(headers);
-    f.session.hub.pin_progress(&progress);
+    f.network_at(REQUESTED + 24);
     assert_eq!(
         f.state(&record.id, Step1Evidence::Unknown),
         RouteState::Moving
+    );
+}
+
+#[test]
+fn a_payout_waits_until_the_peers_height_is_known_unless_its_txid_is_stable() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 10, EXPECTED, 1);
+    f.quorum_known(key);
+    f.relayed(&tx);
+    // Nothing heard from the peers yet: the wallet's own height may be old,
+    // and so may this payout.
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Moving);
+    assert_eq!(view.arrived_duffs, 0);
+    assert_eq!(refusal(f.finish(&record.id)), "moving");
+    f.network_at(1);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
+    );
+
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 11, EXPECTED, 2);
+    f.quorum_known(key);
+    f.relayed(&tx);
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Ready
     );
 }
 

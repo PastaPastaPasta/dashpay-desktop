@@ -20,7 +20,6 @@
 
 use dashcore::Transaction;
 use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
 use dashcore::bls_sig_utils::{BLSSignature, BlsPkBytes, BlsScheme};
 use dashcore::consensus::serialize;
 use dashcore::hashes::{HashEngine, sha256d};
@@ -45,7 +44,8 @@ pub(crate) struct PayoutSignature {
     /// In the payload's (internal) byte order.
     quorum_hash: [u8; 32],
     pub request_height: u32,
-    /// The txid outlives a new signature (payload version 2 and later).
+    /// The txid outlives a new signature: it does not change with the
+    /// signature (payload version 2 and later).
     stable_txid: bool,
     digest: [u8; 32],
     signature: BLSSignature,
@@ -82,7 +82,7 @@ impl PayoutSignature {
         Some(Self {
             quorum_hash,
             request_height: payload.request_info.request_height,
-            stable_txid: payload.base.version >= AssetUnlockPayload::STABLE_TXID_VERSION,
+            stable_txid: unsigned.txid() == tx.txid(),
             digest: sha256d::Hash::from_engine(engine).to_byte_array(),
             signature: payload.quorum_sig,
         })
@@ -105,9 +105,13 @@ impl PayoutSignature {
 
     /// Whether a block after `tip` mines this very transaction with room to
     /// spare: always for a stable txid, else while half of its window is
-    /// still ahead.
-    pub(crate) fn lasts(&self, tip: u32) -> bool {
-        self.stable_txid || tip.saturating_add(MARGIN) < self.request_height.saturating_add(EXPIRY)
+    /// still ahead. `None`: the chain's height is not known, and only a
+    /// stable txid lasts.
+    pub(crate) fn lasts(&self, tip: Option<u32>) -> bool {
+        self.stable_txid
+            || tip.is_some_and(|tip| {
+                tip.saturating_add(MARGIN) < self.request_height.saturating_add(EXPIRY)
+            })
     }
 }
 
@@ -123,6 +127,7 @@ impl PayoutSignature {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dashcore::blockdata::transaction::special_transaction::asset_unlock::qualified_asset_unlock::AssetUnlockPayload;
     use dashcore::consensus::deserialize;
 
     /// Testnet block 1577996: Platform's withdrawal 2147, signed at height
@@ -196,10 +201,12 @@ mod tests {
     #[test]
     fn a_version_1_payout_lasts_while_half_its_window_is_ahead() {
         let v1 = payout(&unlock());
-        assert!(v1.lasts(REQUESTED));
-        assert!(v1.lasts(REQUESTED + EXPIRY - MARGIN - 1));
-        assert!(!v1.lasts(REQUESTED + EXPIRY - MARGIN));
-        assert!(!v1.lasts(REQUESTED + EXPIRY));
+        assert!(v1.lasts(Some(REQUESTED)));
+        assert!(v1.lasts(Some(REQUESTED + EXPIRY - MARGIN - 1)));
+        assert!(!v1.lasts(Some(REQUESTED + EXPIRY - MARGIN)));
+        assert!(!v1.lasts(Some(REQUESTED + EXPIRY)));
+        // With the chain's height unknown, it cannot be told fresh from old.
+        assert!(!v1.lasts(None));
         // A stable txid outlives a new signature.
         let mut tx = unlock();
         if let Some(TransactionPayload::AssetUnlockPayloadType(p)) =
@@ -207,6 +214,7 @@ mod tests {
         {
             p.base.version = AssetUnlockPayload::STABLE_TXID_VERSION;
         }
-        assert!(payout(&tx).lasts(REQUESTED + EXPIRY));
+        assert!(payout(&tx).lasts(Some(REQUESTED + EXPIRY)));
+        assert!(payout(&tx).lasts(None));
     }
 }

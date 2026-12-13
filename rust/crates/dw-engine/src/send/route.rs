@@ -679,12 +679,14 @@ impl NetworkSession {
         let Some(payout) = PayoutSignature::of(&tx, quorum_type) else {
             return false;
         };
-        // The chain's height as far as the wallet knows it: a wallet still
-        // catching up must not take an old payout for a fresh one.
-        let tip = tip.max(self.hub.tracker().network_tip().unwrap_or(0));
-        if !payout.lasts(tip) {
+        // The chain's height as the peers have it: a wallet still catching
+        // up, or one that has not heard from them yet, must not take an old
+        // payout for a fresh one.
+        let network = self.hub.tracker().network_tip().map(|best| best.max(tip));
+        if !payout.lasts(network) {
             return false;
         }
+        let tip = network.unwrap_or(tip);
         // SPV's newest list at or before that height holds a quorum that
         // signs now.
         let key = (self.trust)
@@ -695,7 +697,7 @@ impl NetworkSession {
             )
             .await;
         let signed = key.is_some_and(|key| self.route_payout_by(&payout, key));
-        tracing::debug!(%txid, verified_quorum = key.is_some(), signed, "a two-step payment's payout in no block was checked");
+        tracing::debug!(%txid, peers_height = ?network, verified_quorum = key.is_some(), signed, "a two-step payment's payout in no block was checked");
         signed
     }
 
