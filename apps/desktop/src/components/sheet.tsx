@@ -22,7 +22,7 @@ import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
-import { sheetOpened } from "./sheetOrder";
+import { lastSheetOpened, newestOpenSheet, sheetOpened, watchSheets } from "./sheetOrder";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -249,6 +249,44 @@ function openerName(el: HTMLElement | null): string | null {
   return el?.dataset.txid ? `[data-txid="${CSS.escape(el.dataset.txid)}"]` : null;
 }
 
+/** Whether `body` has content past its end. A footer pinned over that content is marked
+ * `data-covers` and draws its top edge, so what scrolls under it does not look like the end. */
+export function moreBelow(body: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">): boolean {
+  return body.scrollHeight - body.scrollTop - body.clientHeight > 1;
+}
+
+/** A sheet's own pinned footers: its actions, or a form's submit (compact.css). */
+const FOOTERS = ".sheet-actions, form > .dash-button[type='submit']";
+
+function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const el = body.current;
+    const at = panel.current;
+    if (!el || !at) return;
+    const mark = () => {
+      const more = moreBelow(el);
+      // A sheet opened from inside this one is drawn inside it, and marks its own.
+      for (const footer of el.querySelectorAll(FOOTERS)) if (footer.closest(".sheet") === at) footer.toggleAttribute("data-covers", more);
+    };
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    const watch = () => {
+      sizes?.disconnect();
+      sizes?.observe(el);
+      for (const child of el.children) sizes?.observe(child);
+      mark();
+    };
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    added?.observe(el, { childList: true, subtree: true });
+    el.addEventListener("scroll", mark, { passive: true });
+    watch();
+    return () => {
+      sizes?.disconnect();
+      added?.disconnect();
+      el.removeEventListener("scroll", mark);
+    };
+  }, []);
+}
+
 export function Sheet({
   title,
   onClose,
@@ -292,7 +330,14 @@ export function Sheet({
     hold(1);
     return () => hold(-1);
   }, [layer]);
-  useEffect(sheetOpened, []);
+  // Its place in the stack: a sheet opened over this one covers it (`data-covered`).
+  const order = useRef(0);
+  useEffect(() => {
+    const close = sheetOpened();
+    order.current = lastSheetOpened();
+    return close;
+  }, []);
+  const covered = useSyncExternalStore(watchSheets, () => order.current !== 0 && newestOpenSheet() > order.current, () => false);
   useEffect(() => {
     // The opener first: the effect below moves focus away from it. A sheet whose code arrived late
     // finds the page already inert and focus on the body: its opener is what lost focus to that.
@@ -319,6 +364,8 @@ export function Sheet({
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
   const slot = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useMoreBelow(panel, body);
   useCredentialHost(() => panel.current, slot, grants);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
@@ -361,6 +408,7 @@ export function Sheet({
       <div
         ref={panel}
         className={`sheet sheet-${width}`}
+        data-covered={covered || undefined}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${testId}-title`}
@@ -385,7 +433,7 @@ export function Sheet({
             </button>
           </span>
         </header>
-        <div className="sheet-body">
+        <div ref={body} className="sheet-body">
           <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
           <div ref={slot} className="sheet-credential" />
         </div>
