@@ -9,7 +9,7 @@ import type { Backend } from "../api/backend";
 import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../api/backend";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
-import { isPinCredential } from "../app/pin";
+import { isPinCredential, wrongPinText } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
 import { monotonicMs } from "../app/monotonic";
 
@@ -190,9 +190,9 @@ export class LockModel extends Model {
         this.#wait(retryAfterSecs(e));
         this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
       } else if (hasCode(e, "app.pin_wrong")) {
-        // The dots shake; words only for the last few attempts (docs/design/MOBILE-UNLOCK.md "App PIN").
+        // The dots shake; the line says the tries left from the first wrong one (docs/design/MOBILE-UNLOCK.md "App PIN").
         const left = pinAttemptsLeft(e);
-        this.message = left === null ? null : t("lock.pin.attemptsLeft", { count: left });
+        this.message = left === null ? null : wrongPinText(t, left);
       } else if (hasCode(e, "app.pin_wait")) {
         this.#wait(retryAfterSecs(e));
         this.message = null;

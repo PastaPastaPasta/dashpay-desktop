@@ -1516,8 +1516,8 @@ pin: boolean,
 pinWaitSecs: number | null,
 /**
  * A PIN wallet's attempts left before its last one destroys the PIN,
- * once [`PIN_WARN_LEFT`] or fewer remain; `None` while the last attempt
- * destroys nothing (its phrase is not backed up).
+ * from the first wrong one; `None` before any, and while the last
+ * attempt destroys nothing (its phrase is not backed up).
  */
 pinAttemptsLeft: number | null, };
 

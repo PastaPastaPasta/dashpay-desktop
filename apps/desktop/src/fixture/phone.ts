@@ -123,7 +123,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     biometricUnlock,
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
-    pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && PIN_ATTEMPTS - phone.pinFailed <= PIN_WARN_LEFT ? PIN_ATTEMPTS - phone.pinFailed : null,
+    pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
   };
 }
 
@@ -132,8 +132,6 @@ const fail = (code: AppError["code"], message: string): AppError => ({ code, mes
 
 /** dw-app `pin_unlock`: the tenth counted failure destroys the PIN. */
 const PIN_ATTEMPTS = 10;
-/** dw-app `device_unlock::PIN_WARN_LEFT`: from this many attempts left, the count is told. */
-const PIN_WARN_LEFT = 3;
 
 /** dw-app's facts in force (`phrase_backups`): a wallet with no record is pending once the earlier
  * list was taken (`adopt_phrase_backups`). */
@@ -188,7 +186,8 @@ export function checkPin(world: World, pin: string) {
     throw fail("app.pin_destroyed", "fixture: the PIN is gone");
   }
   const left = PIN_ATTEMPTS - phone.pinFailed;
-  const told = pinLastDestroys(world) && left <= PIN_WARN_LEFT;
+  // dw-app tells the count from the first wrong PIN where the last one destroys it.
+  const told = pinLastDestroys(world);
   throw { code: "app.pin_wrong", message: "fixture: wrong PIN", data: { kind: "pinWrong", attemptsLeft: told ? left : null } } satisfies AppError;
 }
 

@@ -602,13 +602,10 @@ pub struct DeviceUnlockStatus {
     /// A PIN wallet's wait before the next PIN attempt, after wrong ones.
     pub pin_wait_secs: Option<u64>,
     /// A PIN wallet's attempts left before its last one destroys the PIN,
-    /// once [`PIN_WARN_LEFT`] or fewer remain; `None` while the last attempt
-    /// destroys nothing (its phrase is not backed up).
+    /// from the first wrong one; `None` before any, and while the last
+    /// attempt destroys nothing (its phrase is not backed up).
     pub pin_attempts_left: Option<u32>,
 }
-
-/// From this many attempts left, a PIN wallet says what its last one does.
-pub(crate) const PIN_WARN_LEFT: u32 = 3;
 
 /// The store entry of a vault, the vault it was read for, and the data
 /// directory whose index names it.
@@ -1198,7 +1195,8 @@ pub(crate) fn pin_error(r: PinRefusal) -> AppError {
     match r {
         PinRefusal::Wrong { attempts_left } => {
             AppError::app(AppCode::PinWrong, "wrong PIN").with(ErrorData::PinWrong {
-                attempts_left: (attempts_left <= PIN_WARN_LEFT).then_some(attempts_left),
+                attempts_left: (attempts_left < pin_unlock::PIN_MAX_ATTEMPTS)
+                    .then_some(attempts_left),
             })
         }
         PinRefusal::Wait { secs } => {
@@ -1432,7 +1430,9 @@ impl DeviceUnlock {
                 destroyed,
                 invalidated: false,
                 wait_secs: (wait > 0 && !destroyed).then_some(wait),
-                attempts_left: (cap == Cap::Destroys && !destroyed && left <= PIN_WARN_LEFT)
+                attempts_left: (cap == Cap::Destroys
+                    && !destroyed
+                    && left < pin_unlock::PIN_MAX_ATTEMPTS)
                     .then_some(left),
             })
         })

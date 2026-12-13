@@ -16,7 +16,7 @@ export const components = {
     entered: "{count} of {total} entered",
     /** Under the dots after a refused PIN, as they shake. */
     wrong: "Wrong PIN",
-    /** The same, once few attempts remain: `left` is "2 attempts left". */
+    /** The same with the tries left: `left` is "7 tries left". */
     wrongLeft: "Wrong PIN · {left}",
     pad: "PIN pad",
     delete: "Delete",

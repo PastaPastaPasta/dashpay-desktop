@@ -828,9 +828,23 @@ fn a_pin_wallet_unlocks_with_its_pin_and_takes_no_typed_passphrase() {
         "app.pin_required",
     );
     assert_eq!(store.prompt_count(), 0, "no prompt for a PIN wallet");
+    assert_eq!(
+        status["pinAttemptsLeft"],
+        Value::Null,
+        "no count before a wrong PIN"
+    );
+    // U4: the count from the first wrong PIN, in the refusal and in the status.
     let e = unlock_pin(&demo, OTHER).unwrap_err();
     assert_eq!(code(&e), "app.pin_wrong");
-    assert_eq!(e["data"]["attemptsLeft"], Value::Null, "{e}");
+    assert_eq!(
+        e["data"]["attemptsLeft"],
+        json!(PIN_MAX_ATTEMPTS - 1),
+        "{e}"
+    );
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["pinAttemptsLeft"],
+        json!(PIN_MAX_ATTEMPTS - 1)
+    );
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
@@ -870,9 +884,11 @@ fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
         clock.advance_secs(10 * 86_400 * 40);
         let e = unlock_pin(&demo, OTHER).unwrap_err();
         assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
-        let left = PIN_MAX_ATTEMPTS - n;
-        let expected = if left <= 3 { json!(left) } else { Value::Null };
-        assert_eq!(e["data"]["attemptsLeft"], expected, "attempt {n}");
+        assert_eq!(
+            e["data"]["attemptsLeft"],
+            json!(PIN_MAX_ATTEMPTS - n),
+            "attempt {n}"
+        );
     }
     clock.advance_secs(10 * 86_400 * 40);
     assert_eq!(
@@ -1118,7 +1134,7 @@ fn a_wallet_made_after_the_earlier_list_was_taken_is_never_adopted_as_backed_up(
 }
 
 #[test]
-fn a_backed_up_wallet_reports_its_last_attempts_before_any_is_made() {
+fn a_backed_up_wallet_reports_its_attempts_left_from_the_first_wrong_one() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet_backed_up(&store, &clock, true);
     let left = |demo: &Demo| demo.ok("device_unlock_status", json!({}))["pinAttemptsLeft"].clone();
@@ -1126,13 +1142,8 @@ fn a_backed_up_wallet_reports_its_last_attempts_before_any_is_made() {
     for n in 1..PIN_MAX_ATTEMPTS {
         clock.advance_secs(10 * 86_400 * 40);
         unlock_pin(&demo, OTHER).unwrap_err();
-        let expected = PIN_MAX_ATTEMPTS - n;
-        let want = if expected <= 3 {
-            json!(expected)
-        } else {
-            Value::Null
-        };
-        assert_eq!(left(&demo), want, "after {n} wrong");
+        // U4: told from the first wrong one, not only the last few.
+        assert_eq!(left(&demo), json!(PIN_MAX_ATTEMPTS - n), "after {n} wrong");
     }
     clock.advance_secs(10 * 86_400 * 40);
     assert_eq!(

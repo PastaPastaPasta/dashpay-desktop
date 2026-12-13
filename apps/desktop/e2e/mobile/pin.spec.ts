@@ -71,14 +71,15 @@ test.describe("lock screen", () => {
     await enterPin(page, "lock-pin", "000000");
     await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    // U4: the tries left from the first wrong one.
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
     await expect(page.getByTestId("lock-error")).toBeVisible();
     await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "alert");
     // Said once: the dots' own line is quiet while the refusal is.
     await expect(page.getByTestId("lock-pin-said")).toHaveText("");
     // It stays while the next PIN is typed, as the official apps keep it, and is not said again.
     await page.getByTestId("lock-pin-key-1").tap();
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
     await page.getByTestId("lock-pin-delete").tap();
     await expect(page.getByTestId("lock-pin-said")).toHaveText("0 of 6 entered");
@@ -123,7 +124,7 @@ test.describe("lock screen", () => {
     await lock(page);
     await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
     await enterPin(page, "lock-pin", "000000");
-    const line = /^Try again in \d+ h \d+ min · 3 attempts left, then only your recovery phrase opens this wallet$/;
+    const line = /^Try again in \d+ h \d+ min · 3 tries left$/;
     await expect(page.getByTestId("lock-error")).toHaveText(line);
     await expect(page.getByTestId("lock-error")).toBeVisible();
     await expect(page.getByTestId("lock-error-wait-said")).toHaveText(line);
@@ -134,7 +135,7 @@ test.describe("lock screen", () => {
     await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
     await lock(page);
     await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
-    await expect(page.getByTestId("lock-error")).toHaveText("1 attempt left, then only your recovery phrase opens this wallet");
+    await expect(page.getByTestId("lock-error")).toHaveText("Last try, then you need your phrase");
     await expect(page.getByTestId("lock-error")).toBeVisible();
   });
 
@@ -202,8 +203,8 @@ test.describe("lock screen", () => {
   });
 
   test("a wait of hours reads in hours and minutes, not as a clock", async ({ page }) => {
-    // Seven wrong: three left, so the line also says what the last one does.
-    const line = /^Try again in 21 h \d+ min · 3 attempts left, then only your recovery phrase opens this wallet$/;
+    // Seven wrong: three left, said beside the wait in its short form (one line).
+    const line = /^Try again in 21 h \d+ min · 3 tries left$/;
     await lockToPad(page, "&pinFailed=7");
     await expect(page.getByTestId("lock-error")).toHaveText(line);
     await expect(page.getByTestId("lock-error-wait-said")).toHaveText(line);
@@ -262,7 +263,7 @@ test.describe("lock screen", () => {
     await lock(page);
     await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
     await enterPin(page, "lock-pin", PIN);
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Wrong PIN( · \d+ tries left)?$/);
     await enterPin(page, "lock-pin", "246810");
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
   });
@@ -788,16 +789,16 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN · 9 tries left");
     await expect(page.getByTestId("pay-confirm-pin-status")).toBeVisible();
     await page.getByTestId("pay-confirm-pin-key-1").tap();
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN · 9 tries left");
 
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
     await enterPin(page, "settings-pin", "000000");
-    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN · 9 tries left");
     await expect(page.getByTestId("settings-pin-status")).toBeVisible();
 
     await openPhone(page, "governance", "light", "&unlock=pin-nobio");
@@ -957,6 +958,51 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     await expect(page.getByTestId("grant-sheet-biometric")).toHaveCount(0);
     await enterPin(page, "grant-sheet-pin", PIN);
     await finished(page);
+  });
+});
+
+test.describe("U4: the tries left, one line at a phone's narrowest width and text size 1.3", () => {
+  /** One line: no taller than one line of its own line height. */
+  const oneLine = (page: Page, testId: string) =>
+    page.getByTestId(testId).evaluate((el) => {
+      const lh = parseFloat(getComputedStyle(el).lineHeight);
+      return (el.textContent ?? "").length > 0 && el.getBoundingClientRect().height < lh * 1.5;
+    });
+  test.beforeEach(async ({ page }) => page.setViewportSize({ width: 360, height: 740 }));
+
+  test("lock screen: the first wrong try, the last few, and a wait of hours", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=cancel&textScale=1.3");
+    await lock(page);
+    await enterPin(page, "lock-pin", "000000");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
+    expect(await oneLine(page, "lock-error")).toBe(true);
+
+    await openPhone(page, "funded", "light", "&prompt=cancel&textScale=1.3&pinFailed=8");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await lock(page);
+    await expect(page.getByTestId("lock-error")).toHaveText("2 tries, then you need your phrase");
+    expect(await oneLine(page, "lock-error")).toBe(true);
+
+    await openPhone(page, "funded", "light", "&prompt=cancel&textScale=1.3&pinFailed=7");
+    await lock(page);
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Try again in 21 h \d+ min · 3 tries left$/);
+    expect(await oneLine(page, "lock-error")).toBe(true);
+  });
+
+  test("the review's pad and Change PIN say the same, on one line", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&textScale=1.3&pinFailed=8");
+    await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinWaitUntil = null));
+    await toReview(page);
+    // Before any try here: the count the earlier ones left, with what the last does.
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("2 tries, then you need your phrase");
+    expect(await oneLine(page, "pay-confirm-pin-status")).toBe(true);
+
+    await openPhone(page, "funded", "light", "&unlock=pin-nobio&textScale=1.3");
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await enterPin(page, "settings-pin", "000000");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN · 9 tries left");
+    expect(await oneLine(page, "settings-pin-status")).toBe(true);
   });
 });
 

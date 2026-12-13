@@ -57,12 +57,15 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
     expect(model.message).toBeNull();
   });
 
-  it("counts the last three attempts", async () => {
+  it("counts the tries left from the first wrong one, and the last few say what the last does", async () => {
     const world = lockedWorld();
     const model = await lockModel(world);
+    world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 9 })];
+    expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
+    expect(model.message).toBe("Wrong PIN · 9 tries left");
     world.unlockErrors = [appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 2 })];
     expect(await model.unlock(pinCredential("000000"), false)).toBe(false);
-    expect(model.message).toBe("2 attempts left, then only your recovery phrase opens this wallet");
+    expect(model.message).toBe("2 tries, then you need your phrase");
   });
 
   it("reading the vault again takes its wait, and drops one it no longer has", async () => {
@@ -127,9 +130,10 @@ describe("the lock model with a PIN (docs/design/MOBILE-UNLOCK.md, App PIN error
 });
 
 describe("a sheet's refusal of a PIN", () => {
-  it("is silent while many attempts are left, then counts the last three", () => {
+  it("says the tries left from the first wrong one; silent where no try destroys the PIN", () => {
     expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: null }))).toEqual({ kind: "wrongPassphrase", text: "", waitSecs: 0 });
-    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "1 attempt left, then only your recovery phrase opens this wallet", waitSecs: 0 });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 7 }))).toEqual({ kind: "wrongPassphrase", text: "Wrong PIN · 7 tries left", waitSecs: 0 });
+    expect(authRefusal(appError("app.pin_wrong", { kind: "pinWrong", attemptsLeft: 1 }))).toEqual({ kind: "wrongPassphrase", text: "Last try, then you need your phrase", waitSecs: 0 });
   });
 
   it("a wait is its seconds, not a sentence", () => {

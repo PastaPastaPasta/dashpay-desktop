@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
-import { PIN_LENGTH } from "../app/pin";
+import { PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
 
@@ -370,16 +370,19 @@ export function PinStatus({
   wrong?: boolean;
 }) {
   const t = useT();
-  const status = given ?? (attemptsLeft != null ? t("lock.pin.attemptsLeft", { count: attemptsLeft }) : null);
+  const status = given ?? (attemptsLeft != null ? triesLeftText(t, attemptsLeft) : null);
+  // Beside a wait only the count (never a refusal's own line): the whole line stays one line.
   const wait = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
-  const shown = wait && status ? t("lock.pin.waitAnd", { wait, left: status }) : wait;
+  const shown = wait && attemptsLeft != null ? t("lock.pin.waitAnd", { wait, left: t("lock.pin.triesLeft", { count: attemptsLeft }) }) : wait;
   const said = useRef<{ step: number; text: string } | null>(null);
   if (!waitSecs || !shown) said.current = null;
   else {
     const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
     if (said.current?.step !== step) said.current = { step, text: shown };
   }
-  const line = wrong ? (status ? t("components.pin.wrongLeft", { left: status }) : t("components.pin.wrong")) : status;
+  // A wrong PIN says so with the count (the refusal's own line when it gave one); the last few say
+  // what the last try does instead.
+  const line = wrong ? (given ?? (attemptsLeft != null ? wrongPinText(t, attemptsLeft) : t("components.pin.wrong"))) : status;
   return (
     <>
       {shown ? (

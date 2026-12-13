@@ -214,13 +214,13 @@ test.describe("Scan to pay reads the code", () => {
     await lockFromMore(page, "&prompt=cancel");
     await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
     for (const d of "000000") await page.getByTestId(`lock-pin-key-${d}`).tap();
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Wrong PIN( · \d+ tries left)?$/);
     await page.getByTestId("lock-scan-pay").tap();
     await expect(page.getByTestId("lock-scan-camera-sheet-view")).toHaveAttribute("data-state", "live");
     await page.evaluate((a) => window.__camera!.show([`dash:${a}?amount=0.25`]), ADDRESS);
     await expect(page.getByTestId("lock-scan-ready")).toBeVisible({ timeout: FRAME_WAIT });
     for (const d of "000000") await page.getByTestId(`lock-pin-key-${d}`).tap();
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
+    await expect(page.getByTestId("lock-error")).toHaveText(/^Wrong PIN( · \d+ tries left)?$/);
     await expect(page.getByTestId("lock-scan-ready")).toHaveCount(0);
   });
 
