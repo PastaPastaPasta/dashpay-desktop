@@ -706,7 +706,10 @@ below. The original checklist:
    crashes the app.
 7. Biometric lockout falls back to the passcode with
    `.deviceOwnerAuthentication`. Cancel, `LAError.userCancel`,
-   `.appCancel` and `.systemCancel` map to `cancelled`.
+   `.systemCancel` and `.userFallback` map to `cancelled`; `.appCancel`
+   maps to `timeout`, since only the plugin's `cancel` (sent at Rust's own
+   120 s timeout) invalidates a prompt in flight. Rust has already answered
+   `Timeout` by then, so the reply only keeps the native side honest.
 8. Removal on uninstall: Keychain items survive an uninstall. Verify that a
    reinstall with an old item leaves the wallet as "no vault" and that a new
    create writes a new label. Consider deleting all `dw-unlock-*` items on

@@ -258,7 +258,11 @@ class SecureStorePlugin: Plugin {
 
   private static func refusal(_ error: LAError?) -> Refused {
     switch error?.code {
-    case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
+    // Only `cancel` (Rust's timeout) invalidates a context while it evaluates: the user's own cancel
+    // is `.userCancel`, the system's `.systemCancel`.
+    case .appCancel?:
+      return Refused(code: "timeout", message: "the prompt timed out")
+    case .userCancel?, .systemCancel?, .userFallback?:
       return Refused(code: "cancelled", message: "cancelled")
     case .biometryLockout?:
       return Refused(code: "lockedOut", message: "biometry locked out")

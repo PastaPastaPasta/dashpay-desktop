@@ -488,10 +488,11 @@ size by itself. It is read at start.
   vault unlocked runs again every 250 ms, with no `front` meanwhile. Both
   phones' covers stay up until a `front`: each lifts by itself only for a
   page that heard that return's `front` (8 s once drawn if its uncover was
-  lost, 64 s while still drawing) and logs while none came; Android also
-  refuses the renderer's own uncover before the plugin sent that return's
-  `front` (`Privacy.kt` `fronted`), and does not take a page reloading
-  under the cover for a drawn one (`data-dw-return-watch`). A page that
+  lost, 64 s while still drawing) and logs while none came. Both also
+  refuse the renderer's own uncover before the plugin sent that return's
+  `front` (`Privacy.kt` `fronted`, `Presence.swift` `deliver`), and neither
+  takes a page reloading under the cover for a drawn one
+  (`data-dw-return-watch`). A page that
   loads again after its `front` (the OS killed its web content process in
   the background) calls `device_page_loaded` once its shell-event listener
   is in place, and the shell sends that `front` again: only with the last
