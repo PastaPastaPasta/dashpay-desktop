@@ -242,12 +242,10 @@ export function dropSelectionIn(panel: Node, selection: Selection | null) {
 /** How many frames a closed sheet keeps trying to give focus back while it is lost. */
 const RETURN_FOCUS_FRAMES = 30;
 
-/** A selector that finds `el` again if it is drawn anew: its transaction or its test id. */
+/** A selector that finds `el` again if it is drawn anew: its transaction. A test id names a kind of
+ * control (every request's Accept), not the one that opened the sheet. */
 function openerName(el: HTMLElement | null): string | null {
-  if (!el) return null;
-  if (el.dataset.txid) return `[data-txid="${CSS.escape(el.dataset.txid)}"]`;
-  if (el.dataset.testid) return `[data-testid="${CSS.escape(el.dataset.testid)}"]`;
-  return null;
+  return el?.dataset.txid ? `[data-txid="${CSS.escape(el.dataset.txid)}"]` : null;
 }
 
 export function Sheet({
