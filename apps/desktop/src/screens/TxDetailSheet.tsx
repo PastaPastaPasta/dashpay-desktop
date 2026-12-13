@@ -763,7 +763,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -835,7 +835,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.full(d.fee)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -858,7 +858,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.full(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -871,7 +871,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
                 {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
               </span>
-              <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={false} />
             </li>
           ))}
         </ul>

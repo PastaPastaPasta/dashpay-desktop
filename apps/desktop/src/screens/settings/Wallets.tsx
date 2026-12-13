@@ -341,7 +341,7 @@ function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayNa
   const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
   const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
   if (total <= 0) return null;
-  const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
+  const amount = <AmountText text={discreet ? shown.masked() : shown.brief(total)} unitName={shown.name} glyph={false} />;
   return (
     <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
       {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount })}

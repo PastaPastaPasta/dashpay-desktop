@@ -46,6 +46,7 @@ import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
 import type { UsedIcon } from "./icons";
+import { isolated } from "../format/amount";
 
 const TX_ICON: Record<TxIcon, UsedIcon> = {
   received: "txReceived",
@@ -106,7 +107,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
   const shown = shownAmount(row.amount, type);
   const belowDuff = (row as ActivityRow).belowDuff === true;
-  const amount = belowDuff ? `< ${ctx.display.brief(1, false)}` : ctx.display.brief(shown.duffs, shown.signed);
+  const amount = belowDuff ? (ctx.display.phone ? ctx.display.brief(1, false) : isolated(`< ${ctx.display.brief(1, false)}`)) : ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
   const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
@@ -358,7 +359,7 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{ctx.display.full(shown.duffs, shown.signed)}</bdi>
+                  <bdi dir="ltr">{ctx.display.exact(shown.duffs, shown.signed)}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>

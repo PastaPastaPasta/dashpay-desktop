@@ -31,7 +31,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
   const display = useDisplay(network);
-  const exact = (duffs: number) => masked ?? `${display.full(duffs)} ${display.name}`;
+  const exact = (duffs: number) => masked ?? display.withUnit(duffs);
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;

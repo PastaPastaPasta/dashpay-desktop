@@ -28,7 +28,7 @@ export function DroppedNoticeBanner({ walletId, network }: { walletId: string; n
   const txids = [...new Set(rows.map((n) => n.txid))];
   // A payment to several payees has a row for each: one notice names them all, with its total.
   const one = txids.length === 1 ? { txid: txids[0], amount: rows.reduce((sum, n) => sum + n.amount, 0) } : null;
-  const amount = (duffs: number) => <AmountText text={discreet ? display.masked() : display.exact(duffs, false)} unitName={display.name} glyph={false} />;
+  const amount = (duffs: number) => <AmountText text={discreet ? display.masked() : (display.phone ? display.brief(duffs, false) : display.exact(duffs, false))} unitName={display.name} glyph={false} />;
   const dismiss = async () => {
     setBusy(true);
     setProblem(null);

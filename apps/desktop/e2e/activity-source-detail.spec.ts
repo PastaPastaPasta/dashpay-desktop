@@ -66,7 +66,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await activity(page);
     await page.locator('button[data-txid="shielded:sent:sh-2"]').click();
     await expect(page.getByTestId("source-detail-title")).toHaveText("Sent from Shielded");
-    await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.1");
     await expect(page.getByTestId("source-detail-counterparty")).toContainText("To");
     await expect(page.getByTestId("source-detail-counterparty")).toContainText("tdash1zxyz");
     await expect(page.getByTestId("source-detail-counterparty").getByRole("button", { name: "Copy address" })).toBeVisible();
@@ -81,7 +81,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.locator('button[data-txid="shielded:withdrawal:sh-paid-out"]')).toContainText("Sent from Shielded");
     await row.click();
     await expect(page.getByTestId("source-detail-title")).toHaveText("Sent to yourself");
-    await expect(page.getByTestId("source-detail-amount")).toContainText("-0.0011414");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.0011414");
     await expect(page.getByTestId("source-detail-memo")).toContainText("Rent");
     await expect(page.getByTestId("source-detail-fee")).toContainText("0.0011414");
   });
@@ -211,12 +211,12 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const held = page.locator('button[data-txid="shielded:sent:sh-2:mayland"]');
       await expect(held).toContainText("May still go through");
       await expect(held).not.toContainText("Not accepted");
-      await expect(held).toContainText("-0.1");
+      await expect(held).toContainText("\u22120.1");
       await held.click();
       const sheet = page.getByTestId("source-detail");
       await expect(page.getByTestId("source-detail-status")).toHaveText("May still go through");
       await expect(page.getByTestId("source-detail-status")).not.toHaveClass(/is-problem/);
-      await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
+      await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.1");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("but still may");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("Don't send it again");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("(0.10020000 tDASH)");

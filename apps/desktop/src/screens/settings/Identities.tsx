@@ -75,7 +75,7 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const compact = useCompact();
   const page = listModel(list);
   const balance = (credits: string | null) =>
-    credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => `${shown.compact(duffs)} ${shown.name}`, shown.masked());
+    credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => shown.briefWithUnit(duffs), shown.masked());
   const busy = model.running !== null;
   const header = model.result?.identity === null ? model.result : null;
   return (
