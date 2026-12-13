@@ -280,3 +280,56 @@ test("a pending two-step payment's sheet marks its headline amount", async ({ pa
   await expect(sheet.getByTestId("route-sheet-amount")).toBeVisible();
   await expectHeadline(sheet, "route-sheet-amount");
 });
+
+test("B-16, D-18: on a small phone with the keypad up, the form fades under the footer and Options scrolls clear of it", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await settle(page);
+  const footer = page.locator(".pay-panel > .pay-footer");
+  const fade = await footer.evaluate((f) => {
+    const s = getComputedStyle(f, "::before");
+    return { content: s.content, image: s.backgroundImage, height: parseFloat(s.height) };
+  });
+  expect(fade.content, "a fade above the footer").not.toBe("none");
+  expect(fade.image).toContain("gradient");
+  expect(fade.height).toBeGreaterThanOrEqual(16);
+  // Scrolled to its end, the form puts Options wholly above the footer.
+  await page.locator(".app-page > main").evaluate((m) => void (m.scrollTop = m.scrollHeight));
+  await settle(page);
+  const options = await box(page.getByTestId("pay-options-fold"));
+  const bar = await box(footer);
+  expect(options.y + options.height, "Options above the footer").toBeLessThanOrEqual(bar.y + 0.5);
+});
+
+test("B-19, B-03: a PIN wallet's review keeps one height from opening to the PIN to sending", async ({ page }, info) => {
+  await openPhone(page, "fiat", "light", "&unlock=pin-nobio&hold=draft_broadcast", os(info.project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  // Every frame from Review on, once the sheet's opening slide has ended: the review sheet's height.
+  await page.evaluate(() => {
+    const w = window as unknown as { __heights: number[] };
+    w.__heights = [];
+    const tick = () => {
+      const s = document.querySelector<HTMLElement>('[data-testid="pay-confirm"]');
+      const opening = s && [s, ...document.querySelectorAll(".sheet-scrim")].some((e) => e.getAnimations().some((a) => a.playState === "running"));
+      if (s && !opening) w.__heights.push(Math.round(s.getBoundingClientRect().height * 2) / 2);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  for (const d of "123456") await page.getByTestId(`pay-confirm-pin-key-${d}`).tap();
+  await expect(page.getByTestId("pay-confirm-pin")).toContainText("Sending");
+  await settle(page);
+  const heights = await page.evaluate(() => (window as unknown as { __heights: number[] }).__heights);
+  expect(heights.length).toBeGreaterThan(0);
+  expect([...new Set(heights)], "the review sheet's heights").toHaveLength(1);
+});
