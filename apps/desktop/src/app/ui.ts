@@ -18,6 +18,7 @@ export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** What a payment link or Open URI put in Pay ▸ To an address. */
 export interface PayPrefill {
+  tip?: import("../dashpay/tips").TipRecipient;
   address: string;
   /** Duffs. */
   amount: number | null;
@@ -170,6 +171,7 @@ export const DEFAULT_PREFS: UiSettings = {
   autohideBalance: false,
   autoLockSecs: null,
   subtractFeeByDefault: false,
+  retainBlockFilters: false,
   masternodesItem: "on",
   masternodesTab: "myMasternodes",
   preReleaseNoticeDismissed: false,

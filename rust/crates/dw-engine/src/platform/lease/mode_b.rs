@@ -102,7 +102,10 @@
 //! unattributed row may be its lock); and no tracked `Built` or `Broadcast` row of the
 //! wallet may stand that the catch-up has not resumed this session
 //! ([`LeaseTable::note_resumed`]), or the library's coin selection could
-//! pick its inputs (F7).
+//! pick its inputs (F7). A row whose lock Platform's proved state showed
+//! used up ([`TrackedLocks::consumed`]: a restore's lock, read back from
+//! the chain before its ChainLock) does not block: it is final on Core,
+//! nothing is left to send and its inputs are spent.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -414,6 +417,13 @@ pub(crate) trait TrackedLocks: Send + Sync + 'static {
     /// Whether the wallet holds `txid` (display order, as the journal keeps
     /// it) ChainLocked.
     async fn chain_locked(&self, wallet: WalletId, txid: &[u8; 32]) -> bool;
+    /// The lock transactions of `wallet` with an output Platform's proved
+    /// state showed used up (an unfinished-lock kind's `Mark::Used`): final
+    /// on Core, so nothing is left to send and their inputs are spent.
+    /// Empty when the records cannot be read, so the rows keep blocking.
+    async fn consumed(&self, _wallet: WalletId) -> HashSet<Txid> {
+        HashSet::new()
+    }
 }
 
 /// What the derivation knows of one wallet, read outside J.
@@ -423,6 +433,8 @@ pub(crate) struct Snapshot {
     pub(crate) drafts: Vec<DraftKey>,
     /// Repair's self-spends (display order) found ChainLocked.
     pub(crate) locked_spends: HashSet<[u8; 32]>,
+    /// [`TrackedLocks::consumed`].
+    pub(crate) consumed: HashSet<Txid>,
 }
 
 /// Mode B's state in J.
@@ -478,8 +490,9 @@ impl ModeB {
 pub enum FundingBlock {
     /// The wallet's tracked rows were never read this session.
     RowsUnknown,
-    /// A tracked `Built` or `Broadcast` row the catch-up has not resumed:
-    /// its lock will be sent, and its inputs may still be selectable.
+    /// A tracked `Built` or `Broadcast` row the catch-up has not resumed
+    /// and Platform has not proved used up: its lock will be sent, and its
+    /// inputs may still be selectable.
     Row(ArtifactId),
     /// The step's own funding has committed: a marker stands, or its status
     /// is not `None`/`NotSent`. A new funding needs a new step.
@@ -884,7 +897,11 @@ pub(super) fn funding_gate(i: &Inner, wallet: WalletId, step: &str) -> Option<Fu
     }
     snap.rows
         .iter()
-        .find(|r| r.status.pending() && !i.mode_b.resumed.contains(&(wallet, r.txid)))
+        .find(|r| {
+            r.status.pending()
+                && !i.mode_b.resumed.contains(&(wallet, r.txid))
+                && !snap.consumed.contains(&r.txid)
+        })
         .map(|r| FundingBlock::Row(ArtifactId::from_txid(&r.txid)))
 }
 
@@ -1282,12 +1299,14 @@ impl LeaseTable {
                 locked_spends.insert(txid);
             }
         }
+        let consumed = source.consumed(wallet).await;
         self.commit_read(
             wallet,
             Snapshot {
                 rows,
                 drafts,
                 locked_spends,
+                consumed,
             },
             Some(epoch),
         )
@@ -1705,7 +1724,7 @@ impl LeaseTable {
     pub(crate) async fn shielded_dispatch_holds(
         &self,
         wallet: WalletId,
-    ) -> Result<BTreeSet<[u8; 32]>, String> {
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>, String> {
         let backend = self.journal.get().ok_or("the journal is closed")?;
         self.rt
             .spawn_blocking(move || backend.shielded_dispatch_holds(&wallet.0))
@@ -1732,6 +1751,18 @@ impl LeaseTable {
         wallet: WalletId,
     ) -> Result<Vec<dw_appdb::dispatch::ShieldedArtifact>, String> {
         self.read_shielded_artifacts(wallet, true).await
+    }
+
+    pub(crate) async fn shielded_spend_pending(
+        &self,
+        wallet: WalletId,
+        account: u32,
+    ) -> Result<bool, String> {
+        let backend = self.journal.get().ok_or("the journal is closed")?;
+        self.rt
+            .spawn_blocking(move || backend.shielded_spend_pending(&wallet.0, account))
+            .await
+            .map_err(|e| e.to_string())?
     }
 
     pub(crate) async fn unarchived_shielded_artifacts(
@@ -2245,6 +2276,20 @@ impl TrackedLocks for SessionTracked {
         let wm = w.wallet_manager().read().await;
         wm.get_wallet_info(&w.wallet_id())
             .is_some_and(|info| crate::coins::tx_chain_locked(&info.core_wallet, &txid))
+    }
+
+    async fn consumed(&self, wallet: WalletId) -> HashSet<Txid> {
+        use crate::platform::unfinished::LockKindId;
+        use crate::platform::unfinished_locks::{Mark, marks_of};
+        let Some(session) = self.session.upgrade() else {
+            return HashSet::new();
+        };
+        let mut consumed = HashSet::new();
+        for kind in [LockKindId::Shielded, LockKindId::PlatformAddress] {
+            let used = marks_of(&session, wallet, kind, Mark::Used).await;
+            consumed.extend(used.into_iter().map(|at| at.txid));
+        }
+        consumed
     }
 }
 

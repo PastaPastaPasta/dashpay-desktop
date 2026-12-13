@@ -421,7 +421,7 @@ export const pay = {
       watchOnly: "No DashPay contacts",
       join: "Join DashPay",
       waitingForSync: "You can join DashPay once the wallet has synced.",
-      createUsername: "Create a username to add contacts and pay them by name.",
+      createUsername: "This wallet hasn't joined DashPay. Join to pay by username.",
     },
     groups: {
       contacts: "My Contacts",
@@ -658,6 +658,11 @@ export const pay = {
       amount: "Amount",
       from: "From",
       back: "Back",
+    },
+    sheet: {
+      sendingTo: "Sending to {recipient}",
+      sentTo: "Sent to {recipient}",
+      keepsGoing: "You can close this. The payment keeps going.",
     },
     /** What a payment's sheet says of its state. */
     card: {

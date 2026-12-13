@@ -6,6 +6,7 @@
 // dashpay/profile.ts, dashpay/topup.ts and dashpay/withdraw.ts;
 // the Settings card (D20) is here too. Edit Profile (DP4-03) is a sheet over the page.
 
+import { TipButton, TipRow } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/generated/types";
@@ -98,12 +99,14 @@ export function ProfileHeader({
   contest,
   walletId,
   network = "",
+  tips,
   onEdit,
 }: {
   main: IdentitySummary;
   contest: string | null;
   walletId: string;
   network?: string;
+  tips?: ReactNode;
   onEdit: () => void;
 }) {
   const tr = useT();
@@ -146,6 +149,7 @@ export function ProfileHeader({
         <DashButton variant="tintedBlue" size="small" data-testid="profile-edit" ref={edit} onClick={onEdit}>
           {PROFILE_COPY.editProfile}
         </DashButton>
+        {tips}
         {canShare && (
           <DashButton
             variant="tintedBlue"
@@ -576,6 +580,7 @@ function PhoneProfile({
           </span>
           {CHEVRON}
         </button>
+        <TipRow walletId={walletId} identity={main.identity} network={network} />
         <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
           {tokens}
         </FoldOnPhone>
@@ -649,7 +654,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
     );
   return (
     <>
-      <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
+      <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} network={network} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
       <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
       {credits}

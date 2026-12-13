@@ -4,10 +4,10 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
+import type { TipBalance, AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
-import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
+import { dashpay, checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import type { PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
 import { isAssetLockSpendable, moveCoreBalance } from "./send";
@@ -529,7 +529,36 @@ function shieldEnd(s: ShieldedWorld, txid: string, duffs: number, recipient?: st
   return { txid, state: { kind: "applied", balance: s.balance } };
 }
 
+function tipBalance(ctx: Ctx, walletId: string, identity: string): TipBalance {
+  refuseSpendsOff(ctx, walletId, "dashpay_tip_balance");
+  ready(shieldedOf(ctx, walletId, "dashpay_tip_balance"));
+  const dp = dashpay(ctx.world, walletId, identity);
+  const spendable = dp.tipCredits?.[identity] ?? "0";
+  const fee = protocolBaseFee(1);
+  const credits = BigInt(spendable) - fee;
+  return { address: "tdash1z" + "q".repeat(76), pending: dp.pendingTips?.includes(identity) ?? false, spendable,
+    quote: credits > 0n ? { credits: String(credits), feeCredits: String(fee), totalCredits: spendable,
+      expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: spendable } } : null };
+}
+
 export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
+  dashpay_tip_balance: ({ walletId, identity }: { walletId: string; identity: string }, ctx: Ctx) => tipBalance(ctx, walletId, identity),
+  dashpay_collect_tips: ({ walletId, identity, credits, grant, confirmUnrecorded }: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+    refuseSpendsOff(ctx, walletId, "dashpay_collect_tips");
+    gateUnrecorded(ctx, walletId, "dashpay_collect_tips", confirmUnrecorded);
+    const q = tipBalance(ctx, walletId, identity).quote;
+    if (!q || q.credits !== credits) return raise("invalid_argument", "tip balance changed");
+    spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));
+    const dp = dashpay(ctx.world, walletId, identity);
+    const s = ctx.world.pending.shielded!;
+    if (s.next === "unknown") {
+      (dp.pendingTips ??= []).push(identity);
+      return { credits, balance: "0", to: s.address, state: "pending", unresolved: null, pendingReason: null };
+    }
+    dp.tipCredits![identity] = "0";
+    s.balance = String(BigInt(s.balance) + BigInt(credits));
+    return { credits, balance: "0", to: s.address, state: "done", unresolved: null, pendingReason: null };
+  },
   shielded_status: ({ walletId }: { walletId: string }, ctx: Ctx) => status(shieldedOf(ctx, walletId, "shielded_status", false)),
   shielded_receive_check: () => null,
   // The engine's reads with no read of the note store (shielded_pool.rs `sync_info`).
@@ -632,9 +661,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "shielded_send_quote");
     return sendQuote(ctx, walletId, to, credits);
   },
-  shielded_send: ({ walletId, to, credits, memo, grant, confirmUnrecorded }: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  shielded_send: ({ walletId, to, credits, memo, grant, confirmUnrecorded, tip }: { tip: boolean; walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_send");
     gateUnrecorded(ctx, walletId, "shielded_send", confirmUnrecorded);
+    if (tip && ctx.world.pending.shielded?.unresolved.length) raise(SHIELDED_CODES.tipPending, "earlier payment pending");
     if (memo !== null && new TextEncoder().encode(memo).length > 36) raise("invalid_argument", "memo too long", { kind: "reason", reason: "memo over 36 bytes" });
     const q = sendQuote(ctx, walletId, to, credits);
     const s = ctx.world.pending.shielded!;

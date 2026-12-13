@@ -82,6 +82,33 @@ impl SpvQuorums for FakeSpv {
     }
 }
 
+/// Runs `then` on another thread once a lookup has entered its wait for
+/// SPV: its first lookup and one poll after it have reached `spv` since the
+/// call. Bounded: a lookup that never waits fails the test.
+fn once_waiting(
+    spv: &Arc<FakeSpv>,
+    then: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    after_polls(spv, 1, then)
+}
+
+/// [`once_waiting`] after `polls` polls of the wait.
+fn after_polls(
+    spv: &Arc<FakeSpv>,
+    polls: usize,
+    then: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    let (spv, from) = (Arc::clone(spv), spv.calls());
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while spv.calls() < from + 1 + polls {
+            assert!(Instant::now() < deadline, "the lookup never waited");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        then();
+    })
+}
+
 type Hook = Box<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
@@ -378,13 +405,8 @@ fn while_spv_syncs_a_lookup_waits_for_its_verified_key() {
     });
     r.trusted.set(A, FORGED);
     let spv = Arc::clone(&r.spv);
-    let later = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        spv.set(A, SpvAnswer::Verified(REAL));
-    });
-    let started = Instant::now();
-    assert_eq!(r.lookup(A).unwrap(), REAL);
-    assert!(started.elapsed() >= Duration::from_millis(100), "it waited");
+    let later = once_waiting(&r.spv, move || spv.set(A, SpvAnswer::Verified(REAL)));
+    assert_eq!(r.lookup(A).unwrap(), REAL, "served once SPV verified it");
     later.join().unwrap();
     assert_eq!(r.trusted.calls(), 0);
     assert!(!r.latched());
@@ -407,10 +429,7 @@ fn while_spv_syncs_an_unverified_quorum_fails_closed() {
         t.with_waits(Duration::from_secs(10), Duration::from_millis(20))
     });
     let trust = Arc::clone(&r.trust);
-    let stop = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        trust.note_spv_running(false);
-    });
+    let stop = once_waiting(&r.spv, move || trust.note_spv_running(false));
     let started = Instant::now();
     assert!(r.lookup(A).is_err());
     assert!(
@@ -508,10 +527,7 @@ fn after_masternode_sync_a_quorum_verified_during_the_wait_is_served() {
     });
     r.trust.note_masternodes_synced();
     let spv = Arc::clone(&r.spv);
-    let later = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        spv.set(A, SpvAnswer::Verified(REAL));
-    });
+    let later = once_waiting(&r.spv, move || spv.set(A, SpvAnswer::Verified(REAL)));
     assert_eq!(r.lookup(A).unwrap(), REAL);
     later.join().unwrap();
     assert_eq!(r.trusted.calls(), 0);
@@ -824,6 +840,45 @@ fn nothing_is_served_before_attach() {
         DashNetwork::Regtest,
     );
     assert!(trust.quorum_public_key(A.0, A.1, 1).is_err());
+}
+
+/// The key a signature may move money on alone (`send::payout`): SPV's
+/// verified one and nothing else, in every mode and under the toggle, with
+/// the trusted service never asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_spv_verified_key_is_never_the_trusted_services() {
+    for (mode, toggled) in [
+        (TrustMode::Enforcing, false),
+        (TrustMode::Degraded, false),
+        (TrustMode::Degraded, true),
+    ] {
+        let r = rig(mode);
+        r.trust.set_trusted_only(toggled);
+        r.trusted.set(A, REAL);
+        r.trusted.set(B, REAL);
+        r.trusted.set(C, REAL);
+        // Held unverified, judged invalid, absent or unanswered: no key.
+        r.spv.set(A, SpvAnswer::Held(REAL));
+        r.spv.set(B, SpvAnswer::Invalid);
+        for q in [A, B, C] {
+            assert_eq!(r.trust.spv_verified_key(q.0, q.1, 1000).await, None);
+        }
+        assert_eq!(r.trusted.calls(), 0, "{mode:?} toggled {toggled}");
+        // Verified: SPV's key, though the service holds another, kept for
+        // the next lookup.
+        r.trusted.set(A, FORGED);
+        r.spv.set(A, SpvAnswer::Verified(REAL));
+        let asked = r.spv.calls();
+        assert_eq!(r.trust.spv_verified_key(A.0, A.1, 1000).await, Some(REAL));
+        assert_eq!(r.trust.spv_verified_key(A.0, A.1, 1000).await, Some(REAL));
+        assert_eq!(r.spv.calls(), asked + 1);
+        assert_eq!(r.trusted.calls(), 0);
+        // Another quorum type signs no Platform payout: not even looked up.
+        r.spv.set((1, A.1), SpvAnswer::Verified(REAL));
+        let asked = r.spv.calls();
+        assert_eq!(r.trust.spv_verified_key(1, A.1, 1000).await, None);
+        assert_eq!(r.spv.calls(), asked);
+    }
 }
 
 /// Design §4 on the engine's multi-thread runtime: a scope is verified only
@@ -1362,10 +1417,7 @@ fn the_hub_tells_the_provider_whether_spv_runs() {
 
     hub.set_spv_running(true);
     let spv = Arc::clone(&r.spv);
-    let later = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        spv.set(B, SpvAnswer::Verified(REAL));
-    });
+    let later = once_waiting(&r.spv, move || spv.set(B, SpvAnswer::Verified(REAL)));
     assert_eq!(r.lookup(B).unwrap(), REAL, "running: it waited");
     later.join().unwrap();
 
@@ -1722,10 +1774,8 @@ fn a_wait_ends_when_spvs_run_loop_has_ended() {
     });
     r.spv.stopped_readings.store(1, Ordering::SeqCst);
     let spv = Arc::clone(&r.spv);
-    let later = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        spv.set(A, SpvAnswer::Verified(REAL));
-    });
+    // After the second poll, which follows the stopped reading.
+    let later = after_polls(&r.spv, 2, move || spv.set(A, SpvAnswer::Verified(REAL)));
     assert_eq!(r.lookup(A).unwrap(), REAL, "one reading: it waited on");
     later.join().unwrap();
 
@@ -1816,4 +1866,38 @@ async fn wait_synced_needs_spv_and_ends_at_sync() {
         Err(crate::EngineError::SpvNotRunning)
     ));
     assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+/// A lookup that began waiting while SPV's list was below the proof's
+/// height ends once the list reaches it with the quorum still absent:
+/// unavailable then, as a lookup made after that progress is, not at the
+/// wait's deadline.
+#[test]
+fn a_wait_ends_once_spvs_list_reaches_the_cited_height() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(10), Duration::from_millis(20))
+    });
+    r.trust.note_masternodes_synced();
+    r.trust.note_masternode_list_height(1000);
+    let trust = Arc::clone(&r.trust);
+    let reached = once_waiting(&r.spv, move || trust.note_masternode_list_height(2000));
+    let started = Instant::now();
+    assert!(matches!(
+        r.trust.quorum_public_key(A.0, A.1, 1500),
+        Err(ContextProviderError::QuorumSourceUnavailable(m)) if m.contains("not in SPV's masternode lists")
+    ));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "it waited {:?}",
+        started.elapsed()
+    );
+    reached.join().unwrap();
+    assert_eq!(r.trusted.calls(), 0);
+    // Not failed closed: a lookup once SPV holds the quorum waits for it
+    // to verify, rather than failing at once.
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let spv = Arc::clone(&r.spv);
+    let later = once_waiting(&r.spv, move || spv.set(A, SpvAnswer::Verified(REAL)));
+    assert_eq!(r.trust.quorum_public_key(A.0, A.1, 1500).unwrap(), REAL);
+    later.join().unwrap();
 }

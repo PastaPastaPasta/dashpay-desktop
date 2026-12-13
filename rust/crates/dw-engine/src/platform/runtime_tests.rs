@@ -632,6 +632,57 @@ impl EventSink for StateAtRunning {
     }
 }
 
+#[test]
+fn onboarding_sync_starts_at_the_latest_checkpoint_before_the_first_wallet() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    for network in [DashNetwork::Mainnet, DashNetwork::Testnet] {
+        let checkpoint = dash_spv::chain::CheckpointManager::for_network(network.core_network())
+            .checkpoints()
+            .last()
+            .unwrap();
+        let session = engine
+            .block_on(engine.open_network(
+                network.clone(),
+                SessionOptions {
+                    dapi_addresses: vec!["https://127.0.0.1:1".into()],
+                    quorum_url: Some("https://127.0.0.1:1".into()),
+                    spv_peers: vec!["127.0.0.1:1".into()],
+                    no_platform: true,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        engine.block_on(session.start_spv()).unwrap();
+        wait_until("SPV running", Duration::from_secs(10), || {
+            session.spv_state().unwrap() == SpvState::Running
+        });
+        let manager = session.manager().unwrap();
+        let snapshot = session.sync_snapshot().unwrap();
+        assert_eq!(snapshot.tip_height, Some(checkpoint.height()), "{network}");
+        assert!(!snapshot.caught_up);
+        assert!(session.wallet_infos().unwrap().is_empty());
+        engine
+            .block_on(session.vault_op(|vault| vault.create(None)))
+            .unwrap();
+        let id = engine
+            .block_on(session.import_wallet(
+                Zeroizing::new(ABANDON_12.to_vec()),
+                Zeroizing::new(Vec::new()),
+                ImportOptions::default(),
+            ))
+            .unwrap();
+        assert_eq!(
+            session.wallet_info(&id).unwrap().birth_height,
+            snapshot.tip_height
+        );
+        assert_eq!(manager.spv().run_session(), 1);
+        engine.block_on(session.stop_spv()).unwrap();
+    }
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// #231: a renderer that refreshes on `SpvStateChanged{running: true}` must
 /// read `Running`, from the bring-up's start and from `rotate_peers`'
 /// restart. Before the fix the supervisor announced the start before

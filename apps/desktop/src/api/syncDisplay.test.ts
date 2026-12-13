@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NEWS_MS, SETTLE_MS } from "../format/sync";
+import { NEWS_MS, SETTLE_MS, syncPercent } from "../format/sync";
 import type { SyncStatus } from "./generated/types";
-import { announceable, feedSync, rawSync, readTicket, resetSync, shownSync, watchSync } from "./syncDisplay";
+import { announceable, feedSync, rawSync, readTicket, resetSync, resetSyncProgress, shownSync, showSyncForWallet, watchSync } from "./syncDisplay";
 
 const owner = {};
 const status = (caughtUp: boolean, behind = 0): SyncStatus => ({
@@ -20,6 +20,95 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   resetSync(owner);
   vi.useRealTimers();
+});
+
+describe("overall sync progress", () => {
+  const shown = () => syncPercent(shownSync(owner)!);
+
+  it("holds the highest observed mean while filter headers step back, keeping phase details live", () => {
+    const reading = (headers: number, filters: number): SyncStatus => ({
+      ...status(false),
+      activePhase: headers === 1000 ? "filters" : "filterHeaders",
+      phases: [
+        { phase: "headers", currentHeight: 1000, targetHeight: 1000, done: true },
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: 1000, done: headers === 1000 },
+        { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
+        { phase: "masternodes", currentHeight: 1000, targetHeight: 1000, done: true },
+      ],
+    });
+    feedSync(owner, reading(1000, 504));
+    expect(shown()).toBeCloseTo(87.6);
+    const dip = reading(900, 508);
+    feedSync(owner, dip);
+    expect(syncPercent(rawSync(owner)!)).toBeCloseTo(85.2);
+    expect(shownSync(owner)?.phases).toEqual(dip.phases);
+    expect(shown()).toBeCloseTo(87.6);
+    feedSync(owner, reading(1000, 520));
+    expect(shown()).toBeCloseTo(88);
+  });
+
+  it("starts from the live reading when the selected wallet changes", () => {
+    showSyncForWallet(owner, "a");
+    feedSync(owner, status(false, 200));
+    feedSync(owner, status(false, 500));
+    showSyncForWallet(owner, "a");
+    expect(shown()).toBe(80);
+    showSyncForWallet(owner, "b");
+    expect(shown()).toBe(50);
+    feedSync(owner, status(false, 600));
+    expect(shown()).toBe(50);
+  });
+
+  it("rejects a late reply from before a restart and starts a fresh peak", () => {
+    feedSync(owner, status(false, 200));
+    const ticket = readTicket(owner);
+    resetSyncProgress(owner);
+    expect(feedSync(owner, status(false, 100), Date.now(), ticket)).toBe(false);
+    feedSync(owner, status(false, 600));
+    expect(shown()).toBe(40);
+  });
+
+  it("starts a fresh peak when the filter scan restarts lower", () => {
+    const reading = (headers: number, filters: number): SyncStatus => ({
+      ...status(false),
+      phases: [
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: 1000, done: false },
+        { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
+      ],
+    });
+    feedSync(owner, reading(1000, 800));
+    expect(shown()).toBe(90);
+    feedSync(owner, reading(900, 800));
+    expect(shown()).toBe(90);
+    feedSync(owner, reading(1000, 200));
+    expect(shown()).toBe(60);
+    feedSync(owner, reading(900, 210));
+    expect(shown()).toBe(60);
+  });
+
+  it("caps a held peak at 99.9 short of the target", () => {
+    const at = (current: number): SyncStatus => ({
+      ...status(false),
+      phases: [{ phase: "headers", currentHeight: current, targetHeight: 10_000, done: false }],
+      tipHeight: 10_000,
+    });
+    feedSync(owner, at(9_996));
+    expect(shown()).toBe(99.9);
+    feedSync(owner, at(9_000));
+    expect(shown()).toBe(99.9);
+  });
+
+  it("never carries the peak past completion or a stop", () => {
+    // Ten blocks behind: within SETTLE_BLOCKS of the target no figure is shown at all.
+    feedSync(owner, status(false, 10));
+    expect(shown()).toBeCloseTo(99);
+    feedSync(owner, status(true));
+    feedSync(owner, status(false, 500));
+    expect(shown()).toBe(50);
+    feedSync(owner, { ...status(false), running: false });
+    feedSync(owner, status(false, 900));
+    expect(shown()).toBeCloseTo(10);
+  });
 });
 
 describe("DEC1058_syncHoldExpires", () => {

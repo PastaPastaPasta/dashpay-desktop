@@ -13,6 +13,8 @@ export const settings = {
   notSaved: "The settings could not be saved.",
   general: {
     display: "Display",
+    retainFilters: "Keep downloaded block filters",
+    retainFiltersHint: "When you add an older wallet, DashPay reuses saved filters and downloads only the missing ones. A full mainnet cache takes about 1.3 GB and grows over time.",
     appearance: "Appearance",
     themeSystem: "System",
     themeLight: "Light",

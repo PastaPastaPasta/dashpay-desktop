@@ -151,6 +151,7 @@ fn a_moves_own_spend_is_no_outgoing_row() {
 
 fn record(id: &str, at: u64, inputs: &[(&str, u32)]) -> MoveRecord {
     MoveRecord {
+        tip: None,
         id: id.into(),
         kind: MoveKind::ToCore,
         inputs: inputs
@@ -499,6 +500,7 @@ pub(crate) struct FakeMoves {
     sent: Mutex<Vec<BTreeMap<PlatformAddress, (u32, u64)>>>,
     /// Reads use a key SPV does not verify.
     unverified: AtomicBool,
+    published_tip: Mutex<Option<(super::super::TipBinding, String)>>,
     /// Where the moves are stored, to see one recorded before signing.
     store: Mutex<Option<(Arc<dw_appdb::AppDb>, String)>>,
     pub(crate) recorded_before_signing: Mutex<Vec<bool>>,
@@ -561,6 +563,7 @@ impl FakeMoves {
             version: Mutex::new(PlatformVersion::latest()),
             sent: Mutex::default(),
             unverified: AtomicBool::new(false),
+            published_tip: Mutex::default(),
             store: Mutex::default(),
             recorded_before_signing: Mutex::default(),
             sources: Mutex::default(),
@@ -913,6 +916,20 @@ impl FakeMoves {
 }
 
 impl MoveNet for FakeMoves {
+    async fn platform_tip(
+        &self,
+        _: &NetworkSession,
+        tip: &super::super::TipBinding,
+    ) -> Result<Option<String>, PlatformError> {
+        Ok(self
+            .published_tip
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(owner, _)| owner == tip)
+            .map(|(_, address)| address.clone()))
+    }
+
     fn version(&self) -> &'static PlatformVersion {
         self.calls.fetch_add(1, Ordering::SeqCst);
         *self.version.lock().unwrap()
@@ -2074,10 +2091,19 @@ impl World {
 
     /// `platform_send` of `operation` under `grant` as it is.
     fn pay(&self, operation: &str, grant: &str) -> Result<PlatformSendOutcome, CreditsError> {
+        self.pay_tip(operation, grant, None)
+    }
+
+    fn pay_tip(
+        &self,
+        operation: &str,
+        grant: &str,
+        tip: Option<super::super::TipBinding>,
+    ) -> Result<PlatformSendOutcome, CreditsError> {
         let (operation, grant) = (operation.to_owned(), grant.to_owned());
-        self.call(
-            move |net, s, w, id| async move { send(&*net, &s, &w, id, &operation, &grant).await },
-        )
+        self.call(move |net, s, w, id| async move {
+            send(&*net, &s, &w, id, &operation, &grant, tip.as_ref()).await
+        })
     }
 
     fn send_quote(
@@ -2969,6 +2995,62 @@ impl World {
             .block_on(async move { Store::of(&s, id).unwrap().commit(writes).await })
             .unwrap();
     }
+}
+
+#[test]
+fn a_held_tip_rechecks_its_original_binding_after_reload() {
+    let w = World::new();
+    w.net.fund(w.address(0), 5 * DASH);
+    let (_, to) = w.theirs(9);
+    let one = WithdrawAmount::Credits { credits: DASH };
+    let tip = super::super::TipBinding {
+        identity: "alice".into(),
+        username: Some("alice".into()),
+    };
+    *w.net.published_tip.lock().unwrap() = Some((tip.clone(), to.clone()));
+    let quote = w.send_quote(one, &to).unwrap();
+    let grant = w.f.grant(quote.credits);
+    w.bind(&quote.operation, &grant);
+    w.net.then(Act::Lost);
+    w.pay_tip(&quote.operation, &grant, Some(tip.clone()))
+        .unwrap();
+    w.net.tick();
+    w.activity();
+    assert_eq!(w.moves()[0].tip.as_ref(), Some(&tip));
+    let retry = w.send_quote(one, &to).unwrap();
+    assert!(retry.retry_of.is_some());
+    let grant = w.f.grant(retry.credits);
+    w.bind(&retry.operation, &grant);
+    let other = super::super::TipBinding {
+        identity: "bob".into(),
+        username: Some("bob".into()),
+    };
+    assert_eq!(
+        w.pay_tip(&retry.operation, &grant, Some(other))
+            .unwrap_err()
+            .code(),
+        "credits.tip_changed"
+    );
+    assert!(w.f.unused(&grant));
+    assert_eq!(w.net.sent.lock().unwrap().len(), 1);
+    assert_eq!(w.moves()[0].tip.as_ref(), Some(&tip));
+
+    *w.net.published_tip.lock().unwrap() = None;
+    let retry = w.send_quote(one, &to).unwrap();
+    assert!(retry.retry_of.is_some());
+    let grant = w.f.grant(retry.credits);
+    assert_eq!(
+        w.confirm(&retry.operation, &grant).unwrap_err().code(),
+        "credits.tip_changed"
+    );
+    assert!(w.f.unused(&grant));
+    assert_eq!(w.net.sent.lock().unwrap().len(), 1);
+    *w.net.published_tip.lock().unwrap() = Some((tip.clone(), to.clone()));
+    w.net.then(Act::Lost);
+    w.send(one, &to, &w.f.grant(5 * DASH)).unwrap();
+    let moves = w.moves();
+    assert_eq!(moves.len(), 2);
+    assert!(moves.iter().all(|m| m.tip.as_ref() == Some(&tip)));
 }
 
 /// The held send lands between its retry's quote and the
@@ -4242,6 +4324,7 @@ impl World {
         let (selected, published) = spending;
         use dw_appdb::dispatch::{ArtifactKind, ArtifactOrigin, NewShieldedArtifact};
         let artifact = NewShieldedArtifact {
+            source_account: 0,
             activity: [n; 32],
             origin: ArtifactOrigin::Dispatched,
             st_hash: Some([n.wrapping_add(1); 32]),

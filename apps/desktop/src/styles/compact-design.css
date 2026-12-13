@@ -234,7 +234,7 @@
   outline: none;
 }
 
-[data-layout="compact"] .dash-button:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   filter: brightness(0.9);
 }
 
@@ -272,7 +272,7 @@
   color: var(--ph-tint-button-text);
 }
 
-[data-layout="compact"] .dash-button-tintedBlue:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button-tintedBlue[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   background: var(--ph-tint-button-pressed);
   filter: none;
 }
@@ -282,7 +282,7 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .dash-button-tintedGray:active:not(:disabled):not([aria-disabled="true"]) {
+[data-layout="compact"] .dash-button-tintedGray[data-pressed]:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
   filter: none;
 }
@@ -367,7 +367,7 @@
   stroke-width: 2.6;
 }
 
-[data-layout="compact"] .sheet-close:active {
+[data-layout="compact"] .sheet-close[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent);
 }
 
@@ -489,7 +489,7 @@
 
 /* ------------------------------------------------------------------ list rows */
 
-[data-layout="compact"] :is(.more-row, .choice-row, .money-action, .wallet-menu-item):active {
+[data-layout="compact"] :is(.more-row, .choice-row, .money-action, .wallet-menu-item)[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -609,7 +609,7 @@
   inset: -9px 0;
 }
 
-[data-layout="compact"] .hero-sync:active {
+[data-layout="compact"] .hero-sync[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-hero-card) 26%, transparent);
 }
 
@@ -653,11 +653,11 @@
   transition: transform var(--dw-motion-hover);
 }
 
-[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) {
+[data-layout="compact"] .shortcut-item[data-pressed]:not([aria-disabled="true"]) {
   background: transparent;
 }
 
-[data-layout="compact"] .shortcut-item:active:not([aria-disabled="true"]) .vbadge {
+[data-layout="compact"] .shortcut-item[data-pressed]:not([aria-disabled="true"]) .vbadge {
   transform: scale(0.92);
   transition: none;
 }
@@ -730,12 +730,12 @@
   font-weight: var(--ph-weight-semibold);
 }
 
-[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger:active,
+[data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[data-pressed],
 [data-layout="compact"] .compact-topbar .toolbar-wallet-trigger[aria-expanded="true"] {
   background: var(--ph-pressed);
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is(:active, [aria-expanded="true"]) {
+[data-layout="compact"] .compact-topbar[data-hero] .toolbar-wallet-trigger:is([data-pressed], [aria-expanded="true"]) {
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
@@ -899,12 +899,72 @@
   --ph-hero-top: color-mix(in srgb, var(--dw-role-switch-on) 45%, var(--dw-role-hero));
 }
 
+/* As Home scrolls, the bar takes the band's colour at its own edge (`--ph-band-t`, set as the band
+   passes under it: 0 at rest, 1 once the band's gradient has ended), so the band never meets the
+   bar with a step. What is behind the page is that colour too: anything scrolled to the edge fades
+   into the bar rather than being cut. */
+[data-layout="compact"] {
+  --ph-band-edge: color-mix(in srgb, var(--dw-role-hero) calc(var(--ph-band-t, 0) * 100%), var(--ph-hero-top));
+}
+
 [data-layout="compact"] .compact-topbar[data-hero] {
+  background: var(--ph-band-edge);
+}
+
+[data-layout="compact"] .app-body:has(> .app-pages > .app-page > .page-overview) {
+  background: var(--ph-band-edge);
+}
+
+[data-layout="compact"] .page-overview {
+  background: var(--dw-role-canvas);
+}
+
+/* The band's foot, beside the action card that laps over it, fades into the page instead of ending
+   in an edge. */
+[data-layout="compact"] .page-overview .hero-band {
+  background:
+    linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%) top / 100% calc(100% - var(--ph-card-overlap)) no-repeat,
+    linear-gradient(180deg, var(--dw-role-hero), transparent) bottom / 100% var(--ph-card-overlap) no-repeat;
+}
+
+/* Pulled down past its top, Home shows more band, never the page: the band reaches far above the
+   scroller in its top colour, which is the bar's colour at rest. */
+[data-layout="compact"] .page-overview .hero-band::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 100vh;
   background: var(--ph-hero-top);
 }
 
-[data-layout="compact"] .page-overview .hero-band {
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+/* Once the balance has gone under the bar, the bar shows it, small, where the brand was. */
+[data-layout="compact"] .compact-topbar-centre:has(> .compact-topbar-total) {
+  display: grid;
+  place-items: center;
+}
+
+[data-layout="compact"] .compact-topbar-centre > * {
+  grid-area: 1 / 1;
+  transition: opacity 150ms ease-out;
+}
+
+[data-layout="compact"] .compact-topbar-total {
+  opacity: 0;
+  font-family: var(--ph-font-display, inherit);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+  line-height: var(--ph-headline-line);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-total {
+  opacity: 1;
+}
+
+[data-layout="compact"] .compact-topbar[data-mini] .compact-topbar-logo {
+  opacity: 0;
 }
 
 /* The bar's buttons on the band sit in tinted circles, as the phone wallets draw them. */
@@ -916,17 +976,32 @@
   background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
 }
 
+/* The profile is one of the bar's buttons: their size, and on the band their tinted circle. */
+[data-layout="compact"] .compact-profile > .contact-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 16%, transparent);
+  color: inherit;
+}
+
+[data-layout="compact"] .compact-topbar[data-hero] .compact-profile[data-pressed] > .contact-avatar:not(:has(img)) {
+  background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
+}
+
 [data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button > .vicon {
   position: relative;
   width: 20px;
   height: 20px;
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active {
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button[data-pressed] {
   background: transparent;
 }
 
-[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button:active::before {
+[data-layout="compact"] .compact-topbar[data-hero] .compact-icon-button[data-pressed]::before {
   background: color-mix(in srgb, var(--dw-role-hero-card) 28%, transparent);
 }
 
@@ -936,7 +1011,7 @@
   transition: transform 120ms var(--compact-ease);
 }
 
-[data-layout="compact"] .page-overview .hero-amount:active {
+[data-layout="compact"] .page-overview .hero-amount[data-pressed] {
   transform: scale(0.97);
 }
 
@@ -958,7 +1033,23 @@
   overflow: visible;
   margin-top: var(--dw-space-m);
   border-radius: var(--ph-radius-card);
+  background: none;
+}
+
+/* The strip's tint is each row's own, so a row fading under the bar takes its tint with it. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
+  border-radius: 0;
   background: color-mix(in srgb, var(--dw-role-hero-card) 6%, transparent);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
+  border-start-start-radius: var(--ph-radius-card);
+  border-start-end-radius: var(--ph-radius-card);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):last-child {
+  border-end-start-radius: var(--ph-radius-card);
+  border-end-end-radius: var(--ph-radius-card);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
@@ -1007,6 +1098,26 @@
   opacity: 1;
 }
 
+/* One rule for a row whose figures take two lines: its label sits on the row's centre line, with its
+   icon. A label alone spans both lines and centres; a label with a caption keeps the two together,
+   meeting on that line. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title {
+  align-self: end;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-subtitle {
+  align-self: start;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:has(> .breakdown-subtitle:empty) > .breakdown-subtitle {
+  display: none;
+}
+
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts,
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-amount {
   grid-row: 1 / span 2;
@@ -1027,7 +1138,7 @@
   opacity: 1;
 }
 
-[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:active {
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-hero-card) 10%, transparent);
 }
 
@@ -1144,7 +1255,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-layout="compact"] .tx-row:active {
+[data-layout="compact"] .tx-row[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1256,11 +1367,11 @@
   background: var(--ph-tab-selected);
 }
 
-[data-layout="compact"][data-os="ios"] .tab-bar-item:active {
+[data-layout="compact"][data-os="ios"] .tab-bar-item[data-pressed] {
   transform: scale(0.94);
 }
 
-[data-layout="compact"][data-os="ios"] .tab-bar-item:active .tab-bar-icon-wrap {
+[data-layout="compact"][data-os="ios"] .tab-bar-item[data-pressed] .tab-bar-icon-wrap {
   transform: none;
 }
 
@@ -1434,7 +1545,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .home-join-open:active {
+[data-layout="compact"] .home-join-open[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1464,7 +1575,7 @@
   color: var(--dw-role-text-tertiary);
 }
 
-[data-layout="compact"] .home-join-dismiss:active {
+[data-layout="compact"] .home-join-dismiss[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1511,9 +1622,19 @@
   margin-block: -4px;
 }
 
+/* The day starts where History's title does. */
 [data-layout="compact"] .page-overview .tx-group-header {
   height: auto;
   padding-block: var(--dw-space-xxs);
+  padding-inline: 0;
+}
+
+/* History's rows sit on a card drawn as the action card is, with as much room under the last row as
+   over the first. */
+[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-rows {
+  padding: var(--dw-space-xs);
+  border-radius: var(--ph-radius-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
 
 /* A testnet capsule or the sync pill above the balance: the amount keeps its distance from them. */
@@ -1546,9 +1667,9 @@
   background: var(--ph-tint-button);
 }
 
-[data-layout="compact"] .compact-back:active,
+[data-layout="compact"] .compact-back[data-pressed],
 [data-layout="compact"] .onboarding-header [data-testid="onboarding-back"],
-[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"][data-pressed] {
   background-color: transparent;
 }
 
@@ -1557,8 +1678,8 @@
   border-color: var(--ph-tint-button-text);
 }
 
-[data-layout="compact"] .compact-back:active::before,
-[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+[data-layout="compact"] .compact-back[data-pressed]::before,
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"][data-pressed]::after {
   background: var(--ph-tint-button-pressed);
 }
 
@@ -1592,8 +1713,8 @@
   background: transparent;
 }
 
-[data-layout="compact"][data-os="android"] .compact-back:active::before,
-[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"]:active::after {
+[data-layout="compact"][data-os="android"] .compact-back[data-pressed]::before,
+[data-layout="compact"][data-os="android"] .onboarding-header [data-testid="onboarding-back"][data-pressed]::after {
   background: var(--ph-pressed);
 }
 
@@ -1716,7 +1837,7 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .money-product:active {
+[data-layout="compact"] .money-product[data-pressed] {
   background: var(--ph-pressed);
 }
 
@@ -1740,9 +1861,19 @@
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
-/* Except a balance never read on this install: it says the total leaves it out. */
-[data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing][data-uncounted] .breakdown-subtitle {
+/* The marks Home measures a card between: no size of their own. */
+[data-layout="compact"] .page-overview .home-kept-mark {
   display: block;
+  height: 0;
+}
+
+/* Room for the balance rows still to come: the band keeps their height and shows nothing there. */
+[data-layout="compact"] .page-overview .hero-band .hero-room {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
+  margin-top: 0;
 }
 
 [data-layout="compact"] .breakdown-sync {
@@ -1799,7 +1930,7 @@
   }
 
   [data-layout="compact"] .page-overview .tx-group-rows {
-    padding-bottom: 0;
+    padding-block: 0;
   }
 
   [data-layout="compact"] .page-overview .tx-row {
@@ -1823,6 +1954,27 @@
      caption wraps under its amount, so every balance stays on screen. */
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
     flex: 1 1 auto;
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
+    border-radius: 0;
+    border-start-start-radius: var(--ph-radius-card);
+    border-end-start-radius: var(--ph-radius-card);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):last-child {
+    border-radius: 0;
+    border-start-end-radius: var(--ph-radius-card);
+    border-end-end-radius: var(--ph-radius-card);
+  }
+
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):only-child {
+    border-radius: var(--ph-radius-card);
+  }
+
+  /* Folded, the strip is one line whatever it holds: its room is that line until the strip is there. */
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown:not(.hero-room) + .hero-room {
+    display: none;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {
@@ -1858,7 +2010,9 @@
     align-items: flex-start;
   }
 
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-title {
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title,
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+    align-self: auto;
     grid-row: 1;
     grid-column: 3;
     font-size: 0;

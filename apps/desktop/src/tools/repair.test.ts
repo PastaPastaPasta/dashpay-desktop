@@ -3,6 +3,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { FeePolicy, IdentitySummary, RegistrationQuote, RegistrationStatus, RescanStart, RescanStatus, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
+import { feedSync, shownSync } from "../api/syncDisplay";
+import { syncPercent } from "../format/sync";
+import { caughtUp } from "../fixture/wallet";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, summary, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "./testApi";
@@ -96,6 +99,26 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(model.progressFraction).toBe(0.25);
     await model.cancelRescan();
     expect(model.rescanning).toBe(false);
+  });
+
+  it("resets the displayed sync percentage once when a rescan starts", async () => {
+    const { model, api } = setup();
+    const reading = (height: number) => ({
+      ...caughtUp(),
+      caughtUp: false,
+      phases: [{ phase: "filterHeaders" as const, currentHeight: height, targetHeight: 100, done: false }],
+    });
+    feedSync(api, reading(80));
+    api.rescan.mockRejectedValueOnce(appError("rescan_in_progress"));
+    await model.rescan({ kind: "genesis" });
+    feedSync(api, reading(60));
+    expect(syncPercent(shownSync(api)!)).toBe(80);
+    await model.rescan({ kind: "genesis" });
+    feedSync(api, reading(20));
+    expect(syncPercent(shownSync(api)!)).toBe(20);
+    await model.refresh();
+    feedSync(api, reading(10));
+    expect(syncPercent(shownSync(api)!)).toBe(20);
   });
 
   it("QT117_rescanWhileRescanningSaysWalletIsRescanning", async () => {

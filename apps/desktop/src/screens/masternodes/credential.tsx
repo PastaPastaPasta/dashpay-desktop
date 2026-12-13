@@ -60,7 +60,8 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const device = useDeviceProtected(active);
   const status = useDeviceUnlock(active);
   const pin = isPinWallet(status);
-  const pinBiometric = pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
+  // A grant the window never issues (a vote, a masternode operation) takes the PIN itself (tools/grant.ts PIN_ONLY).
+  const pinBiometric = windowAmount !== null && pin && status?.biometricUnlock === true && (host.info.capabilities.biometrics || status.biometrics);
   const [padAsked, setPadAsked] = useState(false);
   const [pinLost, setPinLost] = useState(false);
   const pinGone = pin && (pinLost || status?.keyLost === true);

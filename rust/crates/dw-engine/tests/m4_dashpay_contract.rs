@@ -115,6 +115,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.profile",
     "DashPay.profile_limits",
     "DashPay.update_profile",
+    "DashPay.tip_addresses",
+    "DashPay.update_tip_address",
+    "DashPay.tip_balance",
+    "DashPay.collect_tips",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -238,6 +242,7 @@ const FACADE: &[&str] = &[
     "registration.rs",
     "shielded.rs",
     "startup.rs",
+    "tips.rs",
     "tokens.rs",
     "unfinished.rs",
 ];
@@ -1226,6 +1231,7 @@ fn error_codes_match_the_contract() {
             },
             CreditsError::SendOutOfRange { min: 0 },
             CreditsError::QuoteChanged,
+            CreditsError::TipChanged,
             CreditsError::FundPending {
                 txid: String::new(),
             },
@@ -1272,6 +1278,7 @@ fn error_codes_match_the_contract() {
                 required: 0,
             },
             ShieldedError::UnrecordedSpend,
+            ShieldedError::TipPending,
             ShieldedError::SpendRefused,
             ShieldedError::MixingActive,
             ShieldedError::NothingToMove,
@@ -1817,7 +1824,9 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.stuck_shield_fundings().await.map(drop),
             dp.shield_mixed_coins(s()).await.map(drop),
             dp.shielded_send_quote(s(), 1).await.map(drop),
-            dp.shielded_send(s(), 1, None, s(), false).await.map(drop),
+            dp.shielded_send(s(), 1, None, s(), Default::default())
+                .await
+                .map(drop),
             dp.unshield_quote(1, None).await.map(drop),
             dp.unshield_to_core(1, None, s(), false, None)
                 .await

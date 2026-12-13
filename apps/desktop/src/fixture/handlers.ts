@@ -22,6 +22,7 @@ import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, 
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { quickValue } from "../api/quickUnlock";
+import { PIN_ONLY } from "../tools/grant";
 import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
@@ -42,7 +43,7 @@ import { advance, checkRegistration, checkUsername, claimPlan, costs, CREATE_CRE
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
-import { sendHandlers, type Pair, type SendDeps } from "./send";
+import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
 import { toolsHandlers } from "./tools";
 import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./topup";
 import { ratesHandlers } from "./rates";
@@ -90,7 +91,7 @@ export function wallet(w: World, walletId: string) {
 }
 
 /** The wallet's DashPay state, for one of its identities. */
-function dashpay(w: World, walletId: string, identity?: string) {
+export function dashpay(w: World, walletId: string, identity?: string) {
   wallet(w, walletId);
   const dp = w.dashpayOf?.[walletId] ?? w.dashpay;
   if (identity !== undefined && !dp.identities.some((i) => i.identity === identity))
@@ -312,9 +313,9 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
       return;
     case "biometric":
       // A PIN wallet's biometric item: the prompt passed (fixture/index.ts shows it first). Secrets
-      // and credential changes take the PIN itself.
+      // and the other purposes that need a credential take the PIN itself.
       if (!w.phone?.pin) throw fail("app.pin_not_protected", "fixture: this wallet has no PIN");
-      if (purposes.some((p) => p.kind === "revealSecret" || p.kind === "wipe" || p.kind === "changeCredential")) throw fail("app.pin_required", "fixture: the PIN itself is required");
+      if (purposes.some((p) => PIN_ONLY.has(p.kind))) throw fail("app.pin_required", "fixture: the PIN itself is required");
       if (!w.lock.quickUnlockEnrolled || w.phone.pinDestroyed) throw fail("app.pin_biometric_unavailable", "fixture: no biometric item");
       return;
     case "passphrase": {
@@ -1738,6 +1739,25 @@ export const HANDLERS: Handlers = {
     const shown = (world.loadContactPictures ?? true) || own;
     const png = shown ? dp.avatars?.[identity] : undefined;
     return png === undefined ? null : { png, size };
+  },
+  dashpay_tip_addresses: ({ walletId, identity, username }, { world }) => {
+    const dp = dashpay(world, walletId);
+    if (dp.searchOffline || (username && !dp.directory.some(u => u.identity === identity && u.username === username)))
+      throw fail("platform.proof_invalid", "could not verify tip recipient");
+    return dp.tips?.[identity] ?? { revision: "", core: null, platform: null, shielded: null };
+  },
+  dashpay_update_tip_address: ({ walletId, identity, change, grant }, ctx) => {
+    const dp = dashpay(ctx.world, walletId, identity);
+    const tips = dp.tips ??= {};
+    const current = tips[identity] ?? { revision: "", core: null, platform: null, shielded: null };
+    if (current.revision !== change.revision) throw fail("profile.conflict", "stale tip address revision");
+    const w = wallet(ctx.world, walletId);
+    if (change.kind === "core" && change.address && change.address !== receiveAddress(w, w.receive.firstUnused, null).address)
+      throw fail("invalid_argument", "receive address changed");
+    writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
+    tips[identity] = { ...current, [change.kind]: change.address, revision: String(Number(current.revision) + 1) };
+    ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+    return null;
   },
   dashpay_profile_limits: () => PROFILE_LIMITS,
   // DashPay::update_profile (DP4-01): texts trimmed and counted in characters, the candidate,

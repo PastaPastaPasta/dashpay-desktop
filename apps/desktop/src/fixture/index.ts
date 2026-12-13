@@ -36,6 +36,7 @@ import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
 import { lockPayment, receivePayment, type PaymentSource } from "./send";
+import { payRoute } from "./sendRoute";
 import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
@@ -168,6 +169,9 @@ export interface FixtureHandle {
   release(command: CommandName): void;
   /** Every command called so far, in order. */
   readonly calls: string[];
+  /** The engine's automatic step 2 pays the two-step payment `id` (`sendRoute.ts`); `false` when
+   * no such payment is armed and on its way. */
+  payRoute(id: string, walletId?: string): boolean;
   /** Platform takes a held send after all (its row becomes `done`, the credits are debited), with
    * no signal to the app, as the engine settles it between two reads. */
   landPlatformSend(id: string): void;
@@ -484,6 +488,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
     calls,
     deferArrivals: () => void (world.incoming = { defer: true, arrivals: world.incoming?.arrivals ?? [] }),
     landIncoming: () => landIncoming(ctx),
+    payRoute: (id, walletId = FIXTURE_WALLET_ID) => payRoute(ctx, walletId, id),
     landPlatformSend: (id) => {
       if (world.pending.platform) landSend(world.pending.platform, id);
     },

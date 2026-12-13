@@ -19,6 +19,7 @@ import "./styles/compact-polish.css";
 import "./styles/compact-advanced.css";
 import "./styles/compact-design.css";
 import "./styles/compact-lock.css";
+import "./styles/compact-rows.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";

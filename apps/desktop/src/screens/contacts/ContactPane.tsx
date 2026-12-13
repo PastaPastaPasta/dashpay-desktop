@@ -2,6 +2,7 @@
 // `dashpay://user` link), else the selected contact's pane (its actions, payment activity and
 // private details), else a prompt to pick one.
 
+import { TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
@@ -239,7 +240,10 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
           </p>
         )}
       </div>
-      <div className="contact-pane-action-slot">{buttons}</div>
+      <div className="contact-pane-action-slot">
+        {buttons}
+        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} network={pane.network} />}
+      </div>
     </div>
   );
 }

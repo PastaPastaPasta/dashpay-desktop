@@ -37,6 +37,24 @@ async function settings(page: Page, tab: string, scenario = "funded", theme: The
 }
 
 test.describe("General", () => {
+  test("block filter retention is off by default and saves both choices", async ({ page }) => {
+    const errors = await settings(page, "general");
+    const toggle = page.getByRole("checkbox", { name: "Keep downloaded block filters" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect.poll(() => world(page, (w) => w.settings.ui.retainBlockFilters)).toBe(true);
+    await page.getByTestId("settings-tabs-wallets").click();
+    await page.getByTestId("settings-tabs-general").click();
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect.poll(() => world(page, (w) => w.settings.ui.retainBlockFilters)).toBe(false);
+    await page.evaluate(() => window.__dwFixture!.fail("set_ui_settings", "none"));
+    await toggle.click();
+    await expect(page.getByTestId("settings-retain-filters-error")).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
   test("QT139_QT020_theUnitAndDigitsApplyEverywhereAtOnce", async ({ page }) => {
     const errors = await settings(page, "general");
     await page.getByTestId("settings-unit-milliDash").click();

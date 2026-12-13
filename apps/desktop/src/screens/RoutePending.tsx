@@ -32,7 +32,9 @@ const ATTENTION_TEXT: Record<RouteAttention, (amount: string) => string> = {
 function useRoutes(walletId: string) {
   const b = useBackend();
   const flow = useModel(sendRouteFor(b, walletId));
-  const routes = useSendRoutes(walletId).data ?? null;
+  // A route Send's own sheet is showing on its way, or one being forgotten after its Done, stays out
+  // of the lines and sheets until that sheet lets go.
+  const routes = useSendRoutes(walletId).data?.filter((v) => v.id !== flow.watched && v.id !== flow.forgetting) ?? null;
   const now = b.now().getTime();
   const e = flow.error?.call === "finish" ? flow.error : null;
   const code = e && isAppError(e.error) ? e.error.code : e ? "unknown" : null;

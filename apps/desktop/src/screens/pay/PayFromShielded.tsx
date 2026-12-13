@@ -1,3 +1,4 @@
+import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
@@ -28,8 +29,9 @@ export function shieldedPayRequest(to: ShieldedPayTo, credits: string, memo: str
 /** A send from Shielded in Pay's address form: its quote while the fields are settled, what holds
  * Review back, Max, and Review. `active`: From is Shielded; `blocked`: why that row cannot pay. */
 export function useShieldedPay({
-  walletId, network, active, to, coreRecipient, text, duffs, settled, memo, blocked, setAmount,
+  walletId, network, tip, active, to, coreRecipient, text, duffs, settled, memo, blocked, setAmount,
 }: {
+  tip?: TipRecipient;
   walletId: string;
   network: NetworkInfo;
   active: boolean;
@@ -98,7 +100,7 @@ export function useShieldedPay({
       why,
     },
     review: () => {
-      if (to !== null && credits !== null && q !== null && problem === null) flow.pay(shieldedPayRequest(to, credits, memoText || null));
+      if (to !== null && credits !== null && q !== null && problem === null) flow.pay({ ...shieldedPayRequest(to, credits, memoText || null), tip });
     },
   };
 }

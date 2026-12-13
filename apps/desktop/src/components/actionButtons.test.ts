@@ -10,6 +10,7 @@ const SRC_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // Each entry is one element (`file` + its `data-testid` source, or `@class:` when it has none).
 const ALLOWED_LINK_ELEMENTS = new Set([
   "components/shell.tsx\0status-sync",
+  "screens/LockScreen.tsx\0lock-forgot",
   "screens/masternodes/StatusItem.tsx\0status-governance",
   "components/history.tsx\0`table-${rowTestId(row)}`",
   "screens/tools/Peers.tsx\0@class:table-open mono",

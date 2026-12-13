@@ -93,7 +93,7 @@ export type VectorIconSpec = { glyph: VectorName; look: "plain" | "disc" | "tint
 export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">, VectorIconSpec> = {
   txReceived: { glyph: "receive", look: "tint", tone: "success" },
   txSent: { glyph: "send", look: "tint", tone: "accent" },
-  txInternalTransfer: { glyph: "transfer", look: "tint", tone: "neutral" },
+  txInternalTransfer: { glyph: "transfer", look: "tint", tone: "accent" },
   txMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },
   txError: { glyph: "cross", look: "tint", tone: "danger" },
   txMining: { glyph: "star", look: "tint", tone: "reward" },

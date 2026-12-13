@@ -230,6 +230,32 @@ impl NetworkSession {
         self.hits(wallet, &*net, found?, scope.verified()).await
     }
 
+    pub(super) async fn verify_tip_name(
+        &self,
+        username: &str,
+        expected: Identifier,
+    ) -> Result<(), PlatformError> {
+        let label = dpns_label(username.trim());
+        if !is_valid_username(label) {
+            return Err(PlatformError::InvalidArgument {
+                detail: "invalid username".into(),
+            });
+        }
+        let net = self.user_net()?;
+        let (domain, proof) =
+            trust::scoped(net.domain(convert_to_homograph_safe_chars(label))).await;
+        let owner = domain?.map(|(_, id)| id);
+        if !proof.verified() {
+            return Err(PlatformError::ProofInvalid);
+        }
+        if owner != Some(expected) {
+            return Err(PlatformError::InvalidArgument {
+                detail: "username changed owner".into(),
+            });
+        }
+        Ok(())
+    }
+
     /// `DashPay::resolve_user`: `alice` or `alice.dash`, any case.
     pub(super) async fn resolve_user_of(
         &self,

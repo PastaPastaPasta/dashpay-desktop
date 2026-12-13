@@ -2,12 +2,14 @@ import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
 import { useReturnCover } from "./returnCover";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { watchPresses, watchScrolled } from "./press";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
 import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
@@ -292,6 +294,16 @@ function WalletChrome({
   // Below the compact width a top bar and a tab bar stand in for the toolbar, sidebar and status bar
   // (components/compactShell.tsx); the pages are the same.
   const compact = useCompact();
+  // A phone's pressed look and the fade under its bars follow the finger and the scroll (app/press.ts).
+  useEffect(() => {
+    if (!compact) return;
+    const stopPresses = watchPresses();
+    const stopScrolled = watchScrolled();
+    return () => {
+      stopPresses();
+      stopScrolled();
+    };
+  }, [compact]);
   const more = useUi((s) => s.more) && compact;
   const pageStackNow = usePageStack();
   const stackDepth = pageStackNow.length;
@@ -515,6 +527,9 @@ function Shell() {
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
   const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);
+  useLayoutEffect(() => {
+    if (wallet?.walletId) showSyncForWallet(backend, wallet.walletId);
+  }, [backend, wallet?.walletId]);
   useEffect(() => {
     if (!wallet?.walletId) return;
     setLastWalletId(wallet.walletId);
