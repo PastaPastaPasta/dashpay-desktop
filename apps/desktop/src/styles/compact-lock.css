@@ -1,6 +1,5 @@
 [data-layout="compact"] .lock-screen.phone-lock {
   --lock-ink: var(--dw-role-text-on-hero);
-  --lock-ornament: 22%;
   --lock-ring: color-mix(in srgb, var(--lock-ink) var(--lock-ornament), transparent);
   --lock-shine: color-mix(in srgb, var(--dw-c-light-blue) 70%, var(--lock-ink));
   --lock-hairline: color-mix(in srgb, var(--lock-ink) 22%, transparent);
@@ -133,7 +132,7 @@
 [data-layout="compact"] .phone-pin .pin-dot {
   width: var(--dw-space-l);
   height: var(--dw-space-l);
-  box-shadow: inset 0 0 0 2px var(--lock-shine);
+  box-shadow: inset 0 0 0 2px currentColor;
 }
 
 [data-layout="compact"] .phone-pin-feedback,
@@ -173,44 +172,21 @@
   padding-block: var(--dw-space-s) var(--dw-space-xl);
 }
 
+/* The pad on the hero's blue: pin.css's keys with the lock's ink. */
 [data-layout="compact"] .phone-lock .pin-keys {
-  direction: ltr;
-  gap: var(--dw-space-sm) var(--dw-space-s);
-  max-width: 348px;
-}
-
-[data-layout="compact"] .phone-lock :is(.pin-key, .pin-key-blank) {
-  height: var(--lock-key);
-  width: var(--lock-key);
-  justify-self: center;
-  color: inherit;
-  border-radius: 50%;
-  font-size: min(var(--ph-large-title-size), 34px);
-}
-
-[data-layout="compact"] .phone-lock .pin-key:not(.pin-key-icon) {
-  background: var(--dw-c-white-alpha10);
-  box-shadow: inset 0 0 0 var(--ph-hairline) var(--lock-ring);
-}
-
-[data-layout="compact"] .phone-lock .pin-glyph {
-  width: 31px;
-  height: 31px;
-}
-
-[data-layout="compact"] .phone-lock .pin-key:disabled {
-  opacity: .64;
+  --pin-key: var(--lock-key);
+  --pin-ink: var(--lock-ink);
+  --pin-key-fill: var(--dw-c-white-alpha10);
+  --pin-key-ring: var(--lock-ring);
+  --pin-press-fill: var(--lock-shine);
+  --pin-press-ink: var(--dw-role-hero-edge);
+  --pin-key-off: 0.64;
 }
 
 [data-layout="compact"] .phone-lock .lock-tile:active,
 [data-layout="compact"] .phone-lock .phone-link:active {
   background: var(--lock-hairline);
   transition: none;
-}
-
-[data-layout="compact"] .phone-lock .pin-key:active:not(:disabled) {
-  color: var(--dw-role-hero-edge);
-  background: var(--lock-shine);
 }
 
 [data-layout="compact"] .phone-quick {
