@@ -1,0 +1,79 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fixtureUrl, SHELL_WIDTHS } from "./helpers";
+
+// A payment's review in the window shows the recipient's address whole, every character drawn (as
+// before the phone layout): wrapped if it must, never with its middle elided. A phone keeps it to one
+// line (mobile/confirm-address.spec.ts).
+
+const FIRST = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+const SECOND = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
+const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
+const CORE_TO = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
+
+/** The row's text is the address, and nothing in it is drawn shorter than its content. */
+async function whole(row: Locator, address: string) {
+  await expect(row).toContainText(address);
+  await expect(row.locator(".address-line")).toHaveCount(0);
+  const clipped = await row.evaluate((el) =>
+    [el, ...Array.from(el.querySelectorAll<HTMLElement>("*"))].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible").map((e) => e.className),
+  );
+  expect(clipped).toEqual([]);
+}
+
+async function review(page: Page, extra: (p: Page) => Promise<void> = async () => undefined) {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero-amount").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(FIRST);
+  await page.getByTestId("pay-amount").fill("0.3");
+  await extra(page);
+  await page.getByTestId("pay-continue").and(page.locator(":enabled")).click();
+  await page.getByTestId("pay-confirm").waitFor();
+}
+
+for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", SHELL_WIDTHS.narrow]] as const) {
+  test.describe(`${size} window`, () => {
+    test.use({ viewport });
+
+    test("one recipient: the review shows the whole address", async ({ page }) => {
+      await review(page);
+      await whole(page.getByTestId("pay-confirm-address"), FIRST);
+    });
+
+    test("two recipients: each review row shows its whole address", async ({ page }) => {
+      await review(page, async (p) => {
+        await p.getByTestId("pay-add-recipient").click();
+        await p.getByTestId("pay-more-2-address").fill(SECOND);
+        await p.getByTestId("pay-more-2-amount").fill("0.2");
+      });
+      await whole(page.getByTestId("pay-confirm-recipient-0"), FIRST);
+      await whole(page.getByTestId("pay-confirm-recipient-1"), SECOND);
+    });
+
+    test("a payment from Shielded: the route's review shows the whole address", async ({ page }) => {
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("hero-amount").waitFor();
+      await page.getByTestId("sidebar-pay").click();
+      await page.getByTestId("pay-amount").fill("0.1");
+      await page.getByTestId("pay-address").fill(CORE_TO);
+      await expect(page.getByText("Checking recipient…")).toHaveCount(0);
+      await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+      await page.getByTestId("pay-amount").press("Enter");
+      await page.getByTestId("pay-route-sheet").waitFor();
+      await whole(page.getByTestId("pay-route-confirm-to"), CORE_TO);
+    });
+  });
+}
+
+test("a long Shielded address wraps whole in the route's review at the minimum window", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.narrow);
+  // A wallet with no Shielded balance pays a Shielded address from the Dash wallet, through the route's review.
+  await page.goto(fixtureUrl("shielded-empty", "light"));
+  await page.getByTestId("hero-amount").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-address").fill(SHIELDED);
+  await expect(page.getByText("Checking recipient…")).toHaveCount(0);
+  await page.getByTestId("pay-continue").click();
+  await whole(page.getByTestId("pay-route-confirm-to"), SHIELDED);
+});
