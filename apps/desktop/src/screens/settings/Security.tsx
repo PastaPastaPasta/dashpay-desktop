@@ -21,7 +21,7 @@ import { showToast } from "../../components/toast";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
-import { autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
+import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SPEND_LIMITS, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel } from "../../settings/security";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -751,7 +751,8 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
             />
           </div>
           <Problem text={model.error} testId="settings-wipe-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-wipe-continue">
+          {/* Continue only once the sentence is typed as shown (the model checks the same). */}
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-wipe-continue" disabled={!acceptsPhrase(sentence)}>
             {t("settings.security.continue")}
           </DashButton>
         </form>

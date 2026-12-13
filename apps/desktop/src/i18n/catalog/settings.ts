@@ -514,7 +514,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
-    "wipeMessage@mobile": "Every wallet on this network is removed from this device: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup or export you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
+    "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: the recovery phrase is the only way back to them.",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",
@@ -527,6 +527,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** Backups and exports are files the user chose to keep: the wipe leaves them (D27). */
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
+    /** A phone shows no folder: its backups live inside the app. */
+    "wipeKeeps@mobile": "Backups and exports on this device are kept.",
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",
     "backupFolder@mobile": "the app's backups",
