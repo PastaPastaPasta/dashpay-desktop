@@ -586,11 +586,22 @@
   fill: currentColor;
 }
 
-/* A short phone (SE) has no room for the picture: the rows and About DashPay stay above the pinned
-   actions. */
-@media (max-height: 700px) {
+/* The picture and the space over it give way before anything else, so the rows, About DashPay
+   and Advanced stay above the pinned actions: a 844 pt iPhone loses most of the space, an SE or
+   a 740 dp Android the picture too. */
+@media (max-height: 900px) {
+  [data-layout="compact"] .page-joinDashPay .join-intro {
+    margin-top: var(--dw-space-l);
+  }
+}
+
+@media (max-height: 800px) {
   [data-layout="compact"] .join-hero {
     display: none;
+  }
+
+  [data-layout="compact"] .page-joinDashPay .join-intro {
+    margin-top: 0;
   }
 }
 
@@ -798,6 +809,11 @@
 [data-layout="compact"] .page-joinDashPay .join-readiness {
   gap: var(--dw-space-s);
   margin-bottom: var(--dw-space-l);
+}
+
+/* With only the pinned actions in it, the block takes no room. */
+[data-layout="compact"] .page-joinDashPay .join-readiness[data-kind="join"]:not(:has(> :not(.action-bar))) {
+  margin-bottom: 0;
 }
 
 [data-layout="compact"] .page-joinDashPay .join-line[data-testid="join-cost"],

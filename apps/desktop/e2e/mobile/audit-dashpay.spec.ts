@@ -140,6 +140,22 @@ test.describe("DashPay design audit", () => {
     await expectReachable(page, advanced);
   });
 
+  for (const size of [
+    { name: "SE", w: 375, h: 667, safe: "&safeTop=20", ios: true },
+    { name: "390×844", w: 390, h: 844, safe: "&safeTop=47&safeBottom=34", ios: true },
+    { name: "360×740", w: 360, h: 740, safe: "&safeTop=24&safeBottom=16", ios: false },
+  ])
+    test(`D-30 Join's rows, About DashPay and Advanced sit above the pinned actions on first view, ${size.name}`, async ({ page }, info) => {
+      test.skip((os(info.project.name) === "ios") !== size.ios, "its own phone");
+      await page.setViewportSize({ width: size.w, height: size.h });
+      await openPhone(page, "dashpay-no-identity", "light", size.safe, os(info.project.name));
+      await tab(page, "contacts");
+      await page.getByTestId("join-create").waitFor();
+      await settle(page);
+      const [advanced, bar] = await Promise.all([page.getByTestId("join-advanced").boundingBox(), page.locator(".join-actions").boundingBox()]);
+      expect(advanced!.y + advanced!.height, "Advanced's bottom against the bar's top").toBeLessThanOrEqual(bar!.y);
+    });
+
   test("C-60 an invitation Home's card offers opens no Links you opened sheet over it", async ({ page }, info) => {
     await openPhone(page, "invitation-valid", "light", "", os(info.project.name));
     await expect(page.getByTestId("home-invitation-card")).toBeVisible();
