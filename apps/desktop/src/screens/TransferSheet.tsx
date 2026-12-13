@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
@@ -188,7 +188,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
 
 
-type Caption = { anchor: RefObject<HTMLSpanElement | null>; tucked: boolean };
+type Caption = { anchor: (el: HTMLSpanElement | null) => void; tucked: boolean };
 
 function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null; caption?: Caption }) {
   const tr = useT();
@@ -301,7 +301,7 @@ function captionText(parts: CoreGapPart[] | null, phone: boolean): string | null
  * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
  * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
  * the room its scrim leaves it (no flicker). */
-function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+function useNoRoomForCaption(anchor: HTMLElement | null, enabled: boolean): boolean {
   const [tucked, setTucked] = useState(false);
   const before = useRef(0);
   const saving = useRef(0);
@@ -310,7 +310,7 @@ function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boo
       setTucked(false);
       return;
     }
-    const row = anchor.current?.closest<HTMLElement>(".transfer-end");
+    const row = anchor?.closest<HTMLElement>(".transfer-end");
     const body = row?.closest<HTMLElement>(".sheet-body");
     const sheet = body?.closest<HTMLElement>(".sheet");
     const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
@@ -707,8 +707,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const compact = useCompact();
   // From's caption and the CoinJoin row under the card tuck away together where the sheet has no room (a large
   // text size with the keypad up): From's figure stays in view.
-  const anchor = useRef<HTMLSpanElement>(null);
-  const tucked = useNoRoomForCaption(anchor, compact && t.from === "core" && !t.awaitingDefault);
+  // The anchor is state: the hook runs again whenever From's row mounts, after a loading or unavailable first render.
+  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
+  const tucked = useNoRoomForCaption(anchor, compact && t.from === "core");
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
@@ -743,7 +744,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} caption={{ anchor, tucked }} />
+      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} caption={{ anchor: setAnchor, tucked }} />
       {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
       {compact && t.from === "core" && pools.coreGapCoinJoin && !tucked && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (

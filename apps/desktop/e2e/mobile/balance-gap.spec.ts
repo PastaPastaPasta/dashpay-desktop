@@ -148,3 +148,16 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, From's figure s
   await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
   await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
 });
+
+test("tucked at text size 1.6, From still reads out what is in CoinJoin, with the row beside the card gone", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium");
+  await openPhone(page, "coinjoin-mixing", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
+  await idleCoinJoin(page);
+  await homeDash(page);
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("amount-key-1")).toBeVisible();
+  const gap = page.getByTestId("transfer-from-gap");
+  await expect(gap).toHaveClass(/sr-only/);
+  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
+  await expect(page.getByTestId("transfer-coinjoin-free")).toHaveCount(0);
+});
