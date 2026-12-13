@@ -578,8 +578,9 @@ fn noted_fact(
     if let Some(step2) = step2 {
         // Step 2 spent the funds: they had arrived, and the sources need
         // not be asked about step 1 again. One that can never confirm is
-        // noted and shown, whether or not the route was dismissed.
-        let unpaid = record.unpaid || step2 == Step2::Dead;
+        // noted and shown, whether or not the route was dismissed; a block
+        // that mines the payment after all takes the note back.
+        let unpaid = (record.unpaid && step2 != Step2::Final) || step2 == Step2::Dead;
         let left = record.left && !unpaid;
         let noted = RouteRecord {
             arrived: true,
@@ -728,13 +729,14 @@ impl NetworkSession {
         let this = Arc::clone(self);
         let checked = self
             .on_runtime(async move {
-                let _op = this.enter().await?;
-                let live = this.live()?;
-                let (tx, tip) = this
-                    .with_view(&live.manager, wallet, |view| {
+                let (tx, tip) = {
+                    let _op = this.enter().await?;
+                    let live = this.live()?;
+                    this.with_view(&live.manager, wallet, |view| {
                         (view.history.get(&txid).map(|e| e.tx.clone()), view.tip)
                     })
-                    .await?;
+                    .await?
+                };
                 Ok(match tx {
                     Some(tx) => this.route_payout_check(txid, &tx, tip).await,
                     None => false,
@@ -885,11 +887,9 @@ impl NetworkSession {
         Ok((view, step2))
     }
 
-    /// Where the transaction bound to a route stands in the wallet's
-    /// history. Anything unread is pending.
+    /// Where the transaction bound to a route stands in the wallet. Anything
+    /// unread is pending.
     async fn route_step2(self: &Arc<Self>, wallet: WalletId, txid: &str) -> Step2 {
-        use dashcore::blockdata::transaction::special_transaction::TransactionType;
-        use key_wallet::transaction_checking::TransactionContext;
         let Ok(txid) = txid.parse::<Txid>() else {
             return Step2::Pending;
         };
@@ -898,36 +898,74 @@ impl NetworkSession {
             .on_runtime(async move {
                 let _op = this.enter().await?;
                 let live = this.live()?;
-                this.with_view(&live.manager, wallet, |view| {
-                    let Some(entry) = view.history.get(&txid) else {
-                        return Step2::Pending;
-                    };
-                    if entry.context.block_info().is_some()
-                        || entry.instant_locked
-                        || matches!(entry.context, TransactionContext::InstantSend(_))
-                    {
-                        return Step2::Final;
-                    }
-                    let dead = entry.tx.input.iter().any(|input| {
-                        (view.history.get(&input.previous_output.txid)).is_some_and(|parent| {
-                            let mined = parent.context.block_info().is_some();
-                            parent.tx.tx_type() == TransactionType::AssetUnlock
-                                && !mined
-                                && !crate::tx_actions::unlock_minable(&parent.tx, mined, view.tip)
-                        })
-                    });
-                    match dead {
-                        true => Step2::Dead,
-                        false => Step2::Pending,
-                    }
-                })
-                .await
+                let wm = live.manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                let info = wm
+                    .get_wallet_info(&wallet.0)
+                    .ok_or_else(|| EngineError::WalletNotFound(wallet.to_string()))?;
+                Ok(this.route_step2_in(wallet, txid, &info.core_wallet))
             })
             .await;
         read.unwrap_or_else(|e| {
             tracing::debug!(%txid, error = %e, "a two-step payment's step 2 could not be read");
             Step2::Pending
         })
+    }
+
+    /// [`Self::route_step2`] under the wallet manager's lock `core` is held
+    /// under. A transaction is in a block, or locked, when key-wallet's
+    /// record or the history's entry says so. "Past its window" is read at
+    /// the height key-wallet has processed blocks to, as an Abandon reads it
+    /// (`root_unlock_minable`): a header alone says nothing of what its
+    /// block mined, and headers run ahead of the blocks while the wallet
+    /// catches up.
+    fn route_step2_in(
+        &self,
+        wallet: WalletId,
+        txid: Txid,
+        core: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    ) -> Step2 {
+        use dashcore::blockdata::transaction::special_transaction::TransactionType;
+        use key_wallet::transaction_checking::TransactionContext;
+        let processed = (core.metadata.last_processed_height).max(core.metadata.synced_height);
+        let locked =
+            |context: &TransactionContext| matches!(context, TransactionContext::InstantSend(_));
+        // The transaction, whether it is in a block, and whether it is locked.
+        let known = |txid: &Txid| {
+            let records: Vec<_> = (core.accounts.all_accounts().into_iter())
+                .filter_map(|a| a.transactions().get(txid).cloned())
+                .collect();
+            let entry = (self.hub.history).read_wallet(&wallet, |h| {
+                h.txs.get(txid).map(|e| {
+                    let mined = e.context.block_info().is_some();
+                    (e.tx.clone(), mined, e.instant_locked || locked(&e.context))
+                })
+            });
+            let mined = records.iter().any(|r| r.context.block_info().is_some())
+                || entry.as_ref().is_some_and(|e| e.1);
+            let locked =
+                records.iter().any(|r| locked(&r.context)) || entry.as_ref().is_some_and(|e| e.2);
+            let tx = (entry.map(|e| e.0))
+                .or_else(|| records.into_iter().next().map(|r| r.transaction))?;
+            Some((tx, mined, locked))
+        };
+        let Some((tx, mined, locked)) = known(&txid) else {
+            return Step2::Pending;
+        };
+        if mined || locked {
+            return Step2::Final;
+        }
+        let dead = tx.input.iter().any(|input| {
+            known(&input.previous_output.txid).is_some_and(|(parent, mined, _)| {
+                parent.tx_type() == TransactionType::AssetUnlock
+                    && !mined
+                    && !crate::tx_actions::unlock_minable(&parent, mined, processed)
+            })
+        });
+        match dead {
+            true => Step2::Dead,
+            false => Step2::Pending,
+        }
     }
 
     /// The wallet's routes with their state; `evidence` is the source's
@@ -1804,6 +1842,16 @@ mod tests {
             ),
             None
         );
+        // A block mined the payment after all: the note goes.
+        let paid = noted_fact(
+            &noted,
+            &sent,
+            Step1Evidence::Unknown,
+            false,
+            Some(Step2::Final),
+        )
+        .unwrap();
+        assert!(paid.arrived && !paid.unpaid && !paid.left);
     }
 
     #[test]

@@ -1861,6 +1861,34 @@ fn a_payment_whose_payout_expires_in_no_block_reads_as_not_paid_and_never_pays_a
 }
 
 #[test]
+fn headers_past_the_window_say_nothing_of_a_payout_until_their_blocks_are_processed() {
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(25, 1);
+    tip_at(&f, REQUESTED + 10, vec![]);
+    // Catching up after a pause: the headers are in, far past the payout's
+    // window, and the blocks that may hold the payout are not processed yet.
+    let mut headers = dash_spv::BlockHeadersProgress::default();
+    headers.update_target_height(REQUESTED + 60);
+    headers.update_tip_height(REQUESTED + 60);
+    headers.set_state(dash_spv::SyncState::Synced);
+    let mut progress = dash_spv::SyncProgress::default();
+    progress.update_headers(headers);
+    f.session.hub.pin_progress(&progress);
+    let sent = RouteState::Sent {
+        txid: paid.txid().to_string(),
+    };
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, sent);
+    assert!(!view.record.unpaid);
+    // The block that mined both is processed: paid, and final.
+    tip_at(&f, REQUESTED + 20, vec![payout, paid]);
+    tip_at(&f, REQUESTED + 60, vec![]);
+    assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
 fn a_payment_whose_payout_is_mined_stays_sent_and_is_forgotten_at_its_dismiss() {
     let f = fixture(false);
     let (record, payout, paid) = f.paid_before_a_block(21, 1);
