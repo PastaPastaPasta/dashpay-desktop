@@ -351,6 +351,18 @@ test("Trezor Send: a local storage refusal allows a new payment after review", a
   expect(errors).toEqual([]);
 });
 
+test("Trezor Send: a rescan hold after signing explains how to release the coins", async ({ page }) => {
+  const errors = await reviewTrezor(page, "light");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("trezor_sign_psbt"));
+  await approveTrezor(page);
+  await expect.poll(() => callsSince(page, 0)).toContain("trezor_sign_psbt");
+  await page.evaluate(() => { window.__dwFixture!.world.send.rescanHold = true; });
+  await release.evaluate((resume) => resume());
+  await expect(page.getByTestId("pay-result-failed")).toContainText("Run Rescan from the wallet's birth");
+  expect(await page.evaluate(() => window.__dwFixture!.world.tools.broadcasts)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("Trezor Send: a refusal keeps the review open and retry needs fresh approval", async ({ page }) => {
   const errors = await reviewTrezor(page, "light");
   const from = await callCount(page);

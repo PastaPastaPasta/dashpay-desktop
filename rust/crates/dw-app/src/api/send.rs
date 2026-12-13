@@ -450,10 +450,22 @@ commands! {
 fn draft_psbt_errors_distinguish_local_refusals_from_lost_receipts() {
     for error in [
         EngineError::Psbt(PsbtFailure::Invalid("held".into())),
+        EngineError::Psbt(PsbtFailure::FeeRateTooHigh { duffs_per_kb: 10_000_001 }),
+        EngineError::Psbt(PsbtFailure::FeeUnknown),
         EngineError::Storage("sent mark".into()),
+        EngineError::WalletNotFound("payer".into()),
+        EngineError::Restored,
+        EngineError::NetworkNotOpen("testnet".into()),
     ] {
         assert_eq!(draft_psbt_error(error).data, Some(ErrorData::NotDispatched));
     }
+    assert_eq!(
+        draft_psbt_error(EngineError::RescanFirst(100)).data,
+        Some(ErrorData::TxAction {
+            refusal: crate::error::TxActionRefusalName::RescanFirst,
+            wallet_id: None,
+        })
+    );
     for error in [
         EngineError::Psbt(PsbtFailure::BroadcastUnknown { reason: "lost receipt".into() }),
         EngineError::Internal("task ended".into()),

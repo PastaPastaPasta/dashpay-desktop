@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { PsbtAnalysis } from "../../api/generated/types";
+import { RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import { SESSION_BROADCASTS } from "../../tools/psbt";
 import { confirmedOf, recipientOf } from "./model";
 import { sendOnTrezor } from "./trezor";
@@ -129,4 +130,15 @@ it.each(["storage", "psbt.broadcast_unknown"])("an ambiguous error keeps the dup
   api.broadcastPsbt.mockRejectedValueOnce({ code, message: "", data: null });
   expect(await send()).toMatchObject({ kind: "unknown", retry: false });
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toEqual({ kind: "unknown" });
+});
+
+it("a rescan hold before submission explains recovery and releases the duplicate guard", async () => {
+  const { api, send } = payment();
+  api.broadcastPsbt.mockRejectedValueOnce({
+    code: "tx_action_refused", message: "", data: { kind: "txAction", refusal: "rescanFirst", walletId: null },
+  });
+  expect(await send()).toEqual({ kind: "failed", text: RESCAN_HOLD_TEXT.text });
+  expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toBeNull();
+  expect(await send()).toMatchObject({ kind: "sent" });
+  expect(api.trezorSignPsbt).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,6 @@
 import { isAppError, type Backend } from "../../api/backend";
 import { refusedWhileLocked, subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
+import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import { ui } from "../../app/ui";
 import { t } from "../../i18n";
 import { psbtErrorText, SESSION_BROADCASTS } from "../../tools/psbt";
@@ -43,6 +44,7 @@ interface Payment {
 }
 
 function refusalText(error: unknown): string | null {
+  if (isRescanFirst(error)) return RESCAN_HOLD_TEXT.text;
   if (refusedWhileLocked(error)) return psbtErrorText(error);
   if (!isAppError(error)) return null;
   switch (error.code) {

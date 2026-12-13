@@ -8012,6 +8012,36 @@ fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
             continue;
         }
         let receipt = match outcome {
+            Offline::Accepted => {
+                let pause = Arc::new(crate::coins::TestPause::default());
+                *f.session.hub.pause_metadata.lock().unwrap() = Some(Arc::clone(&pause));
+                let task = f
+                    .session
+                    .rt
+                    .spawn(async move { draft.broadcast_psbt(result).await });
+                assert!(pause.wait_reached(Duration::from_secs(30)));
+                let session = Arc::clone(&f.session);
+                let close = f
+                    .session
+                    .rt
+                    .spawn(async move { session.unload_wallet(device).await });
+                eventually("unload reaches the lifecycle lock", || {
+                    close.is_finished() || f.session.wallet_lifecycle.waiting() > 0
+                });
+                let closed_early = close.is_finished();
+                pause.release.notify_one();
+                assert!(!closed_early, "unload must wait for payment settlement");
+                let receipt = f.engine.block_on(task).unwrap();
+                f.engine.block_on(close).unwrap().unwrap();
+                f.engine.block_on(f.session.load_wallet(device)).unwrap();
+                let db = &f.session.live().unwrap().appdb;
+                assert!(
+                    crate::tx_actions::load_sent(db, device)
+                        .0
+                        .contains_key(&sent)
+                );
+                receipt
+            }
             Offline::Tools => f.engine.block_on(f.session.broadcast_psbt(result)),
             _ => f.engine.block_on(draft.broadcast_psbt(result)),
         };

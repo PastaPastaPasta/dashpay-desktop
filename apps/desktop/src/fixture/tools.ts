@@ -606,6 +606,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     tx_message: ({ walletId, txid }, { world }) => world.tools.messages[`${walletId}:${txid}`] ?? null,
     broadcast_psbt: ({ psbt, draft }, { world }) => {
       const p = psbtOf(world, psbt);
+      if (draft !== null && world.send.rescanHold) throw refused("rescanFirst");
       if (p.signedInputs < p.inputs) throw fail("psbt.not_complete", "inputs left unsigned");
       if (!world.sync.running) throw fail("psbt.no_peers", "no peers");
       const txid = txidOf(psbt);
