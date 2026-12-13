@@ -3,7 +3,7 @@
 // It stands in for the toolbar, sidebar and status bar below the compact width (app/layout.ts);
 // the screens under it are the desktop's own.
 
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import type { WalletDashPayInfo } from "../api/queries";
 import { device } from "../app/device";
@@ -135,7 +135,37 @@ function scrollPageToTop() {
   for (const el of document.querySelectorAll<HTMLElement>(".app-page > main, .app-page > main .home-scroll")) el.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
 }
 
+/** True while every tab's label fits its tab whole; the bar then shows them, else glyphs alone on
+ * every tab (a large text size on a narrow phone), so no label is ever cut and the bar stays even. */
+function useLabelsFit() {
+  const bar = useRef<HTMLElement>(null);
+  const [fit, setFit] = useState(true);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    // A label's whole width against its tab's, to the subpixel: an ellipsis can cut less than a pixel.
+    const fits = (label: HTMLElement) => {
+      label.style.maxWidth = "none";
+      const whole = label.getBoundingClientRect().width;
+      label.style.maxWidth = "";
+      return whole <= (label.parentElement?.getBoundingClientRect().width ?? Infinity);
+    };
+    const check = () => setFit([...el.querySelectorAll<HTMLElement>(".tab-bar-label")].every(fits));
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    void document.fonts?.ready.then(check);
+    document.fonts?.addEventListener("loadingdone", check);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener("loadingdone", check);
+    };
+  }, []);
+  return { bar, fit };
+}
+
 export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boolean; requests: number; moreBadge: number; onMoney: () => void }) {
+  const labels = useLabelsFit();
   const t = useT();
   const stack = usePageStack();
   const root = stack[0];
@@ -146,6 +176,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
       <button
         type="button"
         className="tab-bar-item"
+        aria-label={labels.fit ? undefined : label}
         data-testid={`tab-${icon}`}
         aria-current={current ? "page" : undefined}
         onClick={() => {
@@ -172,7 +203,7 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
     <>
     {/* iOS: the page fades and blurs under and round the floating capsule (compact-design.css). */}
     <div className="tab-bar-scrim" aria-hidden="true" />
-    <nav className="tab-bar" aria-label={t("shell.mobile.tabs.label")} data-testid="tab-bar">
+    <nav ref={labels.bar} className="tab-bar" aria-label={t("shell.mobile.tabs.label")} data-testid="tab-bar" data-labels={labels.fit ? undefined : "off"}>
       {tab("home", "home", t("routes.home"))}
       {tab("activity", "activity", t("routes.activity"))}
       <span className="tab-bar-centre">

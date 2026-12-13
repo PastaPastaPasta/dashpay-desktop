@@ -431,6 +431,34 @@ test("touch: a row a finger left (after a tap, a scroll or a pinch) does not sta
   expect(await look(".tx-row"), "Activity .tx-row").toBe(before);
 });
 
+test("tab bar: no label is ever cut; at the largest text on a narrow phone every tab shows its glyph alone, still named", async ({ page }) => {
+  const look = () =>
+    page.getByTestId("tab-bar").evaluate((bar) => ({
+      off: bar.getAttribute("data-labels") === "off",
+      cut: [...bar.querySelectorAll<HTMLElement>(".tab-bar-label")]
+        .filter((l) => {
+          l.style.maxWidth = "none";
+          const whole = l.getBoundingClientRect().width;
+          l.style.maxWidth = "";
+          return l.checkVisibility({ visibilityProperty: true }) && whole > l.parentElement!.getBoundingClientRect().width;
+        })
+        .map((l) => l.textContent),
+    }));
+  await openPhone(page, "dashpay-history-contacts");
+  await settle(page);
+  expect(await look()).toEqual({ off: false, cut: [] });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openPhone(page, "dashpay-history-contacts", "light", "&textScale=1.5");
+  await settle(page);
+  expect((await look()).cut).toEqual([]);
+  await page.setViewportSize({ width: 300, height: 640 });
+  await expect.poll(look).toEqual({ off: true, cut: [] });
+  await expect(page.locator(".tab-bar-label").first()).toBeHidden();
+  for (const name of ["Home", "Activity", "DashPay", "More"]) await expect(page.getByTestId("tab-bar").getByRole("button", { name, exact: true })).toBeVisible();
+  const heights = await page.locator(".tab-bar-item").evaluateAll((items) => items.map((i) => Math.round(i.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+});
+
 test("a phone app has one scale: no double-tap or pinch zoom", async ({ page }) => {
   await openPhone(page, "funded");
   const meta = await page.locator('meta[name="viewport"]').getAttribute("content");

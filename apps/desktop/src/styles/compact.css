@@ -302,6 +302,19 @@
   font-weight: var(--ph-tab-label-active-weight);
 }
 
+/* A label that would be cut (a large text size on a narrow phone): every tab shows its glyph alone,
+   centred. The label keeps its width so the bar can tell when they fit again; the tab keeps its name. */
+[data-layout="compact"] .tab-bar[data-labels="off"] .tab-bar-item {
+  justify-content: center;
+  gap: 0;
+  padding-top: 0;
+}
+
+[data-layout="compact"] .tab-bar[data-labels="off"] .tab-bar-label {
+  height: 0;
+  visibility: hidden;
+}
+
 /* The money button sits in the bar, level with the tabs' glyphs and labels: a filled circle, no
    ring, a short shadow in its own colour. */
 [data-layout="compact"] .tab-bar-centre {
