@@ -3172,6 +3172,17 @@ select.verbatim,
   }
 }
 
+/* A button busy with what it started: the spinner before its label, in the label's colour. */
+.dash-button[data-busy] {
+  gap: var(--dw-space-s);
+}
+
+.dash-button-spinner {
+  --spinner-color: currentColor;
+  width: 1em;
+  height: 1em;
+}
+
 /* ------------------------------------------------------------------ transactions (§4.9) */
 
 .tx-filter-bar {

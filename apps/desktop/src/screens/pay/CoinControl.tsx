@@ -294,7 +294,7 @@ function SheetRow({ title, value, testId, onOpen, disabled = false }: { title: s
   return (
     <button
       type="button"
-      className="settings-row choice-row"
+      className="settings-row choice-row ph-item ph-row"
       data-testid={testId}
       aria-haspopup="dialog"
       disabled={disabled}
@@ -303,9 +303,9 @@ function SheetRow({ title, value, testId, onOpen, disabled = false }: { title: s
         onOpen();
       }}
     >
-      <span className="choice-row-title">{title}</span>
-      <span className="choice-row-value">{value}</span>
-      <Chevron className="choice-row-chevron" />
+      <span className="choice-row-title ph-item-title">{title}</span>
+      <span className="choice-row-value ph-item-value">{value}</span>
+      <Chevron className="choice-row-chevron ph-item-chevron" />
     </button>
   );
 }
@@ -325,7 +325,7 @@ function PhoneAdvanced(props: Props & { fee: number | null }) {
   const chosen = useChosenCoins(walletId, network, advanced.selected);
   const close = () => setOpen(null);
   return (
-    <div className="coin-control coin-control-rows" data-testid="pay-advanced">
+    <div className="coin-control coin-control-rows ph-group" data-testid="pay-advanced">
       <ChoiceOnPhone
         title={t("pay.coins.payWith")}
         choices={COIN_CHOICES.map((c) => ({ value: c.id, label: c.title, testId: `coin-choice-${c.id}` }))}
@@ -338,7 +338,7 @@ function PhoneAdvanced(props: Props & { fee: number | null }) {
       >
         {null}
       </ChoiceOnPhone>
-      <SheetRow title={t("pay.coins.coinsRow")} value={advanced.coins === "selected" ? (chosen ?? "") : ""} testId="coin-choose" disabled={advanced.coins !== "selected"} onOpen={() => setOpen("coins")} />
+      <SheetRow title={t("pay.coins.coinsRow")} value={advanced.coins === "selected" ? (chosen ?? "") : t("pay.coins.coinsAutomatic")} testId="coin-choose" disabled={advanced.coins !== "selected"} onOpen={() => setOpen("coins")} />
       <SheetRow title={t("pay.coins.feeRow")} value={feeValue(advanced, network.unitName)} testId="fee-row" onOpen={() => setOpen("fee")} />
       <SheetRow
         title={t("pay.coins.changeAddress")}

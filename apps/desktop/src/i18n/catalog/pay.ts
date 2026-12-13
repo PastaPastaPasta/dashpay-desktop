@@ -246,6 +246,8 @@ export const pay = {
     chosen: { one: "{count} coin · {amount}", other: "{count} coins · {amount}" },
     /** A phone's Advanced rows: the chosen coins, the fee and its value at a custom rate. */
     coinsRow: "Coins",
+    /** The Coins row while the wallet picks them (Send with: any available funds). */
+    coinsAutomatic: "Automatic",
     feeRow: "Fee",
     feeCustom: "{rate} {unit}/kB",
     /** A phone's Change address row value without a custom address. */
@@ -424,8 +426,8 @@ export const pay = {
       createUsername: "This wallet hasn't joined DashPay. Join to pay by username.",
     },
     groups: {
-      contacts: "My Contacts",
-      requests: "Contact Requests",
+      contacts: "My contacts",
+      requests: "Contact requests",
     },
     noOneFound: "No one found",
     searchFailed: "Could not search",

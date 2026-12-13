@@ -7,7 +7,7 @@ import type { NetworkInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { CompactOnly } from "../../components/adaptive";
-import { AmountText, DashButton, Icon } from "../../components/basics";
+import { AmountText, DashButton, Icon, VisuallyHidden } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
 import { CopyValue, DetailRow } from "../../components/detail";
 import type { UsedIcon } from "../../components/icons";
@@ -118,7 +118,8 @@ export function ResultSheet({
   return (
     <Sheet title={TITLE[outcome.kind]} width="small" testId="pay-result" returnFocus={returnFocus} onClose={() => !busy && onDone(false)}>
       <div className={`result result-${outcome.kind}`} data-testid={`pay-result-${outcome.kind}`} data-retries={tries} data-result-success={outcome.kind === "sent" || undefined}>
-        <Icon id={ICON[outcome.kind]} size={50} />
+        {/* One mark size for every outcome on a phone, the sent ring's (B-28). */}
+        <Icon id={ICON[outcome.kind]} size={compact ? 64 : 50} />
         {succeeded && <SuccessMark />}
         {outcome.kind === "failed" ? (
           <p className="result-text" role="alert" data-testid="pay-result-text">
@@ -164,26 +165,28 @@ export function ResultSheet({
           </div>
         </DetailsPanel>
       ) : facts}
-      <div className="sheet-actions" style={busy ? { display: "none" } : undefined}>
+      {/* The actions stay while a retry runs: Try again says it is sending, in its place (B-03). A
+          phone's sent actions are in reading order, View details over Done (D-60). */}
+      <div className={outcome.kind === "sent" && compact ? "sheet-actions is-reading-order" : "sheet-actions"}>
         {outcome.kind === "sent" && (
           <>
-            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
-              {t("transfer.outcome.done")}
-            </DashButton>
             <CompactOnly>
               <DashButton variant="tintedBlue" size="large" data-testid="pay-result-view" onClick={() => onDone(true)}>
                 {t("pay.result.view")}
               </DashButton>
             </CompactOnly>
+            <DashButton variant="filledBlue" size="large" data-testid="pay-result-close" data-result-action onClick={() => onDone(false)}>
+              {t("transfer.outcome.done")}
+            </DashButton>
           </>
         )}
         {outcome.kind === "unknown" && (
           <>
-            <DashButton ref={closeButton} variant="tintedGray" size="large" data-testid="pay-result-close" data-autofocus={!canRetry || undefined} disabled={busy} onClick={() => onDone(false)}>
+            <DashButton ref={closeButton} variant="tintedGray" size="large" data-testid="pay-result-close" data-autofocus={!canRetry || undefined} data-dismiss disabled={busy} onClick={() => onDone(false)}>
               {t("pay.result.close")}
             </DashButton>
             {(canRetry || busy) && (
-              <DashButton ref={retryButton} variant="filledBlue" size="large" data-testid="pay-result-retry" data-autofocus disabled={busy} onClick={() => void retry()}>
+              <DashButton ref={retryButton} variant="filledBlue" size="large" data-testid="pay-result-retry" data-autofocus busy={busy} disabled={busy} onClick={() => void retry()}>
                 {busy ? t("pay.result.sending") : t("pay.result.retry")}
               </DashButton>
             )}
@@ -200,7 +203,7 @@ export function ResultSheet({
             </DashButton>
           ))}
       </div>
-      {busy && <p role="status" className="sheet-text">{t("pay.result.sendingText")}</p>}
+      <VisuallyHidden><span role="status">{busy ? t("pay.result.sendingText") : ""}</span></VisuallyHidden>
     </Sheet>
   );
 }
