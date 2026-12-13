@@ -48,10 +48,21 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
   else
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
-  // On a phone the pane is a page of its own, over the list; back closes it.
-  // A contact's page names the person once, large in its header: the top bar shows only back.
-  const title = adding ? t("contacts.addContact.title") : "";
+  // On a phone the pane is a page of its own, over the list; back closes it. A contact's page names
+  // the person large in its header; once that has scrolled under the top bar, the bar names them.
+  const [nameGone, setNameGone] = useState(false);
+  const title = adding ? t("contacts.addContact.title") : selected && nameGone ? shownName(selected) : "";
   const pushed = usePushedPane<HTMLElement>(!!adding || (selected !== null && pane !== null), title, closePane);
+  useEffect(() => {
+    setNameGone(false);
+    const heading = pushed.ref.current?.querySelector("#contact-detail-name");
+    const bar = document.querySelector('[data-testid="compact-topbar"]');
+    if (!heading || !bar || adding) return;
+    const under = Math.round(bar.getBoundingClientRect().bottom);
+    const watch = new IntersectionObserver(([e]) => setNameGone(!e.isIntersecting && e.boundingClientRect.top < under), { rootMargin: `-${under}px 0px 0px 0px` });
+    watch.observe(heading);
+    return () => watch.disconnect();
+  }, [selected?.contact, adding, pushed.className]);
   if (!pushed.shown) return null;
   return (
     <aside ref={pushed.ref} className={`contacts-pane${pushed.className}`} aria-label={t("contacts.pane.label")} data-testid="contacts-pane">

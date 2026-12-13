@@ -2014,7 +2014,15 @@
 
 /* My Profile: one list of rows under the block. Inside a row's sheet, its card is the sheet: no
    second title, no card on the sheet, no hover tip. */
-[data-layout="compact"] .profile-rows {
+[data-layout="compact"] .profile-rows.ph-group {
+  margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .profile-rows.ph-group:has(+ .profile-rows-note) {
+  margin-bottom: var(--dw-space-s);
+}
+
+[data-layout="compact"] .profile-rows-note {
   margin-bottom: var(--dw-space-l);
 }
 
@@ -2033,6 +2041,12 @@
 
 [data-layout="compact"] .profile-rows .fold-row-value {
   font-variant-numeric: tabular-nums;
+}
+
+/* An amount is never cut: the balance keeps its whole figure, and its title wraps if it must. */
+[data-layout="compact"] .profile-rows.ph-group [data-testid="profile-balance-row"] > .ph-item-value {
+  flex: none;
+  max-width: none;
 }
 
 /* A phone's Add a contact is a page: its results run down it, not in a two-row box that scrolls. */
