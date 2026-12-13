@@ -144,7 +144,7 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("saved-links")).toHaveCount(0);
   });
 
-  test("C-64 while the username is created a phone shows no button that only leaves; the welcome has Go to wallet", async ({ page }, info) => {
+  test("C-64 while the username is created a phone that cannot notify shows no button that only leaves", async ({ page }, info) => {
     await openPhone(page, "dashpay-registering", "light", "", os(info.project.name));
     await tab(page, "contacts");
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");

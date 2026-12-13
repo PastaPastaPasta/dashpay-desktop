@@ -2053,6 +2053,7 @@
 
 [data-layout="compact"] .sheet .add-contact-action-row {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto calc(2 * var(--dw-type-footnote-line));
 }
 
 [data-layout="compact"] .sheet .add-contact-action-slot {
@@ -2222,4 +2223,11 @@
   background: currentColor;
   -webkit-mask: var(--rc-glyph-plus) center / contain no-repeat;
   mask: var(--rc-glyph-plus) center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  [data-layout="compact"] .page-contacts [data-testid="contacts-add"]::before {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
 }

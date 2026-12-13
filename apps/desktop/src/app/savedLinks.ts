@@ -62,7 +62,8 @@ export function offerTarget(links: StashedLinkInfo[], afterOnboarding: boolean, 
   if (links.length === 0) return null;
   const invitation = afterOnboarding ? links.findLast((l) => l.kind === "invitation") : undefined;
   if (invitation) return { claim: invitation.id };
-  // A phone's Home already offers an invitation on its own card: no sheet over it saying the same.
-  if (homeOffersInvitations && links.every((l) => l.kind === "invitation")) return null;
+  // A phone's Home already offers the newest invitation on its own card: no sheet over it saying
+  // the same when that is the only link.
+  if (homeOffersInvitations && links.length === 1 && links[0].kind === "invitation") return null;
   return "sheet";
 }
