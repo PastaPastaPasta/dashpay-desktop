@@ -528,7 +528,8 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
   const shipped = choice === null ? undefined : byTag(choice);
   const value = choice === null ? "" : (shipped?.tag ?? choice);
   const choices: Choice<string>[] = [
-    { value: "", label: t("settings.general.languageSystem", { language: system.name }), testId: "settings-language-system" },
+    // The phone's sheet: its option and the row's value say the same.
+    { value: "", label: t("settings.general.languageSystemShort", { language: system.name }), testId: "settings-language-system" },
     ...(choice !== null && !shipped ? [{ value: choice, label: t("settings.general.languageUnavailable", { tag: choice }) }] : []),
     ...LANGUAGES.map((l) => ({ value: l.tag, label: l.name, testId: `settings-language-${l.tag}`, lang: l.tag, dir: l.dir })),
   ];
@@ -538,7 +539,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
       choices={choices}
       current={value}
       onPick={(language) => void save({ language: language || null })}
-      value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
       searchable
       icon="globe"
       tone="green"

@@ -14,7 +14,7 @@ import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
-import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, SwitchRow } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
@@ -25,6 +25,7 @@ import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LI
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
+import { InfoTip } from "../../components/InfoTip";
 import { isPinWallet } from "../../app/pin";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { PinChangeSheet, type PinChange } from "./PinSheets";
@@ -205,20 +206,13 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">
-        {/* A phone says in one line what protects the wallet; a computer shows its status row. */}
-        <p className="settings-row" data-testid="settings-encryption-state">
-          {mobile ? (
-            <>
-              <PhoneRowIcon name="security" />
-              <span className="settings-row-title">{protection}</span>
-            </>
-          ) : (
-            <>
-              <span className="settings-row-title">{t("settings.security.status")}</span>
-              <span>{deviceLock ? t("settings.security.deviceProtected") : encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
-            </>
-          )}
-        </p>
+        {/* A computer shows its status row; a phone says what protects the wallet under the group. */}
+        {!mobile && (
+          <p className="settings-row" data-testid="settings-encryption-state">
+            <span className="settings-row-title">{t("settings.security.status")}</span>
+            <span>{deviceLock ? t("settings.security.deviceProtected") : encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
+          </p>
+        )}
         <Problem text={encrypted && status?.osKeyRetirementPending ? SecurityText.oldKeyNotRemoved : null} testId="settings-old-key-not-removed" />
         <Done text={notice} testId="settings-security-notice" />
         {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
@@ -271,6 +265,11 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
           )}
         </div>
       </SettingsCard>
+      {mobile && (
+        <p className="ph-group-footer" data-testid="settings-encryption-state">
+          {protection}
+        </p>
+      )}
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         {/* The protection line already names a device-protected wallet's unlock. */}
         {!deviceLock && mobile && <BiometricUnlockRow encrypted={encrypted} />}
@@ -471,6 +470,11 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
     };
   }, [model, limit]);
   const askEveryTime = encrypted && model.on === true;
+  const limitInfo = (
+    <InfoTip label={limitLabel} title={limitLabel} testId="settings-spend-limit-info">
+      <p className="sheet-text">{t("settings.security.limitInfo")}</p>
+    </InfoTip>
+  );
   return (
     <SettingsCard title={t("settings.security.payments")} testId="settings-payments">
       <SwitchRow
@@ -500,6 +504,7 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
           {limitLabel}
         </label>
+        {limitInfo}
         <select
           id={`${id}-spend-limit`}
           className="settings-select"
@@ -521,7 +526,11 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
       </ChoiceOnPhone>
       {/* A phone's window opens at every full unlock (PIN, passphrase, biometric, the phone's lock)
           and lasts until the lock or the user leaves; a computer keeps its five minutes. */}
-      {device.info.mobile && !limit.unreadable && <Hint testId="settings-spend-limit-rule">{t("settings.security.limitRule")}</Hint>}
+      {device.info.mobile && !limit.unreadable && (
+        <Hint testId="settings-spend-limit-rule">
+          {t("settings.security.limitRule")} {limitInfo}
+        </Hint>
+      )}
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
           <span className="form-problem">{pinWallet ? t("settings.security.pin.spendLimitUnreadable") : t("settings.security.spendLimitUnreadable")}</span>

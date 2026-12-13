@@ -9,7 +9,8 @@ import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
-import { ActionOnPhone, ChoiceOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { ProtectionPending, ProtectionText } from "../../components/phrase";
@@ -159,6 +160,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   const [folderProblem, setFolderProblem] = useState<string | null>(null);
   // A phone's backups stay in the app's own storage: no folder or path to show.
   const paths = device.info.capabilities.fileManager;
+  const compact = useCompact();
   const showFolder = async () => {
     setFolderProblem(null);
     try {
@@ -258,14 +260,25 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       {backups.data && backups.data.length === 0 && <Hint>No automatic backup yet.</Hint>}
       {backups.data && backups.data.length > 0 && (
         <ul className="settings-backup-list" data-testid="settings-backup-list">
-          {backups.data.map((b) => (
-            <li key={b.path} className="settings-backup">
-              <span>
-                <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} /> · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
-              </span>
-              {paths && <CopyValue value={b.path} label="backup path" mono />}
-            </li>
-          ))}
+          {backups.data.map((b) => {
+            const name = <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} />;
+            const when = detailDate(new Date(b.createdAt * 1000), backend.locale);
+            // A phone: a row of the group, the date its title and the wallet its value, on the group's text edge.
+            return compact ? (
+              <li key={b.path} className="settings-backup ph-item ph-row">
+                <RowIcon name="document" tone="gray" />
+                <span className="ph-item-title">{when}</span>
+                <span className="ph-item-value">{name}</span>
+              </li>
+            ) : (
+              <li key={b.path} className="settings-backup">
+                <span>
+                  {name} · {when}
+                </span>
+                {paths && <CopyValue value={b.path} label="backup path" mono />}
+              </li>
+            );
+          })}
         </ul>
       )}
       {backups.isError && <Problem text={failureText(backups.error)} testId="settings-backup-list-error" />}
