@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
@@ -392,7 +393,10 @@ export function Pay({
   const live = liveSources(network.kind);
   // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
   const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
-  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" ? null : coreRowFigure);
+  // While the mixer is idle a normal payment spends CoinJoin's coins too: its figure (`maxSpendable`) holds
+  // them, so they are not part of the difference; said once that figure is read, not from the stand-in.
+  const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
+  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
@@ -1121,7 +1125,11 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} onReview={specKey && !hold ? reviewAgain : undefined} />
+        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+          const sent = phase.outcome.kind === "sent";
+          sheets.done(show);
+          if (sent && !show) leaveFinishedFlow();
+        }} onReview={specKey && !hold ? reviewAgain : undefined} />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet

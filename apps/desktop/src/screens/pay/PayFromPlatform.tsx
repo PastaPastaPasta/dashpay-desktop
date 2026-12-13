@@ -2,6 +2,7 @@
 // Platform balance, the fee estimate and its band, then a confirm sheet that runs the send and
 // shows how it ended.
 
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { hasCode } from "../../api/backend";
 import type { NetworkInfo, PlatformActivity, PlatformSendOutcome, PlatformSendQuote, WithdrawAmount } from "../../api/generated/types";
@@ -158,7 +159,10 @@ function SendSheet({
                   {C.retry}
                 </DashButton>
               )}
-              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" data-result-action={sent ? "" : undefined} onClick={close}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-send-done" data-result-action={sent ? "" : undefined} onClick={() => {
+                close();
+                if (sent) leaveFinishedFlow();
+              }}>
                 {sent ? t("transfer.outcome.done") : notSent ? C.back : C.close}
               </DashButton>
             </div>
