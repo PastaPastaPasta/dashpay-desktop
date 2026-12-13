@@ -552,15 +552,19 @@
 
 /* ------------------------------------------------------------------ Send: From and Options */
 
+/* Three lines' room (name, figure and the Dash wallet's difference), the lines there centred in it. */
 [data-layout="compact"] .pay-from-value {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  justify-content: center;
   min-width: 0;
+  min-block-size: calc(var(--dw-type-subhead-line) + 2 * var(--dw-type-footnote-line));
 }
 
 [data-layout="compact"] .pay-from-value-name {
   max-width: 100%;
+  line-height: var(--dw-type-subhead-line);
   overflow: hidden;
   font-weight: var(--dw-type-subhead-medium-weight);
   text-overflow: ellipsis;
@@ -572,6 +576,17 @@
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
+}
+
+/* Under the Dash wallet's figure, what of Home's Dash it leaves out ("0.20 confirming"), one line as on Transfer. */
+[data-layout="compact"] .pay-from-value-detail {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* In the From sheet the balances are one list, a row each. */

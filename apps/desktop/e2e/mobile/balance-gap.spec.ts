@@ -67,7 +67,36 @@ test("Send: the Dash wallet's figure says what is still confirming", async ({ pa
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   await page.getByTestId("compact-title").tap();
-  await expect(page.getByTestId("pay-from-said")).toHaveText("0.20 confirming");
+  // Under the figure in From's own row: the line under the row stays empty, so From and Options stay one card.
+  await expect(page.getByTestId("pay-from-fold").getByTestId("pay-from-core-detail")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("pay-from-said")).toBeEmpty();
+  const fold = page.getByTestId("pay-from-fold");
+  const options = page.getByTestId("pay-options-fold");
+  const rest = () => page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  const box = async () => (await rest(), Object.values((await fold.boundingBox())!).map(Math.round));
+  await rest();
+  const shown = (await fold.boundingBox())!;
+  const held = await box();
+  expect(Math.abs((await options.boundingBox())!.y - (shown.y + shown.height))).toBeLessThanOrEqual(1);
+  // The row keeps its height as the difference goes (every coin confirmed) and as the source changes.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, confirmations: Math.max(1, c.confirmations), instantLocked: true, spendable: true }));
+    const b = w.summary.balances!;
+    w.summary.balances = { ...b, confirmed: b.confirmed + b.unconfirmed, unconfirmed: 0 };
+    const network = f.world.launch.network.dirName;
+    const walletId = w.summary.walletId;
+    f.emit({ kind: "balances", network, walletId, balances: w.summary.balances });
+    f.emit({ kind: "historyChanged", network, walletId, txids: [] });
+  });
+  await expect(page.getByTestId("pay-from-core-detail")).toHaveCount(0);
+  await expect(fold).toContainText("30.39");
+  expect(await box()).toEqual(held);
+  await fold.tap();
+  await page.getByTestId("pay-from-shielded").tap();
+  await expect(fold).toContainText("Shielded");
+  expect(await box()).toEqual(held);
 });
 
 test("Top up: the Dash wallet source says what of Home's Dash it leaves out", async ({ page }) => {
@@ -85,4 +114,29 @@ test("the gap is masked with the balances in discreet mode", async ({ page }) =>
   await page.getByTestId("compact-discreet").tap();
   await page.getByTestId("shortcut-transfer").tap();
   await expect(page.getByTestId("transfer-from-gap")).not.toContainText(/\d/);
+});
+
+test("at text size 1.6 on a 360-wide Android with the keypad up, From's figure stays in view; the caption is a tap away", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium");
+  await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("amount-key-1")).toBeVisible();
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  const seen = await page.evaluate(() => {
+    const body = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
+    const figure = document.querySelector('[data-testid="transfer-from"] .transfer-end-balance')!.getBoundingClientRect();
+    const go = document.querySelector('[data-testid="transfer-continue"]')!.getBoundingClientRect();
+    return { figure: figure.top >= body.top - 0.5 && figure.bottom <= body.bottom + 0.5, go: go.bottom <= body.bottom + 0.5 };
+  });
+  expect(seen).toEqual({ figure: true, go: true });
+  // Still read out with From, and said under the Dash wallet in the From list.
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-from-gap")).toHaveClass(/sr-only/);
+  await page.getByTestId("transfer-from").tap();
+  await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 confirming");
+  await page.keyboard.press("Escape");
+  // Given the room again (a taller screen), the caption comes back under the figure.
+  await page.setViewportSize({ width: 360, height: 1100 });
+  await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
+  await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
 });

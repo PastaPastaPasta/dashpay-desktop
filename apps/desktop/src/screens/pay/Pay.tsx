@@ -394,10 +394,10 @@ export function Pay({
   const live = liveSources(network.kind);
   // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
   const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
-  // While the mixer is idle a normal payment spends CoinJoin's coins too: its figure (`maxSpendable`) holds
-  // them, so they are not part of the difference; said once that figure is read, not from the stand-in.
+  // While the mixer is idle a normal payment also spends CoinJoin's denominations (its `maxSpendable` holds them):
+  // the difference is said once that figure is read, not from the stand-in.
   const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
-  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
+  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure);
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,

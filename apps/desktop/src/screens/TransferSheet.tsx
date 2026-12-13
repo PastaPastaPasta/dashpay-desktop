@@ -3,7 +3,8 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -196,6 +197,9 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
+  const compact = useCompact();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tucked = useNoRoomForCaption(anchor, compact && end === "from" && pool === "core");
   const options = listedPools(pools, end, t.from).map((p): DropdownOption<Pool> => {
     const amount = p === "mixing" ? undefined : endBalance(p, pools);
     return {
@@ -215,6 +219,12 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           {amount !== undefined && (
             <span className="transfer-end-balance">
               <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+            </span>
+          )}
+          {/* The Dash wallet's difference from Home's figure, here too: where From has no room for it, a tap away. */}
+          {compact && end === "from" && p === "core" && pools.coreGapText && (
+            <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
+              {pools.coreGapText}
             </span>
           )}
           {end === "from" && p === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
@@ -249,15 +259,16 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           <span className="transfer-end-balance">
             {shown !== null && <bdi dir="ltr">{shown}</bdi>}
           </span>
+          {end === "from" && <span ref={anchor} hidden />}
           {gap !== null ? (
-            <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
+            <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
               {gap}
             </span>
           ) : (
             pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
           )}
           {/* From keeps the line the Dash wallet's difference takes, so nothing moves as it comes or goes or as From changes. */}
-          {gap === null && end === "from" && !(fromMixed && pools.mixed?.mixing) && (
+          {gap === null && end === "from" && !tucked && !(fromMixed && pools.mixed?.mixing) && (
             <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
               {"\u00a0"}
             </span>
@@ -271,6 +282,46 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
       }
     />
   );
+}
+
+/** On a phone at a large text size, with the keypad up, the sheet can lack room for From's caption line: its body
+ * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
+ * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
+ * the room its scrim leaves it (no flicker). */
+function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [tucked, setTucked] = useState(false);
+  const before = useRef(0);
+  const saving = useRef(0);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setTucked(false);
+      return;
+    }
+    const row = anchor.current?.closest<HTMLElement>(".transfer-end");
+    const body = row?.closest<HTMLElement>(".sheet-body");
+    const sheet = body?.closest<HTMLElement>(".sheet");
+    const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
+    if (!row || !body || !sheet || !scrim) return;
+    if (tucked && before.current) {
+      saving.current = before.current - row.offsetHeight;
+      before.current = 0;
+    }
+    const room = () => {
+      const s = getComputedStyle(scrim);
+      return scrim.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    };
+    const check = () => {
+      if (!tucked && body.scrollHeight - body.clientHeight > 1) {
+        before.current = row.offsetHeight;
+        setTucked(true);
+      } else if (tucked && sheet.offsetHeight + saving.current <= room()) setTucked(false);
+    };
+    check();
+    const seen = new ResizeObserver(check);
+    for (const el of [scrim, sheet, body, body.firstElementChild]) if (el) seen.observe(el);
+    return () => seen.disconnect();
+  }, [anchor, enabled, tucked]);
+  return enabled && tucked;
 }
 
 /** The Mixed source shows Home's Mixed figure; its move takes the whole CoinJoin account, coins

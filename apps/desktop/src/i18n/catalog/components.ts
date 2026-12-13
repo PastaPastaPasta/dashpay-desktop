@@ -179,16 +179,15 @@ export const components = {
     after: "After {date}",
     /** Latest bound on an undated Shielded row's time in its details sheet. */
     before: "Before {date}",
-    onOrAfter: "On or after {date}",
-    onOrBefore: "On or before {date}",
-    /** Bounded date window for an undated Shielded row spanning two calendar days. */
+    /** Bounded date window for an undated Shielded row spanning two calendar days, in its details sheet. */
     between: "{from} – {to}",
     /** Bounded time window on one calendar day in a row's details sheet. */
     betweenOnDay: "{date}, {from} – {to}",
   },
   history: {
     mixingGroup: { one: "CoinJoin · {count} transaction", other: "CoinJoin · {count} transactions" },
-    undated: "Undated",
+    /** The card for rows whose day is not known (as the phone wallets say it). */
+    undated: "Date unknown",
     immature: "Immature, {blocks} blocks left",
     chainLocked: "ChainLocked",
     confirmations: { one: "{count} confirmation", other: "{count} confirmations" },

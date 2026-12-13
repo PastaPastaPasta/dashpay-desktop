@@ -1615,8 +1615,8 @@ const SCENARIOS = {
     ];
     return w;
   },
-  /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent:
-   * placed above October 4 under "On or after October 4, 2026". */
+  /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent (on or after
+   * October 4), and a restored spend that moved only change (its fee not known, Oct 5–7): both under "Date unknown". */
   "shielded-bounded": (t) => {
     const w = base(t);
     const oct4 = Math.floor(new Date(2026, 9, 4, 16, 0).getTime() / 1000);
@@ -1632,6 +1632,7 @@ const SCENARIOS = {
     s.balance = "0";
     s.activity = [
       { id: "sh-bounded-sent", kind: "sent", direction: "out", credits: "1231860000", feeCredits: "211000000", counterparty: "tdash1zxyz9m8n7p6q5r4s3t2u1v0wxyz", memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 },
+      { id: "sh-change-spend", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 + 86_400, notAfter: oct4 + 3 * 86_400 },
     ];
     return w;
   },
