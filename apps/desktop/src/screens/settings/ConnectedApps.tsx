@@ -319,7 +319,7 @@ export function ConnectedAppsCard({
   const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
   const needsAttention = done?.hasUnresolvedKeys || done?.responseMayHaveLanded;
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => shown.briefWithUnit(duffs);
 
   return (
     <SettingsCard title={t("dashpay.connect.connected.title")} testId="connected-apps-card">

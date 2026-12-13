@@ -122,7 +122,7 @@ export function useExternalUnits({
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: shown.withUnit(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: shown.briefLine(pending) }) : null,
   };
 }
 
