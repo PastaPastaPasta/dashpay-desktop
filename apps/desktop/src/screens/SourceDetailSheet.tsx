@@ -208,7 +208,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
@@ -227,6 +227,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         {pendingShieldedSpend && (
           <p className="tx-detail-note" data-testid="source-detail-pending-note">
             {t("activity.sourceDetail.pendingShieldedSpend")}
+          </p>
+        )}
+        {row.amountUnknown && (
+          <p className="tx-detail-note" data-testid="source-detail-amount-unknown">
+            {t("activity.sourceDetail.amountUnknown")}
           </p>
         )}
       </div>

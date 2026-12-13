@@ -195,6 +195,9 @@ export const activity = {
     /** A Platform payment that may still go through: its way out moves the same funds to the Dash wallet. */
     moveToCore: "Move to Dash wallet",
     /** A generic pending Shielded payment or move awaiting confirmation (not a held refusal). */
+    /** A Shielded spend a scan found that moved only this wallet's own change: what it cost is its fee, which scan
+     * data cannot tell. */
+    amountUnknown: "A restore found this spend from your Shielded balance, but not how much it spent: everything it moved came back to you as change, and the network fee it paid can't be read from what a restore sees.",
     pendingShieldedSpend: "Don't send it again: Activity shows it until it's confirmed.",
     /** A Shielded payment Platform refused when it was sent. */
     refusal: {

@@ -372,12 +372,15 @@ export interface TimeBounded {
   notAfter?: number;
 }
 
-export type HistoryBucket<T> =
-  | { kind: "day"; day: Date; items: T[] }
+/** A history card: a calendar day, or "Date unknown" for every row whose day is not known. */
+export type HistoryBucket<T> = { kind: "day"; day: Date; items: T[] } | { kind: "undated"; items: T[] };
+
+/** The chronological groups rows are taken in: a row with bounds but no known day sits by them. */
+type ChronoBucket<T> =
+  | HistoryBucket<T>
   | { kind: "after"; fromDay: Date; items: T[] }
   | { kind: "before"; toDay: Date; items: T[] }
-  | { kind: "between"; fromDay: Date; toDay: Date; items: T[] }
-  | { kind: "undated"; items: T[] };
+  | { kind: "between"; fromDay: Date; toDay: Date; items: T[] };
 
 /** Groups by calendar day, newest day first, keeping the order inside a day. */
 export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBucket<T>[] {
@@ -396,13 +399,26 @@ export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBu
   return order.map((k) => ({ day: k === null ? null : new Date(k), items: byDay.get(k)! }));
 }
 
-const longDate = (d: Date, locale?: string) => d.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 const shortDate = (d: Date, locale?: string) => d.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
 
-/** Groups history rows by calendar day or chronological bound window, newest first, with completely
- * unbounded rows last. Same-day bounds (and `after` starting today) join that calendar day's card. */
+/** Groups history rows by calendar day, newest first. A row whose day is known joins that day's card: its time,
+ * bounds within one day, or `after` starting today. Every other row (no time, and bounds that span days or
+ * leave one open) is under one "Date unknown" card at the end, as the phone wallets have it: no heading
+ * dates it. In it the rows with no bounds at all (in flight) come first, then the rest newest bound first;
+ * a row's bounds are said in its details (`detailBoundDate`). */
 export function groupHistoryRows<T extends TimeBounded>(items: T[], now?: Date): HistoryBucket<T>[] {
-  type Entry = { bucket: HistoryBucket<T>; dayMs: number; rank: number; tieMs: number };
+  const days: HistoryBucket<T>[] = [];
+  const unbounded: T[] = [];
+  const bounded: T[] = [];
+  for (const b of chronoBuckets(items, now)) {
+    if (b.kind === "day") days.push(b);
+    else (b.kind === "undated" ? unbounded : bounded).push(...b.items);
+  }
+  return unbounded.length + bounded.length ? [...days, { kind: "undated", items: [...unbounded, ...bounded] }] : days;
+}
+
+function chronoBuckets<T extends TimeBounded>(items: T[], now?: Date): ChronoBucket<T>[] {
+  type Entry = { bucket: ChronoBucket<T>; dayMs: number; rank: number; tieMs: number };
   const todayMs = now ? startOfDay(now).getTime() : null;
   const entries = new Map<string, Entry>();
   const add = (key: string, make: () => Entry, item: T) => {
@@ -457,39 +473,12 @@ export function groupHistoryRows<T extends TimeBounded>(items: T[], now?: Date):
 
 /** Stable React key for a history group card. */
 export function historyBucketKey(b: HistoryBucket<unknown>): string {
-  switch (b.kind) {
-    case "day":
-      return `day:${b.day.getTime()}`;
-    case "after":
-      return `after:${b.fromDay.getTime()}`;
-    case "before":
-      return `before:${b.toDay.getTime()}`;
-    case "between":
-      return `between:${b.fromDay.getTime()}:${b.toDay.getTime()}`;
-    case "undated":
-      return "undated";
-  }
+  return b.kind === "day" ? `day:${b.day.getTime()}` : "undated";
 }
 
 /** Heading text for a history group card. */
 export function historyBucketTitle(b: HistoryBucket<unknown>, now: Date, locale?: string): string {
-  switch (b.kind) {
-    case "day":
-      return dayTitle(b.day, now, locale);
-    case "after":
-      return t("components.date.onOrAfter", { date: longDate(b.fromDay, locale) });
-    case "before":
-      return t("components.date.onOrBefore", { date: longDate(b.toDay, locale) });
-    case "between": {
-      const from =
-        b.fromDay.getFullYear() === b.toDay.getFullYear()
-          ? b.fromDay.toLocaleDateString(locale, { month: "long", day: "numeric" })
-          : longDate(b.fromDay, locale);
-      return t("components.date.between", { from, to: longDate(b.toDay, locale) });
-    }
-    case "undated":
-      return t("components.history.undated");
-  }
+  return b.kind === "day" ? dayTitle(b.day, now, locale) : t("components.history.undated");
 }
 
 /** Honest time-window caption for an undated row in its details sheet, or `null` when unbounded. */
@@ -517,7 +506,7 @@ export const rowDate = (row: Pick<TxRow, "timestamp">) => (row.timestamp ? new D
 export function firstShownRows<T extends TxRow & TimeBounded>(rows: T[], count: number, now?: Date): T[] {
   const shown: T[] = [];
   let items = 0;
-  const buckets = groupHistoryRows(rows, now);
+  const buckets = chronoBuckets(rows, now);
   for (const bucket of [...buckets.filter((b) => b.kind === "undated"), ...buckets.filter((b) => b.kind !== "undated")])
     for (const item of groupConsecutiveMixing(bucket.items)) {
       if (items === count) return shown;
