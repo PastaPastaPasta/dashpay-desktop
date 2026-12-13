@@ -131,19 +131,19 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
         {code && (
           <div className="gift-redeem-row" data-testid="gift-redeem-number">
             <span className="gift-redeem-label">{codeLabel}</span>
-            <CopyValue value={code} label={codeLabel} mono line />
+            <CopyValue value={code} label={codeLabel} mono line secret />
           </div>
         )}
         {pin && (
           <div className="gift-redeem-row" data-testid="gift-redeem-pin">
             <span className="gift-redeem-label">{pinLabel}</span>
-            <CopyValue value={pin} label={pinLabel} mono line />
+            <CopyValue value={pin} label={pinLabel} mono line secret />
           </div>
         )}
         {extras.map((field, i) => (
           <div key={i} className="gift-redeem-row" data-testid="gift-extra-field">
             <span className="gift-redeem-label">{extraLabel(field.label)}</span>
-            <CopyValue value={field.value} label={extraLabel(field.label)} mono line />
+            <CopyValue value={field.value} label={extraLabel(field.label)} mono line secret />
           </div>
         ))}
         {claimHost && onOpenClaim && (

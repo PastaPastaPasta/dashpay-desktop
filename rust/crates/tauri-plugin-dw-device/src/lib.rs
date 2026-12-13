@@ -347,7 +347,8 @@ impl<R: Runtime> DwDevice<R> {
     /// Copies a secret (a key) to the clipboard marked sensitive, so the
     /// system hides it from its clipboard preview and keyboards from their
     /// suggestions (Android 13+), and clears it after `clear_after_ms` if the
-    /// clipboard still holds it.
+    /// clipboard still holds it (at the app's next focus when it is away
+    /// then).
     pub fn copy_secret(&self, text: &str, clear_after_ms: u64) -> Result<()> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]

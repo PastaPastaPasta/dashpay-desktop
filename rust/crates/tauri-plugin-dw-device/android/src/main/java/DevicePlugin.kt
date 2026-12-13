@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.os.Vibrator
 import android.util.Log
@@ -191,22 +192,37 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("value", args.value ?: ""))
   }
 
-  /** The secret copy still on the clipboard, cleared by [clearSecret] unless the user copied something else. */
-  private var copiedSecret: ClipData? = null
+  /** The secret copy still on the clipboard: known by its description's timestamp (Android 8+) or, below, its text. */
+  private class CopiedSecret(val stamp: Long?, val text: String?, val due: Long)
+  private var copiedSecret: CopiedSecret? = null
+  private var focusWatched = false
   private val clipboardHandler = Handler(Looper.getMainLooper())
-  private val clearSecret = Runnable {
-    val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java) ?: return@Runnable
-    val ours = copiedSecret ?: return@Runnable
+  private val clearSecret = Runnable { clearSecretIfDue() }
+
+  /**
+   * Clears the secret copy once it is due, if the clipboard still holds it. Android 10+ lets only
+   * the app in focus read the clipboard: away (or behind a prompt), nothing is read and the next
+   * focus tries again. Only the description is compared, so Android 12+ shows no "pasted" toast.
+   */
+  private fun clearSecretIfDue() {
+    val ours = copiedSecret ?: return
+    if (SystemClock.uptimeMillis() < ours.due || !activity.hasWindowFocus()) return
+    val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java) ?: return
     copiedSecret = null
-    val now = board.primaryClip
-    if (now == null || now.itemCount == 0 || now.getItemAt(0).text?.toString() != ours.getItemAt(0).text?.toString()) return@Runnable
+    val still = if (ours.stamp != null) {
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && board.primaryClipDescription?.timestamp == ours.stamp
+    } else {
+      board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() == ours.text
+    }
+    if (!still) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) board.clearPrimaryClip() else board.setPrimaryClip(ClipData.newPlainText("", ""))
   }
 
   /**
    * A secret (a key) on the clipboard: marked sensitive, so Android 13+ leaves it out of its
    * clipboard preview and keyboards out of their suggestions (the same extra, by name, below
-   * 13), and cleared after `clearAfterMs` if the clipboard still holds it.
+   * 13), and cleared after `clearAfterMs` if the clipboard still holds it (at the app's next
+   * focus when it is away then).
    */
   @Command
   fun copySecret(invoke: Invoke) {
@@ -217,9 +233,15 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val clip = ClipData.newPlainText("", args.text)
       clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_EXTRA, true) }
       board.setPrimaryClip(clip)
-      copiedSecret = clip
+      val stamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) board.primaryClipDescription?.timestamp?.takeIf { it > 0 } else null
+      val due = SystemClock.uptimeMillis() + args.clearAfterMs.coerceAtLeast(1_000)
+      copiedSecret = CopiedSecret(stamp, if (stamp == null) args.text else null, due)
+      if (!focusWatched) {
+        focusWatched = true
+        activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener { focused -> if (focused) clearSecretIfDue() }
+      }
       clipboardHandler.removeCallbacks(clearSecret)
-      clipboardHandler.postDelayed(clearSecret, args.clearAfterMs.coerceAtLeast(1_000))
+      clipboardHandler.postAtTime(clearSecret, due)
       invoke.resolve()
     }
   }
