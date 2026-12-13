@@ -430,7 +430,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           {infoPool === "mixing" && home && home.pools.mixing !== "absent" && <ResumeSheetPart r={resume} />}
           {infoPool === "core" && <RouteFinishPart walletId={walletId} network={network} onFinishing={() => setInfoPool(null)} />}
           {(infoPool === "shielded" || infoPool === "platform") && <PendingTransfersPart walletId={walletId} network={network} pool={infoPool} onFinishing={() => setInfoPool(null)} />}
-          {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
+          {!shown.phone && detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
             <p className="field-hint" data-testid="balance-info-status">
               {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
             </p>
