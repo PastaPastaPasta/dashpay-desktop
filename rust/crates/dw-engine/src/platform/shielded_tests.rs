@@ -3877,6 +3877,96 @@ fn a_shielded_payment_received_after_the_first_scan_is_dated_when_first_seen() {
     assert_eq!(shown[&id(1)], None);
 }
 
+/// A receipt a scan derives late (a library upgrade splits it out of
+/// another row) is first seen long after its note arrived, so the recorded
+/// notes after it in the commitment tree date it: restored before a
+/// restored note, that note's time before a dated one, in the history and
+/// in the rest, before and after the clock records it. A note with none
+/// after it, and an unspent one, is first seen now; so is one before a note
+/// of a row this device recorded, whose time may be from before it reached
+/// the chain. Mutants: no order; an unspent note ordered; a recorded row's
+/// note a bound.
+#[test]
+fn a_spent_note_first_seen_late_is_dated_by_the_notes_after_it() {
+    let fx = Fixture::new(0);
+    let id = |n: u32| row(n, Direction::In, 0).id;
+    let own = |n: u32, position: u64, is_spent: bool| ShieldedNote {
+        cmx: id(n),
+        is_spent,
+        ..note(position, 1)
+    };
+    let with = |notes: Vec<ShieldedNote>| {
+        Arc::new(FakeShielded {
+            activity: (1..=notes.len() as u32)
+                .map(|n| row(n, Direction::In, 0))
+                .collect(),
+            notes,
+            rest: Mutex::new(Some(pool::RestClock {
+                scanned: true,
+                seen: [(id(2), 0), (id(4), 50)].into(),
+            })),
+            ..FakeShielded::default()
+        })
+    };
+    let observe = |lib: &Arc<FakeShielded>| {
+        run(&fx, lib, |_, lib| async move {
+            pool::observe_rest(&*lib, true, crate::events::unix_now())
+                .await
+                .unwrap()
+        })
+    };
+    let dates = |lib: &Arc<FakeShielded>| {
+        run(&fx, lib, |_, lib| async move {
+            (pool::history(&*lib, 0, 10).await.unwrap().into_iter())
+                .map(|a| (a.id, a.created_at))
+                .collect::<std::collections::HashMap<_, _>>()
+        })
+    };
+    let date = |lib: &Arc<FakeShielded>, n: u32| dates(lib)[&hex::encode(id(n))];
+    let old = vec![
+        own(1, 10, true),
+        own(2, 20, false),
+        own(3, 30, true),
+        own(4, 40, false),
+    ];
+
+    let lib = with(old.clone());
+    assert_eq!(date(&lib, 1), None, "before a restored note");
+    assert_eq!(date(&lib, 3), Some(50), "before a note seen at 50");
+    assert_eq!(observe(&lib), Some(Some(50)), "neither rests from now");
+    let recorded = lib.rest.lock().unwrap().clone().unwrap();
+    assert!(recorded.seen[&id(1)] > 50 && recorded.seen[&id(3)] > 50);
+    assert_eq!((date(&lib, 1), date(&lib, 3)), (None, Some(50)), "recorded");
+    assert_eq!(facts(&fx, &lib).latest_incoming, Some(50));
+
+    let before = crate::events::unix_now();
+    let lib = with([old, vec![own(5, 35, false), own(6, 60, true)]].concat());
+    assert!(
+        date(&lib, 5).unwrap() >= before,
+        "unspent: seen as it arrived"
+    );
+    assert!(
+        date(&lib, 6).unwrap() >= before,
+        "no recorded note after it"
+    );
+    assert!(observe(&lib).flatten().unwrap() >= before);
+
+    let lib = Arc::new(FakeShielded {
+        activity: vec![row(1, Direction::In, 0), row(2, Direction::In, 70_000)],
+        notes: vec![own(1, 10, true), own(2, 20, false)],
+        rest: Mutex::new(Some(pool::RestClock {
+            scanned: true,
+            seen: [(id(2), 0)].into(),
+        })),
+        ..FakeShielded::default()
+    });
+    assert!(
+        date(&lib, 1).unwrap() >= before,
+        "a recorded row is no bound"
+    );
+    assert!(observe(&lib).flatten().unwrap() >= before);
+}
+
 /// Ruling M9: a note the clock's write dropped (a removed wallet's insert
 /// is ignored, `Ok`) is first seen now, never rested.
 #[test]
