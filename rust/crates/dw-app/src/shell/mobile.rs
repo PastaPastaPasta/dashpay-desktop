@@ -85,6 +85,8 @@ pub fn run() {
         eprintln!("dw-device: {:?}", phone.info());
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
+        let loaded = handle.clone();
+        shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
     }
     links(&handle);
     notification_taps(&handle);
@@ -358,9 +360,7 @@ fn returned(app: &AppHandle<Wry>) {
         held.0 += 1;
         (held.0, back)
     };
-    if back.lock {
-        locks().owe();
-    }
+    locks().begin_return(back.lock);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         locks()
@@ -384,8 +384,36 @@ fn returned(app: &AppHandle<Wry>) {
     });
 }
 
-/// Proof that a return was decided: only [`returned`] makes one, and only
-/// [`send_front`] takes one, so nothing reaches `front` past the check.
+/// The page loaded again while in front (iOS or Android killed its web content
+/// process in the background and it reloaded after `front` went out): it hears
+/// that `front` again, so the native cover, which waits for the page's mark,
+/// lifts. It decides nothing: only with the last return decided and nothing
+/// since ([`away::Absence::settled`]), after a lock in flight, and never while
+/// a return is under way, whose own `front` reaches the new page.
+pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
+    let event = {
+        let held = absence();
+        if !held.1.settled() {
+            return;
+        }
+        held.0
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        locks()
+            .settle_load(|| {
+                let held = absence();
+                if held.0 == event && held.1.settled() {
+                    send_front(&app, Decided(()), None);
+                }
+            })
+            .await;
+    });
+}
+
+/// Proof that a return was decided: only [`returned`] makes one, and
+/// [`page_loaded`] repeats the last one; only [`send_front`] takes one, so
+/// nothing reaches `front` past the check.
 struct Decided(());
 
 /// Tells the renderer the app is not in front.

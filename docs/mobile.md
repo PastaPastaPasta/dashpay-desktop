@@ -491,8 +491,14 @@ size by itself. It is read at start.
   lost, 64 s while still drawing) and logs while none came; Android also
   refuses the renderer's own uncover before the plugin sent that return's
   `front` (`Privacy.kt` `fronted`), and does not take a page reloading
-  under the cover for a drawn one (`data-dw-return-watch`). The signing
-  window ends at `Suspended` the same way, never skipped for a busy slot.
+  under the cover for a drawn one (`data-dw-return-watch`). A page that
+  loads again after its `front` (the OS killed its web content process in
+  the background) calls `device_page_loaded` once its shell-event listener
+  is in place, and the shell sends that `front` again: only with the last
+  return decided and nothing since (not while away, covered or paused),
+  after a lock in flight, and never while a return is under way, whose own
+  `front` reaches the new page. The signing window ends at `Suspended` the
+  same way, never skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).
 - SPV reconnects its peers by itself after a resume.

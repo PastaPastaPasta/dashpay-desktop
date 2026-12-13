@@ -129,6 +129,13 @@ impl Absence {
         self.away.is_none() && self.covered.is_none()
     }
 
+    /// The last return decided and nothing since: a page that loads now may hear `front` again
+    /// ([`LockGate::settle_load`]). Not while away or covered, nor after a pause with nothing
+    /// stamped, which the next return decides (it locks).
+    pub fn settled(&self) -> bool {
+        self.in_front() && !self.paused
+    }
+
     /// The user left.
     pub fn away(&mut self, at: Left) {
         if self.away.is_some() {
@@ -198,6 +205,8 @@ pub const RELOCK_EVERY: std::time::Duration = std::time::Duration::from_millis(2
 pub struct LockGate {
     one: tokio::sync::Mutex<()>,
     owed: std::sync::atomic::AtomicBool,
+    /// Returns decided and not yet through the gate: each will say `front` itself.
+    returning: std::sync::atomic::AtomicUsize,
 }
 
 impl LockGate {
@@ -205,12 +214,42 @@ impl LockGate {
         Self {
             one: tokio::sync::Mutex::new(()),
             owed: std::sync::atomic::AtomicBool::new(false),
+            returning: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     /// A return decided the vault locks: the next return through the gate locks first.
     pub fn owe(&self) {
         self.owed.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A return was decided (locking when `lock`): it goes through [`Self::settle_return`].
+    pub fn begin_return(&self, lock: bool) {
+        self.returning
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if lock {
+            self.owe();
+        }
+    }
+
+    fn returning(&self) -> bool {
+        self.returning.load(std::sync::atomic::Ordering::SeqCst) > 0
+    }
+
+    /// The page loaded again (its web content process was killed and reloaded) and asks for the
+    /// return it may have missed: `front` again, after a lock in flight, only while no return is
+    /// under way (that return's own `front` reaches the new page). Nothing is decided here: the
+    /// last return's decision stands, and `front` must still check the app is in front.
+    pub async fn settle_load(&self, front: impl FnOnce()) -> bool {
+        if self.returning() {
+            return false;
+        }
+        let _one = self.one.lock().await;
+        if self.returning() {
+            return false;
+        }
+        front();
+        true
     }
 
     /// Runs `lock` while no other lock or return does; whether the vault reads locked after it.
@@ -226,6 +265,18 @@ impl LockGate {
     where
         F: std::future::Future<Output = bool>,
     {
+        // However this ends (a dropped task too), the return is no longer under way.
+        struct Done<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                let _ = self.0.fetch_update(
+                    std::sync::atomic::Ordering::SeqCst,
+                    std::sync::atomic::Ordering::SeqCst,
+                    |n| Some(n.saturating_sub(1)),
+                );
+            }
+        }
+        let _done = Done(&self.returning);
         let _one = self.one.lock().await;
         if self.owed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             while !lock().await {
@@ -745,6 +796,129 @@ mod tests {
         )
         .await;
         assert!(waited.is_err());
+    }
+
+    #[test]
+    fn a_page_loaded_while_away_hears_nothing_until_the_return() {
+        let mut a = Absence::IN_FRONT;
+        assert!(a.settled());
+        a.away(at(10_000, 50 * DAY));
+        assert!(!a.settled());
+        let mut c = Absence::IN_FRONT;
+        c.covered(at(10_000, 50 * DAY), Cover::Browsing);
+        assert!(!c.settled());
+        let mut p = Absence::IN_FRONT;
+        p.paused();
+        assert!(
+            !p.settled(),
+            "a pause with nothing stamped is the next return's to decide"
+        );
+        a.returned(&now(20_000, 50 * DAY + 10_000), MINUTE);
+        assert!(a.settled());
+    }
+
+    #[tokio::test]
+    async fn a_page_loaded_in_front_with_nothing_pending_hears_front_once() {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        let gate = LockGate::new();
+        let fronts = AtomicU8::new(0);
+        assert!(
+            gate.settle_load(|| {
+                fronts.fetch_add(1, Ordering::SeqCst);
+            })
+            .await
+        );
+        assert_eq!(fronts.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_page_loaded_during_a_return_hears_only_the_returns_front() {
+        // The return was decided (locking) and waits for a lock in flight; the page reloads.
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+        let gate = Arc::new(LockGate::new());
+        let locked = Arc::new(AtomicBool::new(false));
+        let fronts = Arc::new(AtomicU8::new(0));
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let timer = tokio::spawn({
+            let gate = Arc::clone(&gate);
+            async move {
+                gate.lock(async {
+                    started.send(()).unwrap();
+                    let _ = released.await;
+                    true
+                })
+                .await
+            }
+        });
+        has_started.await.unwrap();
+        gate.begin_return(true);
+        let back = tokio::spawn({
+            let (gate, locked, fronts) =
+                (Arc::clone(&gate), Arc::clone(&locked), Arc::clone(&fronts));
+            async move {
+                gate.settle_return(
+                    || {
+                        let locked = Arc::clone(&locked);
+                        async move {
+                            locked.store(true, Ordering::SeqCst);
+                            true
+                        }
+                    },
+                    || {
+                        fronts.fetch_add(1, Ordering::SeqCst);
+                    },
+                )
+                .await
+            }
+        });
+        // The load while the return is under way: no `front` of its own.
+        assert!(
+            !gate
+                .settle_load(|| panic!("a load's front during a return"))
+                .await
+        );
+        release.send(()).unwrap();
+        timer.await.unwrap();
+        back.await.unwrap();
+        assert_eq!(fronts.load(Ordering::SeqCst), 1);
+        assert!(locked.load(Ordering::SeqCst));
+        // Once the return is through, a later load hears `front` again.
+        assert!(gate.settle_load(|| ()).await);
+    }
+
+    #[tokio::test]
+    async fn a_load_that_reaches_the_gate_behind_a_new_return_says_nothing() {
+        // The load passed its first check, then a return began while it waited for a lock.
+        use std::sync::Arc;
+        let gate = Arc::new(LockGate::new());
+        let (started, has_started) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let timer = tokio::spawn({
+            let gate = Arc::clone(&gate);
+            async move {
+                gate.lock(async {
+                    started.send(()).unwrap();
+                    let _ = released.await;
+                    true
+                })
+                .await
+            }
+        });
+        has_started.await.unwrap();
+        let load = tokio::spawn({
+            let gate = Arc::clone(&gate);
+            async move {
+                gate.settle_load(|| panic!("a load's front behind a return"))
+                    .await
+            }
+        });
+        tokio::task::yield_now().await;
+        gate.begin_return(false);
+        release.send(()).unwrap();
+        timer.await.unwrap();
+        assert!(!load.await.unwrap());
     }
 
     /// [`lock_closed`] with a vault the test reads and locks.

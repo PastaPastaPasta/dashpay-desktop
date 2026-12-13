@@ -39,6 +39,7 @@ export function watchReturnCover(
   gate: Gate,
   uncover: (current: () => boolean) => void,
   mark: Mark = markRoot,
+  listening: () => void = () => undefined,
 ): () => void {
   // After a `front`: whether the gate must be closed first; `null` while the status is read.
   let lockFirst: boolean | null = null;
@@ -86,6 +87,8 @@ export function watchReturnCover(
       );
     read(STATUS_RETRY_MS);
   });
+  // Once the listener is in place, the shell may repeat a `front` this page missed (a reload).
+  void off.then(() => live && listening(), () => undefined);
   return () => {
     live = false;
     if (waiting) mark("drawn");
@@ -105,10 +108,15 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     const root = document.documentElement.dataset;
     if (root.dwReturn === undefined) root.dwReturn = "away";
     root.dwReturnWatch = "on";
-    const stop = watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, (current) =>
-      afterCommit(() => {
-        if (current()) device.uncover();
-      }),
+    const stop = watchReturnCover(
+      backend,
+      { closed: walletGateClosed, subscribe: subscribeWalletGate },
+      (current) =>
+        afterCommit(() => {
+          if (current()) device.uncover();
+        }),
+      undefined,
+      () => device.pageLoaded(),
     );
     return () => {
       stop();

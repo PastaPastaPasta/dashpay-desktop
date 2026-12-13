@@ -23,9 +23,9 @@ type Rgba = [r: number, g: number, b: number, a: number];
 
 const alphaOf = (part: string | undefined) => (part === undefined ? 1 : part.endsWith("%") ? Number(part.slice(0, -1)) / 100 : Number(part));
 
-/** A computed CSS colour as 0–255 channels and an alpha: `rgb()`/`rgba()`, and WebKit's `color(srgb …)` for a
+/** A computed CSS colour as 0–255 channels and an alpha: the `rgb`/`rgba` forms, and WebKit's `color(srgb …)` for a
  * `color-mix()`; `null` for anything else. */
-function rgba(color: string): Rgba | null {
+function channels(color: string): Rgba | null {
   const c = color.trim();
   const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(c);
   if (rgb) return [+rgb[1], +rgb[2], +rgb[3], alphaOf(rgb[4])];
@@ -41,7 +41,7 @@ const hex = ([r, g, b, a]: Rgba) => {
 
 /** A computed CSS colour as eight hex digits with alpha (six when opaque); `undefined` for a transparent one (the system's own then). */
 export function cssHex(color: string): string | undefined {
-  const c = rgba(color);
+  const c = channels(color);
   return c && c[3] > 0 ? hex(c) : undefined;
 }
 
@@ -53,7 +53,7 @@ type Painted = { parentElement: Painted | null };
 export function paintedUnder<E extends Painted>(el: E | null, read: (el: E) => string): string | undefined {
   const layers: Rgba[] = [];
   for (let at: E | null = el; at; at = at.parentElement as E | null) {
-    const c = rgba(read(at));
+    const c = channels(read(at));
     if (!c || c[3] === 0) continue;
     layers.push(c);
     if (c[3] >= 1) break;

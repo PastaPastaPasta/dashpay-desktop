@@ -40,6 +40,73 @@ const front = { kind: "presence", state: "front", awayMs: 90_000 } as ShellEvent
 const flush = () => new Promise((r) => setTimeout(r));
 
 describe("watchReturnCover", () => {
+  it("tells the shell it listens once its listener is in place, so a reloaded page hears a missed front", async () => {
+    let registered = false;
+    let resolveListen: (off: () => void) => void = () => {};
+    const backend = {
+      onShellEvent: () => {
+        registered = true;
+        return new Promise<() => void>((r) => (resolveListen = r));
+      },
+      lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+    };
+    const listening = vi.fn();
+    const stop = watchReturnCover(backend, { closed: () => false, subscribe: () => () => {} }, vi.fn(), () => {}, listening);
+    expect(registered).toBe(true);
+    await flush();
+    expect(listening).not.toHaveBeenCalled();
+    resolveListen(() => {});
+    await flush();
+    expect(listening).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("asks for nothing once stopped before its listener was in place", async () => {
+    let resolveListen: (off: () => void) => void = () => {};
+    const backend = {
+      onShellEvent: () => new Promise<() => void>((r) => (resolveListen = r)),
+      lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+    };
+    const listening = vi.fn();
+    const stop = watchReturnCover(backend, { closed: () => false, subscribe: () => () => {} }, vi.fn(), () => {}, listening);
+    stop();
+    resolveListen(() => {});
+    await flush();
+    expect(listening).not.toHaveBeenCalled();
+  });
+
+  it("a page reloaded after its front: pageLoaded, the re-sent front, then the cover lifts the usual way", async () => {
+    // The reloaded page starts as the hook leaves it: no front heard, so "away".
+    const root: { dwReturn?: string } = { dwReturn: "away" };
+    let listener: (event: ShellEvent) => void = () => {};
+    let resolveListen: (off: () => void) => void = () => {};
+    const uncover = vi.fn();
+    const pageLoaded = vi.fn(() => listener(front));
+    watchReturnCover(
+      {
+        onShellEvent: (l) => {
+          listener = l;
+          return new Promise<() => void>((r) => (resolveListen = r));
+        },
+        lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+      },
+      { closed: () => false, subscribe: () => () => {} },
+      uncover,
+      markOn(root),
+      pageLoaded,
+    );
+    await flush();
+    expect(pageLoaded).not.toHaveBeenCalled();
+    expect(root.dwReturn).toBe("away");
+    resolveListen(() => {});
+    await flush();
+    expect(pageLoaded).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(uncover).toHaveBeenCalledTimes(1);
+    expect((uncover.mock.calls[0]![0] as () => boolean)()).toBe(true);
+    expect(root.dwReturn).toBeUndefined();
+  });
+
   it("uncovers a return to an unlocked wallet at once", async () => {
     const t = setup("unlocked");
     t.send(front);
