@@ -984,6 +984,8 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-forgot")).toHaveCount(0);
     await expect(page.getByTestId("settings-biometric-row")).toHaveText("Face ID");
     await expect(page.getByTestId("settings-payments")).toContainText("Confirm every payment");
+    // The one rule, no timer: the limit is the total until the wallet locks or the user leaves.
+    await expect(page.getByTestId("settings-spend-limit-rule")).toHaveText("In total, until you lock or leave the app.");
     await expect(page.getByTestId("settings-use-passphrase")).toBeHidden();
   });
 

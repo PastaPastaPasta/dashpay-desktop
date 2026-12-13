@@ -231,3 +231,75 @@ fn without_presence_events_a_pause_ends_the_signing_window() {
     window_after_pause(&state, false);
     demo.err("authorize", spend, "vault.credential_required");
 }
+
+/// A phone's session: the window lasts until the lock (set as the app opens a session, here on
+/// the open one, applied from its next unlock).
+fn phone_demo() -> (Demo, serde_json::Value) {
+    let (demo, spend) = unlocked_demo();
+    let state = demo.handle().state::<AppState>();
+    window_lasts(&state.session_for_lock().unwrap(), true);
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    (demo, spend)
+}
+
+/// U3: on a phone the window has no deadline (the policy says 0 s); it ends at the lock, and only
+/// a new unlock opens it again.
+#[test]
+fn a_phones_window_has_no_deadline_and_ends_at_the_lock() {
+    let (demo, spend) = phone_demo();
+    assert_eq!(
+        demo.ok("quick_unlock_policy", json!({}))["signingWindowSecs"],
+        0
+    );
+    assert_eq!(
+        demo.ok("quick_unlock_policy", json!({}))["signingWindowOpen"],
+        true
+    );
+    demo.ok("authorize", spend.clone());
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    demo.ok("authorize", spend);
+}
+
+/// U3: leaving the app ends a phone's window as before; the app's own prompts do not.
+#[test]
+fn a_phones_window_ends_at_away_and_survives_its_own_prompts() {
+    let (demo, spend) = phone_demo();
+    let state = demo.handle().state::<AppState>();
+    window_after_pause(&state, true);
+    window_after_presence(&state, crate::shell::Presence::Covered);
+    window_after_presence(&state, crate::shell::Presence::Front);
+    demo.ok("authorize", spend.clone());
+    window_after_presence(&state, crate::shell::Presence::Away);
+    window_after_presence(&state, crate::shell::Presence::Front);
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    demo.err("authorize", spend, "vault.credential_required");
+}
+
+/// U3: no deadline is not more money: the sealed limit (0.5 DASH by default) is the total per
+/// unlock, and a new unlock starts a new total.
+#[test]
+fn a_phones_window_caps_the_total_per_unlock() {
+    let (demo, spend) = phone_demo();
+    demo.ok("authorize", spend_of(&spend, 30_000_000));
+    demo.ok("authorize", spend_of(&spend, 20_000_000));
+    demo.err(
+        "authorize",
+        spend_of(&spend, 1),
+        "vault.credential_required",
+    );
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    demo.ok("authorize", spend_of(&spend, 50_000_000));
+}
+
+/// U3: a computer keeps the vault's deadline (the policy says 300 s).
+#[test]
+fn a_computers_window_keeps_its_deadline() {
+    let (demo, _) = unlocked_demo();
+    assert_eq!(
+        demo.ok("quick_unlock_policy", json!({}))["signingWindowSecs"],
+        dw_vault::SIGNING_WINDOW_SECS
+    );
+}
