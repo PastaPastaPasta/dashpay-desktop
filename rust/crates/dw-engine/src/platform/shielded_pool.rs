@@ -1029,22 +1029,64 @@ pub(crate) fn write_rest_clock(
     )
 }
 
+/// When a spent note can have arrived at the latest: the earliest time the
+/// clock holds for a note after it in the commitment tree, which is in chain
+/// order. A row a scan derives late (a library upgrade that splits an old
+/// receipt out of another row) is first seen long after its note arrived.
+/// Only a spent note is bounded: one the engine saw unspent was recorded in
+/// the pass that found it, so the bound has nothing to add once it is spent.
+/// A note of a row this device recorded (`recorded`) is no bound: its time
+/// may be from before it reached the chain.
+pub(crate) struct ChainOrder {
+    spent: HashMap<[u8; 32], u64>,
+    after: Vec<(u64, u64)>,
+}
+
+impl ChainOrder {
+    pub(crate) fn new(
+        clock: &RestClock,
+        notes: &[ShieldedNote],
+        recorded: &HashSet<[u8; 32]>,
+    ) -> Self {
+        let mut after: Vec<(u64, u64)> = (notes.iter())
+            .filter(|n| !recorded.contains(&n.cmx))
+            .filter_map(|n| Some((n.position, *clock.seen.get(&n.cmx)?)))
+            .collect();
+        after.sort_unstable();
+        let mut earliest = u64::MAX;
+        for (_, at) in after.iter_mut().rev() {
+            earliest = earliest.min(*at);
+            *at = earliest;
+        }
+        let spent = (notes.iter().filter(|n| n.is_spent))
+            .map(|n| (n.cmx, n.position))
+            .collect();
+        Self { spent, after }
+    }
+
+    /// `seen`, or the earlier time chain order proves for the note `cmx`.
+    pub(crate) fn at(&self, cmx: &[u8; 32], seen: u64) -> u64 {
+        let Some(&position) = self.spent.get(cmx) else {
+            return seen;
+        };
+        let next = self.after.partition_point(|&(p, _)| p <= position);
+        (self.after.get(next)).map_or(seen, |&(_, at)| seen.min(at))
+    }
+}
+
 /// Records each unspent own note, and each incoming row's note, the clock
 /// has not seen, at `now` (restored until the first scan completes; ruling
 /// M2b), and with `scanned` marks that scan complete. The newest time of
-/// those notes, the earlier of its first sight and any row's `created_at`;
-/// `None` until the first scan has completed.
+/// those notes, the earliest of its first sight, any row's `created_at` and
+/// what [`ChainOrder`] proves; `None` until the first scan has completed.
 pub(crate) async fn observe_rest(
     lib: &impl ShieldedLib,
     scanned: bool,
     now: u64,
 ) -> Result<Option<Option<u64>>, PlatformError> {
     let mut clock = lib.rest_clock().await?;
-    let sent: HashSet<_> = lib
-        .kept_rows()
-        .await
-        .0
-        .into_iter()
+    let kept = lib.kept_rows().await.0;
+    let sent: HashSet<_> = (kept.iter())
         .filter(|row| row.kind == Kind::Sent && row.direction == Direction::Out)
         .map(|row| row.id)
         .collect();
@@ -1086,8 +1128,14 @@ pub(crate) async fn observe_rest(
         lib.record_rest(new, (at, now), scanned).await?;
         clock = lib.rest_clock().await?;
     }
+    let recorded: HashSet<[u8; 32]> = (kept.iter())
+        .flat_map(|row| row.note_cmxs.iter().copied())
+        .chain(created.keys().copied())
+        .collect();
+    let notes = lib.all_notes().await.unwrap_or_default();
+    let order = ChainOrder::new(&clock, &notes, &recorded);
     let time = |k: &[u8; 32]| {
-        let seen = clock.seen.get(k).copied().unwrap_or(now);
+        let seen = order.at(k, clock.seen.get(k).copied().unwrap_or(now));
         let times = [created.get(k).copied(), Some(seen)].into_iter().flatten();
         times.filter(|&t| t != 0).min()
     };
@@ -1142,6 +1190,13 @@ pub(crate) async fn history(
     if sends {
         mark_sends_to_self(&mut entries, lib.address().await, notes.as_deref());
     }
+    let recorded: HashSet<[u8; 32]> = (entries.iter())
+        .filter(|e| !scanned(e))
+        .flat_map(|e| {
+            let id = e.note_cmxs.is_empty().then_some(e.id);
+            e.note_cmxs.iter().copied().chain(id)
+        })
+        .collect();
     let restored = match (fees, &notes) {
         // Rows the notes cannot be read against show as the library has them.
         (Some(fees), Some(notes)) if scans => {
@@ -1158,11 +1213,15 @@ pub(crate) async fn history(
         }
         _ => Restored::as_they_are(entries),
     };
+    let clock = clock.map(|c| {
+        let order = ChainOrder::new(&c, notes.as_deref().unwrap_or_default(), &recorded);
+        (c, order)
+    });
     Ok((restored.rows.into_iter())
         .skip(offset as usize)
         .take(limit as usize)
         .map(|e| {
-            let seen = clock.as_ref().and_then(|c| first_seen(c, &e, now));
+            let seen = (clock.as_ref()).and_then(|(c, order)| first_seen(c, order, &e, now));
             let core = restored.legs.get(&e.id).map(Txid::to_string);
             let bound = restored.bounds.get(&e.id).copied();
             let mut row = activity(e, network);
@@ -1265,8 +1324,14 @@ impl Fees for PlatformFees<'_> {
 /// When the engine first saw an incoming row's notes, from the rest clock,
 /// for a row a scan derived (the library dates none): `now` for a note
 /// found after the first scan and not recorded yet, as `observe_rest` will
-/// record it; `None` for a note of the first scan (restored) or before it.
-fn first_seen(clock: &RestClock, e: &ShieldedActivityEntry, now: u64) -> Option<u64> {
+/// record it; `None` for a note of the first scan (restored) or before it,
+/// and for a spent note `order` puts before one of those.
+fn first_seen(
+    clock: &RestClock,
+    order: &ChainOrder,
+    e: &ShieldedActivityEntry,
+    now: u64,
+) -> Option<u64> {
     if !matches!(e.direction, Direction::In) {
         return None;
     }
@@ -1276,7 +1341,10 @@ fn first_seen(clock: &RestClock, e: &ShieldedActivityEntry, now: u64) -> Option<
         e.note_cmxs.as_slice()
     };
     (keys.iter())
-        .filter_map(|k| (clock.seen.get(k).copied()).or(clock.scanned.then_some(now)))
+        .filter_map(|k| {
+            let seen = (clock.seen.get(k).copied()).or(clock.scanned.then_some(now))?;
+            Some(order.at(k, seen))
+        })
         .filter(|&t| t != 0)
         .min()
 }

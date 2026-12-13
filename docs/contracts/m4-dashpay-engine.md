@@ -5386,7 +5386,9 @@ renames or reshapes them takes the next version bump:
     that has spent as a `SelfTransfer` and a payment batched with an own operation under no row of its own, so the
     engine keeps its own clock in the wallet's local scope of `app.sqlite`, per note commitment, recorded at each
     completed sync pass and each quote for every unspent own note, whatever its row, and every incoming row's note;
-    change from the user's own spends rests too. A recorded time never moves. The notes first seen in the wallet's first
+    change from the user's own spends rests too. A recorded time never moves. A spent note's time is also no later than
+    the earliest recorded time of a note after it in the commitment tree, other than a note of a row this device
+    recorded: a row a scan derives late is first seen long after its note arrived. The notes first seen in the wallet's first
     completed shielded scan in this install, after it was created, restored or imported, are restored and count as
     rested once `synced`, and so are notes first seen before that scan's mark is recorded; a re-import starts a new
     first scan. Before that scan completes, or when the clock cannot be read, `rested` is not ready and `ready_at` is
