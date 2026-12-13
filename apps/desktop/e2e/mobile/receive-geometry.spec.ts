@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { groupedRows, expectGroupedRows } from "./listGeometry";
 import { openPhone, settle } from "./phone";
 import { box, expectCentredX, expectGap, expectSameBox, inkBox } from "./stateGeometry";
+import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
 
 // Receive on a phone holds its geometry (audit B): a payment arriving and a change of kind move
 // nothing (Share, the rows, the list under them); the address is centred on the code; the kind
@@ -170,4 +171,20 @@ test("D-17: copying the address says so on the line itself; no toast covers the 
   // A toast follows the copy within a frame or two when there is one.
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => (window as unknown as { __toast: boolean }).__toast), "a toast showed").toBe(false);
+});
+
+test("Request's amount is the shared amount row: in its track, one frame from empty to typed", async ({ page }, info) => {
+  await openReceive(page, "fiat-testnet-dash-only", info.project.name);
+  await page.getByTestId("request-fold").tap();
+  await page.getByTestId("request-amount").tap();
+  await settle(page);
+  const row = page.locator(".request-amount-row");
+  const empty = await amountRowBoxes(row);
+  expectAmountInTrack(empty);
+  for (const k of "1.5") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await expect(page.getByTestId("request-amount-other")).toBeVisible();
+  await settle(page);
+  const typed = await amountRowBoxes(row);
+  expectAmountInTrack(typed);
+  expectSameAmountFrame(empty, typed);
 });

@@ -524,6 +524,42 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
         </div>
       )}
+      {compact ? (
+        // A phone: the shared amount row; under it one line held from the first frame, the other
+        // currency and its switch as on Send, or in its place what is wrong with the amount.
+        <div className="request-amount-row ph-amount-row">
+          <label className="form-field ph-amount-track" htmlFor={`${id}-amount`}>
+            {t("receive.request.amount", { unit: fiat.unitName })}
+            <AmountInput
+              id={`${id}-amount`}
+              data-testid="request-amount"
+              unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+              value={fiat.value}
+              dock
+              data-autofocus
+              placeholder={shown.placeholder}
+              autoComplete="off"
+              aria-invalid={!!amountError}
+              aria-describedby={`${id}-amount-said`}
+              onValue={fiat.onChange}
+            />
+          </label>
+          {/* No amount is said by the empty field alone: until one is typed the line is the switch, its
+              currency named, never a "$0.00". */}
+          <div className="ph-amount-sub amount-switch-line" id={`${id}-amount-said`} data-testid="request-amount-line">
+            {amountError ? (
+              <span className="field-error">{amountError}</span>
+            ) : fiat.value.trim() === "" ? (
+              <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
+            ) : (
+              <>
+                <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
+                <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="form-field">
         <label htmlFor={`${id}-amount`}>{t("receive.request.amount", { unit: fiat.unitName })}</label>
         <span className="amount-entry">
@@ -551,6 +587,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
           </span>
         )}
       </div>
+      )}
       {compact ? (
         <InsetGroup className="ph-group">
           <ActionOnPhone variant="tintedGray" label={t("receive.request.note")} value={message.trim() || undefined} aria-haspopup="dialog" data-testid="request-note" onClick={() => setNoting(true)} />

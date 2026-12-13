@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { openPhone, settle } from "./phone";
 import { box, expectSameBox } from "./stateGeometry";
+import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
 
 // Send on a phone (audit B): the recipient field draws one ring; its suggestions list each person
 // once, in one column, at body size, over the form; Options and Advanced are grouped lists on the
@@ -181,4 +182,67 @@ test("B-75: right to left, the rows' chevrons point to the start", async ({ page
     const transform = await page.getByTestId(id).locator(".ph-item-chevron, .fold-row-chevron").first().evaluate((e) => getComputedStyle(e).transform);
     expect(transform, id).toMatch(/^matrix\(-1,/);
   }
+});
+
+test("Send's amount is the shared amount row: in its track, one frame from empty to typed and to an error", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  const row = page.locator(".pay-amount-row");
+  const empty = await amountRowBoxes(row);
+  expectAmountInTrack(empty);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await settle(page);
+  const typed = await amountRowBoxes(row);
+  expectAmountInTrack(typed);
+  expectSameAmountFrame(empty, typed);
+  // An amount past the balance: said in the other currency's line, the row's frame unchanged.
+  for (let i = 0; i < 4; i++) await page.getByTestId("amount-key-delete").tap();
+  for (const k of "9000") await page.getByTestId(`amount-key-${k}`).tap();
+  await expect(row.locator(".field-error")).toBeVisible();
+  await settle(page);
+  expectSameAmountFrame(empty, await amountRowBoxes(row));
+});
+
+test("B-03: Send with Face ID → sending: the sheet and its button keep their boxes; the button says it with a spinner", async ({ page }, info) => {
+  await openPhone(page, "fiat-testnet-dashpay", "light", "&hold=draft_broadcast", os(info.project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  const send = page.getByTestId("pay-confirm-send");
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  const sheet = await box(page.getByTestId("pay-confirm"));
+  const button = await box(send);
+  await send.tap();
+  await expect(send).toHaveAttribute("aria-busy", "true");
+  await settle(page);
+  expectSameBox(sheet, await box(page.getByTestId("pay-confirm")), "the sheet");
+  expectSameBox(button, await box(send), "the button");
+  await expect(send).toBeDisabled();
+  await expect(send.locator(".spinner")).toBeVisible();
+  await expect(send).toContainText("Sending");
+  await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending…" })).toHaveCount(1);
+  // B-04: the footer is the sheet's own surface, not a band of another colour.
+  const colours = await page.getByTestId("pay-confirm").evaluate((s) => [getComputedStyle(s).backgroundColor, getComputedStyle(s.querySelector(".confirm .sheet-actions")!).backgroundColor]);
+  expect(colours[1], "footer surface").toBe(colours[0]);
+});
+
+test("B-09: From alone on the Shielded route keeps its four corners", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-fold-sheet").waitFor();
+  await page.getByText("Shielded balance", { exact: true }).first().tap();
+  await expect(page.getByTestId("pay-options")).toHaveCount(0);
+  await settle(page);
+  const radii = await page.getByTestId("pay-from-fold").evaluate((e) => {
+    const s = getComputedStyle(e);
+    return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomLeftRadius, s.borderBottomRightRadius].map(parseFloat);
+  });
+  for (const r of radii) expect(r, `corners ${radii}`).toBeGreaterThan(0);
 });
