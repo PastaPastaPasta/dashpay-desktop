@@ -81,3 +81,53 @@ test.describe("transfer a name", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe("tip addresses", () => {
+  async function open(page: Page) {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+    await page.getByTestId("profile-tips").click();
+    await expect(page.getByTestId("tip-balance")).toContainText("available to move");
+    return errors;
+  }
+  const publish = (page: Page) => page.getByTestId("tip-platform").getByRole("button", { name: "Publish" });
+
+  test("the address read (read): closable, a left read asks for no grant; no answer is one line", async ({ page }) => {
+    const errors = await open(page);
+    await hold(page, "platform_receive_address");
+    await publish(page).click();
+    await expect(close(page, "tip-sheet")).toBeEnabled();
+    await close(page, "tip-sheet").click();
+    await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
+    const before = await asked(page, "grant_request");
+    await release(page, "platform_receive_address");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "grant_request")).toBe(before);
+
+    await page.getByTestId("profile-tips").click();
+    await timesOut(page, "platform_receive_address");
+    await publish(page).click();
+    await expect(page.getByTestId("tip-sheet").getByRole("alert")).toHaveText(common.tookTooLong);
+    await expect(publish(page)).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+
+  test("the grant's terms and the publish (write): held as before", async ({ page }) => {
+    const errors = await open(page);
+    await hold(page, "grant_request");
+    await publish(page).click();
+    await expect.poll(() => asked(page, "grant_request")).toBe(1);
+    await expect(close(page, "tip-sheet")).toBeDisabled();
+    await release(page, "grant_request");
+    await expect(page.getByTestId("tip-confirm")).toBeVisible();
+    await hold(page, "dashpay_update_tip_address");
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect.poll(() => asked(page, "dashpay_update_tip_address")).toBe(1);
+    await expect(close(page, "tip-sheet")).toBeDisabled();
+    await release(page, "dashpay_update_tip_address");
+    await expect(page.getByTestId("tip-platform").getByRole("button", { name: "Remove" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
