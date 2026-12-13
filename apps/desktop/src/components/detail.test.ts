@@ -84,7 +84,7 @@ describe("Identifier and CopyValue middle truncation", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(TXID);
   });
 
-  it("keeps the Pay confirm recipient and change addresses whole on one line (the middle elided only by the style)", () => {
+  it("keeps the Pay confirm recipient and change addresses whole in the window (never truncated)", () => {
     const confirmed: Confirmed = {
       recipient: { address: RECIPIENT_ADDRESS, amount: 100_000_000, subtractFeeFromAmount: false, label: null, message: null },
       more: [],
@@ -145,9 +145,8 @@ describe("Identifier and CopyValue middle truncation", () => {
     const send = html.match(/<button[^>]*data-testid="pay-confirm-send"[^>]*>[^]*?<\/button>/)?.[0] ?? "";
     expect(send).toContain('disabled=""');
     expect(send).not.toMatch(/\(\d\)/);
-    expect(html).toContain(`<span class="address-full">${line(RECIPIENT_ADDRESS)}</span>`);
-    expect(html).toContain(`<span class="address-full">${line(CHANGE_ADDRESS)}</span>`);
-    expect(line(RECIPIENT_ADDRESS)).toContain(`title="${RECIPIENT_ADDRESS}"`);
+    expect(html).toContain(`<span class="address-full">${RECIPIENT_ADDRESS}</span>`);
+    expect(html).toContain(`<span class="address-full">${CHANGE_ADDRESS}</span>`);
     expect(html).not.toContain(middleTruncate(RECIPIENT_ADDRESS));
     expect(html).not.toContain(middleTruncate(CHANGE_ADDRESS));
     expect(html).not.toContain('class="identifier');

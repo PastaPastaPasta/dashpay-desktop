@@ -767,6 +767,7 @@ function QuickReceiveButton({ walletId, tile = false }: { walletId: string; tile
 
 function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const address = useQuery({ queryKey: keys.receiveAddress(walletId), queryFn: () => b.currentReceiveAddress(walletId) });
   const uri = useQuery({
@@ -782,7 +783,7 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       </div>
       {address.data ? (
         <DetailRow label={t("lock.quickReceive.address")} testId="quick-receive-address">
-          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} line />
+          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} truncate={!compact && !device.info.mobile} line />
         </DetailRow>
       ) : address.isError ? (
         <p role="alert">{t("lock.quickReceive.failed")}</p>
