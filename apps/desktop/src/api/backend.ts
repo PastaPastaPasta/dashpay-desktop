@@ -117,7 +117,7 @@ export interface Backend {
   /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
   shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
   shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
-  /** Runs the rest of an unfinished move under a grant of at most what is left of its reviewed total. */
+  /** Runs the rest of an unfinished move under a grant of at least what is left of its reviewed total. */
   shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
   shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
   /** The wallet's moves of several transitions, oldest first; `null` where the command is absent. */

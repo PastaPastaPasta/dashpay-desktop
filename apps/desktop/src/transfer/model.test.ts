@@ -84,6 +84,7 @@ function flows() {
     unshieldToPlatform: vi.fn(),
     shieldedMove: vi.fn((...a: Parameters<ReturnType<typeof moveThrough>>) => moveThrough(api)(...a)),
     shieldedMoveFinish: vi.fn(),
+    shieldedMoveDismiss: vi.fn(),
     platformAddressesSync: vi.fn(),
     platformFund: vi.fn(),
     resumePlatformFund: vi.fn(),

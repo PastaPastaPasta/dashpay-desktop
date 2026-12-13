@@ -8140,6 +8140,31 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
+/* The line's ×: leaves the move; what is left stays in Shielded. The text takes the room, so Finish
+   and × sit together at the end. */
+.transfer-attention-line:has(> .transfer-attention-dismiss) > .transfer-attention-text {
+  flex: 1 1 auto;
+}
+
+.transfer-attention-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+@media (hover: hover) {
+  .transfer-attention-dismiss:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
 /* A balance's sheet: what is on its way to it, Finish at the row's end. */
 .pending-transfers {
   display: flex;

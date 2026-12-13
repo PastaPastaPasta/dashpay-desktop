@@ -1233,7 +1233,8 @@ impl From<engine::ShieldedMost> for ShieldedMost {
 /// Where a move out of Shielded stands. `pending`: a transition's result
 /// is not known yet and the wallet finishes it; `unfinished`: transitions
 /// are left that the wallet runs (`shieldedMoveFinish`); `stopped`: no more
-/// will run, and what did not move stays in Shielded.
+/// will run, and what did not move stays in Shielded; `unreadable`: a
+/// record another version of the app wrote, which this one never runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ShieldedMoveState {
@@ -1241,9 +1242,10 @@ pub enum ShieldedMoveState {
     Pending,
     Unfinished,
     Stopped,
+    Unreadable,
 }
 
-mirror_enum!(engine::ShieldedMoveState => ShieldedMoveState { Done, Pending, Unfinished, Stopped });
+mirror_enum!(engine::ShieldedMoveState => ShieldedMoveState { Done, Pending, Unfinished, Stopped, Unreadable });
 
 /// A move out of Shielded, as one transfer however many transitions it
 /// takes.
@@ -1267,6 +1269,11 @@ pub struct ShieldedMoveView {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub moved_credits: u64,
+    /// What of the notes of the transitions not done is still in Shielded
+    /// now, read from the notes.
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub left_credits: u64,
     /// What is left to sign (amounts and fees) while `unfinished`; else 0.
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
@@ -1280,6 +1287,9 @@ pub struct ShieldedMoveView {
     /// Each transition's amount, in order.
     #[ts(type = "string[]")]
     pub steps: Vec<String>,
+    /// The ids of the activity rows of the transitions handed off: the rows
+    /// that are this move's.
+    pub activities: Vec<String>,
 }
 
 impl From<engine::ShieldedMoveView> for ShieldedMoveView {
@@ -1291,6 +1301,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             credits,
             fee_credits,
             moved_credits,
+            left_credits,
             remaining_credits,
             expected_duffs,
             transitions,
@@ -1298,6 +1309,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             state,
             created_at,
             steps,
+            activities,
         } = v;
         ShieldedMoveView {
             id,
@@ -1306,6 +1318,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             credits,
             fee_credits,
             moved_credits,
+            left_credits,
             remaining_credits,
             expected_duffs,
             transitions,
@@ -1313,6 +1326,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             state: state.into(),
             created_at,
             steps: steps.iter().map(u64::to_string).collect(),
+            activities,
         }
     }
 }

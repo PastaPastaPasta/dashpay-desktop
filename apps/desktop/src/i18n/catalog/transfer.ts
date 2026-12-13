@@ -530,6 +530,8 @@ export const transfer = {
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
       movedPart: "{moved} moved. {left} is still in Shielded.",
+      movedOnly: "{moved} moved.",
+      unreadable: "Another version of this app started a move out of Shielded. This version won't finish it.",
       pending: "An earlier move into Shielded is still pending.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",

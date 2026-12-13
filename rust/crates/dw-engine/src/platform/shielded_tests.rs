@@ -628,6 +628,10 @@ pub(crate) struct FakeShielded {
     pub(super) after_spend: Mutex<Option<AfterSpend>>,
     /// The spend of this 0-based index fails with this error.
     pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
+    /// Core addresses the wallet derives besides `receive`.
+    pub(super) own_core: Mutex<HashSet<String>>,
+    /// The notes stop reading once a spend returns.
+    pub(super) unreadable_after_spend: AtomicBool,
 }
 
 /// A funding that fails after its signatures, as platform-wallet ends one
@@ -810,6 +814,8 @@ impl Default for FakeShielded {
             consumes: AtomicBool::new(false),
             after_spend: Mutex::new(None),
             fail_at: Mutex::new(None),
+            own_core: Mutex::default(),
+            unreadable_after_spend: AtomicBool::new(false),
         }
     }
 }
@@ -1034,6 +1040,9 @@ impl FakeShielded {
             memo: memo.to_vec(),
             fvk: keys.viewing_keys().to_fvk_bytes(),
         });
+        if self.unreadable_after_spend.load(Ordering::SeqCst) {
+            self.notes_unreadable.store(true, Ordering::SeqCst);
+        }
         match self.fails.lock().unwrap().take() {
             Some(e) => {
                 // The library arms its re-drive record and keeps the row
@@ -1072,6 +1081,9 @@ impl FakeShielded {
             None => {
                 if self.consumes.load(Ordering::SeqCst) {
                     self.consume(operation, credits, true);
+                    let mut row = entry(Kind::Sent, credits, Status::Confirmed);
+                    row.id = [n.wrapping_add(150); 32];
+                    self.rows.lock().unwrap().push(row);
                 }
                 if let Some(after) = self.after_spend.lock().unwrap().as_mut() {
                     after(usize::from(n), self);
@@ -1262,6 +1274,16 @@ impl ShieldedLib for FakeShielded {
     async fn receive_address(&self) -> Result<String, PlatformError> {
         self.issued.fetch_add(1, Ordering::SeqCst);
         Ok(self.receive.clone())
+    }
+
+    async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
+        let address = address.to_string();
+        Ok(address == self.receive || self.own_core.lock().unwrap().contains(&address))
+    }
+
+    async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let rows = self.rows.lock().unwrap().clone();
+        Ok((rows.iter().chain(&self.activity)).map(|r| r.id).collect())
     }
 
     async fn unshield(

@@ -25,7 +25,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type ShieldedApi = Pick<
   Backend,
-  "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "shieldedMove" | "shieldedMoveFinish" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
+  "shieldFromCore" | "resumeShield" | "shieldedSend" | "unshieldToCore" | "unshieldToPlatform" | "shieldedMove" | "shieldedMoveFinish" | "shieldedMoveDismiss" | "platformAddressesSync" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
 > & Partial<Pick<Backend, "dashpayTipAddresses">>;
 
 /** What a sheet is for: the moves, Pay's send from Shielded (`send`), and finishing a lock that was not
@@ -61,7 +61,7 @@ export function moveSpend(o: ShieldedMoveOutcome): ShieldedSpendOutcome & { reco
   const v = o.view;
   if (v.state === "stopped") {
     if (BigInt(v.movedCredits) === 0n && o.stopped) throw { code: o.stopped, message: o.stopped, data: null };
-    throw new ShieldedMoveStopped(v.movedCredits, String(BigInt(v.credits) - BigInt(v.movedCredits)), o.stopped);
+    throw new ShieldedMoveStopped(v.movedCredits, v.leftCredits, o.stopped);
   }
   const done = v.state === "done";
   return {
@@ -409,7 +409,7 @@ export function tooManyNotesText(e: unknown, credits: (c: string) => string): st
  * the refusal of a Core Max. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
-  if (e instanceof ShieldedMoveStopped) return t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) });
+  if (e instanceof ShieldedMoveStopped) return BigInt(e.left) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(e.moved), left: credits(e.left) }) : t("transfer.shielded.error.movedOnly", { moved: credits(e.moved) });
   const held = platformHoldText(e);
   if (held) return held;
   if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
@@ -835,6 +835,13 @@ export class ShieldedFlow extends Model {
       this.quiet = null;
       this.changed();
     }
+  }
+
+  /** Stops the move `id`: no transition of it runs again, and what is left stays in Shielded. */
+  async dismissMove(id: string): Promise<unknown> {
+    const view = await this.api.shieldedMoveDismiss(this.walletId, id);
+    shieldedSettled();
+    return view;
   }
 
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user

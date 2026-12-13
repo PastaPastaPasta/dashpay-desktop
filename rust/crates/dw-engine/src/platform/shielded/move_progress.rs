@@ -133,7 +133,7 @@ pub(in crate::platform) fn move_outcome(
     match outcome.view.state {
         S::Done => MoveProgressStatus::Done,
         S::Pending | S::Unfinished => MoveProgressStatus::Pending,
-        S::Stopped => MoveProgressStatus::Failed {
+        S::Stopped | S::Unreadable => MoveProgressStatus::Failed {
             code: outcome
                 .stopped
                 .clone()

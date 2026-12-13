@@ -12,16 +12,21 @@
 //! under one transition the plan is that transition and the move is the
 //! ordinary spend, unchanged.
 //!
-//! The move is a durable record in the wallet's settings scope
-//! (`shielded-move:<id>`, JSON), written under the spend's hold before the
-//! first transition is handed to the library. It keeps each transition's
-//! amount, fee and the nullifiers of its notes. A transition signs only when
-//! the selection under its hold is exactly those notes, that amount and that
-//! fee ([`pool::arm_checked`]); anything else stops the move before that
-//! transition is signed, with the rest still in Shielded. The notes are the
-//! transition's identity across a restart: a transition whose notes are no
-//! longer free is never sent again, and a transition whose notes all read
-//! free never reached the library, or Platform refuses its nullifiers.
+//! The move is a durable record in the wallet's local settings scope
+//! (`shielded-move:<id>`, JSON of version [`RECORD_V`]; a backup carries
+//! none, so a restore revives no move), written under the spend's hold
+//! before the first transition is handed to the library. It keeps each
+//! transition's amount, fee and the nullifiers of its notes. A transition
+//! signs only when the record's address is the wallet's own, the fee of its
+//! notes is still the reviewed fee, and the selection under its hold is
+//! exactly those notes and that amount ([`pool::arm_checked`]). An address
+//! not the wallet's or another fee stops the move before that transition
+//! is signed; another selection with every one of its notes still free (a
+//! note received since: the library chooses its notes itself) leaves it
+//! unfinished. The notes are the transition's identity across a restart: a
+//! transition whose notes are no longer free is never sent again, and a
+//! transition whose notes all read free never reached the library, or
+//! Platform refuses its nullifiers.
 //!
 //! A transition's state is derived on every read, from its note and the
 //! notes now:
@@ -30,14 +35,24 @@
 //! - every note free: ready;
 //! - otherwise blocked: a note was spent by something else.
 //!
+//! "Handed off and every note spent" is this move's own transition: every
+//! spend of the wallet selects its notes in [`pool::arm_checked`] (or the
+//! pool-funded create) under the wallet's lock, after
+//! [`settle_for_spend`] notes planned again each handed-off transition
+//! whose notes read free. A handed-off transition's notes are so never
+//! free to another spend: they are held for it, or it is planned again
+//! first.
+//!
 //! The move is done when every transition is; pending while one is; while
 //! the first not done is ready and the move was not dismissed, unfinished
-//! ([`DashPay::shielded_move_finish`] runs the rest, under a grant of at most
-//! what is left of the reviewed total); else stopped, with what moved.
+//! ([`DashPay::shielded_move_finish`] runs the rest, under a grant of at
+//! least what is left of the reviewed total); else stopped, with what
+//! moved. A record of another version is shown unreadable and never acted
+//! on.
 //!
 //! [`DashPay::shielded_move_finish`]: super::dashpay::DashPay
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use dpp::version::PlatformVersion;
@@ -62,8 +77,14 @@ use crate::{EngineError, NetworkSession, WalletId};
 /// The most transitions one move plans: at 10 to 30 s each, a few minutes.
 pub const MAX_TRANSITIONS: usize = 8;
 
-/// Settings key prefix of a move record in its wallet's scope.
+/// Settings key prefix of a move record in its wallet's local scope.
 pub(crate) const MOVE_PREFIX: &str = "shielded-move:";
+
+/// Settings key prefix of a record of another version the user left.
+const LEFT_PREFIX: &str = "shielded-move-left:";
+
+/// The version of the record this build writes and acts on.
+pub const RECORD_V: u32 = 1;
 
 /// A finished or dismissed record is kept this long, for History.
 const KEEP_SECS: u64 = 30 * 24 * 3600;
@@ -140,6 +161,10 @@ pub struct MoveStep {
     /// The nullifiers of the notes it spends, hex, sorted.
     pub notes: Vec<String>,
     pub noted: StepNote,
+    /// Its activity row's id, hex, once it was handed off and the library
+    /// recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
 }
 
 /// What the record knows of a transition.
@@ -163,6 +188,8 @@ pub enum StepNote {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveRecord {
+    /// [`RECORD_V`].
+    pub v: u32,
     pub id: String,
     pub to: ShieldedMoveTo,
     /// The address every transition pays.
@@ -201,6 +228,8 @@ pub enum ShieldedMoveState {
     Pending,
     Unfinished,
     Stopped,
+    /// A record of another version: shown, never acted on.
+    Unreadable,
 }
 
 /// A move as the views and the call's answer show it.
@@ -217,6 +246,9 @@ pub struct ShieldedMoveView {
     pub fee_credits: u64,
     /// What the done transitions moved (arriving amounts).
     pub moved_credits: u64,
+    /// What of the notes of the transitions not done is still free in
+    /// Shielded now, in credits.
+    pub left_credits: u64,
     /// What is left to sign: the amounts and fees of the transitions not
     /// done, while the move is unfinished; else 0.
     pub remaining_credits: u64,
@@ -227,8 +259,11 @@ pub struct ShieldedMoveView {
     pub done_transitions: u32,
     pub state: ShieldedMoveState,
     pub created_at: u64,
-    /// The amount of each transition, in order: the rows History groups.
+    /// The amount of each transition, in order.
     pub steps: Vec<u64>,
+    /// The activity row ids of the transitions handed off: the rows History
+    /// groups.
+    pub activities: Vec<String>,
 }
 
 /// What a move call did: the move, and what the last transition left.
@@ -383,6 +418,7 @@ fn plan(
             fee,
             notes: sorted_notes(selected.iter().copied()),
             noted: StepNote::Planned,
+            activity: None,
         });
         pool.retain(|n| !picked.contains(&n.nullifier));
         left -= take;
@@ -478,35 +514,47 @@ pub(crate) async fn most(
 
 // MARK: state
 
-/// The nullifiers of the notes free to spend now, and of the spent ones.
-async fn note_sets(
-    lib: &impl ShieldedLib,
-) -> Result<(HashSet<String>, HashSet<String>), ShieldedError> {
-    let free = (lib.unspent().await?.iter())
-        .map(|n| hex32(&n.nullifier))
-        .collect();
+/// The notes free to spend now, by nullifier (hex), with their values; and
+/// the spent ones.
+pub(crate) struct Notes {
+    pub(crate) free: HashMap<String, u64>,
+    pub(crate) spent: HashSet<String>,
+}
+
+async fn free_notes(lib: &impl ShieldedLib) -> Result<HashMap<String, u64>, ShieldedError> {
+    Ok((lib.unspent().await?.iter())
+        .map(|n| (hex32(&n.nullifier), n.value))
+        .collect())
+}
+
+async fn notes_now(lib: &impl ShieldedLib) -> Result<Notes, ShieldedError> {
+    let free = free_notes(lib).await?;
     let spent = (lib.all_notes().await?.iter())
         .filter(|n| n.is_spent)
         .map(|n| hex32(&n.nullifier))
         .collect();
-    Ok((free, spent))
+    Ok(Notes { free, spent })
 }
 
-pub(crate) fn step_state(
-    step: &MoveStep,
-    free: &HashSet<String>,
-    spent: &HashSet<String>,
-) -> StepState {
-    let all = |set: &HashSet<String>| step.notes.iter().all(|n| set.contains(n));
-    let none_free = step.notes.iter().all(|n| !free.contains(n));
-    let handed = matches!(step.noted, StepNote::Sending | StepNote::Pending);
+fn handed(step: &MoveStep) -> bool {
+    matches!(step.noted, StepNote::Sending | StepNote::Pending)
+}
+
+pub(crate) fn step_state(step: &MoveStep, notes: &Notes) -> StepState {
+    let all = |f: &dyn Fn(&String) -> bool| step.notes.iter().all(f);
     match &step.noted {
         StepNote::Done => StepState::Done,
-        _ if handed && all(spent) => StepState::Done,
-        _ if all(free) => StepState::Ready,
-        StepNote::Sending | StepNote::Pending if none_free => StepState::Pending,
+        _ if handed(step) && all(&|n| notes.spent.contains(n)) => StepState::Done,
+        _ if all(&|n| notes.free.contains_key(n)) => StepState::Ready,
+        _ if handed(step) && all(&|n| !notes.free.contains_key(n)) => StepState::Pending,
         _ => StepState::Blocked,
     }
+}
+
+fn states(record: &MoveRecord, notes: &Notes) -> Vec<StepState> {
+    (record.steps.iter())
+        .map(|s| step_state(s, notes))
+        .collect()
 }
 
 pub(crate) fn move_state(record: &MoveRecord, states: &[StepState]) -> ShieldedMoveState {
@@ -522,20 +570,29 @@ pub(crate) fn move_state(record: &MoveRecord, states: &[StepState]) -> ShieldedM
     }
 }
 
+/// `record`'s view at `states`; `free`: the notes free now, for what is
+/// left (none known: 0).
 pub(crate) fn view_of(
     record: &MoveRecord,
     states: &[StepState],
+    free: Option<&HashMap<String, u64>>,
     version: Option<&PlatformVersion>,
 ) -> ShieldedMoveView {
     let state = move_state(record, states);
     let done = |i: usize| states.get(i) == Some(&StepState::Done);
+    let not_done = || (record.steps.iter().enumerate()).filter(|(i, _)| !done(*i));
     let moved = (record.steps.iter().enumerate())
         .filter(|(i, _)| done(*i))
         .map(|(_, s)| s.credits)
         .sum();
+    let left = free.map_or(0, |free| {
+        not_done()
+            .flat_map(|(_, s)| s.notes.iter())
+            .filter_map(|n| free.get(n))
+            .fold(0u64, |t, v| t.saturating_add(*v))
+    });
     let remaining = match state {
-        ShieldedMoveState::Unfinished => (record.steps.iter().enumerate())
-            .filter(|(i, _)| !done(*i))
+        ShieldedMoveState::Unfinished => not_done()
             .map(|(_, s)| s.credits.saturating_add(s.fee))
             .sum(),
         _ => 0,
@@ -553,6 +610,7 @@ pub(crate) fn view_of(
         credits: record.credits(),
         fee_credits: record.fee(),
         moved_credits: moved,
+        left_credits: left,
         remaining_credits: remaining,
         expected_duffs,
         transitions: record.steps.len() as u32,
@@ -560,23 +618,61 @@ pub(crate) fn view_of(
         state,
         created_at: record.created_at,
         steps: record.steps.iter().map(|s| s.credits).collect(),
+        activities: (record.steps.iter())
+            .filter_map(|s| s.activity.clone())
+            .collect(),
     }
-}
-
-async fn states_of(
-    lib: &impl ShieldedLib,
-    record: &MoveRecord,
-) -> Result<Vec<StepState>, ShieldedError> {
-    let (free, spent) = note_sets(lib).await?;
-    Ok((record.steps.iter())
-        .map(|s| step_state(s, &free, &spent))
-        .collect())
 }
 
 // MARK: records
 
-fn read_record(value: &str) -> Option<MoveRecord> {
-    serde_json::from_str(value).ok()
+/// A record as stored: the record and the exact text it was read from or
+/// written as, which the next write compares against.
+#[derive(Debug, Clone)]
+pub(crate) struct Stored {
+    pub(crate) record: MoveRecord,
+    raw: String,
+}
+
+/// A record that does not read as this build's version: its id, and what
+/// else of it reads.
+#[derive(Debug, Clone)]
+pub(crate) struct Other {
+    pub(crate) id: String,
+    to: ShieldedMoveTo,
+    created_at: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Records {
+    pub(crate) known: Vec<Stored>,
+    pub(crate) other: Vec<Other>,
+}
+
+fn scope(wallet: WalletId) -> String {
+    dw_appdb::local_scope(&wallet.to_string())
+}
+
+fn key_of(id: &str) -> String {
+    format!("{MOVE_PREFIX}{id}")
+}
+
+fn read_record(id: &str, raw: String) -> Result<Stored, Other> {
+    match serde_json::from_str::<MoveRecord>(&raw) {
+        Ok(record) if record.v == RECORD_V && record.id == id => Ok(Stored { record, raw }),
+        _ => {
+            let value = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
+            Err(Other {
+                id: id.to_owned(),
+                to: (value.get("to").cloned())
+                    .and_then(|to| serde_json::from_value(to).ok())
+                    .unwrap_or(ShieldedMoveTo::Core),
+                created_at: (value.get("createdAt"))
+                    .and_then(|t| t.as_u64())
+                    .unwrap_or(0),
+            })
+        }
+    }
 }
 
 fn engine(e: EngineError) -> ShieldedError {
@@ -598,56 +694,73 @@ fn json(record: &MoveRecord) -> Result<String, ShieldedError> {
 pub(crate) async fn records(
     session: &NetworkSession,
     wallet: WalletId,
-) -> Result<Vec<MoveRecord>, ShieldedError> {
-    let scope = wallet.to_string();
-    let mut records: Vec<MoveRecord> = session
-        .appdb_op(move |db| db.settings_with_prefix(&scope, MOVE_PREFIX))
-        .await
-        .map_err(engine)?
-        .into_iter()
-        .filter_map(|(key, value)| {
-            let record = read_record(&value);
-            if record.is_none() {
-                tracing::warn!(%key, "a shielded move record does not read");
-            }
-            record
+) -> Result<Records, ShieldedError> {
+    let scope = scope(wallet);
+    let rows = session
+        .appdb_op(move |db| {
+            let rows = db.settings_with_prefix(&scope, MOVE_PREFIX)?;
+            let left = db.settings_with_prefix(&scope, LEFT_PREFIX)?;
+            Ok((rows, left))
         })
+        .await
+        .map_err(engine)?;
+    let (rows, left) = rows;
+    let left: HashSet<String> = (left.into_iter())
+        .map(|(k, _)| k[LEFT_PREFIX.len()..].to_owned())
         .collect();
-    records.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    Ok(records)
+    let mut all = Records::default();
+    for (key, raw) in rows {
+        let id = &key[MOVE_PREFIX.len()..];
+        match read_record(id, raw) {
+            Ok(stored) => all.known.push(stored),
+            Err(other) if !left.contains(&other.id) => {
+                tracing::warn!(%key, "a shielded move record is of another version");
+                all.other.push(other);
+            }
+            Err(_) => {}
+        }
+    }
+    all.known.sort_by(|a, b| {
+        (a.record.created_at, &a.record.id).cmp(&(b.record.created_at, &b.record.id))
+    });
+    Ok(all)
+}
+
+fn unreadable() -> ShieldedError {
+    PlatformError::InvalidArgument {
+        detail: "the shielded move record is of another version".into(),
+    }
+    .into()
 }
 
 async fn record(
     session: &NetworkSession,
     wallet: WalletId,
     id: &str,
-) -> Result<MoveRecord, ShieldedError> {
-    let (scope, key) = (wallet.to_string(), format!("{MOVE_PREFIX}{id}"));
+) -> Result<Result<Stored, Other>, ShieldedError> {
+    let (scope, key) = (scope(wallet), key_of(id));
     let value = session
         .appdb_op(move |db| db.setting(&scope, &key))
         .await
         .map_err(engine)?;
-    value
-        .as_deref()
-        .and_then(read_record)
-        .ok_or_else(|| PlatformError::InvalidArgument {
-            detail: "no such shielded move".into(),
-        })
-        .map_err(Into::into)
+    let raw = value.ok_or_else(|| PlatformError::InvalidArgument {
+        detail: "no such shielded move".into(),
+    })?;
+    Ok(read_record(id, raw))
 }
 
-/// Writes `after` in place of `before` (`None`: a new record), durably and
-/// only if the record still reads as `before`.
+/// Writes `after` in place of the record stored as `before` (`None`: a new
+/// record), durably and only if the stored text is still `before`.
 async fn replace(
     session: &NetworkSession,
     wallet: WalletId,
-    before: Option<&MoveRecord>,
-    after: &MoveRecord,
-) -> Result<(), ShieldedError> {
-    let scope = wallet.to_string();
-    let key = format!("{MOVE_PREFIX}{}", after.id);
-    let old = before.map(json).transpose()?;
-    let new = json(after)?;
+    before: Option<&Stored>,
+    after: MoveRecord,
+) -> Result<Stored, ShieldedError> {
+    let (scope, key) = (scope(wallet), key_of(&after.id));
+    let old = before.map(|b| b.raw.clone());
+    let new = json(&after)?;
+    let raw = new.clone();
     let written = session
         .appdb_op(move |db| {
             db.set_scoped_settings_if_durable(
@@ -663,7 +776,7 @@ async fn replace(
         }
         .into());
     }
-    Ok(())
+    Ok(Stored { record: after, raw })
 }
 
 /// Forgets finished and dismissed records older than [`KEEP_SECS`].
@@ -672,19 +785,16 @@ async fn prune(session: &NetworkSession, wallet: WalletId, lib: &impl ShieldedLi
         return;
     };
     let now = crate::coins::now_secs();
-    let Ok((free, spent)) = note_sets(lib).await else {
+    let Ok(notes) = notes_now(lib).await else {
         return;
     };
-    for r in all {
+    for r in all.known.into_iter().map(|s| s.record) {
         if now.saturating_sub(r.created_at) < KEEP_SECS {
             continue;
         }
-        let states: Vec<StepState> = (r.steps.iter())
-            .map(|s| step_state(s, &free, &spent))
-            .collect();
-        let state = move_state(&r, &states);
+        let state = move_state(&r, &states(&r, &notes));
         if matches!(state, ShieldedMoveState::Done | ShieldedMoveState::Stopped) {
-            let (scope, key) = (wallet.to_string(), format!("{MOVE_PREFIX}{}", r.id));
+            let (scope, key) = (scope(wallet), key_of(&r.id));
             let _ = session
                 .appdb_op(move |db| {
                     db.set_scoped_settings_if_durable(None, &[(&scope, &key, None)])
@@ -694,25 +804,86 @@ async fn prune(session: &NetworkSession, wallet: WalletId, lib: &impl ShieldedLi
     }
 }
 
+// MARK: settle
+
+/// `record` with each handed-off transition whose notes all read free noted
+/// planned again; `None` when there is none.
+fn settled(record: &MoveRecord, free: &HashMap<String, u64>) -> Option<MoveRecord> {
+    let mut after = record.clone();
+    for s in after.steps.iter_mut() {
+        if handed(s) && s.notes.iter().all(|n| free.contains_key(n)) {
+            s.noted = StepNote::Planned;
+        }
+    }
+    (after != *record).then_some(after)
+}
+
+async fn settle(
+    session: &NetworkSession,
+    wallet: WalletId,
+    stored: Stored,
+    free: &HashMap<String, u64>,
+) -> Result<Stored, ShieldedError> {
+    match settled(&stored.record, free) {
+        Some(after) => replace(session, wallet, Some(&stored), after).await,
+        None => Ok(stored),
+    }
+}
+
+/// Before any spend of `wallet` selects its notes, under the wallet's lock
+/// and the held passes: every move's handed-off transition whose notes all
+/// read free is noted planned again ([module doc](self)), so no other spend
+/// takes notes a move counts as its own. One that may still go through (an
+/// unrecorded spend) is noted planned too: should it go through, it reads
+/// as a spend elsewhere, never as moved for another's.
+pub(super) async fn settle_for_spend(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+) -> Result<(), ShieldedError> {
+    let all = records(session, wallet).await?;
+    if !(all.known.iter()).any(|s| s.record.steps.iter().any(handed)) {
+        return Ok(());
+    }
+    let free = free_notes(lib).await?;
+    for stored in all.known {
+        settle(session, wallet, stored, &free).await?;
+    }
+    Ok(())
+}
+
 // MARK: moves
 
-/// Where `record`'s transitions pay.
-fn destination(lib: &impl ShieldedLib, record: &MoveRecord) -> Result<To, ShieldedError> {
+fn not_own() -> ShieldedError {
+    ShieldedError::InvalidAddress {
+        detail: "not this wallet's address".into(),
+    }
+}
+
+/// Where `record`'s transitions pay: only the wallet's own address of the
+/// network (`shielded.invalid_address` else), read from the wallet's keys
+/// and Platform account, never from the record alone.
+async fn destination(lib: &impl ShieldedLib, record: &MoveRecord) -> Result<To, ShieldedError> {
     Ok(match record.to {
-        ShieldedMoveTo::Core => To::Core(pool::core_address(lib.network(), &record.address)?),
+        ShieldedMoveTo::Core => {
+            let address = pool::core_address(lib.network(), &record.address)?;
+            if !lib.owns_core_address(&address).await? {
+                return Err(not_own());
+            }
+            To::Core(address)
+        }
         ShieldedMoveTo::Platform => {
-            let address = dpp::address_funds::PlatformAddress::from_bech32m_string(&record.address)
-                .map_err(|_| ShieldedError::InvalidAddress {
-                    detail: "not a Platform address".into(),
-                })?;
-            To::Platform(address)
+            To::Platform(pool::own_platform_address(lib, Some(&record.address)).await?)
         }
     })
 }
 
-fn noted(record: &MoveRecord, i: usize, note: StepNote) -> MoveRecord {
+fn noted(record: &MoveRecord, i: usize, note: StepNote, activity: Option<String>) -> MoveRecord {
     let mut after = record.clone();
     after.steps[i].noted = note;
+    if activity.is_some() {
+        after.steps[i].activity = activity;
+    }
     after
 }
 
@@ -733,42 +904,101 @@ struct Ran {
     pending_reason: Option<ShieldedPendingReason>,
 }
 
+impl Ran {
+    fn of(record: MoveRecord) -> Self {
+        Self {
+            record,
+            balance: None,
+            stopped: None,
+            unresolved: None,
+            pending_reason: None,
+        }
+    }
+}
+
+/// The record as it runs: written (`Stored`), or not yet.
+enum Current {
+    Fresh(MoveRecord),
+    Stored(Stored),
+}
+
+impl Current {
+    fn record(&self) -> &MoveRecord {
+        match self {
+            Self::Fresh(r) => r,
+            Self::Stored(s) => &s.record,
+        }
+    }
+
+    fn stored(&self) -> Option<&Stored> {
+        match self {
+            Self::Fresh(_) => None,
+            Self::Stored(s) => Some(s),
+        }
+    }
+}
+
+/// The activity row a transition's call added: the library's record of a
+/// pending one, else the one row new since `before`.
+async fn activity_of(
+    lib: &impl ShieldedLib,
+    before: Option<&HashSet<[u8; 32]>>,
+    unresolved: Option<&UnresolvedSpend>,
+) -> Option<String> {
+    if let Some(u) = unresolved {
+        return Some(u.activity_id.clone());
+    }
+    let after = lib.activity_ids().await.ok()?;
+    let mut new = after.difference(before?);
+    match (new.next(), new.next()) {
+        (Some(id), None) => Some(hex32(id)),
+        _ => None,
+    }
+}
+
 /// Runs `record`'s ready transitions in order under `grant`, from the
-/// first not done ([module doc](self)); `fresh`: the record is not written
-/// yet, and is written under the first transition's hold before its
-/// hand-off. A transition whose selection or fee no longer matches the
-/// record stops the move for good, nothing of it signed; a refusal of the
-/// first transition of a fresh move is the call's error. Called under the
-/// wallet's shielded lock.
+/// first not done ([module doc](self)); `Current::Fresh`: the record is not
+/// written yet, and is written under the first transition's hold before
+/// its hand-off. A transition to an address not the wallet's, or whose fee
+/// no longer matches the record, stops the move for good, nothing of it
+/// signed; one whose selection differs while its notes are all free leaves
+/// it unfinished. A refusal of the first transition of a fresh move is the
+/// call's error. Called under the wallet's shielded lock.
 async fn run(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    mut record: MoveRecord,
+    mut current: Current,
     grant: String,
-    mut fresh: bool,
 ) -> Result<Ran, ShieldedError> {
-    let to = destination(lib, &record)?;
     let mut grant = grant;
     let mut held: Option<Lease> = None;
-    let mut ran = Ran {
-        record: record.clone(),
-        balance: None,
-        stopped: None,
-        unresolved: None,
-        pending_reason: None,
-    };
-    let initial = fresh;
+    let initial = matches!(current, Current::Fresh(_));
+    let mut ran = Ran::of(current.record().clone());
     let mut first = true;
     loop {
-        let states = match states_of(lib, &record).await {
-            Ok(states) => states,
+        let fresh = matches!(current, Current::Fresh(_));
+        // What `arm_checked`'s settle would note, noted here, so the
+        // record this call holds stays the one stored.
+        let notes = match notes_now(lib).await {
+            Ok(notes) => notes,
             Err(e) if first => return Err(e),
             Err(e) => {
                 ran.stopped = Some(e.code().to_owned());
                 break;
             }
         };
+        if let Current::Stored(stored) = current {
+            current = Current::Stored(match settle(session, wallet, stored, &notes.free).await {
+                Ok(stored) => stored,
+                Err(e) => {
+                    ran.stopped = Some(e.code().to_owned());
+                    return Ok(ran);
+                }
+            });
+        }
+        let record = current.record().clone();
+        let states = states(&record, &notes);
         let Some(i) = states.iter().position(|s| *s != StepState::Done) else {
             break;
         };
@@ -779,6 +1009,7 @@ async fn run(
             break;
         }
         let step = record.steps[i].clone();
+        let began = std::time::Instant::now();
         let version = match pool::priced_gate(lib).await {
             Ok(version) => version,
             Err(e) if first => return Err(e),
@@ -788,6 +1019,34 @@ async fn run(
             }
         };
         let kind = record.to.kind();
+        let to = match destination(lib, &record).await {
+            Ok(to) => to,
+            Err(e) => {
+                if matches!(e, ShieldedError::InvalidAddress { .. })
+                    && let Current::Stored(stored) = &current
+                {
+                    current = Current::Stored(stop(session, wallet, stored.clone()).await);
+                }
+                if first {
+                    ran.record = current.record().clone();
+                    return Err(e);
+                }
+                ran.stopped = Some(e.code().to_owned());
+                break;
+            }
+        };
+        if bound::fee(kind, step.notes.len(), version)? != step.fee {
+            // The fee of its notes is not the reviewed fee (the protocol
+            // changed): never signed.
+            if let Current::Stored(stored) = &current {
+                current = Current::Stored(stop(session, wallet, stored.clone()).await);
+            }
+            if first && fresh {
+                return Err(ShieldedError::CoinsChanged);
+            }
+            ran.stopped = Some(ShieldedError::CoinsChanged.code().to_owned());
+            break;
+        }
         let check = |quote: &ShieldedSpendQuote, notes: &[ShieldedNote]| {
             let same = quote.credits == step.credits && quote.fee_credits == step.fee;
             let selected = select_notes_with_fee(notes, step.credits, MIN_ACTIONS, kind, version)
@@ -811,9 +1070,9 @@ async fn run(
             Ok(armed) => armed,
             Err(e) if first && fresh => return Err(e),
             Err(e) => {
-                if e == ShieldedError::CoinsChanged {
-                    record = stop(session, wallet, &record).await;
-                }
+                // Refused before signing (another selection over notes
+                // all still free, a lease that ended): the move waits,
+                // unfinished.
                 ran.stopped = Some(e.code().to_owned());
                 break;
             }
@@ -822,17 +1081,20 @@ async fn run(
             held = Some(armed.lease.clone());
             grant = armed.lease.id_string();
         }
-        let sending = noted(&record, i, StepNote::Sending);
-        match replace(session, wallet, (!fresh).then_some(&record), &sending).await {
-            Ok(()) => {}
+        let sending = noted(&record, i, StepNote::Sending, None);
+        let stored = match replace(session, wallet, current.stored(), sending).await {
+            Ok(stored) => stored,
             Err(e) if first => return Err(e),
             Err(e) => {
                 ran.stopped = Some(e.code().to_owned());
                 break;
             }
-        }
+        };
+        current = Current::Stored(stored.clone());
+        let armed_in = began.elapsed();
         let opening = initial && first;
-        (record, fresh, first) = (sending, false, false);
+        first = false;
+        let ids_before = lib.activity_ids().await.ok();
         let sent = pool::send_armed(session, wallet, lib, armed, &to, [0; MEMO_BYTES]).await;
         let (note, go_on) = match &sent {
             Ok(spent) if spent.state == ShieldedSpendState::Done => (StepNote::Done, true),
@@ -845,17 +1107,33 @@ async fn run(
                 false,
             ),
         };
-        let mut after = noted(&record, i, note);
+        tracing::info!(
+            transition = i,
+            of = stored.record.steps.len(),
+            notes = step.notes.len(),
+            hold_and_quote_ms = armed_in.as_millis() as u64,
+            proof_and_broadcast_ms = (began.elapsed() - armed_in).as_millis() as u64,
+            "a shielded move's transition ran"
+        );
+        let activity = match (&note, &sent) {
+            (StepNote::Refused { .. }, _) => None,
+            (_, Ok(spent)) => {
+                activity_of(lib, ids_before.as_ref(), spent.unresolved.as_ref()).await
+            }
+            _ => activity_of(lib, ids_before.as_ref(), None).await,
+        };
+        let mut after = noted(&stored.record, i, note, activity);
         // The first transition refused with nothing sent: the move never
         // began, and nothing of it runs later.
         let refused_first = opening && matches!(after.steps[i].noted, StepNote::Refused { .. });
         after.dismissed |= refused_first;
-        let written = replace(session, wallet, Some(&record), &after).await;
-        if let Err(e) = &written {
+        let written = replace(session, wallet, Some(&stored), after).await;
+        match &written {
+            Ok(stored) => current = Current::Stored(stored.clone()),
             // The record still reads `Sending`, which the notes settle.
-            tracing::warn!(error = %e, "a shielded move's transition outcome was not noted");
-        } else {
-            record = after;
+            Err(e) => {
+                tracing::warn!(error = %e, "a shielded move's transition outcome was not noted")
+            }
         }
         match sent {
             Ok(spent) => {
@@ -871,57 +1149,26 @@ async fn run(
         }
     }
     drop(held);
-    ran.record = record;
+    ran.record = current.record().clone();
     Ok(ran)
 }
 
-/// `record` given up for good: no transition of it runs again. Best effort:
-/// a record that cannot be written stays as it was, and its next
+/// The record given up for good: no transition of it runs again. Best
+/// effort: a record that cannot be written stays as it was, and its next
 /// transition's check refuses again.
-async fn stop(session: &NetworkSession, wallet: WalletId, record: &MoveRecord) -> MoveRecord {
-    let mut after = record.clone();
+async fn stop(session: &NetworkSession, wallet: WalletId, stored: Stored) -> Stored {
+    let mut after = stored.record.clone();
     after.dismissed = true;
-    match replace(session, wallet, Some(record), &after).await {
-        Ok(()) => after,
+    if after == stored.record {
+        return stored;
+    }
+    match replace(session, wallet, Some(&stored), after).await {
+        Ok(written) => written,
         Err(e) => {
             tracing::warn!(error = %e, "a stopped shielded move was not noted");
-            record.clone()
+            stored
         }
     }
-}
-
-/// A transition noted handed off whose notes all read free never reached
-/// Platform, and the library holds nothing of it: it is noted planned
-/// again, so a later spend of those notes reads as one elsewhere, never as
-/// this move's. Only while the wallet has no unrecorded spend (whose notes
-/// read free while it may still go through).
-async fn settle_free(
-    session: &NetworkSession,
-    wallet: WalletId,
-    lib: &impl ShieldedLib,
-    record: MoveRecord,
-) -> Result<MoveRecord, ShieldedError> {
-    let handed = |s: &MoveStep| matches!(s.noted, StepNote::Sending | StepNote::Pending);
-    if !record.steps.iter().any(handed) {
-        return Ok(record);
-    }
-    let markers = (session.leases.unrecorded_spends(wallet).await)
-        .map_err(|detail| PlatformError::Storage { detail })?;
-    if !markers.is_empty() {
-        return Ok(record);
-    }
-    let (free, _) = note_sets(lib).await?;
-    let mut after = record.clone();
-    for s in after.steps.iter_mut() {
-        if handed(s) && s.notes.iter().all(|n| free.contains(n)) {
-            s.noted = StepNote::Planned;
-        }
-    }
-    if after == record {
-        return Ok(record);
-    }
-    replace(session, wallet, Some(&record), &after).await?;
-    Ok(after)
 }
 
 /// What the record's notes say of each transition, without the notes now:
@@ -937,11 +1184,11 @@ fn noted_states(record: &MoveRecord) -> Vec<StepState> {
 }
 
 async fn outcome(lib: &impl ShieldedLib, ran: Ran) -> Result<ShieldedMoveOutcome, ShieldedError> {
-    let states = match states_of(lib, &ran.record).await {
-        Ok(states) => states,
-        Err(e) if ran.record.steps.iter().any(|s| s.noted == StepNote::Done) => {
+    let (states, free) = match notes_now(lib).await {
+        Ok(notes) => (states(&ran.record, &notes), Some(notes.free)),
+        Err(e) if (ran.record.steps.iter()).any(|s| s.noted != StepNote::Planned) => {
             tracing::warn!(error = %e, "a shielded move's notes could not be read after it ran");
-            noted_states(&ran.record)
+            (noted_states(&ran.record), None)
         }
         Err(e) => return Err(e),
     };
@@ -951,7 +1198,7 @@ async fn outcome(lib: &impl ShieldedLib, ran: Ran) -> Result<ShieldedMoveOutcome
         None => pool::ready_ledger(lib).await.map_or(0, |l| l.spendable),
     };
     Ok(ShieldedMoveOutcome {
-        view: view_of(&ran.record, &states, version),
+        view: view_of(&ran.record, &states, free.as_ref(), version),
         balance,
         stopped: ran.stopped,
         unresolved: ran.unresolved,
@@ -973,6 +1220,7 @@ fn single_view(
         credits: quote.credits,
         fee_credits: quote.fee_credits,
         moved_credits: if done { quote.credits } else { 0 },
+        left_credits: 0,
         remaining_credits: 0,
         expected_duffs: quote.expected_duffs,
         transitions: 1,
@@ -984,6 +1232,7 @@ fn single_view(
         },
         created_at: crate::coins::now_secs(),
         steps: vec![quote.credits],
+        activities: Vec::new(),
     }
 }
 
@@ -1072,6 +1321,7 @@ pub(crate) async fn start(
             .to_bech32m_string(lib.network()),
     };
     let record = MoveRecord {
+        v: RECORD_V,
         id: hex::encode(rand::random::<[u8; 16]>()),
         to,
         address,
@@ -1080,14 +1330,23 @@ pub(crate) async fn start(
         dismissed: false,
     };
     prune(session, wallet, lib).await;
-    let ran = run(session, wallet, lib, record, grant.to_owned(), true).await?;
+    let ran = run(
+        session,
+        wallet,
+        lib,
+        Current::Fresh(record),
+        grant.to_owned(),
+    )
+    .await?;
     outcome(lib, ran).await
 }
 
 /// Runs the rest of the unfinished move `id` under `grant`, which must
 /// cover what is left of its reviewed total: `platform.grant_exceeded`
 /// before anything is signed, the grant kept. Only the record's own
-/// transitions run, each only as reviewed.
+/// transitions run, each only as reviewed, and only to the wallet's own
+/// address: another is `shielded.invalid_address` before the grant is
+/// read, and the move stops.
 pub(crate) async fn finish(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -1099,22 +1358,21 @@ pub(crate) async fn finish(
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
     pool::confirm_unrecorded(session, wallet, false).await?;
-    let record = record(session, wallet, id).await?;
-    let record = settle_free(session, wallet, lib, record).await?;
-    let states = states_of(lib, &record).await?;
-    let view = view_of(&record, &states, None);
+    let stored = record(session, wallet, id)
+        .await?
+        .map_err(|_| unreadable())?;
+    let notes = notes_now(lib).await?;
+    let stored = settle(session, wallet, stored, &notes.free).await?;
+    let states = states(&stored.record, &notes);
+    let view = view_of(&stored.record, &states, None, None);
     if view.state != ShieldedMoveState::Unfinished {
-        return outcome(
-            lib,
-            Ran {
-                record,
-                balance: None,
-                stopped: None,
-                unresolved: None,
-                pending_reason: None,
-            },
-        )
-        .await;
+        return outcome(lib, Ran::of(stored.record)).await;
+    }
+    if let Err(e) = destination(lib, &stored.record).await {
+        if matches!(e, ShieldedError::InvalidAddress { .. }) {
+            stop(session, wallet, stored).await;
+        }
+        return Err(e);
     }
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if view.remaining_credits > remaining {
@@ -1125,12 +1383,41 @@ pub(crate) async fn finish(
         }
         .into());
     }
-    let ran = run(session, wallet, lib, record, grant.to_owned(), false).await?;
+    let ran = run(
+        session,
+        wallet,
+        lib,
+        Current::Stored(stored),
+        grant.to_owned(),
+    )
+    .await?;
     outcome(lib, ran).await
 }
 
-/// Gives up the rest of the move `id`: no transition of it runs again. A
-/// transition the library holds still finishes.
+fn other_view(other: &Other) -> ShieldedMoveView {
+    ShieldedMoveView {
+        id: Some(other.id.clone()),
+        to: other.to,
+        address: String::new(),
+        credits: 0,
+        fee_credits: 0,
+        moved_credits: 0,
+        left_credits: 0,
+        remaining_credits: 0,
+        expected_duffs: None,
+        transitions: 0,
+        done_transitions: 0,
+        state: ShieldedMoveState::Unreadable,
+        created_at: other.created_at,
+        steps: Vec::new(),
+        activities: Vec::new(),
+    }
+}
+
+/// Gives up the rest of the move `id`: no transition of it runs again, and
+/// what is left stays in Shielded. A transition the library holds still
+/// finishes. A record of another version is left as it is and no longer
+/// shown.
 pub(crate) async fn dismiss(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -1139,50 +1426,90 @@ pub(crate) async fn dismiss(
 ) -> Result<ShieldedMoveView, ShieldedError> {
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
-    let before = record(session, wallet, id).await?;
-    let mut after = before.clone();
-    after.dismissed = true;
-    if after != before {
-        replace(session, wallet, Some(&before), &after).await?;
-    }
-    let states = states_of(lib, &after).await?;
-    Ok(view_of(&after, &states, pool::priced_gate(lib).await.ok()))
+    let stored = match record(session, wallet, id).await? {
+        Ok(stored) => stored,
+        Err(other) => {
+            let (scope, key) = (scope(wallet), format!("{LEFT_PREFIX}{id}"));
+            session
+                .appdb_op(move |db| {
+                    db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some("1"))])
+                })
+                .await
+                .map_err(engine)?;
+            return Ok(other_view(&other));
+        }
+    };
+    let after = if stored.record.dismissed {
+        stored
+    } else {
+        let mut after = stored.record.clone();
+        after.dismissed = true;
+        replace(session, wallet, Some(&stored), after).await?
+    };
+    let notes = notes_now(lib).await?;
+    Ok(view_of(
+        &after.record,
+        &states(&after.record, &notes),
+        Some(&notes.free),
+        pool::priced_gate(lib).await.ok(),
+    ))
 }
 
-/// The wallet's moves, oldest first.
+/// The wallet's moves, oldest first, then those of another version.
 pub(crate) async fn views(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &impl ShieldedLib,
 ) -> Result<Vec<ShieldedMoveView>, ShieldedError> {
-    // Settled only while no move or spend of the wallet runs: one that
-    // runs may hand a transition off between its note and its reservation.
-    // Best effort: a record that cannot be settled reads as it is.
+    // Settled only while no move or spend of the wallet runs (one that
+    // runs may hand a transition off between its note and its
+    // reservation), the dispatch journal is read and no spend of unknown
+    // result is marked (whose notes read free while it may still go
+    // through). Best effort: a record that cannot be settled reads as it
+    // is; every spend settles first anyway ([`settle_for_spend`]).
     let lock = pool::wallet_lock(session, wallet);
     let idle = lock.try_lock().ok();
-    let mut all = records(session, wallet).await?;
-    if all.is_empty() {
+    let all = records(session, wallet).await?;
+    if all.known.is_empty() && all.other.is_empty() {
         return Ok(Vec::new());
     }
-    if idle.is_some() {
-        for r in all.iter_mut() {
-            match settle_free(session, wallet, lib, r.clone()).await {
-                Ok(settled) => *r = settled,
-                Err(e) => tracing::warn!(error = %e, "a shielded move record was not settled"),
+    let mut notes = notes_now(lib).await?;
+    let settles = idle.is_some()
+        && session.leases.journal_ready()
+        && !session.leases.marks_unrecorded(wallet).await;
+    let mut known = Vec::with_capacity(all.known.len());
+    for stored in all.known {
+        if !settles {
+            known.push(stored.record);
+            continue;
+        }
+        match settle(session, wallet, stored.clone(), &notes.free).await {
+            Ok(settled) => known.push(settled.record),
+            Err(e) => {
+                tracing::warn!(error = %e, "a shielded move record was not settled");
+                known.push(stored.record);
             }
         }
     }
     drop(idle);
-    let (free, spent) = note_sets(lib).await?;
+    if settles {
+        notes = notes_now(lib).await?;
+    }
     let version = pool::priced_gate(lib).await.ok();
-    Ok((all.iter())
-        .map(|r| {
-            let states: Vec<StepState> = (r.steps.iter())
-                .map(|s| step_state(s, &free, &spent))
-                .collect();
-            view_of(r, &states, version)
-        })
-        .collect())
+    let mut out = Vec::with_capacity(known.len() + all.other.len());
+    for mut r in known {
+        let states = states(&r, &notes);
+        // An unfinished one whose address is not the wallet's reads
+        // stopped: nothing asks for a grant to finish it.
+        if move_state(&r, &states) == ShieldedMoveState::Unfinished
+            && destination(lib, &r).await.is_err()
+        {
+            r.dismissed = true;
+        }
+        out.push(view_of(&r, &states, Some(&notes.free), version));
+    }
+    out.extend(all.other.iter().map(other_view));
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1206,11 +1533,38 @@ pub(crate) mod plan_tests {
     }
 
     pub(crate) async fn write(session: &NetworkSession, wallet: WalletId, record: &MoveRecord) {
-        replace(session, wallet, None, record).await.unwrap();
+        replace(session, wallet, None, record.clone())
+            .await
+            .unwrap();
+    }
+
+    /// Writes `raw` as the record `id`, as it is.
+    pub(crate) async fn write_raw(session: &NetworkSession, wallet: WalletId, id: &str, raw: &str) {
+        let (scope, key, raw) = (scope(wallet), key_of(id), raw.to_owned());
+        session
+            .appdb_op(move |db| {
+                db.set_scoped_settings_if_durable(None, &[(&scope, &key, Some(&raw))])
+            })
+            .await
+            .unwrap();
+    }
+
+    pub(crate) async fn read_raw(
+        session: &NetworkSession,
+        wallet: WalletId,
+        id: &str,
+    ) -> Option<String> {
+        let (scope, key) = (scope(wallet), key_of(id));
+        session
+            .appdb_op(move |db| db.setting(&scope, &key))
+            .await
+            .unwrap()
     }
 
     pub(crate) async fn read_all(session: &NetworkSession, wallet: WalletId) -> Vec<MoveRecord> {
-        records(session, wallet).await.unwrap()
+        (records(session, wallet).await.unwrap().known.into_iter())
+            .map(|s| s.record)
+            .collect()
     }
 
     pub(crate) fn whole_of(

@@ -10,9 +10,12 @@ use dpp::shielded::compute_shielded_unshield_fee;
 use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
-use super::super::shielded_move::plan_tests::{plan_of, read_all, whole_of, write};
+use super::super::shielded_move::plan_tests::{
+    plan_of, read_all, read_raw, whole_of, write, write_raw,
+};
 use super::super::shielded_move::{
-    self as moves, MoveRecord, MoveStep, ShieldedMoveState as State, ShieldedMoveTo as To, StepNote,
+    self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
+    ShieldedMoveTo as To, StepNote,
 };
 use super::*;
 
@@ -97,6 +100,7 @@ fn record_of(notes: &[ShieldedNote], credits: u64, noted: &[StepNote]) -> MoveRe
         s.noted = n.clone();
     }
     MoveRecord {
+        v: RECORD_V,
         id: "feed".into(),
         to: To::Core,
         address: core_address(9).to_string(),
@@ -188,11 +192,14 @@ fn the_owners_case_moves_17_03_in_two_transitions() {
     assert_eq!(all, 6 * big + 4 * small - wfee(6) - wfee(4));
     let one = whole_of(&notes[..6], To::Core, v).0;
     assert_eq!(one, 6 * big - wfee(6));
-    eprintln!(
-        "owner's case: one transition {one}, every note {all}, fees {} + {}",
-        wfee(6),
-        wfee(4)
-    );
+    // At protocol 15: fees of 0.0037476 and 0.0030062 DASH; one transition
+    // moves 14.80, every note 17.0332 (to four places).
+    assert_eq!(LATEST, 15);
+    assert_eq!((wfee(6), wfee(4)), (374_760_000, 300_620_000));
+    let round = |credits: u64, places: u64| (credits + places / 2) / places;
+    assert_eq!(round(one, DASH / 100), 14_80);
+    assert_eq!(round(all, DASH / 10_000), 17_0332);
+    assert_eq!(all + wfee(6) + wfee(4), 6 * big + 4 * small);
 }
 
 /// Many small receipts: Max stops at the ceiling of transitions, and says
@@ -725,4 +732,416 @@ fn a_lease_that_ends_mid_move_stops_before_signing_and_resumes() {
     let done = finish(&fx, &lib, &id, &fx.grant(got.view.remaining_credits)).unwrap();
     assert_eq!(done.view.state, State::Done);
     assert_eq!(lib.spent().len(), 2);
+}
+
+// MARK: the record trusts nothing it names
+
+fn views(fx: &Fixture, lib: &Arc<FakeShielded>) -> Vec<moves::ShieldedMoveView> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        moves::views(&s, wallet, &*lib).await
+    })
+    .unwrap()
+}
+
+/// A record whose address is not the wallet's (edited, or written whole by
+/// something that can write `app.sqlite`) is never paid: it reads stopped,
+/// and a finish is refused before the grant is read, nothing signed, the
+/// move stopped for good.
+#[test]
+fn a_record_naming_an_address_not_the_wallets_is_never_paid() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let other_platform = PlatformAddress::P2pkh([0x77; 20]);
+    let mainnet_own = own_platform(0).to_bech32m_string(Network::Mainnet);
+    for (to, address) in [
+        (To::Core, core_address(3).to_string()),
+        (To::Platform, platform_text(other_platform)),
+        (To::Platform, mainnet_own),
+    ] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let mut record = record_of(&notes, all, &[StepNote::Planned, StepNote::Planned]);
+        (record.to, record.address) = (to, address.clone());
+        let lib = wallet_of(notes);
+        put(&fx, &record);
+        assert_eq!(views(&fx, &lib)[0].state, State::Stopped, "{address}");
+        let grant = fx.grant(10 * DASH);
+        let e = finish(&fx, &lib, "feed", &grant).unwrap_err();
+        assert_eq!(e.code(), "shielded.invalid_address", "{address}");
+        assert!(fx.unused(&grant), "{address}");
+        assert!(lib.spent().is_empty(), "{address}");
+        assert!(records(&fx)[0].dismissed, "{address}");
+    }
+}
+
+/// The address is checked at every transition: one that stops being the
+/// wallet's between transitions is not paid.
+#[test]
+fn the_address_is_the_wallets_at_every_transition() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.after_spend.lock().unwrap() = Some(Box::new(|n, lib: &FakeShielded| {
+        if n == 0 {
+            lib.own_core.lock().unwrap().clear();
+        }
+    }));
+    let other = core_address(4).to_string();
+    lib.own_core.lock().unwrap().insert(other.clone());
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let notes = nine();
+    let mut record = record_of(&notes, all, &[StepNote::Planned, StepNote::Planned]);
+    record.address = other;
+    put(&fx, &record);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Stopped);
+    assert_eq!(got.stopped.as_deref(), Some("shielded.invalid_address"));
+    assert_eq!(lib.spent().len(), 1);
+}
+
+/// A record of another version is shown, never acted on, and left when the
+/// user dismisses it.
+#[test]
+fn a_record_of_another_version_is_shown_and_never_run() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Planned, StepNote::Planned]);
+    record.v = RECORD_V + 1;
+    let lib = wallet_of(notes);
+    let (s, wallet, raw) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        serde_json::to_string(&record).unwrap(),
+    );
+    fx.engine
+        .block_on(async move { write_raw(&s, wallet, "feed", &raw).await });
+    let shown = views(&fx, &lib);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].state, State::Unreadable);
+    let grant = fx.grant(10 * DASH);
+    assert!(finish(&fx, &lib, "feed", &grant).is_err());
+    assert!(fx.unused(&grant));
+    assert!(lib.spent().is_empty());
+    let left = run(&fx, &lib, move |s, lib| async move {
+        moves::dismiss(&s, wallet, &*lib, "feed").await
+    })
+    .unwrap();
+    assert_eq!(left.state, State::Unreadable);
+    assert!(views(&fx, &lib).is_empty());
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let kept = fx
+        .engine
+        .block_on(async move { read_raw(&s, wallet, "feed").await });
+    assert_eq!(
+        kept,
+        Some(serde_json::to_string(&record).unwrap()),
+        "left as it is"
+    );
+}
+
+/// A record is written against the text stored, not a re-serialization of
+/// it: one stored in another layout still runs.
+#[test]
+fn a_write_compares_the_stored_text() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    let (s, wallet, raw) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        serde_json::to_string_pretty(&record).unwrap(),
+    );
+    fx.engine
+        .block_on(async move { write_raw(&s, wallet, "feed", &raw).await });
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 1);
+}
+
+// MARK: a step is moved only by its own transition
+
+/// The reviewers' case: a transition noted pending whose notes the library
+/// released, and another spend taking them before anything read the moves.
+/// The other spend settles the move first: its step is never counted moved.
+#[test]
+fn another_spend_of_a_released_steps_notes_never_counts_as_moved() {
+    for noted in [StepNote::Pending, StepNote::Sending] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+        let record = record_of(&notes, all, &[StepNote::Done, noted.clone()]);
+        let lib = wallet_of(notes);
+        spend_notes(&lib, &record.steps[0]);
+        put(&fx, &record);
+        let (wallet, credits) = (fx.wallet, record.steps[1].credits);
+        let grant = fx.grant(2 * DASH);
+        let paid = run(&fx, &lib, move |s, lib| async move {
+            pool::unshield(&s, wallet, &*lib, credits, None, &grant, false).await
+        });
+        assert!(paid.is_ok(), "{noted:?}: {paid:?}");
+        assert_eq!(lib.spent().len(), 1);
+        let after = views(&fx, &lib);
+        assert_eq!(after[0].state, State::Stopped, "{noted:?}");
+        assert_eq!(after[0].moved_credits, 6 * DASH - wfee(6), "{noted:?}");
+        assert_eq!(after[0].left_credits, 0, "{noted:?}");
+        assert_eq!(records(&fx)[0].steps[1].noted, StepNote::Planned);
+    }
+}
+
+/// The mirror: the move's own transition, held by the library, confirms
+/// while another spend of other notes runs: it is the move's, moved.
+#[test]
+fn a_held_step_confirming_beside_another_spend_is_moved() {
+    let fx = Fixture::new(0);
+    let mut notes = nine();
+    notes.push(note(40, 2 * DASH));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&nine(), all, &[StepNote::Done, StepNote::Pending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    hold_notes(&lib, &record.steps[1]);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    let grant = fx.grant(3 * DASH);
+    let paid = run(&fx, &lib, move |s, lib| async move {
+        pool::unshield(&s, wallet, &*lib, DASH, None, &grant, false).await
+    });
+    assert!(paid.is_ok(), "{paid:?}");
+    assert_eq!(records(&fx)[0].steps[1].noted, StepNote::Pending);
+    // Platform executes the move's own held transition.
+    let step = record.steps[1].clone();
+    let mut all_now = lib.all_notes.lock().unwrap();
+    for n in all_now.as_mut().unwrap().iter_mut() {
+        if step.notes.contains(&hex::encode(n.nullifier)) {
+            n.is_spent = true;
+        }
+    }
+    drop(all_now);
+    let after = views(&fx, &lib);
+    assert_eq!(after[0].state, State::Done);
+    assert_eq!(after[0].moved_credits, all);
+}
+
+// MARK: what the line says
+
+/// "What is left" is read from the notes: every note of the transitions not
+/// done that is still free, fees included; nothing once they were spent
+/// elsewhere.
+#[test]
+fn what_is_left_is_the_free_notes_of_the_steps_not_done() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(shown[0].moved_credits, 6 * DASH - wfee(6));
+    assert_eq!(
+        shown[0].left_credits,
+        3 * (DASH / 2),
+        "the unrun fee stays too"
+    );
+    // One of them spent elsewhere: only what is still free.
+    {
+        let mut now = lib.notes_now.lock().unwrap();
+        now.as_mut().unwrap().retain(|n| n.position != 18);
+    }
+    let shown = views(&fx, &lib);
+    assert_eq!(shown[0].state, State::Stopped);
+    assert_eq!(shown[0].left_credits, 2 * (DASH / 2));
+    spend_notes(&lib, &record.steps[1]);
+    assert_eq!(views(&fx, &lib)[0].left_credits, 0);
+}
+
+// MARK: write order
+
+/// Each transition is noted handed off on disk before the library has it,
+/// and its outcome only after the library returns.
+#[test]
+fn each_transition_is_noted_sending_before_the_library_has_it() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let on_disk = |s: &crate::NetworkSession, wallet: crate::WalletId| -> Vec<String> {
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let rows = (s.live().unwrap().appdb)
+            .settings_with_prefix(&scope, "shielded-move:")
+            .unwrap();
+        let Some((_, raw)) = rows.into_iter().next() else {
+            return Vec::new();
+        };
+        let record: MoveRecord = serde_json::from_str(&raw).unwrap();
+        (record.steps.iter())
+            .map(|s| match s.noted {
+                StepNote::Planned => "planned",
+                StepNote::Sending => "sending",
+                StepNote::Done => "done",
+                StepNote::Pending => "pending",
+                StepNote::Refused { .. } => "refused",
+            })
+            .map(str::to_owned)
+            .collect()
+    };
+    type Seen = Arc<Mutex<Vec<(&'static str, Vec<String>)>>>;
+    let seen: Seen = Arc::default();
+    let (s, wallet, at) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(&seen));
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        at.lock().unwrap().push(("handed", on_disk(&s, wallet)));
+        true
+    }));
+    let (s, at) = (Arc::clone(&fx.s), Arc::clone(&seen));
+    *lib.after_spend.lock().unwrap() = Some(Box::new(move |_, _: &FakeShielded| {
+        at.lock().unwrap().push(("returning", on_disk(&s, wallet)));
+    }));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            ("handed", s(&["sending", "planned"])),
+            ("returning", s(&["sending", "planned"])),
+            ("handed", s(&["done", "sending"])),
+            ("returning", s(&["done", "sending"])),
+        ]
+    );
+    // Each transition's own activity row is its own.
+    let kept = &records(&fx)[0];
+    assert_eq!(
+        (kept.steps.iter())
+            .map(|s| s.activity.clone())
+            .collect::<Vec<_>>(),
+        vec![Some(hex::encode([150; 32])), Some(hex::encode([151; 32]))]
+    );
+    assert_eq!(got.view.activities.len(), 2);
+}
+
+/// A refused and an unconfirmed transition are noted as such once the
+/// library returns, never before.
+#[test]
+fn a_refused_or_unconfirmed_transition_is_noted_after_the_library_returns() {
+    for (e, want) in [
+        (
+            PlatformWalletError::ShieldedBuildError("x".into()),
+            "refused",
+        ),
+        (
+            PlatformWalletError::ShieldedSpendUnconfirmed {
+                operation: "withdraw",
+                reason: "timeout".into(),
+            },
+            "pending",
+        ),
+    ] {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        *lib.fail_at.lock().unwrap() = Some((1, e));
+        let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+        start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+        let noted = &records(&fx)[0].steps[1].noted;
+        let got = match noted {
+            StepNote::Refused { .. } => "refused",
+            StepNote::Pending => "pending",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(got, want);
+    }
+}
+
+/// The notes cannot be read right after a transition went to the library
+/// unconfirmed: the call says pending, not an error.
+#[test]
+fn an_unreadable_read_after_a_hand_off_is_pending_not_an_error() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((
+        0,
+        PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "withdraw",
+            reason: "timeout".into(),
+        },
+    ));
+    lib.unreadable_after_spend.store(true, Ordering::SeqCst);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    assert_eq!(got.view.state, State::Pending);
+    assert_eq!(lib.spent().len(), 1);
+}
+
+/// The lease ends while a transition's library call runs (the key lapsed
+/// with the keys already out): that transition still finishes, the next is
+/// not signed, and the move is unfinished, finished later under a new grant.
+#[test]
+fn a_lease_that_ends_during_a_transition_lets_it_finish_and_signs_no_more() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(7 * DASH + DASH / 2)]);
+    let (s, wallet, l) = (Arc::clone(&fx.s), fx.wallet, lease.clone());
+    let ended = Arc::new(AtomicBool::new(false));
+    let once = Arc::clone(&ended);
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        if !once.swap(true, Ordering::SeqCst) {
+            s.lease_for(&wallet, &l).unwrap().unwrap().end();
+        }
+        true
+    }));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &lease).unwrap();
+    assert!(ended.load(Ordering::SeqCst));
+    assert_eq!(got.view.state, State::Unfinished);
+    assert_eq!(got.view.moved_credits, 6 * DASH - wfee(6));
+    assert_eq!(lib.spent().len(), 1);
+    let done = finish(
+        &fx,
+        &lib,
+        &got.view.id.unwrap(),
+        &fx.grant(got.view.remaining_credits),
+    )
+    .unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 2);
+}
+
+// MARK: a note received mid-move
+
+/// A note received between transitions that the library's own selection
+/// would take first: the step is not signed, and the move is not given up
+/// (its notes are all free): it finishes once the new note is spent.
+#[test]
+fn a_note_received_mid_move_waits_and_never_stops_the_move() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.after_spend.lock().unwrap() = Some(Box::new(|n, lib: &FakeShielded| {
+        if n == 0 {
+            lib.notes_now
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .push(note(50, 3 * DASH));
+        }
+    }));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    assert_eq!(got.view.state, State::Unfinished);
+    assert_eq!(got.stopped.as_deref(), Some("shielded.coins_changed"));
+    assert_eq!(lib.spent().len(), 1);
+    assert!(!records(&fx)[0].dismissed);
+    // The received note is spent elsewhere: the move finishes as reviewed.
+    lib.notes_now
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .retain(|n| n.position != 50);
+    let id = got.view.id.unwrap();
+    let done = finish(&fx, &lib, &id, &fx.grant(got.view.remaining_credits)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 2);
+    assert_eq!(lib.spent()[1].credits, 3 * (DASH / 2) - wfee(3));
 }

@@ -114,6 +114,25 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
   expect(errors).toEqual([]);
 });
 
+test("Home's × on a move's line stops the move: what is left stays in Shielded, nothing more is signed", async ({ page }) => {
+  const errors = await open(page, "shielded-nine-notes-stops");
+  expect(await page.evaluate(() => window.__dwFixture!.world.paymentAuth)).toBe(true);
+  await openTransfer(page, "shieldedToCore");
+  await page.getByTestId("transfer-max").click();
+  await page.getByTestId("transfer-continue").click();
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+  const line = page.getByTestId("shielded-move-needsUser");
+  await expect(line).toContainText("is still in Shielded");
+  await page.getByTestId("shielded-move-needsUser-dismiss").click();
+  await expect(line).toHaveCount(0);
+  expect(await callsOf(page, "shielded_move_dismiss")).toBe(1);
+  expect(await callsOf(page, "shielded_move_finish")).toBe(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves!.map((m) => m.dismissed))).toEqual([true]);
+  expect(await moveState(page)).toEqual([false]);
+  expect(errors).toEqual([]);
+});
+
 test('the window: From with and without "X of Y", empty and after Max, moves no part of the sheet', async ({ page }) => {
   const parts = { from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: '[data-testid="transfer-amount"]', go: '[data-testid="transfer-continue"]' };
   const states = [];

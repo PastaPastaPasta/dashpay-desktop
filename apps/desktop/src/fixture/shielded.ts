@@ -120,7 +120,7 @@ export interface FixtureMove {
   to: ShieldedMoveTo;
   address: string;
   createdAt: number;
-  steps: { credits: string; fee: string; taken: string[]; done: boolean }[];
+  steps: { credits: string; fee: string; taken: string[]; done: boolean; activity?: string }[];
   dismissed: boolean;
   /** A transition's notes were spent elsewhere: no more run. */
   blocked?: boolean;
@@ -653,8 +653,19 @@ export function moveAlias(world: World, cmd: string, payload: unknown): string |
   }
 }
 
-function moveView(m: FixtureMove): ShieldedMoveView {
+function moveView(s: ShieldedWorld, m: FixtureMove): ShieldedMoveView {
   const done = m.steps.filter((st) => st.done);
+  // What of the notes of the transitions not done is still free, read from the notes.
+  const free = [...(notesOf(s) ?? [])];
+  const left = m.steps
+    .filter((st) => !st.done)
+    .flatMap((st) => st.taken)
+    .reduce((n, v) => {
+      const at = free.indexOf(BigInt(v));
+      if (at < 0) return n;
+      free.splice(at, 1);
+      return n + BigInt(v);
+    }, 0n);
   const sum = (xs: { credits: string; fee: string }[], fee: boolean) => xs.reduce((n, st) => n + BigInt(st.credits) + (fee ? BigInt(st.fee) : 0n), 0n);
   const state = done.length === m.steps.length ? "done" : m.dismissed || m.blocked ? "stopped" : "unfinished";
   return {
@@ -664,6 +675,7 @@ function moveView(m: FixtureMove): ShieldedMoveView {
     credits: String(sum(m.steps, false)),
     feeCredits: String(m.steps.reduce((n, st) => n + BigInt(st.fee), 0n)),
     movedCredits: String(sum(done, false)),
+    leftCredits: String(left),
     remainingCredits: state === "unfinished" ? String(sum(m.steps.filter((st) => !st.done), true)) : "0",
     expectedDuffs: m.to === "core" ? m.steps.reduce((n, st) => n + Number(BigInt(st.credits) / CREDITS_PER_DUFF), 0) : null,
     transitions: m.steps.length,
@@ -671,6 +683,7 @@ function moveView(m: FixtureMove): ShieldedMoveView {
     state,
     createdAt: m.createdAt,
     steps: m.steps.map((st) => st.credits),
+    activities: m.steps.flatMap((st) => (st.activity ? [st.activity] : [])),
   };
 }
 
@@ -700,6 +713,7 @@ function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): 
     s.notes = (change > 0n ? [...left, change] : left).map(String);
     s.balance = String(BigInt(s.balance) - total);
     addRow(s, { kind: m.to === "core" ? "withdrawal" : "unshield", direction: m.to === "core" ? "selfTransfer" : "out", credits: st.credits, feeCredits: st.fee, counterparty: m.address, memo: null, status: "confirmed" });
+    st.activity = s.activity[0].id;
     if (m.to === "core") {
       if (!arriveLater(ctx.world, walletId, s.activity[0].id, "shielded", "core", credits)) moveCoreBalance(ctx, walletId, Number(credits / CREDITS_PER_DUFF), "unconfirmed");
     } else {
@@ -712,7 +726,7 @@ function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): 
 }
 
 function moveOutcome(s: ShieldedWorld, m: FixtureMove, stopped: string | null): ShieldedMoveOutcome {
-  return { view: moveView(m), balance: ledgerBalance(s), stopped, unresolved: null, pendingReason: null, record: null };
+  return { view: moveView(s, m), balance: ledgerBalance(s), stopped, unresolved: null, pendingReason: null, record: null };
 }
 
 function fixtureMove(ctx: Ctx, walletId: string, id: string, call: string): { s: ShieldedWorld; m: FixtureMove } {
@@ -745,7 +759,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
       const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
       const done = o.state === "done";
       return {
-        view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits] },
+        view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", leftCredits: "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits], activities: [] },
         balance: o.balance,
         stopped: null,
         ...(o.pendingDispatch ? { pendingDispatch: o.pendingDispatch } : {}),
@@ -765,17 +779,20 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   shielded_move_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): ShieldedMoveOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_move_finish");
     const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_finish");
-    const view = moveView(m);
+    const view = moveView(s, m);
     if (view.state !== "unfinished") return moveOutcome(s, m, null);
     spendGrant(ctx, walletId, grant, BigInt(view.remainingCredits));
     return moveOutcome(s, m, runMove(ctx, walletId, s, m));
   },
   shielded_move_dismiss: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx): ShieldedMoveView => {
-    const { m } = fixtureMove(ctx, walletId, id, "shielded_move_dismiss");
+    const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_dismiss");
     m.dismissed = true;
-    return moveView(m);
+    return moveView(s, m);
   },
-  shielded_moves: ({ walletId }: { walletId: string }, ctx: Ctx): ShieldedMoveView[] => (shieldedOf(ctx, walletId, "shielded_moves", false).moves ?? []).map(moveView),
+  shielded_moves: ({ walletId }: { walletId: string }, ctx: Ctx): ShieldedMoveView[] => {
+    const s = shieldedOf(ctx, walletId, "shielded_moves", false);
+    return (s.moves ?? []).map((m) => moveView(s, m));
+  },
   dashpay_tip_balance: ({ walletId, identity }: { walletId: string; identity: string }, ctx: Ctx) => tipBalance(ctx, walletId, identity),
   dashpay_collect_tips: ({ walletId, identity, credits, grant, confirmUnrecorded }: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "dashpay_collect_tips");

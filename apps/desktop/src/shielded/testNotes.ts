@@ -49,7 +49,7 @@ export function engineMoveQuote(notes: readonly bigint[], credits: string): Shie
 
 /** A move's view, one transition done unless `v` says otherwise. */
 export function moveView(v: Partial<ShieldedMoveView>): ShieldedMoveView {
-  return { id: null, to: "core", address: "", credits: "10000000000", feeCredits: "20000000", movedCredits: "10000000000", remainingCredits: "0", expectedDuffs: null, transitions: 1, doneTransitions: 1, state: "done", createdAt: 0, steps: ["10000000000"], ...v };
+  return { id: null, to: "core", address: "", credits: "10000000000", feeCredits: "20000000", movedCredits: "10000000000", leftCredits: "0", remainingCredits: "0", expectedDuffs: null, transitions: 1, doneTransitions: 1, state: "done", createdAt: 0, steps: ["10000000000"], activities: [], ...v };
 }
 
 /** A move of one transition as the engine answers it: the ordinary spend's outcome (`shielded_move::start`). */

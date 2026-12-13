@@ -2,7 +2,9 @@
 // the rest still to run is pending: the wallet finishes it by itself, under a grant the vault issues
 // with no credential for exactly what is left of the reviewed total, at most `MAX_TRIES` times a
 // session. Where the vault would ask, Home's line offers Finish, which asks. A move that stopped for
-// good says once what moved and what stays in Shielded.
+// good says once what moved and what stays in Shielded. Every line's figures are the engine's at the
+// read: what the move's transitions delivered, and what of its notes is still in Shielded; a move with
+// nothing left in Shielded has no line. Dismissing one stops the move: what is left stays in Shielded.
 
 import type { ShieldedMoveView } from "../api/generated/types";
 import { Model } from "../onboarding/model";
@@ -13,18 +15,21 @@ import { MAX_TRIES, NEEDS_USER_RECHECK_MS, RETRY_MS } from "./pendingFinish";
 export interface MoveFinishing {
   readonly quietBlocked: boolean;
   finishMove(id: string, remainingCredits: string, quiet: boolean): Promise<QuietFinish<ShieldedMoveOutcome>>;
+  dismissMove(id: string): Promise<unknown>;
 }
 
 /** A move Home names: `needsUser`, only the user's Finish runs the rest; `waiting`, nothing runs it while
  * a payment of unknown outcome lost its record (the engine refuses a finish then); `stopped`, it ended
- * part way. */
+ * part way; `unreadable`, another version of the app wrote it and this one never runs it. */
 export interface MoveLine {
   id: string;
-  kind: "needsUser" | "waiting" | "stopped";
+  kind: "needsUser" | "waiting" | "stopped" | "unreadable";
   moved: string;
   left: string;
   remaining: string;
 }
+
+const lineOf = (m: ShieldedMoveView, kind: MoveLine["kind"], remaining: string): MoveLine => ({ id: m.id!, kind, moved: m.movedCredits, left: m.leftCredits, remaining });
 
 interface Entry {
   tries: number;
@@ -49,9 +54,10 @@ export class MoveFinisher extends Model {
   /** The lines Home shows. */
   get lines(): MoveLine[] {
     const open = this.moves
-      .filter((m) => m.id !== null && m.state === "unfinished" && (this.unrecorded || this.entries.get(m.id)?.needsUser))
-      .map((m): MoveLine => ({ id: m.id!, kind: this.unrecorded ? "waiting" : "needsUser", moved: m.movedCredits, left: String(BigInt(m.credits) - BigInt(m.movedCredits)), remaining: m.remainingCredits }));
-    return [...open, ...this.stopped.values()];
+      .filter((m) => m.id !== null && m.state === "unfinished" && BigInt(m.leftCredits) > 0n && (this.unrecorded || this.entries.get(m.id)?.needsUser))
+      .map((m) => lineOf(m, this.unrecorded ? "waiting" : "needsUser", m.remainingCredits));
+    const other = this.moves.filter((m) => m.id !== null && m.state === "unreadable").map((m) => lineOf(m, "unreadable", "0"));
+    return [...open, ...this.stopped.values(), ...other];
   }
 
   /** A new read of the moves: an unfinished one is finished quietly when its turn comes. */
@@ -82,6 +88,24 @@ export class MoveFinisher extends Model {
     if (this.stopped.delete(id)) this.changed();
   }
 
+  /** The user's ×: a stopped line is seen; any other stops the move, what is left staying in Shielded. */
+  async dismiss(id: string) {
+    if (this.stopped.has(id)) return this.seen(id);
+    if (this.running !== null) return;
+    this.running = id;
+    this.changed();
+    try {
+      await this.flow.dismissMove(id);
+      this.moves = this.moves.filter((m) => m.id !== id);
+      this.entries.delete(id);
+    } catch {
+      // The line stays; the next read shows the move as it is.
+    } finally {
+      this.running = null;
+      this.changed();
+    }
+  }
+
   private async run(m: ShieldedMoveView, e: Entry, quiet: boolean) {
     const id = m.id!;
     this.running = id;
@@ -95,7 +119,7 @@ export class MoveFinisher extends Model {
       else {
         entry.needsUser = false;
         const v = got.outcome.view;
-        if (v.state === "stopped") this.stopped.set(id, { id, kind: "stopped", moved: v.movedCredits, left: String(BigInt(v.credits) - BigInt(v.movedCredits)), remaining: "0" });
+        if (v.state === "stopped" && BigInt(v.leftCredits) > 0n) this.stopped.set(id, lineOf(v, "stopped", "0"));
         else if (v.state === "unfinished") entry.tries += 1;
       }
     } finally {

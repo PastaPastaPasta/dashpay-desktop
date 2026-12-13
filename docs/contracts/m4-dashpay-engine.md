@@ -995,9 +995,9 @@ again after a restart (the step's signed-lock record, the library's tracked row,
 | `shielded_move_quote(to, credits)` | async | §7 item 116. A move of `credits` from Shielded to the wallet's own Dash wallet (`ShieldedMoveTo::Core`, a withdrawal to a fresh receive address) or Platform receive address (`Platform`, an unshield), in as many transitions as its notes take, at most `MAX_TRANSITIONS` (8): `unshield_quote`'s or `unshield_to_platform_quote`'s gates and per-transition range, then the plan (largest notes first, each transition but the last spending its notes whole). The quote is the plan's totals: `credits`, `fee_credits` the sum of every transition's fee, `total_credits`, the grant of both, and for Core `expected_duffs` summed over the transitions. A plan of one transition is that transition's ordinary quote. Above the most the plan moves, `shielded.insufficient_funds{needed, available}` with `available - (needed - credits)` that most. Never `shielded.too_many_notes`. | `ShieldedError` |
 | `shielded_most(kind)` | async | §7 item 116. `ShieldedMost{one, one_every, whole, whole_every, spendable}`: the most a spend of `kind` (`Send`, `Core`, `Platform`) moves out of Shielded now, fee out, in one transition and (Core, Platform) in a move of up to `MAX_TRANSITIONS`; each `…_every` says it takes every spendable note. A transition that would move nothing after its fee, or less than the withdrawal minimum, is left out. | `ShieldedError` |
 | `shielded_move(to, credits, grant, confirm_unrecorded, progress_id)` | async | §7 item 116. The move `shielded_move_quote` quoted. A plan of one transition is `unshield_to_core(credits, None, …)` or `unshield_to_platform(credits, None, …)`, unchanged. A larger one, under the shielded wallet lock: `confirm_unrecorded` as theirs, the plan again, `platform.grant_exceeded` (grant kept, nothing reserved) when the grant does not cover its total, then a durable `shielded-move:<id>` record written under the first transition's hold before its hand-off, and the transitions in order under one `ShieldedSpend` lease from `grant`. Each signs only when the selection under its hold is exactly the record's notes, amount and fee (else `shielded.coins_changed`, nothing signed). The first transition's refusal is the call's error with no record; a later one ends the call with the move `unfinished` (its notes free) or `stopped`. Returns `ShieldedMoveOutcome{view, balance, stopped, unresolved, pending_reason, record}`. | `ShieldedError` |
-| `shielded_move_finish(id, grant, progress_id)` | async | §7 item 116. Runs the rest of the `unfinished` move `id`: `platform.grant_exceeded` (grant kept) when `grant` does not cover its `remaining_credits`; only the record's transitions, each as reviewed. A move not `unfinished` is read, nothing run. | `ShieldedError` |
-| `shielded_move_dismiss(id)` | async | §7 item 116. No transition of the move runs again; one the library holds still finishes. | `ShieldedError` |
-| `shielded_moves()` | async | §7 item 116. The wallet's move records, oldest first, each as a `ShieldedMoveView` derived from its notes now. | `ShieldedError` |
+| `shielded_move_finish(id, grant, progress_id)` | async | §7 item 116. Runs the rest of the `unfinished` move `id`: `shielded.invalid_address` (the move stopped, grant kept) when the record's address is not the wallet's own; `platform.grant_exceeded` (grant kept) when `grant` does not cover its `remaining_credits`; only the record's transitions, each as reviewed. A move not `unfinished` is read, nothing run; a record of another version is `platform.invalid_argument`. | `ShieldedError` |
+| `shielded_move_dismiss(id)` | async | §7 item 116. No transition of the move runs again; one the library holds still finishes; what is left stays in Shielded. A record of another version is left as it is and no longer listed. | `ShieldedError` |
+| `shielded_moves()` | async | §7 item 116. The wallet's move records, oldest first, each as a `ShieldedMoveView` derived from its notes now (one whose address is not the wallet's reads `stopped`), then those of another version as `unreadable`. | `ShieldedError` |
 | `shielded_history(offset, limit)` | async | The account's activity rows (`ShieldedActivity`), pending first, then by block height, newest first: kind, direction, credits, fee, counterparty (a shielded, Platform or Core address), memo, block height, status, when this device recorded it, and for a withdrawal that paid a DashPay contact its `contact` (item 101). `limit` above 500 is `invalid_argument`. Since version 119 it restores a missing pending row for a local dispatch the store still holds and reads it as a held refusal. The refusal lookup uses the displayed activity IDs, and archived artifacts do not participate in row reconstruction. The gate. | `ShieldedError` |
 
 The desktop's Mixed pool uses the M3 `coinjoin_status` pool balance. A move quote still determines
@@ -6006,12 +6006,22 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     `shielded_move`, `shielded_move_finish`, `shielded_move_dismiss`, `shielded_moves` and `shielded_most` (§2.13) move
     the balance to the wallet's own Dash wallet or Platform address in up to eight transitions, quoted, reviewed and
     authorised as one transfer: one `PlatformOp` grant of the total (the vault's approval total and quick-unlock limit
-    apply to it as to any spend), one lease, each transition charged to it. The record (`shielded-move:<id>` in the
-    wallet's settings scope) keeps each transition's amount, fee and the nullifiers of its notes. A transition is
+    apply to it as to any spend), one lease, each transition charged to it. The record (`shielded-move:<id>`, version
+    1, in the wallet's local scope, which a `.dwbackup` does not carry: a restore revives no move) keeps each
+    transition's amount, fee, the nullifiers of its notes and, once handed off, its activity row's id. A transition is
     `done` once noted done or, handed off, once all its notes read spent; `pending` while handed off and none of its
-    notes is free; `ready` while all its notes are free; otherwise `blocked`. A transition signs only when the
-    selection under its hold is exactly its record's notes, amount and fee, so a resumed transition never sends one
-    that left already (its notes are not free, or Platform refuses their nullifiers), and a note spent elsewhere or a
-    fee that changed stops the move before that transition is signed, the rest still in Shielded. A finish runs only
-    the record's transitions under a grant of at most what is left of the reviewed total. Pay's sends from Shielded,
-    the two-step payment and top-ups stay one transition.
+    notes is free; `ready` while all its notes are free; otherwise `blocked`. "Handed off and all spent" is the move's
+    own transition: every spend of the wallet (`arm_checked`, the pool-funded create) first notes planned again, under
+    the wallet lock and the held passes, each handed-off transition whose notes read free
+    (`shielded_move::settle_for_spend`), so no other spend takes notes a move counts as its own. A transition signs
+    only when the record's address is the wallet's own (a Core address its keys derive, its own Platform address of
+    the network; else `shielded.invalid_address` and the move stops, checked at every transition and in a finish
+    before the grant is read), the fee of its notes is still the reviewed fee (else the move stops), and the selection
+    under its hold is exactly its record's notes and amount. A resumed transition so never sends one that left already
+    (its notes are not free, or Platform refuses their nullifiers); a note spent elsewhere stops the move before that
+    transition is signed, the rest still in Shielded; another selection while all its notes are free (a note received
+    since: the library chooses the notes itself) leaves the move unfinished. A finish runs only the record's
+    transitions under a grant of at least what is left of the reviewed total. A view's `left_credits` is what of the
+    notes of the transitions not done is still free now. A record of another version reads `unreadable` and is never
+    run; dismissing it leaves it as it is. Pay's sends from Shielded, the two-step payment and top-ups stay one
+    transition.

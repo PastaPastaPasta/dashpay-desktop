@@ -1,36 +1,24 @@
 // A move out of Shielded of several transitions (dw-engine `shielded_move`) is one transfer to the
-// user: its transitions' rows read as one, pending while any part of it has not gone through.
+// user: its transitions' rows read as one, pending while any part of it has not gone through. A row is
+// the move's only when the move recorded it as one of its own transitions (`activities`), never by its
+// address or amount: a later transfer to the same address of the same amount stays its own row.
 
 import type { ShieldedActivity, ShieldedMoveView } from "../api/generated/types";
-
-/** A transition may be stamped a little before the move's record. */
-const SLACK_S = 300;
-
-const KIND = { core: "withdrawal", platform: "unshield" } as const;
 
 /** `records` with each move of several transitions as one record: its first transition's, carrying
  * the move's amount and fees. While a part has not gone through it is pending, with the whole amount;
  * once it stopped, it shows what moved. */
 export function withShieldedMoves(records: readonly ShieldedActivity[], moves: readonly ShieldedMoveView[] | null | undefined): ShieldedActivity[] {
-  const grouped = (moves ?? []).filter((m) => m.id !== null && m.transitions > 1);
+  const grouped = (moves ?? []).filter((m) => m.id !== null && m.transitions > 1 && m.activities.length > 0);
   if (grouped.length === 0) return [...records];
   const taken = new Set<string>();
   const merged = new Map<string, ShieldedActivity>();
   for (const m of grouped) {
-    const left = [...m.steps];
-    const legs: ShieldedActivity[] = [];
-    // Oldest first: the move's transitions ran in order.
-    for (const a of [...records].reverse()) {
-      // A refused transition left nothing: its row is not the move's.
-      if (taken.has(a.id) || a.status === "failed" || a.kind !== KIND[m.to] || a.counterparty !== m.address) continue;
-      if (a.createdAt !== null && a.createdAt < m.createdAt - SLACK_S) continue;
-      const at = left.indexOf(a.credits);
-      if (at < 0) continue;
-      left.splice(at, 1);
-      legs.push(a);
-      taken.add(a.id);
-    }
+    const own = new Set(m.activities);
+    // Oldest first: the move's transitions ran in order. A refused transition left nothing.
+    const legs = [...records].reverse().filter((a) => own.has(a.id) && !taken.has(a.id) && a.status !== "failed");
     if (legs.length === 0) continue;
+    for (const a of legs) taken.add(a.id);
     const open = m.state === "pending" || m.state === "unfinished";
     const sum = (f: (a: ShieldedActivity) => string | null) => legs.reduce((n, a) => n + BigInt(f(a) ?? "0"), 0n);
     const first = legs[0];

@@ -44,6 +44,7 @@ function setup(lock = { encrypted: false }) {
       calls.push(`finishMove ${id} ${grant}`);
       return { view: moveView({ id, state: "done" }), balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null };
     }),
+    shieldedMoveDismiss: vi.fn(async (_w: string, id: string) => (calls.push(`dismissMove ${id}`), moveView({ id, state: "stopped" }))),
   };
   const flow = new ShieldedFlow(api, WALLET_A);
   return { flow, api, vault, calls, answer: (o: ShieldedSpendOutcome) => answer!(o) };
@@ -719,13 +720,21 @@ describe("a move of several transitions", () => {
   it("a stop after a part says what moved and what stays; a stop before anything is its refusal", () => {
     let caught: unknown = null;
     try {
-      moveSpend(several({ state: "stopped", movedCredits: "599000000000", doneTransitions: 1 }, "shielded.coins_changed"));
+      moveSpend(several({ state: "stopped", movedCredits: "599000000000", leftCredits: "150000000000", doneTransitions: 1 }, "shielded.coins_changed"));
     } catch (e) {
       caught = e;
     }
     expect(caught).toBeInstanceOf(ShieldedMoveStopped);
     expect(shieldedErrorText(caught, (c) => `${Number(c) / 1e11}`, duffs)).toBe("5.99 moved. 1.5 is still in Shielded.");
     expect(() => moveSpend(several({ state: "stopped", movedCredits: "0", doneTransitions: 0 }, "shielded.coins_changed"))).toThrow(expect.objectContaining({ code: "shielded.coins_changed" }));
+    // What is left is read from the notes: spent elsewhere, nothing is said to stay.
+    let gone: unknown = null;
+    try {
+      moveSpend(several({ state: "stopped", movedCredits: "599000000000", leftCredits: "0", doneTransitions: 1 }, "shielded.coins_changed"));
+    } catch (e) {
+      gone = e;
+    }
+    expect(shieldedErrorText(gone, (c) => `${Number(c) / 1e11}`, duffs)).toBe("5.99 moved.");
   });
 
   it("Transfer's move to the Dash wallet goes through the move; Pay's send to an address stays one transition", async () => {

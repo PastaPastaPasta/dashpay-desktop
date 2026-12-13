@@ -5052,9 +5052,10 @@ record: string | null, };
  * Where a move out of Shielded stands. `pending`: a transition's result
  * is not known yet and the wallet finishes it; `unfinished`: transitions
  * are left that the wallet runs (`shieldedMoveFinish`); `stopped`: no more
- * will run, and what did not move stays in Shielded.
+ * will run, and what did not move stays in Shielded; `unreadable`: a
+ * record another version of the app wrote, which this one never runs.
  */
-export type ShieldedMoveState = "done" | "pending" | "unfinished" | "stopped";
+export type ShieldedMoveState = "done" | "pending" | "unfinished" | "stopped" | "unreadable";
 
 /**
  * Where a move out of Shielded goes: the wallet's own Dash wallet or its
@@ -5088,6 +5089,11 @@ feeCredits: string,
  */
 movedCredits: string,
 /**
+ * What of the notes of the transitions not done is still in Shielded
+ * now, read from the notes.
+ */
+leftCredits: string,
+/**
  * What is left to sign (amounts and fees) while `unfinished`; else 0.
  */
 remainingCredits: string,
@@ -5098,7 +5104,12 @@ expectedDuffs: number | null, transitions: number, doneTransitions: number, stat
 /**
  * Each transition's amount, in order.
  */
-steps: string[], };
+steps: string[],
+/**
+ * The ids of the activity rows of the transitions handed off: the rows
+ * that are this move's.
+ */
+activities: Array<string>, };
 
 /**
  * Why a pending shielded spend was refused at broadcast while its signed

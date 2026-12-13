@@ -401,6 +401,16 @@ pub(crate) trait ShieldedLib: Send + Sync {
     ) -> impl Future<Output = Result<(), SpendError>> + Send;
     /// A fresh Core receive address of the wallet, for an unshield to self.
     fn receive_address(&self) -> impl Future<Output = Result<String, PlatformError>> + Send;
+    /// Whether `address` is one the wallet derives in an account that holds
+    /// funds ([`crate::coins::wallet_funds_address`]), read from the
+    /// wallet's keys in memory, not from `app.sqlite`.
+    fn owns_core_address(
+        &self,
+        address: &Address,
+    ) -> impl Future<Output = Result<bool, PlatformError>> + Send;
+    /// The ids of the account's activity rows.
+    fn activity_ids(&self)
+    -> impl Future<Output = Result<HashSet<[u8; 32]>, PlatformError>> + Send;
     /// Shielded → Platform: the library's keyset unshield
     /// (`shielded_unshield_to_with_keyset`) to the Platform address `to`,
     /// never its seed path.
@@ -2000,6 +2010,7 @@ pub(super) async fn arm_checked<'s>(
     // `priced_gate` reads now. Checked against the grant before it is
     // redeemed, so every refusal keeps it: a fee above what the grant
     // confirmed is `platform.grant_exceeded`, nothing signed (Opus r1 m1).
+    super::shielded_move::settle_for_spend(session, wallet, lib).await?;
     let quote = match quoting {
         Quoting::Send(text) => send_quote(lib, text, credits).await?,
         Quoting::Withdraw => unshield_plan(lib, credits).await?,
@@ -5303,6 +5314,27 @@ impl ShieldedLib for PwShielded {
             .issue_address(self.pw.wallet_id, Some("Unshield".into()))
             .await?;
         Ok(issued.address)
+    }
+
+    async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
+        let state = crate::wallet_read::info_of(&self.pw.wallet)
+            .await
+            .map_err(|e| PlatformError::Storage {
+                detail: e.to_string(),
+            })?;
+        Ok(crate::coins::wallet_funds_address(
+            &state.core_wallet,
+            address,
+        ))
+    }
+
+    async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
+        let store = self.coordinator.store().read().await;
+        Ok(store
+            .get_activity_ids(self.subwallet())
+            .map_err(store_error)?
+            .into_iter()
+            .collect())
     }
 
     async fn unshield(
