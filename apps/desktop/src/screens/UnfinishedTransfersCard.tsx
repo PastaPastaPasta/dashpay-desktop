@@ -366,7 +366,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     lines.push({
       key: `shielded-move:${m.id}`,
       id: `shielded-move-${m.kind}`,
-      text: t("transfer.shielded.error.movedPart", { moved: fmt.credits(m.moved), left: fmt.credits(m.left) }),
+      text: BigInt(m.moved) > 0n ? t("transfer.shielded.error.movedPart", { moved: fmt.credits(m.moved), left: fmt.credits(m.left) }) : pendingText(fmt.credits(m.left)),
       action: m.kind === "needsUser" ? S.card.finish : t("transfer.outcome.done"),
       disabled: m.kind === "needsUser" && (shielded.running || shielded.quietRunning),
       run: () => (m.kind === "needsUser" ? void mover.byUser(m.id) : mover.seen(m.id)),

@@ -31,6 +31,12 @@ describe("withShieldedMoves", () => {
     expect(got[0]).toMatchObject({ credits: "599000000000", status: "confirmed" });
   });
 
+  it("a refused transition's row is not the move's", () => {
+    const failed = row("f", "150000000000", "300000", 1080, "failed");
+    const got = withShieldedMoves([records[0], failed, records[1]], [move("done")]);
+    expect(got.map((r) => [r.id, r.status])).toEqual([["f", "failed"], ["a", "confirmed"]]);
+  });
+
   it("leaves rows alone with no move of several transitions", () => {
     expect(withShieldedMoves(records, [moveView({ id: null })])).toEqual(records);
     expect(withShieldedMoves(records, null)).toEqual(records);

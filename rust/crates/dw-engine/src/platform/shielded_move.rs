@@ -736,7 +736,10 @@ struct Ran {
 /// Runs `record`'s ready transitions in order under `grant`, from the
 /// first not done ([module doc](self)); `fresh`: the record is not written
 /// yet, and is written under the first transition's hold before its
-/// hand-off. Called under the wallet's shielded lock.
+/// hand-off. A transition whose selection or fee no longer matches the
+/// record stops the move for good, nothing of it signed; a refusal of the
+/// first transition of a fresh move is the call's error. Called under the
+/// wallet's shielded lock.
 async fn run(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
@@ -755,9 +758,17 @@ async fn run(
         unresolved: None,
         pending_reason: None,
     };
+    let initial = fresh;
     let mut first = true;
     loop {
-        let states = states_of(lib, &record).await?;
+        let states = match states_of(lib, &record).await {
+            Ok(states) => states,
+            Err(e) if first => return Err(e),
+            Err(e) => {
+                ran.stopped = Some(e.code().to_owned());
+                break;
+            }
+        };
         let Some(i) = states.iter().position(|s| *s != StepState::Done) else {
             break;
         };
@@ -768,7 +779,14 @@ async fn run(
             break;
         }
         let step = record.steps[i].clone();
-        let version = pool::priced_gate(lib).await?;
+        let version = match pool::priced_gate(lib).await {
+            Ok(version) => version,
+            Err(e) if first => return Err(e),
+            Err(e) => {
+                ran.stopped = Some(e.code().to_owned());
+                break;
+            }
+        };
         let kind = record.to.kind();
         let check = |quote: &ShieldedSpendQuote, notes: &[ShieldedNote]| {
             let same = quote.credits == step.credits && quote.fee_credits == step.fee;
@@ -793,6 +811,9 @@ async fn run(
             Ok(armed) => armed,
             Err(e) if first && fresh => return Err(e),
             Err(e) => {
+                if e == ShieldedError::CoinsChanged {
+                    record = stop(session, wallet, &record).await;
+                }
                 ran.stopped = Some(e.code().to_owned());
                 break;
             }
@@ -802,7 +823,15 @@ async fn run(
             grant = armed.lease.id_string();
         }
         let sending = noted(&record, i, StepNote::Sending);
-        replace(session, wallet, (!fresh).then_some(&record), &sending).await?;
+        match replace(session, wallet, (!fresh).then_some(&record), &sending).await {
+            Ok(()) => {}
+            Err(e) if first => return Err(e),
+            Err(e) => {
+                ran.stopped = Some(e.code().to_owned());
+                break;
+            }
+        }
+        let opening = initial && first;
         (record, fresh, first) = (sending, false, false);
         let sent = pool::send_armed(session, wallet, lib, armed, &to, [0; MEMO_BYTES]).await;
         let (note, go_on) = match &sent {
@@ -816,7 +845,11 @@ async fn run(
                 false,
             ),
         };
-        let after = noted(&record, i, note);
+        let mut after = noted(&record, i, note);
+        // The first transition refused with nothing sent: the move never
+        // began, and nothing of it runs later.
+        let refused_first = opening && matches!(after.steps[i].noted, StepNote::Refused { .. });
+        after.dismissed |= refused_first;
         let written = replace(session, wallet, Some(&record), &after).await;
         if let Err(e) = &written {
             // The record still reads `Sending`, which the notes settle.
@@ -830,6 +863,7 @@ async fn run(
                 ran.unresolved = spent.unresolved;
                 ran.pending_reason = spent.pending_reason;
             }
+            Err(e) if refused_first => return Err(e),
             Err(e) => ran.stopped = Some(e.code().to_owned()),
         }
         if !go_on || written.is_err() {
@@ -839,6 +873,55 @@ async fn run(
     drop(held);
     ran.record = record;
     Ok(ran)
+}
+
+/// `record` given up for good: no transition of it runs again. Best effort:
+/// a record that cannot be written stays as it was, and its next
+/// transition's check refuses again.
+async fn stop(session: &NetworkSession, wallet: WalletId, record: &MoveRecord) -> MoveRecord {
+    let mut after = record.clone();
+    after.dismissed = true;
+    match replace(session, wallet, Some(record), &after).await {
+        Ok(()) => after,
+        Err(e) => {
+            tracing::warn!(error = %e, "a stopped shielded move was not noted");
+            record.clone()
+        }
+    }
+}
+
+/// A transition noted handed off whose notes all read free never reached
+/// Platform, and the library holds nothing of it: it is noted planned
+/// again, so a later spend of those notes reads as one elsewhere, never as
+/// this move's. Only while the wallet has no unrecorded spend (whose notes
+/// read free while it may still go through).
+async fn settle_free(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    record: MoveRecord,
+) -> Result<MoveRecord, ShieldedError> {
+    let handed = |s: &MoveStep| matches!(s.noted, StepNote::Sending | StepNote::Pending);
+    if !record.steps.iter().any(handed) {
+        return Ok(record);
+    }
+    let markers = (session.leases.unrecorded_spends(wallet).await)
+        .map_err(|detail| PlatformError::Storage { detail })?;
+    if !markers.is_empty() {
+        return Ok(record);
+    }
+    let (free, _) = note_sets(lib).await?;
+    let mut after = record.clone();
+    for s in after.steps.iter_mut() {
+        if handed(s) && s.notes.iter().all(|n| free.contains(n)) {
+            s.noted = StepNote::Planned;
+        }
+    }
+    if after == record {
+        return Ok(record);
+    }
+    replace(session, wallet, Some(&record), &after).await?;
+    Ok(after)
 }
 
 async fn outcome(lib: &impl ShieldedLib, ran: Ran) -> Result<ShieldedMoveOutcome, ShieldedError> {
@@ -996,7 +1079,9 @@ pub(crate) async fn finish(
     pool::unhooked(lib).await?;
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
+    pool::confirm_unrecorded(session, wallet, false).await?;
     let record = record(session, wallet, id).await?;
+    let record = settle_free(session, wallet, lib, record).await?;
     let states = states_of(lib, &record).await?;
     let view = view_of(&record, &states, None);
     if view.state != ShieldedMoveState::Unfinished {
@@ -1051,9 +1136,17 @@ pub(crate) async fn views(
     wallet: WalletId,
     lib: &impl ShieldedLib,
 ) -> Result<Vec<ShieldedMoveView>, ShieldedError> {
-    let all = records(session, wallet).await?;
+    let mut all = records(session, wallet).await?;
     if all.is_empty() {
         return Ok(Vec::new());
+    }
+    // Settled only while no move or spend of the wallet runs: one that
+    // runs may hand a transition off between its note and its reservation.
+    let lock = pool::wallet_lock(session, wallet);
+    if let Ok(_idle) = lock.try_lock() {
+        for r in all.iter_mut() {
+            *r = settle_free(session, wallet, lib, r.clone()).await?;
+        }
     }
     let (free, spent) = note_sets(lib).await?;
     let version = pool::priced_gate(lib).await.ok();

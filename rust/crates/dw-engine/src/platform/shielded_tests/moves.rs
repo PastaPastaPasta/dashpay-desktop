@@ -392,8 +392,86 @@ fn a_fee_unlike_the_review_stops_before_signing() {
     spend_notes(&lib, &record.steps[0]);
     put(&fx, &record);
     let got = finish(&fx, &lib, "feed", &fx.grant(2 * DASH)).unwrap();
-    assert_eq!(got.view.state, State::Unfinished);
+    assert_eq!(got.view.state, State::Stopped);
+    assert_eq!(got.view.moved_credits, 6 * DASH - wfee(6));
     assert_eq!(got.stopped.as_deref(), Some("shielded.coins_changed"));
+    assert!(lib.spent().is_empty());
+    assert!(records(&fx)[0].dismissed, "it never runs again");
+    let again = finish(&fx, &lib, "feed", &fx.grant(2 * DASH)).unwrap();
+    assert_eq!(again.view.state, State::Stopped);
+    assert!(lib.spent().is_empty());
+}
+
+/// The first transition refused with nothing sent: the call's error, and
+/// nothing of the move runs later.
+#[test]
+fn a_refused_first_transition_is_the_calls_error_and_never_runs_later() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() = Some((0, PlatformWalletError::ShieldedBuildError("x".into())));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let e = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap_err();
+    assert_eq!(lib.spent().len(), 1);
+    let kept = records(&fx);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].dismissed, "{e:?}");
+    let got = finish(&fx, &lib, &kept[0].id, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(got.view.state, State::Stopped);
+    assert_eq!(got.view.moved_credits, 0);
+    assert_eq!(lib.spent().len(), 1);
+}
+
+/// A transition noted handed off whose notes read free is noted planned
+/// again at the next read, so a later spend of those notes elsewhere never
+/// counts as this move's.
+#[test]
+fn a_handed_off_transition_whose_notes_read_free_is_planned_again() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    let read = |fx: &Fixture, lib: &Arc<FakeShielded>| {
+        run(fx, lib, move |s, lib| async move {
+            moves::views(&s, wallet, &*lib).await
+        })
+        .unwrap()
+    };
+    assert_eq!(read(&fx, &lib)[0].state, State::Unfinished);
+    assert_eq!(records(&fx)[0].steps[1].noted, StepNote::Planned);
+    // Another payment then takes those notes.
+    spend_notes(&lib, &record.steps[1]);
+    let after = read(&fx, &lib);
+    assert_eq!(after[0].state, State::Stopped);
+    assert_eq!(after[0].moved_credits, 6 * DASH - wfee(6));
+}
+
+/// While the wallet holds a spend whose record was lost, a finish is
+/// refused as any send is, before the grant: nothing signed.
+#[test]
+fn a_finish_waits_for_an_unrecorded_spend() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    fx.engine
+        .block_on(async move {
+            (s.leases)
+                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[200; 32]])
+                .await
+        })
+        .unwrap();
+    let grant = fx.grant(10 * DASH);
+    let e = finish(&fx, &lib, "feed", &grant).unwrap_err();
+    assert_eq!(e.code(), "shielded.unrecorded_spend");
+    assert!(fx.unused(&grant));
     assert!(lib.spent().is_empty());
 }
 

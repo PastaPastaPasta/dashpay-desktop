@@ -21,7 +21,8 @@ export function withShieldedMoves(records: readonly ShieldedActivity[], moves: r
     const legs: ShieldedActivity[] = [];
     // Oldest first: the move's transitions ran in order.
     for (const a of [...records].reverse()) {
-      if (taken.has(a.id) || a.kind !== KIND[m.to] || a.counterparty !== m.address) continue;
+      // A refused transition left nothing: its row is not the move's.
+      if (taken.has(a.id) || a.status === "failed" || a.kind !== KIND[m.to] || a.counterparty !== m.address) continue;
       if (a.createdAt !== null && a.createdAt < m.createdAt - SLACK_S) continue;
       const at = left.indexOf(a.credits);
       if (at < 0) continue;
@@ -37,7 +38,7 @@ export function withShieldedMoves(records: readonly ShieldedActivity[], moves: r
       ...first,
       credits: open ? m.credits : String(sum((a) => a.credits)),
       feeCredits: open ? m.feeCredits : String(sum((a) => a.feeCredits)),
-      status: open || legs.some((a) => a.status === "pending") ? "pending" : first.status,
+      status: open || legs.some((a) => a.status !== "confirmed") ? "pending" : "confirmed",
       blockHeight: open ? null : first.blockHeight,
     });
   }
