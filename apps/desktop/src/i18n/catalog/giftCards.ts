@@ -111,7 +111,7 @@ export const giftCards = {
   accounts: "Accounts",
   sortBestDiscount: "Best discount",
   sortAZ: "A–Z",
-  saveBadge: "{percent} off",
+  saveBadge: "Save {percent}",
   saveUpTo: "Up to {percent} off",
   premiumBadge: "{percent} above face value",
   fixedAmount: "Fixed amount",

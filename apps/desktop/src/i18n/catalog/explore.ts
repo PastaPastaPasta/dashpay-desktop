@@ -99,7 +99,7 @@ export const explore = {
   merchant: {
     dash: "Dash accepted",
     giftCard: "Gift card",
-    discount: "Up to {percent} off",
+    discount: "Save {percent}",
     online: "Online",
     locations: { one: "{count} location", other: "{count} locations" },
     onlineAndStores: "Online and in stores",

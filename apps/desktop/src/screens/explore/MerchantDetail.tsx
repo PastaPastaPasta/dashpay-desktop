@@ -7,11 +7,11 @@ import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderO
 import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { liveSellers, sellerId } from "../../explore/model";
+import { discountText, liveSellers, sellerId } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
 import ctxLogo from "../giftCards/assets/ctx.svg";
-import { formatDiscountBps, type UnifiedMerchant } from "../giftCards/model";
+import type { UnifiedMerchant } from "../giftCards/model";
 import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
 /** What buying a gift card can do for a merchant: its live offer, PiggyCards' sign-in when that is
@@ -67,7 +67,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
             {kindLine}
             {nearest?.distanceKm != null && ` · ${t("explore.merchant.away", { distance: distance(nearest.distanceKm) ?? "" })}`}
           </p>
-          <MerchantBadges m={m} gift={offer !== null} discountBps={offer ? offer.bestDiscountBps : m.discountBps} />
+          <MerchantBadges m={m} gift={offer !== null} discountBps={Math.max(m.discountBps, offer?.bestDiscountBps ?? 0)} />
         </div>
       </header>
 
@@ -199,7 +199,7 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
               </span>
               <span className="explore-seller-end">
                 {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
-                {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: formatDiscountBps(p.discountBps) })}</span>}
+                {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: discountText(p.discountBps) })}</span>}
               </span>
             </li>
           );

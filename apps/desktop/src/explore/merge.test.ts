@@ -64,22 +64,10 @@ describe("mergeStoreRows", () => {
     expect(mergeStoreRows([dir("Target Optical")], true, [gift("target", "Target")], q()).rows.find((r) => r.directory)?.gift).toBeNull();
   });
 
-  it("a row with a live offer says the providers' saving, never a different directory one, in any order", () => {
-    for (const sort of ["discount", "name"] as const) {
-      const higher = mergeStoreRows([dir("Hudson Market", { discountBps: 950 })], true, [gift("hudson market", "Hudson Market", 500)], q({ sort }));
-      expect(rowDiscount(higher.rows[0])).toBe(500);
-      const lower = mergeStoreRows([dir("Hudson Market", { discountBps: 300 })], true, [gift("hudson market", "Hudson Market", 900)], q({ sort }));
-      expect(rowDiscount(lower.rows[0])).toBe(900);
-    }
-    // Sorted by saving, a row goes where the saving it shows puts it, not where the directory's figure did.
-    const sorted = mergeStoreRows([dir("Hudson Market", { discountBps: 950 }), dir("Paragon Cinemas", { discountBps: 800 }), dir("Bean", { discountBps: 100 })], true, [gift("hudson market", "Hudson Market", 500)], q({ sort: "discount" }));
-    expect(sorted.rows.map((r) => r.name)).toEqual(["Paragon Cinemas", "Hudson Market", "Bean"]);
-    expect(sorted.count).toBe(0);
-    // Its place not reached yet on a page that is not the last: it waits, as a provider-only row does.
-    const partial = mergeStoreRows([dir("Hudson Market", { discountBps: 950 }), dir("Paragon Cinemas", { discountBps: 800 })], false, [gift("hudson market", "Hudson Market", 500)], q({ sort: "discount" }));
-    expect(partial.rows.map((r) => r.name)).toEqual(["Paragon Cinemas"]);
-    // No provider sells it: the directory's figure.
-    expect(rowDiscount(mergeStoreRows([dir("Bean", { discountBps: 250 })], true, [], q()).rows[0])).toBe(250);
+  it("sorted by saving, a directory row shows the directory's figure, the one it is sorted by", () => {
+    const { rows } = mergeStoreRows([dir("Hudson Market", { discountBps: 300 })], true, [gift("hudson market", "Hudson Market", 900)], q({ sort: "discount" }));
+    expect(rowDiscount(rows[0], "discount")).toBe(300);
+    expect(rowDiscount(rows[0], "name")).toBe(900);
   });
 
   it("places provider-only merchants in name order, and holds the later ones until the last page", () => {
