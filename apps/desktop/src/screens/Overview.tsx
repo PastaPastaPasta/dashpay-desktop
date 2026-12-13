@@ -21,7 +21,7 @@ import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components
 import { Sheet } from "../components/sheet";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
-import { homeCard, type CardActionKind } from "../dashpay/status";
+import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
@@ -568,19 +568,27 @@ function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number
 function HomeDashPayCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
   const { inputs, retry } = useStatusInputs(walletId, network);
-  const card = homeCard(inputs);
+  // A phone says it is looking while the status is still read, so the card that follows takes its
+  // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
+  const phone = device.info.mobile;
+  const card = homeCard(inputs) ?? (phone && inputs.status === undefined && !inputs.statusError ? lookingCard() : null);
+  const room = useKeptRoom(phone);
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  if (!card) return null;
-  // A phone offers joining as one row it can put away; the card stays a window's.
+  if (!card) return room.spacer;
+  // A phone offers joining as one row it can put away, and says it is looking in a row of that same
+  // build, so one becomes the other in place; the card stays a window's.
   const join = card.state === "join";
+  const looking = card.state === "looking";
   return (
     <>
-      <DashPayCard card={card} onAction={onAction} className={join ? "regular-only" : undefined} />
+      {room.spacer}
+      <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
+      {looking && <HomeLookingRow title={card.title} />}
       {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
         <HomeJoinRow
           title={card.title}
@@ -593,6 +601,55 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
         />
       )}
     </>
+  );
+}
+
+/** Keeps where History starts on Home from moving up while Home is on screen: a card above it that
+ * goes away (a DashPay card resolved to nothing) leaves its height as an empty spacer, which goes
+ * when Home is shown again. */
+function useKeptRoom(on: boolean): { spacer: ReactNode } {
+  const marker = useRef<HTMLSpanElement>(null);
+  const kept = useRef(0);
+  const [pad, setPad] = useState(0);
+  useLayoutEffect(
+    () => () => {
+      kept.current = 0;
+      setPad(0);
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const column = marker.current?.closest(".page-column");
+    const history = column?.querySelector('[data-testid="history-header"]');
+    if (!on || !column || !history) return;
+    const at = history.getBoundingClientRect().top - column.getBoundingClientRect().top - pad;
+    kept.current = Math.max(kept.current, at);
+    const need = Math.max(0, Math.round(kept.current - at));
+    if (need !== pad) setPad(need);
+  });
+  return {
+    spacer: (
+      <>
+        <span ref={marker} hidden />
+        {pad > 0 && <div className="home-kept-room" aria-hidden="true" style={{ blockSize: pad }} />}
+      </>
+    ),
+  };
+}
+
+/** A phone's "Looking for your DashPay account…": the join row's build, with a spinner where its
+ * dismiss button is, so the row that follows (join, or nothing) keeps its height. */
+function HomeLookingRow({ title }: { title: string }) {
+  return (
+    <div className="compact-only home-join-row card-l1" data-testid="home-looking-row">
+      <div className="home-join-open" role="status">
+        <VectorBadge name="person" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{title}</span>
+      </div>
+      <span className="home-join-dismiss" aria-hidden="true">
+        <span className="spinner" />
+      </span>
+    </div>
   );
 }
 
