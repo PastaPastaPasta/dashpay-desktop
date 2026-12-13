@@ -354,6 +354,7 @@ const NOT_FACADE: &[&str] = &[
     "platform_top_up_tests.rs",
     "protocol.rs",
     "provenance.rs",
+    "read_bound_tests.rs",
     "recovery.rs",
     "recovery_tests.rs",
     "requests.rs",

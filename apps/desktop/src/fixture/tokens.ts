@@ -16,7 +16,7 @@ import { FIXTURE_NOW } from "./wallet";
 
 const DAY_MS = 86_400_000;
 const NOW_MS = FIXTURE_NOW.getTime();
-/** How long the engine waits for a token's check (tokens.rs `TOKEN_READ_BUDGET`). */
+/** How long the engine waits for a token's check (bounded_read.rs `READ_BUDGET`). */
 export const TOKEN_READ_BUDGET_MS = 30_000;
 
 /** Fixture token ids: base58, the length of a 32-byte identifier. */

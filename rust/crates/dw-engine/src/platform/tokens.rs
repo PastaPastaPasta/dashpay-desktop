@@ -133,9 +133,9 @@ pub struct TokenHistory {
 /// The most token configurations read at once.
 const RESOLVE_AT_ONCE: usize = 8;
 
-// Each round of token reads has [`READ_BUDGET`](crate::bounded_read::READ_BUDGET): an add is one round, a
-// history two (the check, then the transfers), a list one per
-// [`RESOLVE_AT_ONCE`] tokens and one for the balances.
+// Each round of token reads has `bounded_read::READ_BUDGET`: an add is one
+// round, a history two (the check, then the transfers), a list one per
+// `RESOLVE_AT_ONCE` tokens and one for the balances.
 
 /// The token adds checking now, so [`DashPay::cancel_add_token`] drops an
 /// add before it writes.

@@ -75,7 +75,7 @@ export function addProblem(text: string, rows: readonly TokenBalance[]): string 
 
 /** What a failed add says: the engine refuses an unknown token, and one past the cap (a list read
  * before another window added tokens), with `invalid_argument`; a check with no answer within the
- * engine's bound (tokens.rs `TOKEN_READ_BUDGET`) is `platform.timeout`. */
+ * engine's bound (bounded_read.rs `READ_BUDGET`) is `platform.timeout`. */
 export function addErrorText(e: unknown): string {
   if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
   if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.problems.failed");
