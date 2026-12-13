@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
-import { expectReachable, openPhone, tab } from "./phone";
+import { expect, test, type Page } from "@playwright/test";
+import { expectReachable, openPhone, settle, tab } from "./phone";
+import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 
 const os = (name: string) => (name === "android-chromium" ? "android" : "ios");
 
@@ -82,4 +83,75 @@ test.describe("DashPay design audit", () => {
     await expect(page.getByTestId("registration-screen").locator(".registration-actions button")).toHaveCount(0);
     await expect(page.getByTestId("registration-screen").locator(".registration-actions")).toBeHidden();
   });
+
+  for (const scale of ["1", "1.3"])
+    test(`C-11 C-57 D-37 D-38 Contacts and the bell share one grid, titles above their cards, rows centred (text ${scale})`, async ({ page }, info) => {
+      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`, os(info.project.name));
+      await page.evaluate(() => {
+        for (const c of window.__dwFixture!.world.dashpay!.contacts) if (c.summary.username === "grace") c.summary.displayName = "Maximiliana Wolfeschlegel-Steinhausen";
+      });
+      await tab(page, "contacts");
+      await page.getByTestId("contact-row").first().waitFor();
+      await settle(page);
+      const contacts = await grid(page, ".contacts-list .tx-group-rows > li");
+      expectRowsCentred(await rowCentres(page.locator(".contacts-list"), ".tx-group-rows > li", CONTACT_ROW));
+      await titlesAbove(page);
+      await page.locator('[data-testid="compact-topbar"] button').last().tap();
+      await page.locator(".page-notifications .bell-row").first().waitFor();
+      await settle(page);
+      const bell = await grid(page, ".page-notifications .notifications .bell-row.has-actions");
+      expectRowsCentred(await rowCentres(page.getByTestId("notifications").last(), ".bell-row", BELL_ROW));
+      await titlesAbove(page);
+      expect(bell[0], "a request reads the same in both inboxes").toEqual(contacts[0]);
+      expect(bell[1], "a long name too").toEqual(contacts[1]);
+      for (const r of [...contacts, ...bell]) {
+        expect(r.avatar, "avatar at the card's inset").toBe(32);
+        expect(r.text, "text after the avatar").toBe(88);
+        expect(r.lines, "a name takes two lines at most").toBeLessThanOrEqual(2);
+        if (r.rule !== null) expect(r.rule, "hairline from the text").toBe(88);
+      }
+    });
 });
+
+/** Each request or contact row's grid: where its avatar, text, hairline and first action start, and its title's type. */
+async function grid(page: Page, rows: string) {
+  return page.locator(rows).evaluateAll((list) =>
+    list
+      .filter((li) => li.getBoundingClientRect().height > 0)
+      .map((li) => {
+        const x = (s: string) => {
+          const e = li.querySelector(s);
+          return e ? Math.round(e.getBoundingClientRect().left) : null;
+        };
+        const name = li.querySelector(".contact-row-name, .bell-row-title")!;
+        const title = getComputedStyle(name);
+        const before = getComputedStyle(li, "::before");
+        return {
+          avatar: x(".contact-avatar"),
+          text: x(".contact-row-name, .bell-row-title"),
+          action: x(".contact-row-actions .dash-button"),
+          rule: before.content === "none" || before.content === "" ? null : Math.round(li.getBoundingClientRect().left + parseFloat(before.left)),
+          type: `${title.fontSize}/${title.fontWeight}/${title.lineHeight}`,
+          lines: Math.round(name.getBoundingClientRect().height / parseFloat(title.lineHeight)),
+        };
+      }),
+  );
+}
+
+/** Every group's title sits above its card, never inside it. */
+async function titlesAbove(page: Page) {
+  const pairs = await page.locator(".ph-section").evaluateAll((list) =>
+    list
+      .filter((s) => s.getBoundingClientRect().height > 0)
+      .map((s) => {
+        const title = s.querySelector(".ph-group-title")!.getBoundingClientRect();
+        const card = s.querySelector(".ph-group");
+        return { title: title.bottom, card: card ? card.getBoundingClientRect().top : Infinity, inside: !!card?.contains(s.querySelector(".ph-group-title")) };
+      }),
+  );
+  expect(pairs.length).toBeGreaterThan(0);
+  for (const p of pairs) {
+    expect(p.inside).toBe(false);
+    expect(p.title).toBeLessThanOrEqual(p.card);
+  }
+}
