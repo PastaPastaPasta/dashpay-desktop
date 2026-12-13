@@ -191,10 +191,8 @@ pub(super) async fn holds(
     session: &NetworkSession,
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
-    account: u32,
 ) -> Vec<Hold> {
     (unjournaled(session, coordinator, wallet).await.into_iter())
-        .filter(|(id, _)| id.account_index == account)
         .map(|(_, r)| Hold {
             transition: transition_hash(&r.st_bytes),
             activity: r.activity_id,

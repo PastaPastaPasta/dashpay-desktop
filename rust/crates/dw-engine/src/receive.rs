@@ -171,6 +171,16 @@ fn request_uri(
 
 impl NetworkSession {
     async fn pool_view(&self, wallet: WalletId) -> Result<PoolView, EngineError> {
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let mut tips: HashSet<String> = self
+            .appdb_op(move |db| {
+                Ok(db
+                    .settings_with_prefix(&scope, "tip.core/")?
+                    .into_iter()
+                    .map(|(_, a)| a)
+                    .collect())
+            })
+            .await?;
         let manager = self.manager()?;
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
@@ -192,6 +202,24 @@ impl NetworkSession {
         {
             addresses.extend(pool_addresses(external_addresses, AddressChain::Receiving));
             addresses.extend(pool_addresses(internal_addresses, AddressChain::Change));
+        }
+        for identity in info.identity_manager.wallet_managed_identities(&wallet.0) {
+            if let Some(bytes) = identity
+                .dashpay()
+                .profile
+                .as_ref()
+                .and_then(|p| p.core_payment_address.as_deref())
+                && let Some(address) = platform_wallet::profile_payment_address_to_string(
+                    platform_wallet::ProfilePaymentAddressKind::Core,
+                    bytes,
+                    self.network.core_network(),
+                )
+            {
+                tips.insert(address);
+            }
+        }
+        if !tips.is_empty() {
+            addresses.retain(|a| !tips.contains(&a.address.to_string()));
         }
         // An excluded coin (`crate::withhold`) counts in no balance.
         let excluded = self.hub.excluded_coins(wallet, &info.core_wallet);
@@ -348,7 +376,50 @@ impl NetworkSession {
         wallet: WalletId,
         label: Option<String>,
     ) -> Result<AddressInfo, EngineError> {
+        let _issue = self.address_issue.lock().await;
         let view = self.pool_view(wallet).await?;
+        let fresh = self.fresh_address(wallet, &view).await?;
+        let appdb = self.live()?.appdb;
+        let w = wallet.to_string();
+        let text = fresh.address.to_string();
+        let stored_label = label.clone().unwrap_or_default();
+        let addr = text.clone();
+        tokio::task::spawn_blocking(move || {
+            appdb.upsert_book_entry(&w, &addr, BookPurpose::Receive, &stored_label, unix_now())
+        })
+        .await?
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
+        let mut labels = HashMap::new();
+        if let Some(l) = label.filter(|l| !l.is_empty()) {
+            labels.insert(text, l);
+        }
+        Ok(self.address_info(&fresh, &view, &labels, &self.tx_counts(&wallet)))
+    }
+
+    pub(crate) async fn core_tip_address(
+        &self,
+        wallet: WalletId,
+        confirm: Option<&str>,
+    ) -> Result<String, EngineError> {
+        let _issue = self.address_issue.lock().await;
+        let view = self.pool_view(wallet).await?;
+        let fresh = self.fresh_address(wallet, &view).await?;
+        let address = fresh.address.to_string();
+        if confirm == Some(&address) {
+            let scope = dw_appdb::local_scope(&wallet.to_string());
+            let key = format!("tip.core/{}", fresh.index);
+            let value = address.clone();
+            self.appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
+                .await?;
+        }
+        Ok(address)
+    }
+
+    async fn fresh_address(
+        &self,
+        wallet: WalletId,
+        view: &PoolView,
+    ) -> Result<PoolAddress, EngineError> {
         let appdb = self.live()?.appdb;
         let w = wallet.to_string();
         let issued: HashSet<String> = {
@@ -396,19 +467,7 @@ impl NetworkSession {
             .find(|a| a.index != current_index)
             .ok_or(EngineError::GapLimit)?
             .clone();
-        let text = fresh.address.to_string();
-        let stored_label = label.clone().unwrap_or_default();
-        let addr = text.clone();
-        tokio::task::spawn_blocking(move || {
-            appdb.upsert_book_entry(&w, &addr, BookPurpose::Receive, &stored_label, unix_now())
-        })
-        .await?
-        .map_err(|e| EngineError::Storage(e.to_string()))?;
-        let mut labels = HashMap::new();
-        if let Some(l) = label.filter(|l| !l.is_empty()) {
-            labels.insert(text, l);
-        }
-        Ok(self.address_info(&fresh, &view, &labels, &self.tx_counts(&wallet)))
+        Ok(fresh)
     }
 
     /// Picks a BIP44 receive address for a Return to Core chunk: prefers a

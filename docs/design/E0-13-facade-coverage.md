@@ -19,7 +19,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::app_connect_sheet` | dw-engine/src/platform/app_connect.rs | `app_connect_sheet` |
 | `DashPay::avatar` | dw-engine/src/platform/profile.rs | `dashpay_avatar` |
 | `DashPay::avatar_upload_available` | dw-engine/src/platform/profile.rs | `dashpay_avatar_upload_available` |
-| `DashPay::collect_tips` | dw-engine/src/platform/tips.rs | `dashpay_collect_tips` |
+| `DashPay::preview_tip_address` | dw-engine/src/platform/tips.rs | `dashpay_preview_tip_address` |
 | `DashPay::contact` | dw-engine/src/platform/contacts.rs | `dashpay_contact` |
 | `DashPay::contact_activity` | dw-engine/src/platform/payments.rs | `contact_activity` |
 | `DashPay::contact_pay` | dw-engine/src/platform/payments.rs | `contact_pay` |
@@ -120,7 +120,6 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::sync_platform_addresses` | dw-engine/src/platform/platform_addresses.rs | `platform_addresses_sync` |
 | `DashPay::sync_status` | dw-engine/src/platform/startup.rs | `dashpay_sync_status` |
 | `DashPay::tip_addresses` | dw-engine/src/platform/tips.rs | `dashpay_tip_addresses` |
-| `DashPay::tip_balance` | dw-engine/src/platform/tips.rs | `dashpay_tip_balance` |
 | `DashPay::token_balances` | dw-engine/src/platform/tokens.rs | `token_balances` |
 | `DashPay::token_history` | dw-engine/src/platform/tokens.rs | `token_history` |
 | `DashPay::top_up` | dw-engine/src/platform/credits.rs | `credits_top_up` |

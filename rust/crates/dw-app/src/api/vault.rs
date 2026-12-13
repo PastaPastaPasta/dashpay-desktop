@@ -157,7 +157,7 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "Vault::shielded_tip_address",
-        "internal: the engine verifies the identity master key and its dedicated Orchard address before publishing or collecting tips",
+        "internal: the engine verifies the identity master key and its dedicated Orchard address before publishing a tip address",
     ),
     (
         "Vault::shielded_viewing_key",

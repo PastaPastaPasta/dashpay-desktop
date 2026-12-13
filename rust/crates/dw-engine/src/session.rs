@@ -513,6 +513,7 @@ pub struct NetworkSession {
     /// exercised directly.
     #[cfg(test)]
     pub(crate) psbt_broadcaster: Mutex<Option<Arc<dyn crate::send::psbt::PsbtBroadcaster>>>,
+    pub(crate) address_issue: tokio::sync::Mutex<()>,
     /// "Include my username in payment requests" vs the URIs that read it
     /// (`receive.rs`, DP3-03b D20).
     pub(crate) username_gate: crate::receive::UsernameGate,
@@ -1121,6 +1122,7 @@ impl NetworkSession {
             route_auto: Default::default(),
             #[cfg(test)]
             psbt_broadcaster: Mutex::new(None),
+            address_issue: Default::default(),
             username_gate: Default::default(),
             withdrawal_nonces: Default::default(),
             opened_at: crate::events::unix_now(),

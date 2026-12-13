@@ -15,6 +15,7 @@
 // held identity keys (`identity.keys_missing`), and the lock report, which is the scenario's
 // (`World.cut`), not derived from the leases.
 
+import { shieldedTipAddress } from "./shielded";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
@@ -872,6 +873,14 @@ export function restoredNetwork(world: World): RestoredNetworkInfo {
 }
 
 const send = sendHandlers(sendDeps);
+
+function previewTip({ walletId, identity, kind }: CommandArgs["dashpay_preview_tip_address"], ctx: Ctx): string {
+  const dp = dashpay(ctx.world, walletId, identity);
+  const w = wallet(ctx.world, walletId);
+  if (kind === "core") return receiveAddress(w, w.receive.issued + 1, null).address;
+  if (kind === "platform") return "tdash1" + "q".repeat(30) + String(dp.platformTipIndex ?? 0).padStart(8, "0");
+  return shieldedTipAddress(ctx, walletId);
+}
 
 export const HANDLERS: Handlers = {
   // Pay and Receive (U-03): send.ts.
@@ -1746,15 +1755,18 @@ export const HANDLERS: Handlers = {
       throw fail("platform.proof_invalid", "could not verify tip recipient");
     return dp.tips?.[identity] ?? { revision: "", core: null, platform: null, shielded: null };
   },
+  dashpay_preview_tip_address: previewTip,
   dashpay_update_tip_address: ({ walletId, identity, change, grant }, ctx) => {
     const dp = dashpay(ctx.world, walletId, identity);
     const tips = dp.tips ??= {};
     const current = tips[identity] ?? { revision: "", core: null, platform: null, shielded: null };
     if (current.revision !== change.revision) throw fail("profile.conflict", "stale tip address revision");
     const w = wallet(ctx.world, walletId);
-    if (change.kind === "core" && change.address && change.address !== receiveAddress(w, w.receive.firstUnused, null).address)
+    if (change.address && change.address !== previewTip({ walletId, identity, kind: change.kind }, ctx))
       throw fail("invalid_argument", "receive address changed");
     writeLease(ctx, walletId, grant, ["profileEdit"], DOCUMENT_10K_CREDITS)();
+    if (change.address && change.kind === "core") (w.receive.tipIndices ??= []).push(++w.receive.issued);
+    if (change.address && change.kind === "platform") dp.platformTipIndex = (dp.platformTipIndex ?? 0) + 1;
     tips[identity] = { ...current, [change.kind]: change.address, revision: String(Number(current.revision) + 1) };
     ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
     return null;

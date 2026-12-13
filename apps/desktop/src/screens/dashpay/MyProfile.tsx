@@ -145,11 +145,10 @@ export function ProfileHeader({
           </div>
         )}
       </div>
-      <div className="profile-edit">
-        <DashButton variant="tintedBlue" size="small" data-testid="profile-edit" ref={edit} onClick={onEdit}>
-          {PROFILE_COPY.editProfile}
-        </DashButton>
-        {tips}
+      <DashButton variant="filledBlue" size="small" data-testid="profile-edit" ref={edit} onClick={onEdit}>
+        {PROFILE_COPY.editProfile}
+      </DashButton>
+      <div className="profile-actions">
         {canShare && (
           <DashButton
             variant="tintedBlue"
@@ -160,10 +159,13 @@ export function ProfileHeader({
             onClick={() => (device.info.capabilities.share && link.data ? void device.share({ title: PROFILE_COPY.share, text: link.data }) : setSharing(true))}
           >
             {PROFILE_COPY.share}
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2" /></svg>
           </DashButton>
         )}
+        {tips}
         <DashButton variant="tintedBlue" size="small" data-testid="profile-connect-app" ref={connect} onClick={() => setConnecting(true)}>
-          {tr("dashpay.profile.connectApp")}
+          {tr("dashpay.connect.entry.open")}
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5m2 6a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19" /></svg>
         </DashButton>
       </div>
       {sharing && h.shareable && (
@@ -209,77 +211,51 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
     }
   };
   const showAdd = canAddUsername(main);
-  const identity = (
-    <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
-      <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
-    </DetailRow>
-  );
-  const add = (
-    <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
-      {PROFILE_COPY.addUsername}
-    </DashButton>
-  );
-  const marketplace = (
-    <DashButton variant="tintedGray" size="small" data-testid="profile-marketplace" onClick={() => navigate("marketplace")}>
-      {PROFILE_COPY.marketplace}
-    </DashButton>
-  );
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
-      <dl className="detail-list">
-        <DetailRow label={PROFILE_COPY.usernames} testId="profile-usernames">
-          {!showAdd ? (
-            <div className="profile-usernames-single">
-              <span className="verbatim">{headerModel(main, contest).username}</span>
-              <div className="profile-username-actions">{marketplace}</div>
-            </div>
-          ) : main.names.length === 1 ? (
-            <div className="profile-usernames-single">
-              <bdi className="verbatim" dir="ltr">{`@${main.names[0]}`}</bdi>
-              <div className="profile-username-actions">
-                {add}
-                {marketplace}
-              </div>
-            </div>
-          ) : (
-            <div className="profile-usernames-cell">
-              <ul className="profile-names" data-testid="profile-names">
-                {main.names.map((n) => (
-                  <li key={n} data-testid="profile-name-row" data-name={n} data-primary={n === main.mainName || undefined}>
-                    <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
-                    {n === main.mainName ? (
-                      <span className="identity-badge" data-testid="profile-name-primary">
-                        {PROFILE_COPY.primaryName}
-                      </span>
-                    ) : (
-                      <DashButton
-                        variant="tintedGray"
-                        size="small"
-                        data-testid="profile-set-primary"
-                        aria-label={PROFILE_COPY.setPrimaryFor(n)}
-                        disabled={picking !== null}
-                        onClick={() => void setPrimary(n)}
-                      >
-                        {PROFILE_COPY.setPrimary}
-                      </DashButton>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {pickError && (
-                <p className="form-problem" role="alert" data-testid="profile-primary-error">
-                  {pickError}
-                </p>
-              )}
-              <div className="profile-username-actions">
-                {add}
-                {marketplace}
-              </div>
-            </div>
-          )}
-        </DetailRow>
-        {!usernamesOnly && identity}
-      </dl>
+      <div data-testid="profile-usernames">
+        <div className="profile-names-heading">
+          <h3 className="card-title">{PROFILE_COPY.usernames}</h3>
+          <div className="profile-username-actions">
+            <DashButton variant="tintedGray" size="small" data-testid="profile-marketplace" onClick={() => navigate("marketplace")}>
+              {PROFILE_COPY.marketplace}
+            </DashButton>
+            {showAdd && (
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
+                {PROFILE_COPY.addUsername}
+              </DashButton>
+            )}
+          </div>
+        </div>
+        {showAdd ? (
+          <ul className="profile-names" data-testid="profile-names">
+            {main.names.map((n) => (
+              <li key={n} data-testid="profile-name-row" data-name={n} data-primary={n === main.mainName || undefined}>
+                <bdi className="verbatim" dir="ltr">{`@${n}`}</bdi>
+                {n === main.mainName ? (
+                  <span className="identity-badge" data-testid="profile-name-primary">{PROFILE_COPY.primaryName}</span>
+                ) : main.names.length > 1 && (
+                  <DashButton
+                    variant="tintedGray"
+                    size="small"
+                    data-testid="profile-set-primary"
+                    aria-label={PROFILE_COPY.setPrimaryFor(n)}
+                    disabled={picking !== null}
+                    onClick={() => void setPrimary(n)}
+                  >
+                    {PROFILE_COPY.setPrimary}
+                  </DashButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
+        {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
+      </div>
+      <div className="profile-id" data-testid="profile-identity">
+        {PROFILE_COPY.identity}
+        <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
+      </div>
     </section>
   );
 }
@@ -654,7 +630,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
     );
   return (
     <>
-      <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} network={network} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
+      <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
       <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
       {credits}

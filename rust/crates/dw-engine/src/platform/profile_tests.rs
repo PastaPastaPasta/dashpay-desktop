@@ -1266,11 +1266,20 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
             .await
         }))
     };
-    let address = f
+    let dp = f.s.dashpay(f.wallet);
+    let preview = |kind| {
+        f.engine
+            .block_on(dp.preview_tip_address(b58(&id(ME)), kind))
+            .unwrap()
+    };
+    let address = preview(TipKind::Core);
+    let current = f
         .engine
-        .block_on(f.s.current_receiving_address(f.wallet, &Default::default()))
+        .block_on(f.s.current_receive_address(f.wallet))
         .unwrap()
-        .to_string();
+        .address;
+    assert_ne!(address, current);
+    assert_eq!(preview(TipKind::Core), address);
     f.publish(
         properties([
             ("displayName", text("Alice")),
@@ -1310,15 +1319,25 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
         f.document().unwrap().properties["displayName"],
         text("Alice")
     );
-    let dp = f.s.dashpay(f.wallet);
-    let platform = f
-        .engine
-        .block_on(dp.on_wallet(|s, _, w| async move {
-            super::platform_moves::next_receive_address(&s, &w, s.vault.network()).await
-        }))
-        .unwrap()
-        .address;
+    assert_ne!(preview(TipKind::Core), address);
+    assert_ne!(
+        f.engine
+            .block_on(f.s.next_receive_address(f.wallet, None))
+            .unwrap()
+            .address,
+        address
+    );
+    let platform = preview(TipKind::Platform);
+    let receive = || {
+        f.engine
+            .block_on(dp.platform_receive_address())
+            .unwrap()
+            .address
+    };
+    assert_ne!(platform, receive());
     change(TipKind::Platform, read().revision, Some(platform.clone())).unwrap();
+    assert_ne!(platform, receive());
+    assert_ne!(preview(TipKind::Platform), platform);
     f.engine
         .block_on(super::shielded_pool::on_pool(
             &f.s,
@@ -1348,15 +1367,17 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
     change(TipKind::Shielded, read().revision, Some(shielded(0))).unwrap();
     f.update(edit(Some("Edited"), None), &f.grant(DOCUMENT_10K_CREDITS))
         .unwrap();
-    assert_eq!(read().core, Some(address));
+    assert_eq!(read().core, Some(address.clone()));
     change(TipKind::Core, read().revision, None).unwrap();
     assert_eq!(read().core, None);
-    assert_eq!(read().platform, Some(platform));
+    assert_eq!(read().platform, Some(platform.clone()));
     assert_eq!(read().shielded, Some(shielded(0)));
     change(TipKind::Platform, read().revision, None).unwrap();
     change(TipKind::Shielded, read().revision, None).unwrap();
     assert_eq!(read().platform, None);
     assert_eq!(read().shielded, None);
+    assert_ne!(preview(TipKind::Platform), platform);
+    assert_ne!(preview(TipKind::Core), address);
     assert_eq!(
         f.document().unwrap().properties["displayName"],
         text("Edited")

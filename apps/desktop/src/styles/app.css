@@ -9079,11 +9079,6 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
-/* The card already pads its rows: the list adds none, so its labels line up with the other cards. */
-.profile-details > .detail-list {
-  padding-inline: 0;
-}
-
 .profile-header {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -9121,71 +9116,134 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .tip-address {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-field-fill);
+  padding-block: var(--dw-space-m);
 }
 
-.tip-address h3 {
+.tip-address + .tip-address {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.tip-address:last-child {
+  padding-block-end: 0;
+}
+
+.tip-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  color: var(--dw-role-text-link);
+  background: var(--dw-role-accent-tint);
+}
+
+.tip-kind {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.tip-kind h3 {
   margin: 0;
   font: inherit;
   font-weight: 600;
 }
 
-.tip-address .sheet-actions:empty {
-  display: none;
+.tip-kind .copy-value {
+  max-width: 100%;
+  margin-top: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
 }
 
-.profile-edit {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--dw-space-s);
-  max-width: 14rem;
-  text-align: end;
+.tip-preview {
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
 }
 
-.profile-usernames-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-s);
-  width: 100%;
-}
-
-.profile-usernames-single {
+.tip-actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--dw-space-xs);
+  margin-inline-start: auto;
+}
+
+.profile-header.card-l1 {
   align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-s);
-  width: 100%;
 }
 
-.profile-username-actions {
+.profile-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
+}
+
+.profile-actions > .dash-button {
+  flex: 1 0 auto;
+  gap: var(--dw-space-s);
+  min-height: 2.25rem;
+}
+
+.profile-actions svg {
+  order: -1;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.profile-names-heading,
+.profile-username-actions,
+.profile-names li,
+.profile-id {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.profile-names-heading {
+  justify-content: space-between;
+  margin-bottom: var(--dw-space-s);
 }
 
 .profile-names {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xs);
-  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .profile-names li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--dw-space-s);
+  min-height: 2.75rem;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.profile-names li + li {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.profile-names .identity-badge {
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+  color: var(--dw-role-text-link);
+  font-weight: 600;
+}
+
+.profile-id {
+  padding-block-start: var(--dw-space-m);
+  margin-block-start: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
 }
 
 .profile-credits,

@@ -242,7 +242,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
       </div>
       <div className="contact-pane-action-slot">
         {buttons}
-        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} network={pane.network} />}
+        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} />}
       </div>
     </div>
   );
