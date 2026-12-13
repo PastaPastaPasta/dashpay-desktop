@@ -356,15 +356,19 @@ export function useSendRouteQuote(walletId: string, source: SendRouteSource | "c
  * in the Dash wallet comes with a balance event, this is the backstop. */
 export const SEND_ROUTE_POLL_MS = 15_000;
 
-/** The wallet's two-step payments. */
-export function useSendRoutes(walletId: string) {
+/** How often the sheet that sent a payment reads it while the user watches it go. The payment's
+ * own transactions announce themselves (`historyChanged`); this covers what sends no event. */
+export const SEND_ROUTE_WATCH_MS = 3_000;
+
+/** The wallet's two-step payments. `watchMs`: read this often instead, while a sheet shows one on its way. */
+export function useSendRoutes(walletId: string, watchMs?: number) {
   const b = useBackend();
   return useQuery({
     queryKey: keys.sendRoutes(walletId),
     queryFn: () => b.sendRoutes(walletId),
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
-    refetchInterval: (q) => (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
+    refetchInterval: (q) => watchMs ?? (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
   });
 }
 

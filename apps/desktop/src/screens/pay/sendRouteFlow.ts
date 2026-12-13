@@ -122,6 +122,25 @@ export function autoRefusalText(v: SendRouteView, f: RouteErrorFormat): string |
   return t("pay.route.card.autoRefused", { reason: routeErrorText(v.auto.error, "finish", f) });
 }
 
+/** What the sheet that started a payment shows of it: on its way with nothing asked of the user,
+ * paid, or stopped with the words its card says. A stopped payment waits for the user (`resume`:
+ * Resume sends it now) or ended unpaid (`ended`). */
+export type RouteProgress = { kind: "sending" } | { kind: "sent" } | { kind: "stopped"; text: string; resume: boolean; ended: boolean };
+
+/** Whether Resume is offered: the funds are ready and nothing sends them on its own. */
+export const routeResumable = (v: SendRouteView): boolean => v.state.kind === "ready" && v.auto.kind !== "armed";
+
+export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgress {
+  if (v.state.kind === "sent") return { kind: "sent" };
+  const stopped = (text: string): RouteProgress => ({ kind: "stopped", text, resume: routeResumable(v), ended: !routeOpen(v) });
+  const refused = autoRefusalText(v, f);
+  if (refused !== null) return stopped(refused);
+  // Armed, and step 2 pays from what step 1 moved: nothing is asked of the user.
+  const short = v.state.kind === "ready" && v.arrivedDuffs < v.amountDuffs;
+  if (routeOpen(v) && v.auto.kind === "armed" && !short) return { kind: "sending" };
+  return stopped(routeText(v, f.duffs).text);
+}
+
 export type Busy = "start" | "finish" | "cancel" | "dismiss";
 
 /** A wallet's two-step payments: one call at a time, each under the grant it needs. */
@@ -129,6 +148,10 @@ export class SendRouteFlow extends Model {
   busy: Busy | null = null;
   /** The route the last call was for, which call it was, and its refusal; `null` when it ended well. */
   error: { id: string | null; call: Busy; error: unknown } | null = null;
+  /** The route the sheet that started it is showing: its card stays out of the way meanwhile. */
+  watched: string | null = null;
+  /** Start has its authorization and is sending. */
+  sending = false;
   readonly grants: GrantModel;
 
   constructor(
@@ -165,6 +188,8 @@ export class SendRouteFlow extends Model {
       let submitted = false;
       try {
         const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, async (grant) => {
+          this.sending = true;
+          this.changed();
           if (quote.source === "core") {
             submitted = true;
             return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);
@@ -177,6 +202,8 @@ export class SendRouteFlow extends Model {
       } catch (error) {
         if (submitted && (!isAppError(error) || ["internal", "storage", "platform.broadcast_unknown", "platform.will_be_sent"].includes(error.code))) return "unknown" as const;
         throw error;
+      } finally {
+        this.sending = false;
       }
     });
   }
@@ -195,6 +222,13 @@ export class SendRouteFlow extends Model {
 
   dismiss(v: SendRouteView): Promise<null> {
     return this.run("dismiss", v.id, () => this.api.sendRouteDismiss(this.walletId, v.id));
+  }
+
+  /** The sheet shows route `id` on its way, or (`null`) let go of it. */
+  watch(id: string | null) {
+    if (this.watched === id) return;
+    this.watched = id;
+    this.changed();
   }
 
   /** Drops a shown refusal. */
