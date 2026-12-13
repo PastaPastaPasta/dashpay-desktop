@@ -58,9 +58,12 @@ fi
 # build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
 gradle_home=${GRADLE_USER_HOME:-$HOME/.gradle}
 mkdir -p "$gradle_home"
+# Kotlin compiles inside the Gradle daemon: a separate Kotlin daemon would stay resident through the library's
+# second link, the build's memory peak.
 cat >>"$gradle_home/gradle.properties" <<'PROPS'
 systemProp.org.gradle.internal.repository.max.retries=6
 systemProp.org.gradle.internal.repository.initial.backoff=5000
+kotlin.compiler.execution.strategy=in-process
 PROPS
 warm=$(mktemp -d)
 mkdir -p "$warm/gradle"

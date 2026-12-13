@@ -765,6 +765,15 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           "$JAVA_HOME_17_X64/bin/java" -version
+      # The library is linked twice (the CLI's build, then Gradle's), the second time with the Gradle daemon up: about
+      # 15 GiB at its peak, measured on 4 jobs, on a 16 GB runner whose third trial run died there.
+      - name: 16 GiB of swap for the second link
+        run: |
+          sudo fallocate -l 16G /dw-swap
+          sudo chmod 600 /dw-swap
+          sudo mkswap /dw-swap
+          sudo swapon /dw-swap
+          free -h
       - name: tauri android build (aarch64, release, unsigned; Gradle and its dependencies checked against pins)
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
