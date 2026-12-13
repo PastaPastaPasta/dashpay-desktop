@@ -53,6 +53,29 @@ else
   cp "$root/ci/android/verification-metadata.xml" "$gen/gradle/verification-metadata.xml"
 fi
 
+# Maven Central answers runners with 429 Too Many Requests at times: Gradle retries with backoff, and buildSrc's
+# dependencies (the first Gradle resolves) are fetched, verified against the same metadata, before the long Rust
+# build, so a refusal costs seconds and is retried here. That copy of buildSrc builds nothing.
+gradle_home=${GRADLE_USER_HOME:-$HOME/.gradle}
+mkdir -p "$gradle_home"
+cat >>"$gradle_home/gradle.properties" <<'PROPS'
+systemProp.org.gradle.internal.repository.max.retries=6
+systemProp.org.gradle.internal.repository.initial.backoff=5000
+PROPS
+warm=$(mktemp -d)
+mkdir -p "$warm/gradle"
+cp -R "$gen/buildSrc/build.gradle.kts" "$gen/buildSrc/src" "$warm/"
+: >"$warm/settings.gradle.kts"
+cp "$root/ci/android/verification-metadata.xml" "$warm/gradle/"
+for attempt in 1 2 3 4; do
+  if "$gen/gradlew" --project-dir "$warm" --no-configuration-cache -q dependencies >/dev/null; then break; fi
+  ((attempt < 4)) || { echo "::error::android-release-build: buildSrc's dependencies did not resolve" >&2; exit 1; }
+  echo "android-release-build: buildSrc's dependencies did not resolve (attempt $attempt); again in $((attempt * 60)) s" >&2
+  sleep $((attempt * 60))
+done
+"$gen/gradlew" --project-dir "$warm" --stop >/dev/null 2>&1 || true
+rm -rf "$warm"
+
 code=$("$here/mobile-version.sh" code "$version")
 config=$(jq -cn --arg v "$version" --argjson c "$code" '{version: $v, bundle: {android: {versionCode: $c}}}')
 echo "android-release-build: version $version, versionCode $code" >&2
