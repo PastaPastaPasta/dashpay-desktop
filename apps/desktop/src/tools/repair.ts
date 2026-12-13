@@ -6,6 +6,7 @@
 // coins back to the wallet at a fee shown first; Finish transfers (DP1-09 D10).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
+import { resetSyncProgress } from "../api/syncDisplay";
 import { startSpvPastLock } from "../api/lockGate";
 import type { RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
@@ -345,6 +346,7 @@ export class RepairModel extends Model {
     if (this.busy) return;
     await this.#run(async () => {
       await this.api.rescan(from);
+      resetSyncProgress(this.api);
       return { kind: "idle" };
     });
   }
@@ -378,7 +380,11 @@ export class RepairModel extends Model {
       return this.resolveStuck(target!);
     }
     await this.#run(async () => {
-      if (what === "dropUnconfirmed") return { kind: "done", text: RepairText.dropped(await this.api.dropUnconfirmed(this.walletId)) };
+      if (what === "dropUnconfirmed") {
+        const dropped = await this.api.dropUnconfirmed(this.walletId);
+        if (dropped > 0) resetSyncProgress(this.api);
+        return { kind: "done", text: RepairText.dropped(dropped) };
+      }
       await resetChainAndResync(this.api);
       return { kind: "done", text: RepairText.resetDone };
     }, what);
@@ -395,10 +401,12 @@ export class RepairModel extends Model {
   async setBirthHeight(text: string) {
     const height = parseHeight(text);
     if (height === null) return this.#set({ kind: "failed", text: RepairText.birthHeightInvalid });
+    const previous = this.progress?.startedAt;
     await this.#run(async () => {
       await this.api.setBirthHeight(this.walletId, height);
       return { kind: "done", text: RepairText.birthHeightSaved(height) };
     });
+    if (this.progress && this.progress.startedAt !== previous) resetSyncProgress(this.api);
   }
 
   /** Sends every coin of the wallet to itself, so the funding is spent either way; the grant
