@@ -17,7 +17,7 @@ import { placePageFocus } from "../app/currentPage";
 import { useCompact } from "../app/layout";
 import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
@@ -39,6 +39,10 @@ if (typeof document !== "undefined") {
 export const SheetLayer = createContext<HTMLElement | null>(null);
 /** The enclosing sheet's close: a step inside that hands over to another sheet closes this one first. */
 export const SheetClose = createContext<(() => void) | null>(null);
+/** A PIN step inside the sheet says whether it can be left by closing the sheet (`true` while it
+ * waits for the PIN, `false` while one is checked or once it is gone): a sheet held open while its
+ * action runs can still be closed from the step that action waits on. */
+export const SheetStep = createContext<((closable: boolean) => void) | null>(null);
 
 let layered = 0;
 const watchers = new Set<() => void>();
@@ -348,6 +352,8 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  const [stepClosable, setStepClosable] = useState(false);
+  closable ||= stepClosable;
   // On a phone a downward drag closes it too (sheetDrag.ts).
   const compact = useCompact();
   useSheetDrag(panel, compact && !inert, closable, onClose);
@@ -466,7 +472,9 @@ export function Sheet({
           </span>
         </header>
         <div ref={body} className="sheet-body">
-          <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
+          <SheetClose.Provider value={onClose}>
+            <SheetStep.Provider value={setStepClosable}>{children}</SheetStep.Provider>
+          </SheetClose.Provider>
           <div ref={slot} className="sheet-credential" />
         </div>
       </div>
