@@ -8,6 +8,7 @@ import type { TipBinding, TipAddresses, TipBalance, TipChange, Bip70Open, Bip70P
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { TrezorAccount } from "./generated/types";
+import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
 export interface Backend {
@@ -110,6 +111,17 @@ export interface Backend {
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
   unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
+  /** Shielded → the wallet's own Dash wallet or Platform address, in as many transitions as the notes
+   * take: the amount, every transition's fee summed, what reaches the Dash wallet. */
+  shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
+  /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
+  shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
+  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
+  /** Runs the rest of an unfinished move under a grant of at most what is left of its reviewed total. */
+  shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
+  shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
+  /** The wallet's moves of several transitions, oldest first; `null` where the command is absent. */
+  shieldedMoves(walletId: string): Promise<ShieldedMoveView[] | null>;
   /** The account's activity, pending first (`offset`, `limit` ≤ 500). */
   shieldedHistory(walletId: string, offset: number, limit: number): Promise<ShieldedActivity[] | null>;
   /** The wallet's Platform addresses (`platform_addresses`, contract §2.12). */

@@ -4,7 +4,7 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { TipBalance, AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
+import type { TipBalance, AppError, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { dashpay, checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
@@ -107,6 +107,23 @@ export interface ShieldedWorld {
    * Repair lists it, priced on every spendable coin of the main balance. `"blocked"`: Repair lists it
    * and can never settle it (no known lock). */
   shieldUnknown?: boolean | "blocked";
+  /** The moves of several transitions out of the pool (the engine's `shielded-move:` records). */
+  moves?: FixtureMove[];
+  /** The next move of several transitions stops before its transition of this index (0-based), as a
+   * lapsed grant leaves it: unfinished, the rest in Shielded. */
+  moveStopsAt?: number;
+}
+
+/** A move of several transitions as the fixture keeps it. */
+export interface FixtureMove {
+  id: string;
+  to: ShieldedMoveTo;
+  address: string;
+  createdAt: number;
+  steps: { credits: string; fee: string; taken: string[]; done: boolean }[];
+  dismissed: boolean;
+  /** A transition's notes were spent elsewhere: no more run. */
+  blocked?: boolean;
 }
 
 /** The step of the shield `shieldUnknown` leaves possibly sent. */
@@ -369,6 +386,64 @@ export function mostInOneMove(notes: readonly bigint[], flat: bigint, baseFee: (
   return most;
 }
 
+/** The most transitions one move plans (the engine's `MAX_TRANSITIONS`). */
+export const MAX_TRANSITIONS = 8;
+
+const desc = (notes: readonly bigint[]) => [...notes].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+/** The most one transition moves from `pool` with no change, and how many of its largest notes that takes. */
+function mostOne(pool: readonly bigint[], flat: bigint): { most: bigint; taken: number } {
+  let sum = 0n;
+  let most = 0n;
+  let taken = 0;
+  desc(pool).slice(0, MAX_SPEND_NOTES).forEach((v, i) => {
+    sum += v;
+    const left = sum - protocolBaseFee(i + 1) - flat;
+    if (left > most) {
+      most = left;
+      taken = i + 1;
+    }
+  });
+  return { most, taken };
+}
+
+/** The most up to `transitions` transitions move from `notes` (the engine's `whole`), and whether that
+ * takes every note. */
+export function wholeMove(notes: readonly bigint[], flat: bigint, transitions = MAX_TRANSITIONS): { credits: bigint; every: boolean } {
+  let pool = desc(notes);
+  let credits = 0n;
+  for (let i = 0; i < transitions; i++) {
+    const { most, taken } = mostOne(pool, flat);
+    if (most <= 0n) break;
+    credits += most;
+    pool = pool.slice(taken);
+  }
+  return { credits, every: pool.length === 0 };
+}
+
+/** The transitions that move `credits` from `notes` (the engine's `plan`), or `null`. */
+export function movePlan(notes: readonly bigint[], credits: bigint, flat: bigint): { credits: bigint; fee: bigint; taken: bigint[] }[] | null {
+  let pool = desc(notes);
+  let left = credits;
+  const steps: { credits: bigint; fee: bigint; taken: bigint[] }[] = [];
+  while (left > 0n) {
+    if (steps.length === MAX_TRANSITIONS) return null;
+    const { most } = mostOne(pool, flat);
+    const take = left < most ? left : most;
+    if (take <= 0n) return null;
+    let picked: { fee: bigint; taken: number };
+    try {
+      picked = noteSelection(pool, take, flat, protocolBaseFee);
+    } catch {
+      return null;
+    }
+    steps.push({ credits: take, fee: picked.fee, taken: pool.slice(0, picked.taken) });
+    pool = pool.slice(picked.taken);
+    left -= take;
+  }
+  return steps;
+}
+
 /** The notes of the balance: those set, and any credit added since as one more note. */
 function notesOf(s: ShieldedWorld): bigint[] | null {
   if (!s.notes) return null;
@@ -541,7 +616,166 @@ function tipBalance(ctx: Ctx, walletId: string, identity: string): TipBalance {
       expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: spendable } } : null };
 }
 
+const moveFlat = (to: ShieldedMoveTo) => (to === "core" ? WITHDRAWAL_DOCUMENT_FEE_CREDITS : UNSHIELD_ADDRESS_FEE_CREDITS);
+
+/** A move's quote (the engine's `move_plan`): one transition's quote, unchanged, when one carries it;
+ * else the plan's totals, with its steps. */
+function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: string, call: string): { quote: ShieldedSpendQuote; steps: { credits: bigint; fee: bigint; taken: bigint[] }[] | null } {
+  const s = shieldedOf(ctx, walletId, call);
+  ready(s);
+  const flat = moveFlat(to);
+  const single = () => ({ quote: to === "core" ? spendQuote(ctx, walletId, credits, true, call, flat) : toPlatformQuote(ctx, walletId, credits, null, call).quote, steps: null });
+  const notes = notesOf(s);
+  const c = BigInt(credits);
+  if (!notes || c <= 0n) return single();
+  const whole = wholeMove(notes, flat);
+  const free = notes.reduce((n, v) => n + v, 0n);
+  if (c > whole.credits) raise(SHIELDED_CODES.insufficientFunds, "insufficient funds", { kind: "credits", needed: String(c + free - whole.credits), available: String(free) });
+  const steps = movePlan(notes, c, flat);
+  if (!steps || steps.length <= 1) return single();
+  if (to === "platform") toPlatformQuote(ctx, walletId, String(steps[0].credits), null, call);
+  const fee = steps.reduce((n, st) => n + st.fee, 0n);
+  const total = c + fee;
+  const expectedDuffs = to === "core" ? steps.reduce((n, st) => n + Number(st.credits / CREDITS_PER_DUFF), 0) : null;
+  return { quote: { credits, feeCredits: String(fee), totalCredits: String(total), expectedDuffs, grant: grantFor(total) }, steps };
+}
+
+/** The command a move call is in the fixture's bookkeeping (calls, failures, holds, progress): a move of
+ * one transition is the ordinary spend, as in the engine; `null` for a move of several. */
+export function moveAlias(world: World, cmd: string, payload: unknown): string | null {
+  if (cmd !== "shielded_move_quote" && cmd !== "shielded_move") return null;
+  const { walletId, to, credits } = (payload ?? {}) as { walletId: string; to: ShieldedMoveTo; credits: string };
+  const single = to === "core" ? (cmd === "shielded_move" ? "unshield_to_core" : "unshield_quote") : cmd === "shielded_move" ? "unshield_to_platform" : "unshield_to_platform_quote";
+  try {
+    return moveQuote({ world, emit: () => undefined, relaunch: () => undefined }, walletId, to, credits, cmd).steps ? null : single;
+  } catch {
+    return single;
+  }
+}
+
+function moveView(m: FixtureMove): ShieldedMoveView {
+  const done = m.steps.filter((st) => st.done);
+  const sum = (xs: { credits: string; fee: string }[], fee: boolean) => xs.reduce((n, st) => n + BigInt(st.credits) + (fee ? BigInt(st.fee) : 0n), 0n);
+  const state = done.length === m.steps.length ? "done" : m.dismissed || m.blocked ? "stopped" : "unfinished";
+  return {
+    id: m.id,
+    to: m.to,
+    address: m.address,
+    credits: String(sum(m.steps, false)),
+    feeCredits: String(m.steps.reduce((n, st) => n + BigInt(st.fee), 0n)),
+    movedCredits: String(sum(done, false)),
+    remainingCredits: state === "unfinished" ? String(sum(m.steps.filter((st) => !st.done), true)) : "0",
+    expectedDuffs: m.to === "core" ? m.steps.reduce((n, st) => n + Number(BigInt(st.credits) / CREDITS_PER_DUFF), 0) : null,
+    transitions: m.steps.length,
+    doneTransitions: done.length,
+    state,
+    createdAt: m.createdAt,
+    steps: m.steps.map((st) => st.credits),
+  };
+}
+
+/** Runs `m`'s transitions not done, in order, as the engine does: each its own row and its own arrival. */
+function runMove(ctx: Ctx, walletId: string, s: ShieldedWorld, m: FixtureMove): string | null {
+  for (const [i, st] of m.steps.entries()) {
+    if (st.done) continue;
+    if (s.moveStopsAt === i) {
+      s.moveStopsAt = undefined;
+      return "platform.lease_expired";
+    }
+    const free = notesOf(s) ?? [];
+    const left = [...free];
+    for (const v of st.taken) {
+      const at = left.indexOf(BigInt(v));
+      if (at < 0) {
+        m.blocked = true;
+        return SHIELDED_CODES.coinsChanged;
+      }
+      left.splice(at, 1);
+    }
+    ctx.moveStage?.("shieldedProof");
+    ctx.moveStage?.("platformSubmission");
+    const credits = BigInt(st.credits);
+    const total = credits + BigInt(st.fee);
+    const change = st.taken.reduce((n, v) => n + BigInt(v), 0n) - total;
+    s.notes = (change > 0n ? [...left, change] : left).map(String);
+    s.balance = String(BigInt(s.balance) - total);
+    addRow(s, { kind: m.to === "core" ? "withdrawal" : "unshield", direction: m.to === "core" ? "selfTransfer" : "out", credits: st.credits, feeCredits: st.fee, counterparty: m.address, memo: null, status: "confirmed" });
+    if (m.to === "core") {
+      if (!arriveLater(ctx.world, walletId, s.activity[0].id, "shielded", "core", credits)) moveCoreBalance(ctx, walletId, Number(credits / CREDITS_PER_DUFF), "unconfirmed");
+    } else {
+      creditPlatform(ctx.world, walletId, ctx.world.pending.platform!, m.address, credits);
+    }
+    st.done = true;
+  }
+  refreshLater(s, 0n);
+  return null;
+}
+
+function moveOutcome(s: ShieldedWorld, m: FixtureMove, stopped: string | null): ShieldedMoveOutcome {
+  return { view: moveView(m), balance: ledgerBalance(s), stopped, unresolved: null, pendingReason: null, record: null };
+}
+
+function fixtureMove(ctx: Ctx, walletId: string, id: string, call: string): { s: ShieldedWorld; m: FixtureMove } {
+  const s = shieldedOf(ctx, walletId, call);
+  const m = (s.moves ?? []).find((x) => x.id === id);
+  if (!m) return raise("invalid_argument", "no such shielded move", { kind: "reason", reason: "no such shielded move" });
+  return { s, m };
+}
+
 export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
+  shielded_move_quote: ({ walletId, to, credits }: { walletId: string; to: ShieldedMoveTo; credits: string }, ctx: Ctx) => {
+    refuseSpendsOff(ctx, walletId, "shielded_move_quote");
+    return moveQuote(ctx, walletId, to, credits, "shielded_move_quote").quote;
+  },
+  shielded_most: ({ walletId, kind }: { walletId: string; kind: ShieldedSpendKind }, ctx: Ctx): ShieldedMost => {
+    refuseSpendsOff(ctx, walletId, "shielded_most");
+    const s = shieldedOf(ctx, walletId, "shielded_most");
+    ready(s);
+    const flat = kind === "core" ? WITHDRAWAL_DOCUMENT_FEE_CREDITS : kind === "platform" ? UNSHIELD_ADDRESS_FEE_CREDITS : 0n;
+    const notes = notesOf(s) ?? [BigInt(s.balance)];
+    const one = wholeMove(notes, flat, 1);
+    const whole = kind === "send" ? one : wholeMove(notes, flat);
+    return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, spendable: ledgerBalance(s) };
+  },
+  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {
+    refuseSpendsOff(ctx, walletId, "shielded_move");
+    const { quote, steps } = moveQuote(ctx, walletId, to, credits, "shielded_move");
+    if (!steps) {
+      const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId };
+      const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
+      const done = o.state === "done";
+      return {
+        view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits] },
+        balance: o.balance,
+        stopped: null,
+        ...(o.pendingDispatch ? { pendingDispatch: o.pendingDispatch } : {}),
+        unresolved: o.unresolved,
+        pendingReason: o.pendingReason,
+        record: o.record ?? null,
+      };
+    }
+    gateUnrecorded(ctx, walletId, "shielded_move", confirmUnrecorded);
+    spendGrant(ctx, walletId, grant, BigInt(quote.totalCredits));
+    const s = ctx.world.pending.shielded!;
+    const address = to === "core" ? HANDLERS.current_receive_address!({ walletId }, ctx).address : ctx.world.pending.platform!.receive.address;
+    const m: FixtureMove = { id: `move${(s.moves?.length ?? 0) + 1}`, to, address, createdAt: NOW, steps: steps.map((st) => ({ credits: String(st.credits), fee: String(st.fee), taken: st.taken.map(String), done: false })), dismissed: false };
+    s.moves = [...(s.moves ?? []), m];
+    return moveOutcome(s, m, runMove(ctx, walletId, s, m));
+  },
+  shielded_move_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): ShieldedMoveOutcome => {
+    refuseSpendsOff(ctx, walletId, "shielded_move_finish");
+    const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_finish");
+    const view = moveView(m);
+    if (view.state !== "unfinished") return moveOutcome(s, m, null);
+    spendGrant(ctx, walletId, grant, BigInt(view.remainingCredits));
+    return moveOutcome(s, m, runMove(ctx, walletId, s, m));
+  },
+  shielded_move_dismiss: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx): ShieldedMoveView => {
+    const { m } = fixtureMove(ctx, walletId, id, "shielded_move_dismiss");
+    m.dismissed = true;
+    return moveView(m);
+  },
+  shielded_moves: ({ walletId }: { walletId: string }, ctx: Ctx): ShieldedMoveView[] => (shieldedOf(ctx, walletId, "shielded_moves", false).moves ?? []).map(moveView),
   dashpay_tip_balance: ({ walletId, identity }: { walletId: string; identity: string }, ctx: Ctx) => tipBalance(ctx, walletId, identity),
   dashpay_collect_tips: ({ walletId, identity, credits, grant, confirmUnrecorded }: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "dashpay_collect_tips");

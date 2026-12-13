@@ -10,6 +10,8 @@ export const transfer = {
   swap: "Swap From and To",
   pools: { core: "Dash", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
+  /** What a move can take of the balance, when not all of it: "14.80 of 17.04 DASH". */
+  ofBalance: "{amount} of {balance}",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
@@ -525,6 +527,7 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       tooManyNotes: "That's too many Shielded amounts for one move. Move up to {amount} first, then the rest.",
       tooManyNotesShort: "That takes too many separate Shielded amounts for one move. Try a smaller amount.",
+      movedPart: "{moved} moved. {left} is still in Shielded.",
       pending: "An earlier move into Shielded is still pending.",
       contextUnavailable: "Waiting for the network to sync before Shielded can be used. Try again shortly.",
       trustMismatch: "Your Shielded account could not be verified against the network. Nothing was moved.",

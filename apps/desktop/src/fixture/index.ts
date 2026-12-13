@@ -11,7 +11,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
-import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
+import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
 import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
 import {
@@ -36,6 +36,7 @@ import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
 import { withPrices } from "./rates";
 import { lockPayment, receivePayment, type PaymentSource } from "./send";
+import { moveAlias } from "./shielded";
 import { payRoute } from "./sendRoute";
 import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
@@ -215,7 +216,7 @@ function oneOf<T extends string>(p: URLSearchParams, name: string, allowed: read
 
 /** Where `relaunch` leaves the world for the next page load (one tab's session). */
 const RELAUNCH_KEY = "dw-fixture-relaunch";
-const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield_to_platform", "platform_fund", "resume_platform_fund", "platform_move_to_core"]);
+const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield_to_platform", "platform_fund", "resume_platform_fund", "platform_move_to_core", "shielded_move", "shielded_move_finish"]);
 
 type FixtureAnswer = { result: unknown } | { error: unknown };
 
@@ -224,7 +225,12 @@ function moveOutcome(answer: FixtureAnswer): MoveProgressStatus {
     const code = (answer.error as Partial<AppError> | null)?.code ?? "internal";
     return code === "platform.broadcast_unknown" ? { kind: "pending" } : { kind: "failed", code };
   }
-  const result = answer.result as ShieldOutcome | ShieldedSpendOutcome | PlatformFundOutcome | MoveToCoreOutcome;
+  const result = answer.result as ShieldOutcome | ShieldedSpendOutcome | PlatformFundOutcome | MoveToCoreOutcome | ShieldedMoveOutcome;
+  // A move out of Shielded as the engine reports it (`move_progress::move_outcome`).
+  if ("view" in result) {
+    const v = result.view.state;
+    return v === "done" ? { kind: "done" } : v === "stopped" ? { kind: "failed", code: result.stopped ?? "shielded.coins_changed" } : { kind: "pending" };
+  }
   const { state } = result;
   if (typeof state === "string") {
     const confirmed = state === "done" && (!("winnerKnown" in result) || result.winnerKnown !== false);
@@ -369,19 +375,21 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   const UNDELAYED = new Set(["launch_info", "ui_settings"]);
   mockIPC(
     async (cmd, payload) => {
-      calls.push(cmd);
+      // A move out of Shielded of one transition is the ordinary spend: it is booked as that command.
+      const key = moveAlias(world, cmd, payload) ?? cmd;
+      calls.push(key);
       // `delay` is a slow engine; the launch reads are dw-app's own, before any engine (U-04 D29).
       if (opts.delayMs && !UNDELAYED.has(cmd)) await new Promise((r) => setTimeout(r, opts.delayMs));
-      const cls = failures.get(cmd as CommandName);
+      const cls = failures.get(key as CommandName);
       const { walletId, progressId } = (payload ?? {}) as { walletId?: string; progressId?: number };
       const network = world.launch.network.dirName;
-      const progress = (MOVE_COMMANDS.has(cmd) && walletId && typeof progressId === "number")
+      const progress = (MOVE_COMMANDS.has(key) && walletId && typeof progressId === "number")
         ? (stage: MoveStage, status: MoveProgressStatus) => ctx.emit({
           kind: "moveProgress", network, walletId, progressId, stage, status,
         })
         : null;
       // A held call that is set to fail fails late, as it answers.
-      if (cls && !held.has(cmd) && !progress) throw sampleError(cls);
+      if (cls && !held.has(key) && !progress) throw sampleError(cls);
       const handler = (HANDLERS[cmd as CommandName] ?? PENDING_HANDLERS[cmd]) as ((args: unknown, ctx: Ctx) => unknown) | undefined;
       if (!handler) throw notImplemented(cmd);
       // The phone's system prompt comes first, as dw-app shows it before it reads the device secret.
@@ -403,9 +411,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         answer = { error };
       }
       const last = stages[stages.length - 1];
-      const release = held.get(cmd);
+      const release = held.get(key);
       if (release) {
-        held.delete(cmd);
+        held.delete(key);
         const pause = release.atMoveStage ? stages.indexOf(release.atMoveStage) : Math.min(1, stages.length - 1);
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;

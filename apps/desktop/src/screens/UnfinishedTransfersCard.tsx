@@ -8,7 +8,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
-import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
+import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
@@ -41,6 +41,7 @@ import {
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { inFlightDuffs, LATE_MS, paysOther, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
+import { moveFinisherFor } from "../transfer/moveFinish";
 import { shieldedRoute, transferFor } from "../transfer/model";
 import { preparingText } from "../transfer/preparing";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -76,8 +77,11 @@ function useFlows(walletId: string) {
 /** The wallet's own finish of its transfers: mounted with the wallet, whatever screen shows. */
 export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const client = useQueryClient();
-  const { finisher } = useFlows(walletId);
+  const { finisher, shielded } = useFlows(walletId);
   useModel(finisher);
+  const mover = moveFinisherFor(walletId, shielded);
+  useModel(mover);
+  const moves = useShieldedMoves(walletId);
   const status = useShieldedStatus(walletId);
   const fundsRead = usePendingPlatformFunds(walletId);
   const s = status.isError ? null : (status.data ?? null);
@@ -85,6 +89,8 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const funds = fundsRead.isError ? null : (fundsRead.data ?? null);
   const shieldReady = s !== null && s.active && s.ready && !shieldedSyncing(s);
   useEffect(() => finisher.update({ shields, funds, shieldReady }), [finisher, shields, funds, shieldReady]);
+  // A move out of Shielded left unfinished runs the rest by itself.
+  useEffect(() => mover.update(moves.isError ? null : moves.data, shieldReady), [mover, moves.data, moves.isError, shieldReady]);
   // Only a transfer still on its way changes by itself: one that failed, waits for the user or is
   // Checking waits for an action, and the events of that action read the lists again.
   const waiting = finisher.transfers.some((p) => p.state === "pending");
@@ -308,6 +314,8 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const checkFailed = platformKnown && block === "failed" && !move.running;
   const showRoute = shieldedRoute(shielded.kind);
   const routeLines = useRouteAttention(walletId, network);
+  const mover = moveFinisherFor(walletId, shielded);
+  useModel(mover);
 
   const lines: AttentionLine[] = [];
   const syncing = shieldedWaitText(s);
@@ -354,6 +362,16 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     });
   }
   lines.push(...routeLines);
+  for (const m of mover.lines) {
+    lines.push({
+      key: `shielded-move:${m.id}`,
+      id: `shielded-move-${m.kind}`,
+      text: t("transfer.shielded.error.movedPart", { moved: fmt.credits(m.moved), left: fmt.credits(m.left) }),
+      action: m.kind === "needsUser" ? S.card.finish : t("transfer.outcome.done"),
+      disabled: m.kind === "needsUser" && (shielded.running || shielded.quietRunning),
+      run: () => (m.kind === "needsUser" ? void mover.byUser(m.id) : mover.seen(m.id)),
+    });
+  }
   if (shielded.unseen) lines.push({ key: "shielded-unseen", id: "shielded-unseen", text: S.unseen, action: S.show, run: () => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute)) });
   if (fund.unseen) lines.push({ key: "platform-fund-unseen", id: "platform-fund-unseen", text: F.unseen, action: F.show, run: () => transfer.start("coreToPlatform") });
   if (move.unseen) lines.push({ key: "platform-move-unseen", id: "platform-move-unseen", text: M.unseen, action: M.show, run: () => transfer.start("platformToCore") });

@@ -1,0 +1,62 @@
+// An unfinished move out of Shielded finishes by itself, quietly; where the vault would ask, Home
+// offers Finish; a stop says what moved once.
+
+import { describe, expect, it, vi } from "vitest";
+import type { ShieldedMoveOutcome } from "../api/generated/types";
+import { moveView } from "../shielded/testNotes";
+import type { QuietFinish } from "../shielded/flow";
+import { MoveFinisher } from "./moveFinish";
+import { MAX_TRIES, RETRY_MS } from "./pendingFinish";
+
+const unfinished = moveView({ id: "m1", credits: "749000000000", movedCredits: "599000000000", remainingCredits: "150300000", transitions: 2, doneTransitions: 1, state: "unfinished" });
+const outcome = (state: "done" | "unfinished" | "stopped"): ShieldedMoveOutcome => ({ view: { ...unfinished, state, movedCredits: state === "done" ? "749000000000" : "599000000000" }, balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null });
+
+function setup(answers: QuietFinish<ShieldedMoveOutcome>[]) {
+  let now = 1_000_000;
+  const flow = { quietBlocked: false, finishMove: vi.fn(async (_id: string, _rest: string, _quiet: boolean) => answers.shift() ?? { kind: "busy" as const }) };
+  const f = new MoveFinisher(flow, () => now);
+  return { f, flow, tick: (ms: number) => (now += ms) };
+}
+
+describe("MoveFinisher", () => {
+  it("finishes an unfinished move quietly, for exactly what is left", async () => {
+    const { f, flow } = setup([{ kind: "ran", outcome: outcome("done") }]);
+    f.update([unfinished], true);
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150300000", true));
+    expect(f.lines).toEqual([]);
+  });
+
+  it("waits while Shielded is not ready", () => {
+    const { f, flow } = setup([]);
+    f.update([unfinished], false);
+    expect(flow.finishMove).not.toHaveBeenCalled();
+  });
+
+  it("where the vault would ask, Home's Finish asks", async () => {
+    const { f, flow } = setup([{ kind: "needsUser" }, { kind: "ran", outcome: outcome("done") }]);
+    f.update([unfinished], true);
+    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser", moved: "599000000000", left: "150000000000" }]));
+    await f.byUser("m1");
+    expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150300000", false);
+  });
+
+  it("a stop says what moved once, until seen", async () => {
+    const { f } = setup([{ kind: "ran", outcome: outcome("stopped") }]);
+    f.update([unfinished], true);
+    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "stopped" }]));
+    f.seen("m1");
+    f.update([{ ...unfinished, state: "stopped" }], true);
+    expect(f.lines).toEqual([]);
+  });
+
+  it("tries at most MAX_TRIES times a session, RETRY_MS apart", async () => {
+    const refused = { kind: "refused" as const, error: new Error("x"), ran: true };
+    const { f, flow, tick } = setup(Array(MAX_TRIES + 2).fill(refused));
+    for (let i = 0; i < MAX_TRIES + 2; i++) {
+      f.update([unfinished], true);
+      await vi.waitFor(() => expect(flow.finishMove.mock.calls.length).toBe(Math.min(i + 1, MAX_TRIES)));
+      tick(RETRY_MS);
+    }
+    expect(flow.finishMove).toHaveBeenCalledTimes(MAX_TRIES);
+  });
+});

@@ -8,7 +8,7 @@ import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
@@ -56,6 +56,7 @@ import {
   ROUTES,
   routeActive,
   routeWhy,
+  shieldedFromFigure,
   shieldedRoute,
   transferFor,
   TRANSFER_COPY as T,
@@ -101,6 +102,9 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
   const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
   const phone = useCompact();
+  const spends = !!status?.active && status.ready && !shieldedSpendsOff(status);
+  const mostCore = useShieldedMost(walletId, "core", spends);
+  const mostPlatform = useShieldedMost(walletId, "platform", spends);
   return {
     core,
     // On a phone what is in CoinJoin is said apart, beside the action that frees it.
@@ -120,6 +124,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     } : undefined,
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
+    shieldedMost: { core: shieldedMostShort(mostCore.data, false), platform: shieldedMostShort(mostPlatform.data, false) },
     platform:
       !known(pools.platform)
         ? pools.platform === "loading"
@@ -213,7 +218,8 @@ function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel
   const tucked = end === "from" && !!caption?.tucked;
   // Tucked away, the caption still reads out what the CoinJoin row beside the card said.
   const gap = end !== "from" || pool !== "core" ? null : tucked ? [pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator")) || null : pools.coreGapText ?? null;
-  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
+  const short = end === "from" && pool === "shielded" ? shieldedFromFigure(pools, t.to, balance, fmt) : null;
+  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : (short ?? fmt(balance));
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();

@@ -1665,6 +1665,34 @@ const SCENARIOS = {
     w.pending.shielded!.notes = ["100000000000", "20000000000", "5000000000"];
     return w;
   },
+  /** Shielded's 7.5 is nine notes (six of 1 and three of 0.5): one transition moves the six, so a move
+   * of all of it takes two. */
+  "shielded-nine-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    return w;
+  },
+  /** As `shielded-nine-notes`, and the next move of several transitions stops before its second, as a
+   * lapsed grant leaves it: unfinished, the rest in Shielded. */
+  "shielded-nine-notes-stops": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveStopsAt = 1;
+    return w;
+  },
+  /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes the most eight transitions move, and From
+   * says how much of the balance that is. */
+  "shielded-many-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("10000000000");
+    s.balance = "660000000000";
+    return w;
+  },
   /** Shielded holds less than a send's fee: Max has nothing to send and says why. */
   "shielded-below-fee": (t) => {
     const w = base(t);

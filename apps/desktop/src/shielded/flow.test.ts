@@ -3,12 +3,13 @@
 // their words.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
+import type { ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
-import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { moveThrough, moveView } from "./testNotes";
+import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -37,6 +38,12 @@ function setup(lock = { encrypted: false }) {
     unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean, _progressId?: number) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
     unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
     platformAddressesSync: vi.fn(async (_w: string) => (calls.push("platformSync"), { credits: "0", movableCredits: "0", duffs: 0, addresses: [], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
+    // A move of one transition is the ordinary spend (dw-engine `shielded_move::start`).
+    shieldedMove: vi.fn((w: string, to: ShieldedMoveTo, c: string, grant: string, confirm: boolean, progressId?: number) => moveThrough(api)(w, to, c, grant, confirm, progressId)),
+    shieldedMoveFinish: vi.fn(async (_w: string, id: string, grant: string): Promise<ShieldedMoveOutcome> => {
+      calls.push(`finishMove ${id} ${grant}`);
+      return { view: moveView({ id, state: "done" }), balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null };
+    }),
   };
   const flow = new ShieldedFlow(api, WALLET_A);
   return { flow, api, vault, calls, answer: (o: ShieldedSpendOutcome) => answer!(o) };
@@ -688,5 +695,58 @@ describe("the wallet's own finish of a lock (finishQuietly)", () => {
     expect(await flow.finishQuietly("lock1")).toEqual({ kind: "refused", error: refusal, ran: true });
     expect(vault.calls.revoked).toEqual(["grant-1"]);
     expect([flow.step, flow.unseen]).toEqual(["form", false]);
+  });
+});
+
+describe("a move of several transitions", () => {
+  const several = (v: Partial<ShieldedMoveView>, stopped: string | null = null): ShieldedMoveOutcome => ({
+    view: moveView({ address: TO, id: "m1", credits: "749000000000", transitions: 2, steps: ["599000000000", "150000000000"], ...v }),
+    balance: "0",
+    stopped,
+    unresolved: null,
+    pendingReason: null,
+    record: null,
+  });
+
+  it("reads as one transfer: done when every transition is, pending while the wallet finishes it", () => {
+    expect(moveSpend(several({ state: "done", movedCredits: "749000000000", doneTransitions: 2 }))).toMatchObject({ credits: "749000000000", state: "done" });
+    for (const state of ["pending", "unfinished"] as const) {
+      const got = moveSpend(several({ state, movedCredits: "599000000000", doneTransitions: 1 }));
+      expect(got).toMatchObject({ credits: "749000000000", state: "pending", pendingDispatch: "queued" });
+    }
+  });
+
+  it("a stop after a part says what moved and what stays; a stop before anything is its refusal", () => {
+    let caught: unknown = null;
+    try {
+      moveSpend(several({ state: "stopped", movedCredits: "599000000000", doneTransitions: 1 }, "shielded.coins_changed"));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(ShieldedMoveStopped);
+    expect(shieldedErrorText(caught, (c) => `${Number(c) / 1e11}`, duffs)).toBe("5.99 moved. 1.5 is still in Shielded.");
+    expect(() => moveSpend(several({ state: "stopped", movedCredits: "0", doneTransitions: 0 }, "shielded.coins_changed"))).toThrow(expect.objectContaining({ code: "shielded.coins_changed" }));
+  });
+
+  it("Transfer's move to the Dash wallet goes through the move; Pay's send to an address stays one transition", async () => {
+    const { flow, api } = setup();
+    flow.begin("out");
+    flow.next({ kind: "out", credits: "10000000000" });
+    await flow.run(GRANT);
+    expect(api.shieldedMove).toHaveBeenCalledWith(WALLET_A, "core", "10000000000", expect.any(String), false, expect.any(Number));
+    flow.close();
+    flow.begin("send");
+    flow.next({ kind: "out", credits: "10000000000", to: "yPayee" });
+    await flow.run(GRANT);
+    expect(api.shieldedMove).toHaveBeenCalledTimes(1);
+    expect(api.unshieldToCore.mock.calls.at(-1)?.slice(1, 3)).toEqual(["10000000000", "yPayee"]);
+  });
+
+  it("finishes the rest under a grant of exactly what is left, quietly where the vault needs no credential", async () => {
+    const { flow, api, vault } = setup();
+    const got = await flow.finishMove("m1", "150020000000", true);
+    expect(got.kind).toBe("ran");
+    expect(api.shieldedMoveFinish).toHaveBeenCalledTimes(1);
+    expect(vault.api.authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: "platformOp", maxDuffs: 0, maxCredits: "150020000000" }), WALLET_A, expect.anything());
   });
 });

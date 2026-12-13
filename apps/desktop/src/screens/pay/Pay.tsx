@@ -59,7 +59,7 @@ import { paymentTotal, routeErrorText, type PaymentQuote } from "./sendRouteFlow
 import { pairRoute } from "./sendMatrix";
 import { transferFor } from "../../transfer/model";
 import { TransferSheet } from "../TransferSheet";
-import { useSendRouteQuote } from "../../api/queries";
+import { shieldedMostShort, useSendRouteQuote, useShieldedMost } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
 import { SelectMenu } from "../../components/SelectMenu";
 
@@ -407,12 +407,14 @@ export function Pay({
   const coreGapWords = captionParts.length ? captionParts.map((p) => p.text).join(t("home.core.separator")) : null;
   // Send to an address mounts Home's Transfer sheet, which carries the flows' sheets; a contact's payment does not.
   const freeCoinJoin = useCoinJoinFree(walletId, network, { sheetsMounted: contact === null });
+  // One payment from Shielded is one transition: what it can take, when not every note.
+  const shieldedMost = useShieldedMost(walletId, contact === null && address?.route === "core" ? "core" : "send", typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff);
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     tip: !!tip, directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
-    live, shieldedSpendsOff: spendsOff,
+    live, shieldedSpendsOff: spendsOff, shieldedMost: shieldedMostShort(shieldedMost.data, true),
   });
   // The form starts on a source that can pay (defaultSource.ts), decided once per recipient: coins
   // the user chose (coin control, Tools), a source picked, or an amount typed or set by Max decide it

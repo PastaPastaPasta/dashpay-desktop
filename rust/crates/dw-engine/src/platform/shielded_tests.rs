@@ -431,6 +431,9 @@ enum AfterFailure {
 }
 
 /// platform-wallet's shielded side, scripted.
+/// What runs after a spend that succeeds, with its 0-based index.
+pub(super) type AfterSpend = Box<dyn FnMut(usize, &FakeShielded) + Send>;
+
 pub(crate) struct FakeShielded {
     version: u32,
     /// What a proved read of the version returns.
@@ -622,7 +625,7 @@ pub(crate) struct FakeShielded {
     /// (moves out of Shielded).
     pub(super) consumes: AtomicBool,
     /// Runs after each spend that succeeds, with its 0-based index.
-    pub(super) after_spend: Mutex<Option<Box<dyn FnMut(usize, &FakeShielded) + Send>>>,
+    pub(super) after_spend: Mutex<Option<AfterSpend>>,
     /// The spend of this 0-based index fails with this error.
     pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
 }
