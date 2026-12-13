@@ -2004,7 +2004,16 @@ impl Vault {
 
     /// Invalidates a grant. Unknown ids are ignored.
     pub fn revoke_grant(&self, grant_id: &str) {
-        self.inner().grants.remove(grant_id);
+        let mut inner = self.inner();
+        // Revoked before its redemption, a window grant signed nothing: what
+        // it was charged to the window is given back. Grants are dropped
+        // when their window ends, so it is this window's charge.
+        if let Some(issued) = inner.grants.remove(grant_id)
+            && issued.from_window
+            && let Some(value) = issued.grant.purpose.quick_unlock_value()
+        {
+            inner.window_charged = inner.window_charged.saturating_sub(value);
+        }
     }
 
     /// Checks that `grant_id` is live, of kind `expected` and bound to
