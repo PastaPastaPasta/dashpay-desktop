@@ -99,6 +99,14 @@
   text-align: start;
 }
 
+/* A switch row's switch sits at the row's end, after its name, whatever the markup's order (the
+   input comes first for its label), glyph or none. */
+[data-layout="compact"] :is(.ph-group, .more-group) .checkbox-row.ph-item > input[type="checkbox"],
+[data-layout="compact"] .page-settings .settings-card .checkbox-row.ph-item > input[type="checkbox"] {
+  order: 1;
+  margin-inline-start: auto;
+}
+
 /* Rows in a card that pads its content (a Settings group) still reach the card's edges. */
 [data-layout="compact"] .page-settings .settings-card .ph-item.ph-item {
   width: calc(100% + 2 * var(--ph-row-inset));
