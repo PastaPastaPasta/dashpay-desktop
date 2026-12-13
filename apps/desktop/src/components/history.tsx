@@ -9,6 +9,7 @@ import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
 import { useDisplay, type Display } from "../format/display";
 import { useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
 import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAside,
@@ -95,7 +96,9 @@ export interface RowDecor {
 
 function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext; onOpen: (row: TxRow) => void; decorate?: (row: TxRow) => RowDecor }) {
   const decor = decorate?.(row);
-  const title = decor?.title ?? txTitle(row);
+  const compact = useCompact();
+  const title = decor?.title ?? txTitle(row, compact);
+  const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
@@ -123,7 +126,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
-          {!decor?.title && txNoteLine(row) && <span className="tx-row-note">{txNoteLine(row)}</span>}
+          {noteLine && <span className="tx-row-note">{noteLine}</span>}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (

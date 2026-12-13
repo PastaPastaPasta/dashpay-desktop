@@ -391,12 +391,13 @@ function SearchTab({
   const typed = networkPrefix(text);
   const debounced = useDebounced(typed, NETWORK_DEBOUNCE_MS);
   const prefix = typed === debounced ? debounced : null;
+  const compact = useCompact();
   const [more, setMore] = useState({ prefix, limit: NETWORK_LIMIT });
   const limit = more.prefix === prefix ? more.limit : NETWORK_LIMIT;
   const search = useNetworkSearch(ctx.walletId, identity, prefix, limit);
   const results = (): ReactNode => {
     if (typed === null) return null;
-    if (prefix === null || search.isPending || (search.isError && search.isFetching && !search.isPlaceholderData))
+    if (prefix === null || search.isPending || (search.isError && search.isFetching))
       return (
         <p className="contacts-network-note" role="status">
           {t("contacts.searching")}
@@ -439,7 +440,7 @@ function SearchTab({
             />
           );
         })}
-        {search.data.length >= limit && limit < NETWORK_LIMIT_MAX && (
+        {compact && (search.isPlaceholderData || search.data.length >= limit) && limit < NETWORK_LIMIT_MAX && (
           <li className="add-contact-more">
             <DashButton variant="tintedBlue" size="small" data-testid="add-contact-more" disabled={search.isFetching} onClick={() => setMore({ prefix, limit: limit + NETWORK_LIMIT })}>
               {search.isFetching ? t("contacts.activity.loadingMore") : t("contacts.activity.more")}

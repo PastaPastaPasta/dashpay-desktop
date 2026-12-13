@@ -29,8 +29,9 @@ describe("titles", () => {
     expect(contactName(undefined)).toBeNull();
     expect(txTitle({ ...recv, counterparty: bob })).toBe("Bob Builder");
     expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("Received");
-    // A note never takes a contact's place: the contact stays the title, the note goes under it.
-    expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Bob Builder");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: bob }, true)).toBe("Bob Builder");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined }, true)).toBe("Rent");
     expect(txNoteLine({ label: "Rent", counterparty: bob })).toBe("Rent");
     expect(txNoteLine({ label: "  ", counterparty: bob })).toBeNull();
     expect(txNoteLine({ label: "Rent", counterparty: undefined })).toBeNull();

@@ -319,8 +319,8 @@ test.describe("panel fixes (wave 7)", () => {
         els.map((row) => {
           const badge = row.querySelector(".tx-row-direction")!.getBoundingClientRect();
           const text = row.querySelector(".tx-row-text")!.getBoundingClientRect();
-          const avatar = row.querySelector(".tx-row-lead")!.getBoundingClientRect();
-          return { clear: text.left - badge.right, onAvatar: badge.left >= avatar.left && badge.right <= avatar.right + 2 };
+          const avatar = row.querySelector(".contact-avatar")!.getBoundingClientRect();
+          return { clear: text.left - badge.right, onAvatar: badge.left >= avatar.left && badge.right <= avatar.right + 2 && badge.bottom <= avatar.bottom + 2 };
         }),
       );
       expect(gaps.length).toBeGreaterThan(0);

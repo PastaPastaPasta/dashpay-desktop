@@ -1063,8 +1063,7 @@
   display: none;
 }
 
-/* A payment with a contact: the avatar carries the direction, as a small badge on its own corner,
-   inside the avatar's column whatever its size, so it never reaches the title or the time. */
+/* A payment with a contact: the avatar carries the direction, as a small badge on its corner. */
 [data-layout="compact"] .tx-row-lead {
   position: relative;
   display: grid;

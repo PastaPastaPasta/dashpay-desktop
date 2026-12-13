@@ -78,8 +78,8 @@ export function useNetworkSearch(walletId: string, identity: string, prefix: str
   const b = useBackend();
   return useQuery({
     ...networkSearchQuery(b, walletId, identity, prefix, limit),
-    // Show more keeps the rows it had while the longer page loads.
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === prefix && prefix !== null ? prev : undefined),
+    placeholderData: (prev, prevQuery) =>
+      prefix !== null && [...searchKey(walletId, identity), prefix].every((k, i) => prevQuery?.queryKey[i] === k) ? prev : undefined,
     enabled: prefix !== null,
     retry: false,
     staleTime: NETWORK_SEARCH_FRESH_MS,
