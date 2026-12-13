@@ -36,7 +36,7 @@ import {
   type ListFilter,
   type SortOrder,
 } from "../../governance/model";
-import { useGovernanceInfo, useGovernanceRefresh, useGovernanceSyncState, useMyProposals, useProposals, useTurnOnGovernance, useVotingByProposal } from "../../governance/queries";
+import { useGovernanceByDefault, useGovernanceInfo, useGovernanceRefresh, useGovernanceSyncState, useMyProposals, useProposals, useTurnOnGovernance, useVotingByProposal } from "../../governance/queries";
 import { useT } from "../../i18n";
 import { savePrefs } from "../../settings/prefs";
 import { Page, Tabs, type Tab } from "../Routes";
@@ -57,6 +57,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  useGovernanceByDefault(network.dirName);
   const backend = useBackend();
   const launch = useLaunch();
   const tabs: Tab<MasternodesTab>[] = [
@@ -219,6 +220,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
             network={network}
             tracking={tracking}
             onTrackClose={() => setTracking(false)}
+            onTrack={() => setTracking(true)}
             onVote={() => {
               setFilter("needsVote");
               setTab("governance");

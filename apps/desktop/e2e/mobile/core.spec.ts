@@ -52,7 +52,8 @@ test("system back closes a sheet, then pops a page, then returns from a tab to H
   await tab(page, "more");
   await page.getByTestId("more-settings-security").tap();
   await expect(page.getByTestId("compact-title")).toHaveText("Security");
-  await page.getByTestId("tab-bar").waitFor({ state: "detached" });
+  // A page opened from More stays in More's tab, with the bar.
+  await expect(page.getByTestId("tab-more")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page.getByTestId("page-more")).toBeVisible();
   await page.goBack();

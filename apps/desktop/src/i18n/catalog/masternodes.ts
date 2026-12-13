@@ -413,6 +413,8 @@ export const masternodes = {
     payoutsFailedWith: "Couldn't read this masternode's payouts. {reason}",
     tryAgain: "Try again",
     emptyTitle: "No masternodes yet",
+    /** Under it when no coin could be a collateral: what the list is for. */
+    emptyLine: "Masternodes you run show here.",
     /** `amount`: the collateral, 1,000 in English. */
     emptyCoin: "You have {amount} Dash that can be a masternode collateral.",
     watchOnly: "Watch-only wallet.",
