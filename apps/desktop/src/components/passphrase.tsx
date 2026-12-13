@@ -155,6 +155,7 @@ export function PinPrompt({
   disabled = false,
   pinOnly = false,
   biometricLabel,
+  askAtOnce = false,
   onSubmit,
 }: {
   testId: string;
@@ -165,6 +166,9 @@ export function PinPrompt({
   pinOnly?: boolean;
   /** The biometric button's words ("Confirm with Face ID", "Send with Face ID"). */
   biometricLabel?: string;
+  /** The tap that brought this prompt was the confirmation: the biometric asks at once, and its
+   * cancel leaves the pad. */
+  askAtOnce?: boolean;
   onSubmit: CredentialSubmit;
 }) {
   const t = useT();
@@ -196,6 +200,13 @@ export function PinPrompt({
     if (!(await taken(result)) && mounted.current) setPadShown(true);
   };
   const key = useBiometricKey(() => void submitBiometric());
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!askAtOnce || !bio || asked.current || busy || disabled) return;
+    asked.current = true;
+    void submitBiometric();
+    // Once, when the prompt can first take it.
+  }, [askAtOnce, bio, busy, disabled]);
   const countdown = useCountdown(usePinWaitUntil());
   const entry = usePinEntry({ onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
   if (status?.keyLost) return <PinGone testId={testId} />;
@@ -237,6 +248,7 @@ export function PassphrasePrompt({
   disabled = false,
   pinOnly = false,
   submitLabel,
+  askAtOnce = false,
   onSubmit,
 }: {
   testId: string;
@@ -246,6 +258,9 @@ export function PassphrasePrompt({
   /** On a PIN wallet the operation needs the PIN itself, not the biometric. */
   pinOnly?: boolean;
   submitLabel: string;
+  /** The tap that brought this prompt was the confirmation: a PIN wallet's biometric, or the
+   * phone's lock, asks at once ([`PinPrompt`]). */
+  askAtOnce?: boolean;
   onSubmit: CredentialSubmit;
 }) {
   const t = useT();
@@ -262,8 +277,15 @@ export function PassphrasePrompt({
     setText("");
     void onSubmit(passphrase);
   };
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!askAtOnce || unknown || pin || !device || asked.current || busy || disabled) return;
+    asked.current = true;
+    void onSubmit(DEVICE_CREDENTIAL);
+    // Once, when the phone's lock is known to be this wallet's.
+  }, [askAtOnce, unknown, pin, device, busy, disabled]);
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
-  if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} onSubmit={onSubmit} />;
+  if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>

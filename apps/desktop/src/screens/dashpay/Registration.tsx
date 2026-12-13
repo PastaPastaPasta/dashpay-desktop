@@ -14,7 +14,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
-import { Sheet, useLayeredSheet } from "../../components/sheet";
+import { CredentialPlace, Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
@@ -623,7 +623,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         </p>
       )}
       {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <ActionBar className="registration-actions">
+      <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -643,6 +643,8 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
         </DashButton>
       </ActionBar>
+      {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
+      <CredentialPlace />
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {identity !== null && shortfall !== null && (
         <IdentityTopUp

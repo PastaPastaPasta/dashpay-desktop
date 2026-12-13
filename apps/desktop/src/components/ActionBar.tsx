@@ -5,6 +5,6 @@
 
 import type { ReactNode } from "react";
 
-export function ActionBar({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={className ? `${className} action-bar` : "action-bar"}>{children}</div>;
+export function ActionBar({ className, children, ...rest }: { className?: string; children: ReactNode; "data-gives-way"?: boolean }) {
+  return <div className={className ? `${className} action-bar` : "action-bar"} {...rest}>{children}</div>;
 }

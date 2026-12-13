@@ -44,6 +44,43 @@ function hold(by: number) {
   for (const w of watchers) w();
 }
 
+/** An open sheet's place for a credential step: a grant asked from inside a sheet's step (a review's
+ * Confirm) takes its credential there rather than in a second sheet (tools `GrantSheet`). */
+export type SheetHost = { panel: HTMLElement; slot: HTMLElement };
+let hosts: readonly SheetHost[] = [];
+const hostWatchers = new Set<() => void>();
+function setHosts(next: readonly SheetHost[]) {
+  hosts = next;
+  for (const w of hostWatchers) w();
+}
+
+/** A page step's place for the credential step, as a sheet has its own: the step is the element
+ * this sits in, and its `[data-gives-way]` actions give way to the credential step while it shows. */
+export function CredentialPlace() {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The parent's own ref is not attached yet here (children's layout effects run first).
+    const panel = slot.current?.parentElement;
+    if (!panel || !slot.current) return;
+    const host = { panel, slot: slot.current };
+    setHosts([...hosts, host]);
+    return () => setHosts(hosts.filter((h) => h !== host));
+  }, []);
+  return <div ref={slot} className="sheet-credential" />;
+}
+
+/** The newest open sheet's credential place; `null` with no sheet open. */
+export function useTopSheetHost(): SheetHost | null {
+  return useSyncExternalStore(
+    (w) => {
+      hostWatchers.add(w);
+      return () => void hostWatchers.delete(w);
+    },
+    () => hosts.at(-1) ?? null,
+    () => null,
+  );
+}
+
 /** Whether a sheet is open in the layer: the shell behind it takes no focus. */
 export function useLayeredSheet(): boolean {
   return useSyncExternalStore(
@@ -211,6 +248,13 @@ export function Sheet({
     };
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!panel.current || !slot.current) return;
+    const host = { panel: panel.current, slot: slot.current };
+    setHosts([...hosts, host]);
+    return () => setHosts(hosts.filter((h) => h !== host));
+  }, []);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
   useEffect(() => {
@@ -278,6 +322,7 @@ export function Sheet({
         </header>
         <div className="sheet-body">
           <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
+          <div ref={slot} className="sheet-credential" />
         </div>
       </div>
     </div>

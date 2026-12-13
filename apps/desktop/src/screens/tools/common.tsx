@@ -2,14 +2,16 @@
 // a card with a title, a "not yet" row naming its owning task (ROADMAP §0), and the wallet a tab
 // needs.
 
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { Sheet } from "../../components/sheet";
+import { AUTOFOCUS, Sheet, useTopSheetHost, type SheetHost } from "../../components/sheet";
+import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { grantPurposes, PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
@@ -21,16 +23,86 @@ const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCr
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
-/** The passphrase for the grant a tab is waiting on, with U-02's lockout policy. */
+/** The credential for the grant a flow is waiting on, with U-02's lockout policy. Asked from inside
+ * a sheet (a review's Confirm), it is that sheet's next step, in place: the sheet's own actions give
+ * way to it, a phone asks its biometric or lock at once, and closing the sheet cancels the request.
+ * Asked from a page, it is a sheet of its own. */
 export function GrantSheet({ grants }: { grants: GrantModel }) {
+  const t = useT();
   // The grant model passes on its lock model's changes.
   useModel(grants);
+  const host = useTopSheetHost();
   const request = grants.pending;
-  if (!request) return null;
-  return <GrantSheetOpen grants={grants} request={request} />;
+  // The sheet the request began in: when it closes, the request goes with it.
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null } | null>(null);
+  if (request && began.current?.request !== request) began.current = { request, host };
+  if (!request) {
+    began.current = null;
+    return null;
+  }
+  const at = began.current!.host;
+  if (at) return <GrantInPlace grants={grants} request={request} host={at} />;
+  return (
+    // Not closed while the passphrase is checked: the grant it brings has to find its request.
+    <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
+      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile} />
+    </Sheet>
+  );
 }
 
-function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
+function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: GrantRequest; host: SheetHost }) {
+  const t = useT();
+  const step = useRef<HTMLDivElement>(null);
+  // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && host.panel.contains(active) ? active : null;
+    host.panel.dataset.authorizing = "";
+    // A keyboard's focus goes to the step; a phone's never to a secret field by itself.
+    const el = step.current;
+    if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
+    return () => void delete host.panel.dataset.authorizing;
+  }, [host]);
+  const back = () => {
+    grants.cancel();
+    // Once the sheet's own actions are back.
+    requestAnimationFrame(() => {
+      if (opener.current?.isConnected) opener.current.focus();
+    });
+  };
+  // The sheet closed under the step (drag, Back, its own close): nothing waits for the answer.
+  useEffect(() => {
+    if (!host.panel.isConnected && grants.pending === request) grants.cancel();
+  });
+  // On a page the step takes the page's action bar (pinned under the thumb on a phone).
+  const page = !host.panel.classList.contains("sheet");
+  return createPortal(
+    <div
+      ref={step}
+      className={page ? "grant-in-place action-bar" : "grant-in-place"}
+      data-testid="grant-sheet"
+      role="group"
+      aria-label={t("tools.grant.title")}
+      onKeyDown={(e) => {
+        // Escape backs out of the step, not out of the sheet it is in.
+        if (e.key !== "Escape" || grants.lock.working) return;
+        e.stopPropagation();
+        back();
+      }}
+    >
+      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile} />
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>
+          {t("common.cancel")}
+        </DashButton>
+      </div>
+    </div>,
+    host.slot,
+  );
+}
+
+function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; request: GrantRequest; askAtOnce: boolean }) {
   const t = useT();
   const { lock } = grants;
   const { purpose } = request;
@@ -41,8 +113,7 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
   // A PIN wallet's pad says what it takes: no line about a passphrase.
   const pinWallet = isPinWallet(useDeviceUnlock());
   return (
-    // Not closed while the passphrase is checked: the grant it brings has to find its request.
-    <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!lock.working} onClose={() => grants.cancel()}>
+    <>
       {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
       {provider && (
         <DashButton type="button" variant="tintedBlue" fill data-testid="grant-device" disabled={lock.working || lock.blocked} onClick={() => void grants.submit(null)}>
@@ -56,9 +127,10 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
         busy={lock.working}
         disabled={lock.blocked}
         submitLabel={t("tools.grant.submit")}
+        askAtOnce={askAtOnce}
         onSubmit={(p) => grants.submit(p)}
       />
-    </Sheet>
+    </>
   );
 }
 

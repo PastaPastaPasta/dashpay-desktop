@@ -11978,3 +11978,28 @@ html:not([data-layout="compact"]) .compact-only {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* A sheet's credential step (tools `GrantSheet`): nothing until a grant is asked from inside the
+   sheet; then the sheet's own actions give way to it. */
+.sheet-credential:empty {
+  display: none;
+}
+
+.sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,
+.sheet[data-authorizing] .sheet-body > .sheet-actions {
+  display: none;
+}
+
+.grant-in-place,
+[data-layout] .grant-in-place.action-bar {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--dw-space-l);
+}
+
+/* Above the compact layout's own action-bar rules (compact.css), which come later. */
+[data-layout] [data-authorizing] [data-gives-way] {
+  display: none;
+}
