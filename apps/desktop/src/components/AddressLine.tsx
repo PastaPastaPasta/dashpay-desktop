@@ -16,7 +16,7 @@ function measureIn(el: HTMLElement): (text: string) => number {
   }
   const r = ruler;
   const style = getComputedStyle(el);
-  for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariantNumeric", "fontKerning", "letterSpacing"] as const) r.style[k] = style[k];
+  for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontFeatureSettings", "fontVariantNumeric", "fontKerning", "fontVariantLigatures", "letterSpacing"] as const) r.style[k] = style[k];
   return (text) => {
     r.textContent = text;
     return r.getBoundingClientRect().width;
@@ -44,7 +44,9 @@ function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string,
   useLayoutEffect(() => {
     const el = head.current;
     if (!on || !el) return;
+    let live = true;
     const fit = () => {
+      if (!live) return;
       el.style.maxWidth = "";
       const room = el.clientWidth;
       if (el.scrollWidth <= room + 0.5) return void el.removeAttribute("data-cut");
@@ -64,6 +66,7 @@ function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string,
     }
     void document.fonts?.ready.then(fit);
     return () => {
+      live = false;
       sizes?.disconnect();
       el.style.maxWidth = "";
     };

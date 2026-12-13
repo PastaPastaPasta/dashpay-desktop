@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -341,5 +341,13 @@ describe("purposeTitle of the engine's own moves", () => {
     expect(purposeTitle({ kind: "invitation" })).toBe("Invitation");
     expect(purposeTitle({ kind: "fromPlatform" })).toBe("From Platform");
     expect(purposeTitle({ kind: "fromShielded" })).toBe("From Shielded");
+  });
+});
+
+describe("a phone's chip (A-55)", () => {
+  it("drops InstantSend, which is final, and keeps every other word", () => {
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0, instantLocked: true })))).toBeNull();
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0 })))).toBe("Pending");
+    expect(phoneChip(txChip(status({ kind: "conflicted" })))).toBe("Conflicted");
   });
 });

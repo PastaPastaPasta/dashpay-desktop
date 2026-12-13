@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
+import { AUTOFOCUS, dropSelectionIn, moreBelow, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -252,5 +252,13 @@ describe("takePress", () => {
     at(100_000);
     notePress(inside, 60_000);
     expect(takePress(host(1_000))).toBe(false);
+  });
+});
+
+describe("a pinned footer over content (A-56)", () => {
+  it("knows content runs on under the body's end, to within a pixel", () => {
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 0, clientHeight: 600 })).toBe(true);
+    expect(moreBelow({ scrollHeight: 900, scrollTop: 299.5, clientHeight: 600 })).toBe(false);
+    expect(moreBelow({ scrollHeight: 600, scrollTop: 0, clientHeight: 600 })).toBe(false);
   });
 });

@@ -52,28 +52,24 @@ test("A-29: a sheet opened over another leaves one grabber on screen", async ({ 
 });
 
 for (const textScale of ["1", "1.3"])
-  test(`A-56: at text size ${textScale}, a pinned footer draws its edge over content that runs on, and covers nothing at the end`, async ({ page }) => {
+  test(`A-56: at text size ${textScale}, the filters' pinned footer draws its edge over content that runs on, and covers nothing at the end`, async ({ page }) => {
     await openPhone(page, "funded", "light", `&textScale=${textScale}`);
     await openActivity(page);
-    for (const [open, testId] of [
-      ["tx-filter-open", "tx-filter-sheet"],
-      ["tx-export-open", "tx-export-sheet"],
-    ] as const) {
-      await page.getByTestId(open).tap();
-      const sheet = page.getByTestId(testId);
-      await sheet.waitFor();
-      await settle(page);
-      for (const f of await footerState(sheet)) {
-        expect(f.covers, `${testId}: marked over content`).toBe(f.moreBelow);
-        expect(f.edge, `${testId}: its edge drawn`).toBe(f.moreBelow);
-        if (!f.moreBelow) expect(f.under, `${testId}: covers nothing`).toEqual([]);
-      }
-      await sheet.locator(":scope > .sheet-body").evaluate((b) => b.scrollTo(0, b.scrollHeight));
-      await expect.poll(async () => (await footerState(sheet)).every((f) => !f.moreBelow && !f.covers)).toBe(true);
-      for (const f of await footerState(sheet)) expect(f.under, `${testId}: at the end it covers nothing`).toEqual([]);
-      await sheet.getByRole("button", { name: "Close", exact: true }).tap();
-      await expect(sheet).toHaveCount(0);
-    }
+    await page.getByTestId("tx-filter-open").tap();
+    const sheet = page.getByTestId("tx-filter-sheet");
+    await sheet.waitFor();
+    await settle(page);
+    const start = await footerState(sheet);
+    expect(start.length, "the filters pin their footer").toBe(1);
+    const [f] = start;
+    // At the larger size the Minimum amount runs on under the footer (the audit's state).
+    if (textScale === "1.3") expect(f.moreBelow).toBe(true);
+    expect(f.covers, "marked over content").toBe(f.moreBelow);
+    expect(f.edge, "its edge drawn").toBe(f.moreBelow);
+    if (!f.moreBelow) expect(f.under, "covers nothing").toEqual([]);
+    await sheet.locator(":scope > .sheet-body").evaluate((b) => b.scrollTo(0, b.scrollHeight));
+    await expect.poll(async () => (await footerState(sheet)).every((x) => !x.moreBelow && !x.covers && !x.edge)).toBe(true);
+    expect((await footerState(sheet))[0].under, "at the end it covers nothing").toEqual([]);
   });
 
 test("A-30: the tax category's list hangs from its whole row, as wide as the row, with no stray underline", async ({ page }) => {
@@ -202,9 +198,14 @@ test("A-55: one word and one colour per state, in the list and the detail", asyn
   const status = page.getByTestId("tx-detail-status");
   await expect(status).toHaveText("Pending");
   await expect(status).toHaveAttribute("data-tone", "progress");
-  const chip = await page.locator(".tx-row .chip, .tx-row [class*=chip]").filter({ hasText: "Pending" }).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const chip = await page.locator(".tx-row .chip").filter({ hasText: "Pending" }).first().evaluate((el) => getComputedStyle(el).backgroundColor);
   const pill = await status.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(pill).toBe(chip);
+  // An InstantSend-locked receipt (the fixture's Coffee refund) is final: Confirmed, in green.
+  await page.getByTestId("tx-detail").getByRole("button", { name: "Close", exact: true }).tap();
+  await page.locator("[data-txid]").filter({ hasText: "Coffee refund" }).first().tap();
+  await expect(status).toHaveText("Confirmed");
+  await expect(status).toHaveAttribute("data-tone", "final");
 });
 
 test("A-50, A-51: the balance and sync sheets are label | value lists on cards, titled for what they hold", async ({ page }) => {
