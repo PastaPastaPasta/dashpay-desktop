@@ -214,9 +214,9 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
             )}
           </dd>
         </div>
-        {/* Step 2 still to send: its fee is an estimate the grant caps, so the review says the bound a
-            PIN step over it binds. */}
-        {v.state.kind === "ready" && (
+        {/* Step 2 waiting on Finish: its fee is an estimate Finish's grant caps, so the review says
+            the bound a PIN step over it binds. */}
+        {v.state.kind === "ready" && v.auto.kind !== "armed" && (
           <>
             <div className="detail-row">
               <dt className="detail-label">{tr("transfer.review.networkFeeAtMost")}</dt>
