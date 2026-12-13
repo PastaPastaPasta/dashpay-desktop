@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { AmountText, DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -41,12 +42,14 @@ interface VoteDone {
 
 export function VoteSheet({ row, wallet, network, onClose }: { row: ProposalRow; wallet: WalletSummary; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
+  // A phone names the proposal alone: the sheet's buttons say it is a vote (audit C-28).
+  const compact = useCompact();
   const nodes = useVotingMasternodes(wallet.walletId, row.hash);
   const names = useNodeNames(wallet.walletId);
   const [result, setResult] = useState<VoteDone | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <Sheet title={t("masternodes.governance.vote.title", { name: row.name })} width="medium" testId="vote-sheet" closable={!busy} onClose={onClose} focusKey={result ? "result" : nodes.data ? "form" : "loading"}>
+    <Sheet title={compact ? <span className="verbatim">{row.name}</span> : t("masternodes.governance.vote.title", { name: row.name })} width="medium" testId="vote-sheet" closable={!busy} onClose={onClose} focusKey={result ? "result" : nodes.data ? "form" : "loading"}>
       {result ? (
         <VoteResult {...result} names={names} onDone={onClose} />
       ) : nodes.data ? (
@@ -83,6 +86,7 @@ function VoteForm({
   onResult: (r: VoteDone) => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const shown = useDisplay(network);
   const now = useNowSecs();
@@ -137,14 +141,26 @@ function VoteForm({
         void vote();
       }}
     >
-      <p className="mg-muted mg-small mg-flush">
-        {t.rich("masternodes.governance.vote.summary", {
-          amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} />,
-          payments: paymentsSuffix(row.paymentsRequested),
-          chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
-          votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",
-        })}
-      </p>
+      {compact ? (
+        <>
+          {/* What the proposal asks, exactly (a review states its figures every duff); its standing on a line of its own. */}
+          <p className="mg-muted mg-small mg-flush mg-vote-amount">
+            <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} /> {paymentsSuffix(row.paymentsRequested)}
+          </p>
+          <p className="mg-muted mg-small mg-flush mg-vote-summary">
+            <StatusChip chip={statusChip(row.status, row.closeCall)} /> {threshold !== undefined && votesView(row.tally, threshold).head}
+          </p>
+        </>
+      ) : (
+        <p className="mg-muted mg-small mg-flush">
+          {t.rich("masternodes.governance.vote.summary", {
+            amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} />,
+            payments: paymentsSuffix(row.paymentsRequested),
+            chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
+            votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",
+          })}
+        </p>
+      )}
       <OutcomePicker outcome={outcome} disabled={busy} onChange={setOutcome} />
       <ul className="mg-nodes card-l1" aria-label={t("masternodes.governance.vote.with")} data-testid="vote-nodes">
         <li className="mg-node mg-node-head" aria-hidden="true">
