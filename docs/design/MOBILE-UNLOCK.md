@@ -44,8 +44,10 @@ wherever a passphrase is accepted.
 - **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
   in one row above the keys; the keys on the page colour below. The biometric asks by itself once
   per appearance; cancelled or failed, the pad is there, and its biometric key asks again. A wrong
-  PIN shakes and clears; the last three attempts are counted; a wait is a countdown; after the last
-  attempt only "Restore with recovery phrase" is left.
+  PIN shakes and clears and says the tries left from the first wrong one ("Wrong PIN · 7 tries
+  left"; for the last three, what the last does: "2 tries, then you need your phrase"); before a
+  try the line says only the last three; beside a wait only the count; a wait is a countdown; after
+  the last attempt only "Restore with recovery phrase" is left.
 - **Onboarding.** Set a PIN, Confirm PIN (a mismatch says "Doesn't match" and asks the
   confirmation again), "Use Face ID?" when the phone has a biometric, then the recovery phrase as
   before; restore asks for the PIN after the phrase. The wallet is made, and its biometric turned
@@ -205,18 +207,32 @@ wrap key that seals the data key. The passphrase is never stored anywhere.
   through the app's own prompts and the system surfaces opened from inside it
   (the biometric prompt, permission alerts, the share sheet, Paste, the photo
   picker, the camera, Control Center, the in-app browser within its
-  allowance) and ends when the user leaves the app (`away`), at a lock (a
-  cover or the browser past its allowance locks; under Auto-Lock "Never" the
-  window alone ends there, `away::Absence::window_due`), when a gift card's
-  cashier view holds the screen bright and on (`device_set_screen_bright`
-  `on`; dimming opens none), at a sleep or a stale
-  heartbeat, at a passphrase change, a lower limit or "Confirm every payment"
-  turned on (a Change PIN only reseals: the window stays). A computer keeps
+  allowance) and ends:
+  - when the user leaves the app (`away`);
+  - when a cover has been up for its own allowance, whatever the Auto-Lock
+    setting: 180 s for a system surface (Control Center, split screen, the
+    share target), 10 minutes for the in-app browser (180 s under
+    "Immediately"). The wallet stays unlocked up to Auto-Lock's own bound,
+    `max(setting, allowance)` ("Auto-lock" below); only the window ends
+    (`away::Absence::window_due`, on the shell's timer and at every return);
+  - when a gift card's cashier view holds the screen bright and on for
+    someone else (`device_set_screen_bright` `on`, before the native call);
+    dimming opens none;
+  - at a lock, a sleep or a stale heartbeat, a passphrase change, a lower
+    limit or "Confirm every payment" turned on (a Change PIN only reseals:
+    the window stays).
+
+  Only an unlock opens a new one. A computer keeps
   the 5-minute deadline (`SIGNING_WINDOW_SECS`). Every full unlock on a phone
   opens it the same way: the PIN, a PIN wallet's biometric, a typed or
   biometric passphrase, and a device-protected wallet's phone lock
   (`unlock_with_device` → `Vault::unlock`). Settings ▸ Security says the rule
   under the limit: "In total, until you lock or leave the app."
+- **Confirming arms.** Every action that confirms (`DashButton`'s `arm`,
+  `components/arm.ts`; QuestionSheet's `arm`) takes no press for `ARM_MS` (600 ms) after it appears, and again when the
+  same button confirms a new step, so the double tap, double click or held
+  Enter that brought it up does not also press it. It looks ready all along:
+  no count, no other label, no change of size.
 - **A refused key turns it off.** If the key was invalidated (a new
   enrollment), or no longer opens slot B, dw-app removes slot B and the stored
   key and answers `vault.quick_unlock_unavailable`. It does so under the change
@@ -352,10 +368,12 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   `pinWaitSecs` is the wait before the next PIN attempt after wrong ones (`null`: none). It is
   computed from the attempt record on the boot clock at every status read, so it is current after
   every refused attempt and after a relaunch or a reboot; sheets read it to show the countdown.
-  `pinAttemptsLeft` is the attempts left once three or fewer remain and the last one destroys the
-  PIN (`null` otherwise, and always while a wallet's phrase is not backed up): the lock screen and
-  every PIN pad say it in their status line before any attempt ("2 attempts left, then only your
-  recovery phrase opens this wallet"), as `pinWrong.attemptsLeft` says it after one.
+  `pinAttemptsLeft` is the attempts left before the last one destroys the PIN, from the first wrong
+  one (`null` before any, and always while a wallet's phrase is not backed up, when the last
+  destroys nothing). The lock screen and every PIN pad say it in their status line
+  (`PinStatus`, `app/pin.ts`): before a try only for the last three (`FEW_PIN_TRIES`: "2 tries,
+  then you need your phrase"); after a wrong one always (`pinWrong.attemptsLeft`: "Wrong PIN · 7
+  tries left", the last three as before a try); beside a wait only the count, on one line.
 - A destroyed PIN (the last attempt failed, or, on a backed-up wallet, its seal is gone) reads
   `pin: true, keyLost: true, biometricUnlock: false`: only the recovery phrase restores the wallet.
   A PIN wallet whose index can't be read reads the same. A PIN that can no longer open the wallet
@@ -393,7 +411,7 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 
 | Code | Data | Meaning |
 | --- | --- | --- |
-| `app.pin_wrong` | `pinWrong.attemptsLeft` (only when ≤ 3, else `null`; `pinAttemptsLeft(e)`) | the attempt was counted |
+| `app.pin_wrong` | `pinWrong.attemptsLeft` (from the first wrong one; `null` while the last destroys nothing; `pinAttemptsLeft(e)`) | the attempt was counted |
 | `app.pin_wait` | `retryAfter.secs` (`retryAfterSecs(e)`) | no attempt taken until the wait ends |
 | `app.pin_destroyed` | | the last attempt failed: PIN and biometric items are gone; restore with the recovery phrase |
 | `app.pin_invalidated` | | the PIN can never open the seal again and nothing was deleted: the phone invalidated its store key for good (a security change), or, while a phrase was never backed up, the store lost the seal. No attempt counted. The biometric item may still open the wallet and set a new PIN (`resetPinWithBiometric`), else restore with the recovery phrase. Never a wrong PIN |
@@ -456,8 +474,8 @@ One mutex (the store's prompt lock) serialises every PIN attempt, so two never r
    backed-up wallet and `app.pin_invalidated` otherwise; nothing is deleted here either.
 5. Write the record with one more failure, durably (`put_bound` returns after fsync + rename on
    Android, `SecItemUpdate` on iOS). Only then:
-6. Open the seal. Right: reset the record, return S. Wrong: `app.pin_wrong` (`attemptsLeft` once
-   ≤ 3 under `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth under `Cap::Destroys`,
+6. Open the seal. Right: reset the record, return S. Wrong: `app.pin_wrong` (`attemptsLeft` under
+   `Cap::Destroys`, `null` under `Cap::Waits`), or at the tenth under `Cap::Destroys`,
    destroy the seal and record (`app.pin_destroyed`; dw-app then removes the biometric item).
 
 While a phrase was never backed up (`Cap::Waits`) nothing deletes the seal, the record or the
@@ -559,7 +577,7 @@ have none.
 | Biometric lockout (5 wrong tries) | The prompt offers the screen lock | That is `BiometricPrompt` with `DEVICE_CREDENTIAL`. Permanent lockout also falls back to the screen lock |
 | Prompt cancelled | The wallet stays locked, and no attempt is counted | Cancelling is not a failed credential |
 | No secure lock screen at onboarding | Onboarding offers only a passphrase and says why | The phone's prompt would protect nothing |
-| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's plugin sends `presence` events (`Presence.swift`, `Presence.kt`: `away`, `covered`, `browsing` for the in-app browser (Android's Custom Tab, iOS's Safari view), `front`; docs/mobile.md lists when), and the shell keeps the clock (`shell/away.rs` `Absence`), on the boot clock, never the wall clock (no boot id: a reboot ends the process that holds the reading). Every event stamps it: a cover keeps its first stamp; an `away` during a cover keeps the cover's stamp at the plain limit. Every `front` decides on the stamp, so no timer has to have run (deep sleep, a frozen process): time away locks at the choice; a cover alone at its allowance, `max(choice, 180 s)` for a system surface or the app's own screen, `max(choice, 10 min)` for the in-app browser (180 s under Immediately); a `front` with no stamp after the window paused locks (events lost); so do a boot clock that ran back or can't be read and a wall clock set back more than 5 s. One gate runs every lock and every return: the return waits for a lock already under way, locks when due, and only then says `front`. It waits only until the vault reads locked (`away::lock_closed`); the engine's drain of in-flight work and shielded passes and the follow-ups (WalletConnect, gift-card sign-ins) finish after. The lock fails closed (`shell/vault_lock.rs`): it never waits for, or gives up on, a command holding the session slot (`AppState::session_for_lock`); when the engine's lock fails or the vault does not read locked within 1 s the session locks without the engine's admission (`NetworkSession::lock_vault_unadmitted`), fully, still revoking leases and emitting the lock; and while an owed lock still leaves the vault unlocked the return tries again every 250 ms and sends no `front` (each phone's cover then stays: it lifts by itself only for a page that heard that return's `front`, `Cover.swift` and `Privacy.kt` `revealLate`, and refuses an uncover before the plugin sent this return's `front` to the shell). The signing window's end when the user leaves (`away`; any `Suspended` when presence events are missing), and at a desktop sleep, reads the session the same way. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s (0 is refused) and locks after any time away at all; the shell's timer locks one second into the background (without a shell, the renderer when the page is hidden) | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
+| Auto-lock | Settings ▸ Security ▸ Lock automatically after: a phone starts at **1 minute** (`settings/autoLock.ts` `defaultAutoLockSecs`, mirrored by dw-app's `UiSettings::default()` under `cfg(mobile)`) and also offers **Immediately**. Every choice is time away from the app, as the official Dash wallets count it: in front the app never locks on its own. A phone's plugin sends `presence` events (`Presence.swift`, `Presence.kt`: `away`, `covered`, `browsing` for the in-app browser (Android's Custom Tab, iOS's Safari view), `front`; docs/mobile.md lists when), and the shell keeps the clock (`shell/away.rs` `Absence`), on the boot clock, never the wall clock (no boot id: a reboot ends the process that holds the reading). Every event stamps it: a cover keeps its first stamp; an `away` during a cover keeps the cover's stamp at the plain limit. Every `front` decides on the stamp, so no timer has to have run (deep sleep, a frozen process): time away locks at the choice; a cover alone at its allowance, `max(choice, 180 s)` for a system surface or the app's own screen, `max(choice, 10 min)` for the in-app browser (180 s under Immediately); the signing window ends sooner, at the cover's own allowance under every choice ("Unlocking" above); a `front` with no stamp after the window paused locks (events lost); so do a boot clock that ran back or can't be read and a wall clock set back more than 5 s. One gate runs every lock and every return: the return waits for a lock already under way, locks when due, and only then says `front`. It waits only until the vault reads locked (`away::lock_closed`); the engine's drain of in-flight work and shielded passes and the follow-ups (WalletConnect, gift-card sign-ins) finish after. The lock fails closed (`shell/vault_lock.rs`): it never waits for, or gives up on, a command holding the session slot (`AppState::session_for_lock`); when the engine's lock fails or the vault does not read locked within 1 s the session locks without the engine's admission (`NetworkSession::lock_vault_unadmitted`), fully, still revoking leases and emitting the lock; and while an owed lock still leaves the vault unlocked the return tries again every 250 ms and sends no `front` (each phone's cover then stays: it lifts by itself only for a page that heard that return's `front`, `Cover.swift` and `Privacy.kt` `revealLate`, and refuses an uncover before the plugin sent this return's `front` to the shell). The signing window's end when the user leaves (`away`; any `Suspended` when presence events are missing), and at a desktop sleep, reads the session the same way. In a phone app the renderer (`app/vaultLockGuard.ts`, `app/appPresence.ts`) keeps no clock at all, from the start: its timers freeze while the app is away (an in-app browser, the app switcher) and would decide on wake, so it only follows the vault's state and takes manual Lock (the menu, the shell's lock command, a reload's lock). Without a shell (a browser), the renderer starts the wall-clock deadline when the page is hidden (our own share sheet, scanner, pickers and permission prompts are not leaving) and locks at it, or on return when the page's timers could not run; a clock set back more than 5 s locks too (`settings/autoLock.ts` `CLOCK_BACK_MS`). Immediately is stored as 1 s (0 is refused) and locks after any time away at all; the shell's timer locks one second into the background (without a shell, the renderer when the page is hidden) | The vault zeroizes its key on lock. dw-app keeps no copy of the device secret: each read is a `Zeroizing` buffer dropped after the vault call |
 
 ### Recovery phrase
 

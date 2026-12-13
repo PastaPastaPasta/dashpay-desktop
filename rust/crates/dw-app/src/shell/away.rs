@@ -168,29 +168,32 @@ impl Absence {
                 .is_some_and(|(l, c)| locks(&l, now, limit_secs, c.allowance_secs(limit_secs)))
     }
 
-    /// Whether the signing window ends at `now`: at the bound [`Self::due`] decides, and under
-    /// Auto-Lock Never at a cover's allowance ([`Cover::allowance_secs`]): the wallet stays
-    /// unlocked as the user chose, the window does not outlast the cover's allowance.
+    /// Whether the signing window ends at `now`: at the bound [`Self::due`] decides, or once a
+    /// cover has been up for its own allowance ([`Cover::allowance_secs`]), whatever the Auto-Lock
+    /// setting: the wallet stays unlocked up to the lock's bound, the window does not.
     pub fn window_due(&self, now: &Now, limit_secs: Option<u64>) -> bool {
-        if limit_secs.is_some() {
-            return self.due(now, limit_secs);
-        }
-        self.covered.is_some_and(|(l, c)| {
-            let allowance = c.allowance_secs(None);
-            locks(&l, now, Some(allowance), allowance)
-        })
+        self.due(now, limit_secs)
+            || self.covered.is_some_and(|(l, c)| {
+                let allowance = c.allowance_secs(limit_secs);
+                locks(&l, now, Some(allowance), allowance)
+            })
     }
 
-    /// Seconds until the bound is reached ([`Self::window_due`]), at least one; `None` while
-    /// nothing is stamped, or away under Auto-Lock Never.
+    /// Seconds until the next bound not yet passed: a cover's own allowance
+    /// ([`Self::window_due`]), then the lock's ([`Self::due`]); at least one. `None` while nothing
+    /// is stamped, or once only the lock's is left under Auto-Lock Never.
     pub fn next_check_secs(&self, now: &Now, limit_secs: Option<u64>) -> Option<u64> {
-        let (since, bound) = match (self.away, self.covered) {
-            (Some(l), _) => (l, limit_secs?),
-            (None, Some((l, c))) => (l, limit_secs.unwrap_or(0).max(c.allowance_secs(limit_secs))),
+        let (since, window, lock) = match (self.away, self.covered) {
+            (Some(l), _) => (l, None, limit_secs),
+            (None, Some((l, c))) => {
+                let allowance = c.allowance_secs(limit_secs);
+                (l, Some(allowance), limit_secs.map(|x| x.max(allowance)))
+            }
             (None, None) => return None,
         };
         let gone = away_ms(&since, now).unwrap_or(0) / 1000;
-        Some(bound.saturating_sub(gone).max(1))
+        let next = window.filter(|&w| w > gone).or(lock)?;
+        Some(next.saturating_sub(gone).max(1))
     }
 
     /// Back in front: decides, then the absence ends.
@@ -785,15 +788,56 @@ mod tests {
     }
 
     #[test]
-    fn under_a_limit_the_window_ends_with_the_lock() {
-        let mut a = Absence::IN_FRONT;
-        a.covered(at(10_000, 50 * DAY), Cover::Browsing);
-        for ms in [60_000, 599_000, 600_000, 3 * HOUR] {
-            let t = now(10_000 + ms, 50 * DAY + ms);
-            assert_eq!(a.window_due(&t, MINUTE), a.due(&t, MINUTE));
+    fn under_any_limit_a_cover_ends_the_window_at_its_own_allowance_and_the_lock_waits() {
+        const ONE_HOUR: Option<u64> = Some(3_600);
+        const ONE_DAY: Option<u64> = Some(86_400);
+        for limit in [IMMEDIATELY, MINUTE, ONE_HOUR, ONE_DAY, None] {
+            for cover in [Cover::System, Cover::Browsing] {
+                let allowance_ms = cover.allowance_secs(limit) * 1000;
+                let lock_ms = limit.map(|l| l.max(allowance_ms / 1000) * 1000);
+                let t = |ms: u64| now(10_000 + ms, 50 * DAY + ms);
+                let mut a = Absence::IN_FRONT;
+                a.covered(at(10_000, 50 * DAY), cover);
+                assert_eq!(a.next_check_secs(&t(0), limit), Some(allowance_ms / 1000));
+                assert!(!a.window_due(&t(allowance_ms - 1_000), limit));
+                assert!(a.window_due(&t(allowance_ms), limit));
+                // Past the window's bound the timer waits for the lock's, or stops under Never.
+                assert_eq!(
+                    a.next_check_secs(&t(allowance_ms), limit),
+                    lock_ms.map(|l| ((l - allowance_ms) / 1000).max(1))
+                );
+                let unlocked = lock_ms.is_none_or(|l| allowance_ms < l);
+                assert_eq!(a.due(&t(allowance_ms), limit), !unlocked);
+                let mut back_at_allowance = a;
+                assert_eq!(
+                    back_at_allowance.returned(&t(allowance_ms), limit),
+                    Returned {
+                        lock: !unlocked,
+                        end_window: true,
+                        away_ms: None
+                    }
+                );
+                if let Some(l) = lock_ms {
+                    assert!(a.window_due(&t(l), limit) && a.due(&t(l), limit));
+                }
+            }
         }
-        let back = a.returned(&now(10_000 + 3 * HOUR, 50 * DAY + 3 * HOUR), MINUTE);
-        assert!(back.lock && back.end_window);
+        // Under "Immediately" the browser's allowance is a system surface's.
+        assert_eq!(
+            Cover::Browsing.allowance_secs(IMMEDIATELY),
+            COVERED_LIMIT_SECS
+        );
+        // 1 h and 24 h: 3 minutes under Control Center ends the window, the wallet stays unlocked.
+        for limit in [Some(3_600), Some(86_400)] {
+            let mut a = Absence::IN_FRONT;
+            a.covered(at(10_000, 50 * DAY), Cover::System);
+            let back = a.returned(&now(10_000 + 180_000, 50 * DAY + 180_000), limit);
+            assert!(back.end_window && !back.lock);
+            let mut a = Absence::IN_FRONT;
+            a.covered(at(10_000, 50 * DAY), Cover::Browsing);
+            let back = a.returned(&now(10_000 + 600_000, 50 * DAY + 600_000), limit);
+            assert!(back.end_window && !back.lock);
+        }
     }
 
     #[test]

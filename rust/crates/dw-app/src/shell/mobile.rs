@@ -284,8 +284,8 @@ fn covered(app: &AppHandle<Wry>, cover: away::Cover) {
     keep_time(app, event);
 }
 
-/// A cover outlasted its allowance with Auto-Lock Never: the wallet stays unlocked, the signing
-/// window ends ([`away::Absence::window_due`]).
+/// A cover outlasted its own allowance: the signing window ends; the wallet stays unlocked up to
+/// the lock's bound ([`away::Absence::window_due`]).
 fn end_window(app: &AppHandle<Wry>) {
     if let Some(state) = app.try_state::<AppState>() {
         super::vault_lock::end_signing_window(&state);
@@ -301,8 +301,8 @@ fn note(change: impl FnOnce(&mut away::Absence)) -> u64 {
 }
 
 /// While nothing newer happened and the app is still not in front, locks
-/// once a bound is reached; under Auto-Lock Never a cover past its
-/// allowance ends the signing window instead. The timer may not run in deep sleep or in a
+/// once a bound is reached, and ends the signing window once a cover has
+/// been up for its own allowance (the wallet stays unlocked). The timer may not run in deep sleep or in a
 /// frozen or suspended process: every return decides anyway ([`returned`]);
 /// this only locks earlier while the phone is awake.
 fn keep_time(app: &AppHandle<Wry>, event: u64) {
@@ -325,7 +325,6 @@ fn keep_time(app: &AppHandle<Wry>, event: u64) {
             }
             if absence.window_due(&now, limit) {
                 end_window(&app);
-                return;
             }
         }
     });

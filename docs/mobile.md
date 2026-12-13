@@ -451,15 +451,18 @@ size by itself. It is read at start.
   prompts and the system surfaces opened from inside it (the biometric
   prompt, a permission alert, the share sheet, Paste, the photo picker, the
   camera) send `WindowEvent::Suspended` (Android `onPause`, iOS
-  `willResignActive`) and `covered`, and leave it open; a cover past its
-  allowance locks at the return, which ends it (under Auto-Lock "Never"
-  only the window ends: 180 s for a system surface, 10 minutes for the
-  in-app browser). A gift card's cashier view, which holds the screen bright
-  and on for someone else (`device_set_screen_bright` `on`), ends it too;
-  dimming opens none. Without presence events
-  every `Suspended` ends it (`window_after_pause`). Back after an `away`
-  within Auto-Lock's limit, the wallet is still unlocked and the next
-  payment asks.
+  `willResignActive`) and `covered`, and leave it open until the cover has
+  been up for its own allowance, whatever the Auto-Lock setting: 180 s for a
+  system surface, 10 minutes for the in-app browser (180 s under
+  "Immediately"); then the window ends and the wallet stays unlocked up to
+  Auto-Lock's own bound (`away::Absence::window_due`). A gift card's cashier
+  view, which holds the screen bright and on for someone else
+  (`device_set_screen_bright` `on`), ends it too; dimming opens none. A lock
+  ends it. Without presence events every `Suspended` ends it
+  (`window_after_pause`). Only an unlock opens a new one: back after an
+  `away` within Auto-Lock's limit, the wallet is still unlocked and the next
+  payment asks. Settings ▸ Security says the rule under the limit: "In
+  total, until you lock or leave the app."
 - Auto-Lock counts only time away from the app. On iOS, `willResignActive`
   also comes with a Face ID prompt, a permission alert or Control Center over
   the app, so the plugin's `presence` events (`Presence.swift`) tell them
