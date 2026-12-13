@@ -294,6 +294,30 @@ fn a_phones_window_caps_the_total_per_unlock() {
     demo.ok("authorize", spend_of(&spend, 50_000_000));
 }
 
+/// K6-1: the screen held bright for a till ends a phone's window, whether or not the device could
+/// brighten it; dimming it opens none, and only an unlock does.
+#[test]
+fn a_screen_held_bright_for_a_till_ends_the_window_until_an_unlock() {
+    let (demo, spend) = phone_demo();
+    let bright = |on: bool| {
+        demo.err(
+            "device_set_screen_bright",
+            json!({ "on": on }),
+            "app.device_unsupported",
+        )
+    };
+    bright(false);
+    demo.ok("authorize", spend.clone());
+    bright(true);
+    demo.err("authorize", spend.clone(), "vault.credential_required");
+    bright(false);
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "unlocked");
+    demo.err("authorize", spend.clone(), "vault.credential_required");
+    demo.ok("lock", json!({}));
+    demo.ok("unlock", json!({ "passphrase": "pw" }));
+    demo.ok("authorize", spend);
+}
+
 /// U3: a computer keeps the vault's deadline (the policy says 300 s).
 #[test]
 fn a_computers_window_keeps_its_deadline() {

@@ -14,7 +14,7 @@ import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
 import { networkName } from "../../network/choice";
 import { CopyValue, DetailRow } from "../../components/detail";
-import { Sheet } from "../../components/sheet";
+import { QuestionSheet, Sheet } from "../../components/sheet";
 import { byTag, LANGUAGES, systemLanguage, systemLanguages, useT } from "../../i18n";
 import { unitDecimals } from "../../format/amount";
 import { DECIMAL_PLACES, decimalPlaces, UNIT_OF } from "../../format/display";
@@ -579,10 +579,15 @@ function ShowMasternodesRow({ choice, save, network }: { choice: MasternodesItem
   const backend = useBackend();
   const { turnOn } = useTurnOnGovernance();
   const governance = useGovernanceSwitch(network);
-  // On is on: governance data loads with it, unless it was turned off here (do it, let people turn it off).
+  const phone = device.info.mobile;
+  const [ask, setAsk] = useState(false);
+  // On a phone On is on: governance data loads with it, unless it was turned off here (do it, let people turn
+  // it off). A desktop asks first.
   const change = async (item: MasternodesItem) => {
-    if (!(await save({ masternodesItem: item })) || item !== "on" || governanceTurnedOff(network)) return;
-    if (!(await backend.governanceSyncEnabled().catch(() => true))) turnOn();
+    if (!(await save({ masternodesItem: item })) || item !== "on" || (phone && governanceTurnedOff(network))) return;
+    if (await backend.governanceSyncEnabled().catch(() => true)) return;
+    if (phone) turnOn();
+    else setAsk(true);
   };
   return (
     <>
@@ -615,8 +620,19 @@ function ShowMasternodesRow({ choice, save, network }: { choice: MasternodesItem
         </div>
       </div>
       </ChoiceOnPhone>
-      {/* Shown once it is on, or turned off here; never-on is not a choice anyone made (it turns on with Masternodes). */}
-      {choice !== "off" && governance.on !== undefined && (governance.on || governance.busy || governanceTurnedOff(network)) && (
+      {ask && (
+        <QuestionSheet
+          title={t("settings.general.governanceAskTitle")}
+          text={t("settings.general.governanceAskText")}
+          confirm={t("settings.general.governanceTurnOn")}
+          testId="settings-governance-ask"
+          confirmTestId="settings-governance-turn-on"
+          onConfirm={turnOn}
+          onClose={() => setAsk(false)}
+        />
+      )}
+      {/* A phone's, shown once it is on, or turned off here; never-on is not a choice anyone made (it turns on with Masternodes). */}
+      {phone && choice !== "off" && governance.on !== undefined && (governance.on || governance.busy || governanceTurnedOff(network)) && (
         <SwitchRow icon="masternodes" tone="gray" data-testid="settings-governance-data" checked={governance.on} disabled={governance.busy} onChange={(e) => governance.set(e.target.checked)}>
           {t("settings.general.governanceData")}
         </SwitchRow>

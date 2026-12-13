@@ -5,6 +5,7 @@
 import { useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { navigate } from "../../app/ui";
+import { device } from "../../app/device";
 import { layoutClass } from "../../app/layout";
 import { DashButton, Icon } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
@@ -28,7 +29,7 @@ export function useViewAction(walletId: string, network: NetworkInfo, retry: () 
         return retry();
       case "settings":
         // A phone turns CoinJoin on from its page; a window from Settings ▸ CoinJoin.
-        return layoutClass() === "compact" ? navigate("coinJoin") : navigate("settings", { settingsTab: "coinjoin" });
+        return layoutClass() === "compact" || device.info.mobile ? navigate("coinJoin") : navigate("settings", { settingsTab: "coinjoin" });
     }
   };
   const sheet = confirming && (

@@ -16,8 +16,7 @@ import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
-import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useSaveCoinJoinSettings } from "../../coinjoin/queries";
-import { useCompact } from "../../app/layout";
+import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useOneMixButton } from "../../coinjoin/queries";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
@@ -75,16 +74,11 @@ export function MixAmountForm({
   const keepsKeypad = useKeepsKeypad();
   const read = useCoinJoinStatus(walletId).data;
   // On a phone CoinJoin is off until its Mix: wherever this form is, Mix turns it on first, so it checks as if on.
-  const compact = useCompact();
-  const saveSettings = useSaveCoinJoinSettings();
   // Not for a watch-only wallet: it cannot mix, and the engine reports Disabled before WatchOnly.
   const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly ?? true;
-  const turnsOn = compact && !watchOnly && read?.unavailable?.kind === "disabled";
-  const coinjoin = turnsOn && read ? { ...read, unavailable: null } : read;
-  const turnOn = async () => {
-    const current = await b.coinjoinSettings();
-    if (!current.enabled) await saveSettings({ ...current, enabled: true });
-  };
+  const oneMix = useOneMixButton();
+  const mayTurnOn = oneMix && !watchOnly;
+  const coinjoin = mayTurnOn && read?.unavailable?.kind === "disabled" ? { ...read, unavailable: null } : read;
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
   // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
@@ -132,7 +126,7 @@ export function MixAmountForm({
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     if (text === "") flow.setText(fieldAmount(shown, amount), true);
-    void flow.startTurningOn(turnsOn ? turnOn : null, amount, coreDuffs, fmt).then(async (ok) => {
+    void flow.start(amount, coreDuffs, fmt, mayTurnOn).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
       if (ok && flow.started) onStarted?.();
     });
@@ -156,6 +150,7 @@ export function MixAmountForm({
     >
       {explaining && (
         <CoinJoinExplainer
+          arm={oneMix}
           returnFocus={() => startButton.current}
           onClose={() => {
             markExplainerSeen(walletId);

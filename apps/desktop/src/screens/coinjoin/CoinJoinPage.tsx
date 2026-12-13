@@ -6,10 +6,10 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { pendingCoreDuffs } from "../../format/spendable";
-import { useCompact } from "../../app/layout";
 import { useBackend, useBalance, useConfirmedPlainSpendable, useLockStatus, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { ActionOnPhone } from "../../components/adaptive";
@@ -18,7 +18,7 @@ import { DataList } from "../../components/DataList";
 import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, LEVELS, lockLine, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
@@ -30,8 +30,7 @@ import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
 export function CoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
-  const compact = useCompact();
-  return compact ? <PhoneCoinJoinPage walletId={walletId} network={network} /> : <WindowCoinJoinPage walletId={walletId} network={network} />;
+  return useOneMixButton() ? <PhoneCoinJoinPage walletId={walletId} network={network} /> : <WindowCoinJoinPage walletId={walletId} network={network} />;
 }
 
 /** A phone's CoinJoin (screen-level phone branch): what mixing is in one line, one button that turns
@@ -51,7 +50,8 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const running = status !== undefined && status.state !== "idle";
-  const off = view.state === "disabled";
+  // A phone is off whenever nothing runs: its guard turns CoinJoin off too (`coinjoin/phoneGuard`).
+  const off = view.state === "disabled" || (device.info.mobile && status?.state === "idle" && view.state !== "watchOnly");
   const lockNote = running ? lockLine(lock.data?.state) : null;
   const stop = view.action?.kind === "stop" ? view.action : null;
   return (

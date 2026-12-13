@@ -179,9 +179,12 @@ commands! {
 
     /// Full screen brightness, and the screen kept on, while `on` (a gift
     /// card's code at a till). The user's brightness returns with `off` and
-    /// whenever the app leaves the front, and comes back on return.
+    /// whenever the app leaves the front, and comes back on return. `on`
+    /// ends the signing window first, the phone being in someone else's
+    /// hands; `off` opens none (only an unlock does).
     #[facade()]
     fn device_set_screen_bright(state, on: bool) -> () {
+        crate::shell::vault_lock::window_after_screen_bright(&state, on);
         native(state.shell.device(), move |d| d.set_screen_bright(on)).await
     }
 

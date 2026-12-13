@@ -4,11 +4,11 @@
 
 import type { NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
-import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CoinJoinText, resumeView, type CoinJoinView, type ResumeView } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinView, useMaskedAmount, useMixingAction } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useCoinJoinView, useMaskedAmount, useMixingAction, useOneMixButton } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 
 export interface ResumeMixing {
@@ -30,10 +30,11 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
   const masked = useMaskedAmount(network);
   const mixing = useMixingAction(walletId, network);
   const tr = useT();
-  const compact = useCompact();
+  const compact = useOneMixButton();
   const read = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
-  // A phone has no Settings switch: CoinJoin turns on with Mix on its page.
-  const resume = compact && read?.kind === "settings" ? { ...read, reason: tr("coinjoin.resume.offPhone") } : read;
+  // A phone has no Settings switch and no resume: CoinJoin turns on with Mix on its page, for the amount it names.
+  const phoneOff = compact && (read?.kind === "settings" || (device.info.mobile && read?.kind === "resume"));
+  const resume = phoneOff && read ? { kind: "settings" as const, short: CoinJoinText.disabledTitle, reason: tr("coinjoin.resume.offPhone") } : read;
   const press = async () => {
     switch (resume?.kind) {
       case "resume":
@@ -81,7 +82,7 @@ const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>, compact: boolean
  * info sheet has the whole of it; a start the engine refuses opens the sheet, which says why. */
 export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused: () => void }) {
   const t = useT();
-  const compact = useCompact();
+  const compact = useOneMixButton();
   const { resume } = r;
   if (!resume) return null;
   if (resume.kind !== "resume" && resume.kind !== "unlock")
@@ -109,7 +110,7 @@ export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused:
 /** The Mixing balance sheet's part: the mixer's state and why, then Resume mixing or what helps. */
 export function ResumeSheetPart({ r }: { r: ResumeMixing }) {
   const t = useT();
-  const compact = useCompact();
+  const compact = useOneMixButton();
   const { resume, view } = r;
   const title = r.stopped ? CoinJoinText.stopped : view.title;
   if (!title) return null;
