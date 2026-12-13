@@ -232,20 +232,23 @@ impl LockGate {
         }
     }
 
-    fn returning(&self) -> bool {
+    /// A return is under way, or a lock is owed: either says `front` itself, after the lock.
+    fn busy(&self) -> bool {
         self.returning.load(std::sync::atomic::Ordering::SeqCst) > 0
+            || self.owed.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The page loaded again (its web content process was killed and reloaded) and asks for the
     /// return it may have missed: `front` again, after a lock in flight, only while no return is
-    /// under way (that return's own `front` reaches the new page). Nothing is decided here: the
-    /// last return's decision stands, and `front` must still check the app is in front.
+    /// under way and no lock is owed (that return's own `front` reaches the new page, after the
+    /// lock). Nothing is decided here: the last return's decision stands, and `front` must still
+    /// check the app is in front.
     pub async fn settle_load(&self, front: impl FnOnce()) -> bool {
-        if self.returning() {
+        if self.busy() {
             return false;
         }
         let _one = self.one.lock().await;
-        if self.returning() {
+        if self.busy() {
             return false;
         }
         front();
@@ -326,6 +329,80 @@ where
     // The vault's lock waits for its gated operations in flight (a signature, a file write).
     let _ = tokio::task::spawn_blocking(lock_here).await;
     locked()
+}
+
+/// The app's absence with the number of its last presence event, and the gate every lock and
+/// return goes through: what a return and a page load read and change together.
+pub struct Returns {
+    held: std::sync::Mutex<(u64, Absence)>,
+    gate: LockGate,
+    /// Tests: runs inside [`Returns::decide`], between the absence's reset and the return's mark.
+    #[cfg(test)]
+    between: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Returns {
+    pub fn new() -> Self {
+        Self {
+            held: std::sync::Mutex::new((0, Absence::IN_FRONT)),
+            gate: LockGate::new(),
+            #[cfg(test)]
+            between: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The absence and its event number, locked.
+    pub fn held(&self) -> std::sync::MutexGuard<'_, (u64, Absence)> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn gate(&self) -> &LockGate {
+        &self.gate
+    }
+
+    /// Back in front: decides on the clocks ([`Absence::returned`]), counts the event and marks the
+    /// return under way, as one step under the absence's lock, so a page load never sees the
+    /// absence settled before the return's mark (K4-1). The return's event number and decision.
+    pub fn decide(&self, now: &Now, limit_secs: Option<u64>) -> (u64, Returned) {
+        let mut held = self.held();
+        let back = held.1.returned(now, limit_secs);
+        held.0 += 1;
+        #[cfg(test)]
+        if let Some(between) = self.between.lock().unwrap().take() {
+            between();
+        }
+        self.gate.begin_return(back.lock);
+        (held.0, back)
+    }
+
+    /// A page loaded: the event whose `front` it may hear again, when the app is settled in front
+    /// and no return is under way.
+    pub fn loaded(&self) -> Option<u64> {
+        let held = self.held();
+        (held.1.settled() && !self.gate.busy()).then_some(held.0)
+    }
+
+    /// `front` again for the load of `event` ([`LockGate::settle_load`]), sent under the absence's
+    /// lock while nothing changed since.
+    pub async fn settle_load(&self, event: u64, front: impl FnOnce()) -> bool {
+        let mut sent = false;
+        self.gate
+            .settle_load(|| {
+                let held = self.held();
+                if held.0 == event && held.1.settled() {
+                    front();
+                    sent = true;
+                }
+            })
+            .await;
+        sent
+    }
+}
+
+impl Default for Returns {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Default for LockGate {
@@ -919,6 +996,80 @@ mod tests {
         release.send(()).unwrap();
         timer.await.unwrap();
         assert!(!load.await.unwrap());
+    }
+
+    #[test]
+    fn a_page_load_during_a_return_never_sees_it_settled_and_unmarked() {
+        // K4-1: the return reset the absence, and a load landed before the return was marked
+        // under way: it got `front` before the owed lock. The seam runs the load there.
+        use std::sync::Arc;
+        use std::sync::mpsc;
+        let returns = Arc::new(Returns::new());
+        {
+            let mut held = returns.held();
+            held.1.away(at(10_000, 50 * DAY));
+            held.0 += 1;
+        }
+        let (tx, rx) = mpsc::channel();
+        let load = Arc::new(std::sync::Mutex::new(None));
+        *returns.between.lock().unwrap() = Some(Box::new({
+            let (returns, load) = (Arc::clone(&returns), Arc::clone(&load));
+            move || {
+                let loading = std::thread::spawn(move || {
+                    let event = returns.loaded();
+                    // The seam stopped listening once the return held it back: fine.
+                    let _ = tx.send(event);
+                    event
+                });
+                // A load that is not held back by the return reads at once.
+                let early = rx.recv_timeout(std::time::Duration::from_millis(200));
+                *load.lock().unwrap() = Some((loading, early.ok()));
+            }
+        }));
+        let (_, back) = returns.decide(&now(10_000 + HOUR, 50 * DAY + HOUR), MINUTE);
+        assert!(back.lock);
+        let (loading, early) = load.lock().unwrap().take().unwrap();
+        assert_eq!(
+            early, None,
+            "the load read the absence between its reset and the mark"
+        );
+        assert_eq!(
+            loading.join().unwrap(),
+            None,
+            "a load during a return gets no `front`"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_page_load_with_a_lock_owed_gets_no_front() {
+        // A return whose mark was missed still owes its lock: no load may say `front` before it.
+        let gate = LockGate::new();
+        gate.owe();
+        assert!(
+            !gate
+                .settle_load(|| panic!("a load's front before the owed lock"))
+                .await
+        );
+        let returns = Returns::new();
+        returns.gate().owe();
+        assert_eq!(returns.loaded(), None);
+    }
+
+    #[tokio::test]
+    async fn a_page_load_once_settled_hears_front_for_its_event_only() {
+        let returns = Returns::new();
+        let event = returns.loaded().expect("settled in front at start");
+        assert!(returns.settle_load(event, || ()).await);
+        // A presence event since: the load's `front` is stale.
+        {
+            let mut held = returns.held();
+            held.0 += 1;
+        }
+        assert!(
+            !returns
+                .settle_load(event, || panic!("a stale load's front"))
+                .await
+        );
     }
 
     /// [`lock_closed`] with a vault the test reads and locks.
