@@ -3679,7 +3679,8 @@ export function devicePasteButton(place: PastePlace | null): Promise<boolean> {
  * Copies a secret (an operator or Platform node key) to the clipboard on
  * a phone, marked sensitive so the system's clipboard preview and the
  * keyboard's suggestions leave it out (Android 13+), and clears it after
- * a minute if the clipboard still holds it. Elsewhere unsupported: the
+ * a minute if the clipboard still holds it (at the app's next focus when
+ * it is away then). Elsewhere unsupported: the
  * renderer writes through the web clipboard.
  */
 export function deviceCopySecret(text: string): Promise<null> {
