@@ -737,10 +737,6 @@
   padding-top: var(--compact-under-card);
 }
 
-[data-layout="compact"] .page-overview:has(.home-notices:not(:empty)) .page-column {
-  padding-top: var(--dw-layout-section-gap);
-}
-
 [data-layout="compact"] .hero-band,
 [data-layout="compact"] .hero-band:has(.hero-fiat) {
   height: auto;
@@ -841,14 +837,6 @@
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
   list-style: none;
-}
-
-[data-layout="compact"] .more-group > li + li .more-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .more-row {

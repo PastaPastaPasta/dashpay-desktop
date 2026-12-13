@@ -302,6 +302,14 @@
   box-shadow: none;
 }
 
+/* One day heading for Home and Activity: it starts where its card and the page's title do. */
+[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-header {
+  min-height: 0;
+  padding-block: var(--dw-space-xs);
+  padding-inline: 0;
+}
+
+/* Activity's heading sticks, its band reaching the screen's edges while its text keeps the inset. */
 [data-layout="compact"] .page-activity .tx-group-header {
   position: sticky;
   top: 0;
@@ -309,11 +317,6 @@
   margin: 0 calc(-1 * var(--compact-gutter-end)) 0 calc(-1 * var(--compact-gutter-start));
   padding: var(--dw-space-xs) var(--compact-gutter-end) var(--dw-space-xs) var(--compact-gutter-start);
   background: var(--dw-role-canvas);
-}
-
-[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-header {
-  min-height: 0;
-  padding-block: var(--dw-space-xs);
 }
 
 [data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-day {
@@ -326,10 +329,14 @@
   font-size: var(--dw-type-footnote-size);
 }
 
+/* One History card for Home and Activity, drawn as every card on Home is, with as much room under
+   its last row as over its first. */
 [data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-rows {
   overflow: hidden;
-  border-radius: var(--dw-radius-standard);
+  padding: var(--dw-space-xs);
+  border-radius: var(--ph-radius-card);
   background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
 
 /* ------------------------------------------------------------------ transaction details */

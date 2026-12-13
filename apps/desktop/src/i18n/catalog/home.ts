@@ -217,6 +217,8 @@ export const home = {
     syncing: "Syncing {percent}%",
     filter: "Filter",
     hidden: "Recent transactions are hidden in discreet mode",
+    /** A phone's one quiet line where History's rows are while balances are hidden. */
+    hiddenShort: "History is hidden",
     failed: "Could not load transactions",
     tryAgain: "Try again",
     loading: "Loading transactions",
@@ -241,6 +243,8 @@ export const home = {
    * payments are missing until chain data is reset. `wallet` is a wallet's name. */
   historyGap: {
     title: "Older payments aren't shown yet",
+    /** A phone's one-line notice; the sheet it opens says the rest. */
+    short: "Older payments not shown",
     oneWallet: "Payments in “{wallet}” before block {height} aren't shown yet, so its balance may be missing coins.",
     wallets: {
       other: "Payments in {count} wallets before block {height} aren't shown yet, so their balances may be missing coins.",

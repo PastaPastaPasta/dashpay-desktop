@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { ConnectedApp, ConnectedAppKey, IdentitySummary, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { ActionOnPhone } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { DetailRow } from "../../components/detail";
@@ -327,8 +328,10 @@ export function ConnectedAppsCard({
           ? t.rich("dashpay.connect.connected.intro", { who: <span className="verbatim">{`@${username}`}</span> })
           : t("dashpay.connect.connected.introSelf")}
       </p>
+      {/* A phone's actions are rows of the group, as every other Settings action is. */}
       <div className="identities-actions">
-        <DashButton
+        <ActionOnPhone
+          icon="walletConnect"
           variant="tintedBlue"
           size="small"
           ref={connectRef}
@@ -337,8 +340,11 @@ export function ConnectedAppsCard({
           onClick={() => setConnectOpen(true)}
         >
           {t("dashpay.connect.entry.open")}
-        </DashButton>
-        <DashButton
+        </ActionOnPhone>
+        <ActionOnPhone
+          icon="sync"
+          tone="green"
+          chevron={false}
           variant="tintedGray"
           size="small"
           data-testid="connected-apps-refresh"
@@ -346,7 +352,7 @@ export function ConnectedAppsCard({
           onClick={() => void query.refetch()}
         >
           {query.isFetching ? t("dashpay.connect.connected.checking") : t("dashpay.connect.connected.refresh")}
-        </DashButton>
+        </ActionOnPhone>
       </div>
       {model.disconnectedLabel !== null && done !== null && (
         <p

@@ -8,6 +8,7 @@ import type { NetworkInfo, SendRouteView } from "../api/generated/types";
 import { isAppError } from "../api/backend";
 import { keys, useBackend, useLockStatus, useSendRoutes } from "../api/queries";
 import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import type { RowDecor } from "../components/history";
@@ -41,12 +42,13 @@ function useRoutes(walletId: string) {
   return { flow, routes, now, refused: (v: SendRouteView): string | null => (e?.id === v.id ? code : null) };
 }
 
-/** "To <recipient>", the address on one line. */
-function ToRecipient({ address }: { address: string }) {
+/** "To <recipient>", the address on one line; `whole`: beside an action that pays it, a window shows every character. */
+function ToRecipient({ address, whole = false }: { address: string; whole?: boolean }) {
   const tr = useT();
+  const compact = useCompact();
   return (
     <span className="route-to">
-      <span className="route-to-word">{tr("pay.route.pending.to")}</span> <AddressLine address={address} />
+      <span className="route-to-word">{tr("pay.route.pending.to")}</span> {whole && !compact ? <bdi className="withdraw-to" dir="ltr">{address}</bdi> : <AddressLine address={address} />}
     </span>
   );
 }
@@ -106,7 +108,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
       {waiting.map((v) => (
         <p key={v.id} className="pending-transfer-row" data-testid="route-finish-row">
           <span className="route-finish-what">
-            <ToRecipient address={v.recipient} />
+            <ToRecipient address={v.recipient} whole />
             <bdi dir="ltr" className="route-finish-amount">
               {fmt.duffs(v.amountDuffs)}
             </bdi>
@@ -163,6 +165,7 @@ export function RouteSheet({ walletId, network }: { walletId: string; network: N
 }
 
 function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteView; flow: SendRouteFlow; walletId: string; network: NetworkInfo }) {
+  const compact = useCompact();
   const tr = useT();
   const client = useQueryClient();
   const fmt = useFormats(network, "compact");
@@ -191,8 +194,8 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
       <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>
-          <dd className="detail-value" data-testid="route-sheet-to">
-            <AddressLine address={v.recipient} />
+          <dd className={compact ? "detail-value" : "detail-value withdraw-to"} data-testid="route-sheet-to">
+            {compact ? <AddressLine address={v.recipient} /> : v.recipient}
           </dd>
         </div>
         <div className="detail-row">

@@ -96,6 +96,7 @@ export function ActionOnPhone({
   label,
   value,
   chevron = true,
+  link = false,
   ...button
 }: Omit<ComponentProps<typeof DashButton>, "value"> & {
   icon?: VectorName;
@@ -104,12 +105,14 @@ export function ActionOnPhone({
   value?: ReactNode;
   /** False for a row whose action is done in place. */
   chevron?: boolean;
+  /** A phone's row that acts in place with no glyph: its name in the link colour, so it reads as an action. */
+  link?: boolean;
 }) {
   if (!useCompact()) return <DashButton {...button} />;
   const { variant, size: _size, fill: _fill, why: _why, whyId: _whyId, className: _className, children, ...rest } = button;
   const destructive = variant === "plainRed";
   return (
-    <button type="button" {...rest} className={destructive ? "settings-row choice-row settings-action ph-item ph-row is-destructive" : "settings-row choice-row settings-action ph-item ph-row"}>
+    <button type="button" {...rest} className={`settings-row choice-row settings-action ph-item ph-row${destructive ? " is-destructive" : link ? " is-link" : ""}`}>
       {icon && !destructive && <RowIcon name={icon} tone={tone} />}
       <span className="choice-row-title ph-item-title">{label ?? children}</span>
       {value !== undefined && value !== null && <span className="choice-row-value ph-item-value">{value}</span>}

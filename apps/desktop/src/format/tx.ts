@@ -355,7 +355,7 @@ export function relativeDay(day: Date, now: Date): "today" | "yesterday" | null 
 export function dayTitle(day: Date, now: Date, locale?: string): string {
   const relative = relativeDay(day, now);
   if (relative) return TxTitle[relative];
-  return day.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
+  return day.toLocaleDateString(locale, { ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }), month: "long", day: "numeric" });
 }
 
 export const weekday = (day: Date, locale?: string) => day.toLocaleDateString(locale, { weekday: "long" });

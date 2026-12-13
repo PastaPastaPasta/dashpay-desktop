@@ -873,7 +873,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
           {d.rawHex && (
             <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line />
+              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || d.rawHex.length <= 32 ? undefined : `${d.rawHex.slice(0, 32)}…`} />
             </DetailRow>
           )}
         </dl>

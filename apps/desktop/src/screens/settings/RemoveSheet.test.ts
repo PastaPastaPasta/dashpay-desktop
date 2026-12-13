@@ -1,5 +1,5 @@
-// Remove wallet says what an open wallet holds, as Home's total counts it, before the question;
-// an empty wallet, or one whose balance is not read, gets the question alone.
+// Remove wallet says what an open wallet holds, as Home's total counts it, in place of the question
+// (one warning, audit C-23); an empty wallet, or one whose balance is not read, gets the question.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
@@ -42,14 +42,14 @@ const funded = (html: string) => html.match(/<p class="sheet-warning" role="note
 afterEach(() => ui.set({ discreet: false }));
 
 describe("Remove wallet on a funded wallet", () => {
-  it("says what an open wallet holds, in the display unit, before the question", () => {
+  it("says what an open wallet holds, in the display unit, in place of the question", () => {
     const html = render({ balances: { ...EMPTY, confirmed: 319_999_774, total: 319_999_774 } });
     expect(funded(html)).toBe(
       "Wallet 1 holds 3.19999774 tDASH. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
     );
     expect(html).toMatch(/data-testid="settings-remove-funded"><bdi>Wallet 1<\/bdi> holds /);
-    expect(html.indexOf("settings-remove-funded")).toBeLessThan(html.indexOf("Remove <bdi>"));
-    expect(html).toContain("Remove <bdi>Wallet 1</bdi> from this computer?");
+    // One warning: the question that says the same is not under it.
+    expect(html).not.toContain("Remove <bdi>Wallet 1</bdi> from this computer?");
   });
 
   it("counts what Home counts: pending Core and Platform too", () => {

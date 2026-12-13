@@ -2992,6 +2992,7 @@ select.verbatim,
 
 .tx-row-party,
 .tx-row-note,
+.tx-row-sep,
 .tx-row-time {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -8636,6 +8637,12 @@ details[open]:not(.row-menu) > summary::before,
 .route-to > .address-line {
   display: flex;
   min-width: 0;
+}
+
+/* Beside a Finish in the window the address is whole, and wraps. */
+.route-to > .withdraw-to {
+  min-width: 0;
+  white-space: normal;
 }
 
 .route-to .address-line-head {

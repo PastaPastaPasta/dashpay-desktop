@@ -130,6 +130,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
           {noteLine && <span className="tx-row-note">{noteLine}</span>}
+          {(decor?.party || noteLine) && date && (
+            <span className="tx-row-sep" aria-hidden="true">
+              ·
+            </span>
+          )}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (
@@ -188,7 +193,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           {shown && (
             <span className="tx-row-trailing">
               <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
-              <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} />
+              <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} orZero />
             </span>
           )}
         </button>
