@@ -2,6 +2,18 @@
 //! less what the restore holds keep back) never reads more than the wallet
 //! holds while the scan reaches the blocks of payments it already knows,
 //! or learns of payments another device of the wallet made.
+//!
+//! Mutants these tests and `events.rs`'s kill (each fails with the line
+//! removed):
+//! - M1: `events.rs` BlockProcessed, no `reread_due` for a block at or below
+//!   the processed height (`own_self_sends_finalized_then_scanned_again_count_once`);
+//! - M2: `withhold.rs` `spent_in_block` matches no coin (the same test);
+//! - M3: `withhold.rs` `may_withhold` without `|| s.reread_due`
+//!   (`a_block_delivered_again_holds_every_snapshot_until_a_read`);
+//! - M4: `restore_gate.rs` `restore_held_in` without the `spent_in_block`
+//!   skip (`the_restore_gate_counts_a_coin_spent_in_a_block_out_once`);
+//! - M5: `withhold.rs` `may_withhold` without the `spent_in_block` clause
+//!   (`an_event_withholds_its_snapshot_after_a_read_with_coins_spent_in_a_block`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
