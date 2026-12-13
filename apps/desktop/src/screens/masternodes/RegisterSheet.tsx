@@ -76,6 +76,10 @@ export function RegisterSheet({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Register's re-read of the figures, before the grant is asked for: the sheet may be left (or Back
+  // pressed), and the press then stops at the read's end.
+  const [rereading, setRereading] = useState(false);
+  const stopped = useRef(false);
   const [askDiscard, setAskDiscard] = useState(false);
   /** The figures the review shows: the first read, then only Register's own re-read moves them (D5). */
   const [reviewed, setReviewed] = useState<{ key: string; p: MnRegistrationPreview } | null>(null);
@@ -122,7 +126,7 @@ export function RegisterSheet({
     if (r.step !== step) setStep(r.step);
     return true;
   };
-  const errorText = (e: unknown) => mnErrorText(e) === (isAppError(e) ? e.message : String(e)) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
+  const errorText = (e: unknown) => isAppError(e) && e.code === "platform.timeout" ? t("common.tookTooLong") : mnErrorText(e) === (isAppError(e) ? e.message : String(e)) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
   useEffect(() => {
     if (step !== "review" || sendingKeys.current || !preview.isError) return;
     if (!refuse(preview.error)) setGeneral(errorText(preview.error));
@@ -192,10 +196,13 @@ export function RegisterSheet({
     if (busy || !confirmed || !credential.ready) return;
     const departed = pressGuard();
     setBusy(true);
+    stopped.current = false;
+    setRereading(true);
     let granted: string | null = null;
     try {
       const r = await preview.refetch();
-      if (departed() || r.isError || !r.data || shownKey.current !== requestKey) return;
+      if (mounted.current) setRereading(false);
+      if (stopped.current || departed() || r.isError || !r.data || shownKey.current !== requestKey) return;
       if (!samePreview(r.data, confirmed)) {
         setReviewed({ key: requestKey, p: r.data });
         setChanged(true);
@@ -227,6 +234,7 @@ export function RegisterSheet({
     } finally {
       sendingKeys.current = null;
       if (mounted.current) {
+        setRereading(false);
         setSending(false);
         setBusy(false);
       }
@@ -300,7 +308,8 @@ export function RegisterSheet({
   };
 
   const close = () => {
-    if (busy) return;
+    if (busy && !rereading) return;
+    stopped.current = true;
     // Nothing was sent before Prove; a prepared External is saved, and Sent is done.
     if (step !== "type" && step !== "prove" && step !== "done" && !askDiscard) return setAskDiscard(true);
     onClose();
@@ -632,7 +641,7 @@ export function RegisterSheet({
   const title = d.kind === "evonode" || op?.terms.masternodeType === "evonode" ? t(`${R}.titleEvonode`) : t(`${R}.titleRegular`);
   const count = external || proving ? STEPS.length + 1 : STEPS.length;
   return (
-    <Sheet title={title} width="large" testId="reg-sheet" closable={!busy} focusKey={askDiscard ? "discard" : step} onClose={close}>
+    <Sheet title={title} width="large" testId="reg-sheet" closable={!busy || rereading} focusKey={askDiscard ? "discard" : step} onClose={close}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -703,7 +712,7 @@ export function RegisterSheet({
                       {t(`${R}.cancel`)}
                     </DashButton>
                   ) : (
-                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={busy || proving} onClick={goBack}>
+                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={(busy && !rereading) || proving} onClick={() => { stopped.current = true; goBack(); }}>
                       {t(`${R}.back`)}
                     </DashButton>
                   )}

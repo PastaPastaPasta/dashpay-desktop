@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { common } from "../src/i18n/catalog/common";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
 
@@ -33,6 +34,16 @@ const timesOut = (page: Page, command: Command) =>
   }, command);
 
 const close = (page: Page, sheet: string) => page.getByTestId(`${sheet}-header`).locator(".sheet-close");
+
+async function openMasternodes(page: Page, scenario: string) {
+  const errors = trackPageErrors(page);
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl(scenario, "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-masternodes").click();
+  await expect(page.getByTestId("page-masternodes")).toBeVisible();
+  return errors;
+}
 
 test.describe("transfer a name", () => {
   async function open(page: Page) {
@@ -128,6 +139,60 @@ test.describe("tip addresses", () => {
     await expect(close(page, "tip-sheet")).toBeDisabled();
     await release(page, "dashpay_update_tip_address");
     await expect(page.getByTestId("tip-platform").getByRole("button", { name: "Remove" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("register a masternode", () => {
+  async function toReview(page: Page) {
+    const errors = await openMasternodes(page, "reg");
+    await page.getByTestId("mn-set-up").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-review")).toBeVisible();
+    await expect(page.getByTestId("reg-register")).toBeEnabled();
+    await page.getByTestId("reg-passphrase").fill("demo");
+    return errors;
+  }
+
+  test("Register's re-read (read): closable, Back works, a left read asks for no grant; no answer is one line", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "mn_preview_registration");
+    await page.getByTestId("reg-register").click();
+    await expect.poll(() => asked(page, "mn_preview_registration")).toBeGreaterThan(1);
+    await expect(close(page, "reg-sheet")).toBeEnabled();
+    await expect(page.getByTestId("reg-back")).toBeEnabled();
+    await page.getByTestId("reg-back").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await release(page, "mn_preview_registration");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-register")).toBeEnabled();
+    await page.getByTestId("reg-passphrase").fill("demo");
+    await timesOut(page, "mn_preview_registration");
+    await page.getByTestId("reg-register").click();
+    await expect(page.getByTestId("reg-general")).toHaveText(common.tookTooLong);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("the registration (write): once the grant is asked for, the sheet is held until it is sent", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "mn_register");
+    await page.getByTestId("reg-register").click();
+    await expect.poll(() => asked(page, "mn_register")).toBe(1);
+    await expect(close(page, "reg-sheet")).toBeDisabled();
+    await expect(page.getByTestId("reg-back")).toBeDisabled();
+    await release(page, "mn_register");
+    await expect(page.getByTestId("reg-done-body")).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
