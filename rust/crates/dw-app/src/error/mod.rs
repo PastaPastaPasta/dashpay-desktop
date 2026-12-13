@@ -300,6 +300,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// A draft PSBT failed local checks before reaching the broadcaster.
+    NotDispatched,
     #[serde(rename = "hardware")]
     Hardware { reason: HardwareReason },
     /// The provider's input-amount bound for a DASH sell quote.

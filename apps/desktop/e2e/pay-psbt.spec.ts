@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, fontsReady, THEMES, trackPageErrors, selectWallet, type Theme, openPaySection } from "./helpers";
+import { SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { PAYEE } from "./wallet";
 
 // P15 on the fixture backend: Pay ▸ To an address holds Advanced ▸ Unsigned transaction (PSBT),
@@ -292,6 +293,63 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+async function openWithSecondWallet(page: Page) {
+  const errors = await open(page, "two-wallets", "light");
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const account = fixture.world.wallets[0].summary;
+    Object.assign(account, { watchOnly: true, trezor: true, hasMnemonic: false });
+    fixture.emit({ kind: "walletLoadChanged", network: "testnet", walletId: account.walletId, loaded: true });
+  });
+  await expect(page.getByTestId("pay-trezor-source")).toBeVisible();
+  return errors;
+}
+
+test("Trezor Send: closing the selected wallet lets the remaining account pay", async ({ page }) => {
+  const errors = await openWithSecondWallet(page);
+  await selectWallet(page, { id: SECOND_WALLET_ID });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+  await page.getByTestId("settings-tabs-wallets").click();
+  const row = `settings-wallet-${SECOND_WALLET_ID.slice(0, 8)}`;
+  await page.getByTestId(`${row}-close`).click();
+  await expect(page.getByTestId(`${row}-state`)).toHaveText("Closed");
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-trezor-source")).toBeVisible();
+  await enter(page);
+  await page.getByTestId("pay-continue").click();
+  await approveTrezor(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: switching wallets during submission warns that the payment may still be sent", async ({ page }) => {
+  const errors = await openWithSecondWallet(page);
+  await enter(page);
+  await page.getByTestId("pay-continue").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("broadcast_psbt"));
+  await approveTrezor(page);
+  await expect.poll(() => callsSince(page, 0)).toContain("broadcast_psbt");
+  await page.keyboard.press("Escape");
+  await selectWallet(page, { id: SECOND_WALLET_ID });
+  await expect(page.getByTestId("pay-trezor-source")).toHaveCount(0);
+  await release.evaluate((resume) => resume());
+  await expect(page.getByTestId("toast")).toContainText("a transaction already signed may still be sent");
+  expect(errors).toEqual([]);
+});
+
+test("Trezor Send: a local storage refusal allows a new payment after review", async ({ page }) => {
+  const errors = await reviewTrezor(page, "light");
+  await page.evaluate(() => window.__dwFixture!.fail("broadcast_psbt", "notDispatched"));
+  await approveTrezor(page);
+  await expect(page.getByTestId("pay-result-failed")).toContainText("could not be recorded");
+  await page.getByTestId("pay-result-back").click();
+  await page.evaluate(() => window.__dwFixture!.fail("broadcast_psbt", null));
+  await page.getByTestId("pay-continue").click();
+  await approveTrezor(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("Trezor Send: a refusal keeps the review open and retry needs fresh approval", async ({ page }) => {
   const errors = await reviewTrezor(page, "light");

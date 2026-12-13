@@ -7906,6 +7906,7 @@ fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
         Accepted,
         MaybeSent,
         Rejected,
+        Closed,
         Tools,
     }
     impl super::psbt::PsbtBroadcaster for Offline {
@@ -7915,6 +7916,7 @@ fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Txid, BroadcastError>> + Send>>
         {
             Box::pin(std::future::ready(match self {
+                Self::Closed => panic!("broadcast after the paying wallet closed"),
                 Self::Accepted | Self::Tools => Ok(tx.txid()),
                 Self::MaybeSent => Err(BroadcastError::MaybeSent {
                     reason: "lost receipt".into(),
@@ -7930,6 +7932,7 @@ fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
         Offline::Accepted,
         Offline::MaybeSent,
         Offline::Rejected,
+        Offline::Closed,
         Offline::Tools,
     ] {
         let mut f = fixture_on(DashNetwork::Testnet, false);
@@ -7987,11 +7990,33 @@ fn trezor_send_draft_with_change_reaches_broadcast_with_the_signed_txid() {
             Err(EngineError::Send(SendFailure::Cancelled))
         ));
         draft.set_recipients(vec![pay(FOREIGN, COIN / 2)]).unwrap();
+        if matches!(outcome, Offline::Closed) {
+            let pause = Arc::new(crate::coins::TestPause::default());
+            *f.session.coin_fences.pause_broadcast.lock().unwrap() = Some(Arc::clone(&pause));
+            let task = f
+                .session
+                .rt
+                .spawn(async move { draft.broadcast_psbt(result).await });
+            assert!(pause.wait_reached(Duration::from_secs(30)));
+            f.engine.block_on(f.session.unload_wallet(device)).unwrap();
+            pause.release.notify_one();
+            assert!(matches!(
+                f.engine.block_on(task).unwrap(),
+                Err(EngineError::Send(SendFailure::Cancelled))
+            ));
+            assert!(
+                crate::tx_actions::load_sent(&f.session.live().unwrap().appdb, software)
+                    .0
+                    .is_empty()
+            );
+            continue;
+        }
         let receipt = match outcome {
             Offline::Tools => f.engine.block_on(f.session.broadcast_psbt(result)),
             _ => f.engine.block_on(draft.broadcast_psbt(result)),
         };
         match outcome {
+            Offline::Closed => unreachable!(),
             Offline::Accepted | Offline::Tools => assert_eq!(receipt.unwrap(), sent),
             Offline::MaybeSent => assert!(matches!(
                 receipt,

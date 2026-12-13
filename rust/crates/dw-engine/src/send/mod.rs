@@ -818,6 +818,11 @@ struct Resolved {
 
 type RecipientRecord = (String, Option<String>, Option<String>);
 
+struct MetadataPolicy {
+    address_book: bool,
+    coinjoin_send: bool,
+}
+
 impl Resolved {
     fn recipient_records(&self) -> Vec<RecipientRecord> {
         self.recipients
@@ -3119,8 +3124,10 @@ impl NetworkSession {
             wallet_id,
             prepared.summary.txid.clone(),
             &prepared.records,
-            prepared.contact.is_none() && prepared.address_book,
-            prepared.coinjoin_send,
+            MetadataPolicy {
+                address_book: prepared.contact.is_none() && prepared.address_book,
+                coinjoin_send: prepared.coinjoin_send,
+            },
         )
         .await
     }
@@ -3130,8 +3137,7 @@ impl NetworkSession {
         wallet_id: WalletId,
         txid: String,
         records: &[RecipientRecord],
-        address_book: bool,
-        coinjoin_send: bool,
+        policy: MetadataPolicy,
     ) -> Result<(), EngineError> {
         let messages: Vec<&str> = records
             .iter()
@@ -3141,7 +3147,7 @@ impl NetworkSession {
         // A contact payment's address changes with every payment: the
         // contacts list names its payee, the address book does not (D10).
         // Nor does it name a one-time address such as a swap deposit.
-        let records = if address_book { records } else { &[] };
+        let records = if policy.address_book { records } else { &[] };
         // After the hand-off: a wallet closed meanwhile keeps the payment
         // sent and skips what only it would show.
         let skipped = || {
@@ -3175,7 +3181,7 @@ impl NetworkSession {
         let id = wallet_id.to_string();
         self.appdb_op(move |db| {
             let now = now_secs();
-            if coinjoin_send {
+            if policy.coinjoin_send {
                 db.set_setting(&id, &format!("{COINJOIN_SEND_PREFIX}{txid}"), Some("1"))?;
             }
             if let Some(m) = &message {

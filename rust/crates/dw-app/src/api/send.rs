@@ -31,7 +31,7 @@ use self::draft::{
     PsbtAnalysis, Recipient, TxEstimate,
 };
 use self::uri::{AddressClass, QrMatrix, UriParse};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorData};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
@@ -123,6 +123,17 @@ async fn broadcast_inner(
 fn parse_psbt(psbt: &str) -> Result<dw_psbt::PartiallySignedTransaction, AppError> {
     dw_psbt::parse(psbt.as_bytes())
         .map_err(|e| AppError::from(EngineError::from(PsbtFailure::from(e))))
+}
+
+fn draft_psbt_error(error: EngineError) -> AppError {
+    match error {
+        EngineError::Psbt(PsbtFailure::Invalid(_) | PsbtFailure::FeeRateTooHigh { .. } | PsbtFailure::FeeUnknown)
+        | EngineError::Storage(_)
+        | EngineError::WalletNotFound(_)
+        | EngineError::Restored
+        | EngineError::NetworkNotOpen(_) => AppError::from(error).with(ErrorData::NotDispatched),
+        _ => error.into(),
+    }
 }
 
 commands! {
@@ -308,7 +319,7 @@ commands! {
         let session = state.session().await?;
         let _in_flight = state.broadcasting();
         let txid = match draft {
-            Some(id) => state.sends.for_payment(id, None)?.broadcast_psbt(psbt).await?,
+            Some(id) => state.sends.for_payment(id, None)?.broadcast_psbt(psbt).await.map_err(draft_psbt_error)?,
             None => session.broadcast_psbt(psbt).await?,
         };
         Ok(txid.to_string())
@@ -432,5 +443,21 @@ commands! {
     #[facade()]
     fn qr_matrix(state, text: String) -> QrMatrix {
         uri::qr_matrix(&text)
+    }
+}
+
+#[test]
+fn draft_psbt_errors_distinguish_local_refusals_from_lost_receipts() {
+    for error in [
+        EngineError::Psbt(PsbtFailure::Invalid("held".into())),
+        EngineError::Storage("sent mark".into()),
+    ] {
+        assert_eq!(draft_psbt_error(error).data, Some(ErrorData::NotDispatched));
+    }
+    for error in [
+        EngineError::Psbt(PsbtFailure::BroadcastUnknown { reason: "lost receipt".into() }),
+        EngineError::Internal("task ended".into()),
+    ] {
+        assert_ne!(draft_psbt_error(error).data, Some(ErrorData::NotDispatched));
     }
 }

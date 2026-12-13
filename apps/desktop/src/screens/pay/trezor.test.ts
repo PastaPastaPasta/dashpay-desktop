@@ -30,7 +30,7 @@ function payment() {
   };
   const broadcasting = vi.fn();
   const send = () => sendOnTrezor({
-    api, walletId: "wallet", grantId: "grant", confirmed, create: async () => ({ draft: 42, psbt: "draft" }),
+    api, walletId: "wallet", grantId: "grant", confirmed, create: async () => ({ psbt: "draft", broadcast: api.broadcastPsbt }),
     signal: controller.signal, stage: vi.fn(), broadcasting,
   });
   return { api, send, controller, broadcasting };
@@ -42,7 +42,7 @@ it("submits the approved payment once and shares its status with Tools", async (
   const { api, send, broadcasting } = payment();
   expect(await send()).toEqual({ kind: "sent", amount, fee, txid: after.finalizedTxid });
   expect(broadcasting).toHaveBeenCalledWith({ amount, fee });
-  expect(api.broadcastPsbt).toHaveBeenCalledWith("signed", 42);
+  expect(api.broadcastPsbt).toHaveBeenCalledWith("signed");
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toEqual({ kind: "sent", txid: after.finalizedTxid });
   await send();
   expect(api.trezorSignPsbt).toHaveBeenCalledOnce();
@@ -113,4 +113,20 @@ it.each(["psbt.no_peers", "send.cancelled", "app.unknown_handle"])("a definite r
   api.broadcastPsbt.mockRejectedValueOnce({ code, message: "", data: null });
   expect(await send()).toMatchObject({ kind: "failed" });
   expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toBeNull();
+});
+
+it.each(["storage", "psbt.invalid"])("a local refusal releases the entry for a fresh review (%s)", async (code) => {
+  const { api, send } = payment();
+  api.broadcastPsbt.mockRejectedValueOnce({ code, message: "", data: { kind: "notDispatched" } });
+  expect(await send()).toMatchObject({ kind: "failed" });
+  expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toBeNull();
+  expect(await send()).toMatchObject({ kind: "sent" });
+  expect(api.trezorSignPsbt).toHaveBeenCalledTimes(2);
+});
+
+it.each(["storage", "psbt.broadcast_unknown"])("an ambiguous error keeps the duplicate guard (%s)", async (code) => {
+  const { api, send } = payment();
+  api.broadcastPsbt.mockRejectedValueOnce({ code, message: "", data: null });
+  expect(await send()).toMatchObject({ kind: "unknown", retry: false });
+  expect(SESSION_BROADCASTS.get(before.unsignedTxid)).toEqual({ kind: "unknown" });
 });

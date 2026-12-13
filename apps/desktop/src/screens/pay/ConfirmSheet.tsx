@@ -274,7 +274,10 @@ export function ConfirmSheet({
         release = draft.own?.();
         if (hardware) {
           payment.current = watchPayment(walletId);
-          if (payment.current.signal.aborted) return attempt.release();
+          if (payment.current.signal.aborted) {
+            setError(t("pay.error.cancelled"));
+            return attempt.release();
+          }
           setStage("preparing");
         }
         await sendOnce(attempt, withDevice, payment.current?.signal);

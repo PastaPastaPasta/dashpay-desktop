@@ -1,9 +1,10 @@
-import { hasCode, type Backend } from "../../api/backend";
+import { isAppError, type Backend } from "../../api/backend";
 import { refusedWhileLocked, subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
 import { ui } from "../../app/ui";
 import { t } from "../../i18n";
 import { psbtErrorText, SESSION_BROADCASTS } from "../../tools/psbt";
 import { psbtKeepsOutputs, unsignedKeepsPromise, type Confirmed, type Outcome, type Sending } from "./model";
+import type { UnsignedPayment } from "./useDraft";
 
 export type TrezorStage = "preparing" | "signing" | "checking";
 
@@ -31,26 +32,45 @@ export function watchPayment(account: string) {
 }
 
 interface Payment {
-  api: Pick<Backend, "analyzePsbt" | "trezorSignPsbt" | "broadcastPsbt" | "revokeGrant">;
+  api: Pick<Backend, "analyzePsbt" | "trezorSignPsbt" | "revokeGrant">;
   walletId: string;
   grantId: string;
   confirmed: Confirmed;
-  create: () => Promise<{ draft: number; psbt: string }>;
+  create: () => Promise<UnsignedPayment>;
   signal: AbortSignal;
   stage: (s: TrezorStage) => void;
   broadcasting: (sent: Sending) => void;
 }
 
+function refusalText(error: unknown): string | null {
+  if (refusedWhileLocked(error)) return psbtErrorText(error);
+  if (!isAppError(error)) return null;
+  switch (error.code) {
+    case "send.cancelled":
+    case "app.unknown_handle":
+      return t("pay.error.cancelled");
+    case "psbt.no_peers":
+    case "psbt.broadcast_rejected":
+    case "psbt.not_complete":
+    case "send.held_until_restart":
+      return psbtErrorText(error);
+    default:
+      if (error.data?.kind !== "notDispatched") return null;
+      if (error.code === "storage") return t("pay.error.storage");
+      if (error.code === "psbt.invalid") return t("pay.error.outpointUnavailable");
+      return psbtErrorText(error);
+  }
+}
+
 /** A string keeps the review open for a fresh attempt. After handoff only a network outcome is possible. */
 export async function sendOnTrezor({ api, walletId, grantId, confirmed, create, signal, stage, broadcasting }: Payment): Promise<Outcome | string> {
-  let draft: number;
+  let payment: UnsignedPayment;
   let signed: string;
   let tx: string;
   let finalized: string;
   try {
     signal.throwIfAborted();
-    const payment = await create();
-    draft = payment.draft;
+    payment = await create();
     const { psbt } = payment;
     signal.throwIfAborted();
     const before = await api.analyzePsbt(walletId, psbt);
@@ -79,17 +99,16 @@ export async function sendOnTrezor({ api, walletId, grantId, confirmed, create, 
   SESSION_BROADCASTS.set(tx, { kind: "pending" });
   broadcasting(sent);
   try {
-    const txid = await api.broadcastPsbt(signed, draft);
+    const txid = await payment.broadcast(signed);
     if (txid === finalized) {
       SESSION_BROADCASTS.set(tx, { kind: "sent", txid });
       return { kind: "sent", ...sent, txid };
     }
   } catch (e) {
-    if (refusedWhileLocked(e) || hasCode(e, "send.cancelled") || hasCode(e, "app.unknown_handle") ||
-        hasCode(e, "psbt.no_peers") || hasCode(e, "psbt.broadcast_rejected") ||
-        hasCode(e, "psbt.not_complete") || hasCode(e, "send.held_until_restart")) {
+    const text = refusalText(e);
+    if (text !== null) {
       SESSION_BROADCASTS.set(tx, null);
-      return { kind: "failed", text: psbtErrorText(e) };
+      return { kind: "failed", text };
     }
   }
   SESSION_BROADCASTS.set(tx, { kind: "unknown" });

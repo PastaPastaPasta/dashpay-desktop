@@ -460,7 +460,7 @@ pub(super) fn derivation_of(
 pub(super) struct DraftPayment {
     unsigned_txid: Txid,
     records: Vec<super::RecipientRecord>,
-    address_book: bool,
+    policy: super::MetadataPolicy,
 }
 
 impl TxDraft {
@@ -591,7 +591,10 @@ impl TxDraft {
                 *this.psbt_payment.lock().unwrap_or_else(|p| p.into_inner()) = Some(DraftPayment {
                     unsigned_txid: dw_psbt::unsigned_txid(&psbt),
                     records: r.recipient_records(),
-                    address_book: r.address_book && r.contact.is_none(),
+                    policy: super::MetadataPolicy {
+                        address_book: r.address_book && r.contact.is_none(),
+                        coinjoin_send: r.fully_mixed_only && r.data.is_none(),
+                    },
                 });
                 Ok(psbt)
             })
@@ -853,6 +856,12 @@ impl NetworkSession {
                 broadcaster.wait_until_ready(BROADCAST_READY_WAIT).await;
             }
             this.coin_fences.broadcast_pause_point().await;
+            // A draft must keep its paying wallet loaded from ownership through
+            // settlement. Tools can relay a transaction without a local wallet.
+            let _lifecycle = match &payment {
+                Some(_) => Some(this.wallet_lifecycle.hold().await),
+                None => None,
+            };
             // Held inputs are read under the coin fence of each wallet that
             // owns an input, kept through the send (review P2b r7): a
             // funding call keeps its wallet's fence until its lock is
@@ -889,6 +898,11 @@ impl NetworkSession {
                     let fence = this.coin_fences.acquire(id).await;
                     owning.push((id, w, own_inputs, fence));
                 }
+            }
+            if let Some((payer, _)) = &payment
+                && !owning.iter().any(|(id, _, inputs, _)| id == payer && inputs.len() == tx.input.len())
+            {
+                return Err(super::SendFailure::Cancelled.into());
             }
             for (id, w, _, fence) in &owning {
                 let snapshot = this.coin_snapshot(fence, w).await?;
@@ -967,7 +981,7 @@ impl NetworkSession {
             };
             this.hub.note_announced(txid);
             if let Some((wallet, payment)) = payment
-                && let Err(e) = this.save_send_metadata(wallet, txid.to_string(), &payment.records, payment.address_book, false).await
+                && let Err(e) = this.save_send_metadata(wallet, txid.to_string(), &payment.records, payment.policy).await
             {
                 tracing::warn!(error = %e, %txid, "storing the payment's message and address-book entries failed");
             }
