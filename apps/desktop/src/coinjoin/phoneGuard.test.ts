@@ -56,9 +56,26 @@ describe("a phone's mixing guard: on only while a Mix press's run goes, and only
 
   it("a pass stops the reached run, then turns off on a fresh read keeping every other value", async () => {
     const { fake, read } = api(settings(true), [status("a", "mixing", 3 * COIN)]);
-    await runPhoneGuard(fake, Date.now() + PHONE_START_GRACE_MS + 1);
+    await expect(runPhoneGuard(fake, Date.now() + PHONE_START_GRACE_MS + 1)).resolves.toBe(true);
     expect(fake.stopMixing).toHaveBeenCalledWith("a");
     expect(read()).toEqual({ ...settings(true), enabled: false });
+  });
+
+  it("a wallet whose status did not answer holds the turn-off back, never another wallet's stop", () => {
+    expect(phoneGuardWork(settings(true), [status("a", "idle")], NOW, LONG_AGO, 1)).toMatchObject({ stop: [], turnOff: false });
+    expect(phoneGuardWork(settings(true), [status("a", "mixing", 3 * COIN)], NOW, LONG_AGO, 1)).toMatchObject({ stop: ["a"], turnOff: false });
+  });
+
+  it("a pass whose read or write fails says so, so the guard tries again; the reached run is still stopped", async () => {
+    const { fake } = api(settings(true), [status("a", "mixing", 3 * COIN), status("b", "idle")]);
+    const read = fake.coinjoinStatus.getMockImplementation()!;
+    fake.coinjoinStatus.mockImplementation(async (id: string) => (id === "b" ? Promise.reject(new Error("no")) : read(id)));
+    await expect(runPhoneGuard(fake)).resolves.toBe(false);
+    expect(fake.stopMixing).toHaveBeenCalledWith("a");
+    expect(fake.setCoinjoinSettings).not.toHaveBeenCalled();
+    const off = api(settings(true), [status("a", "idle")]);
+    off.fake.setCoinjoinSettings.mockImplementation(async () => Promise.reject(new Error("locked")));
+    await expect(runPhoneGuard(off.fake)).resolves.toBe(false);
   });
 
   it("never turns off under another wallet that still mixes", async () => {

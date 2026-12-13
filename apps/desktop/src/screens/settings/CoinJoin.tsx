@@ -14,7 +14,7 @@ import { DashButton } from "../../components/basics";
 import { QuestionSheet } from "../../components/sheet";
 import { checkSettings, CoinJoinText, formOf, settingsFailureText, type FormField, type SettingsForm } from "../../coinjoin/model";
 import { RETURN_COPY, returnToCoreFor } from "../../coinjoin/move";
-import { useCoinJoinAmount, useCoinJoinLimits, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useCoinJoinLimits, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { ReturnToCoreSheet } from "../coinjoin/ReturnToCoreSheet";
@@ -51,6 +51,7 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
   const limits = useCoinJoinLimits();
   const t = useT();
   const compact = useCompact();
+  const oneMix = useOneMixButton();
   if (!settings.data || !limits.data)
     return (
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin-loading">
@@ -62,7 +63,7 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
       {/* A phone says what CoinJoin holds once, on the CoinJoin page with its way back, and turns
           mixing on there: this page keeps the knobs (screen-level phone branch). */}
       {!compact && <HeldCoinsCard network={network} />}
-      <CoinJoinForm current={settings.data} limits={limits.data} onOff={!compact} />
+      <CoinJoinForm current={settings.data} limits={limits.data} onOff={!oneMix} />
     </>
   );
 }

@@ -7,11 +7,18 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { CoinJoinSettings, CoinJoinStatus, NetworkInfo } from "../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance } from "../api/queries";
 import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { navigate, useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
 import { turnOffWhenQuiet } from "./phoneGuard";
 import { actionFailureText, coinjoinView, sameMarks, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
+
+/** CoinJoin has one Mix button that turns it on for the amount it names, and no on switch: a phone or
+ * tablet in any orientation, and a narrow window. */
+export function useOneMixButton(): boolean {
+  return useCompact() || device.info.mobile;
+}
 
 /** dw-coinjoin's fixed values: they never change while the app runs. */
 export function useCoinJoinLimits() {

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
+import { fixtureUrl } from "../helpers";
 import { fromMore, openPhone, tab } from "./phone";
 
 // On a phone mixing is off by default, and a press on Mix that names an amount is the only consent:
@@ -104,4 +105,20 @@ test("DashPay's join flow on a phone never starts mixing: with CoinJoin off ther
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
   await expect(page.getByTestId("mix-dash-first")).toHaveCount(0);
   expect(await starts(page)).toBe(0);
+});
+
+test("a tablet, or a phone in landscape, wider than the phone layout: the same one Mix turns CoinJoin on, and no switch fights it", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(fixtureUrl("funded", "light", "&device=ios"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await expect(title(page)).toHaveText("Mixing is off");
+  await mix(page, "3");
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  expect(await enabled(page)).toBe(true);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+  await page.getByTestId("settings-tabs-coinjoin").click();
+  await page.getByTestId("settings-coinjoin-rounds").waitFor();
+  await expect(page.getByTestId("settings-coinjoin-enabled")).toHaveCount(0);
 });
