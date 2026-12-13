@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubMapTiles } from "../helpers";
 import { groupedRows, expectGroupedRows } from "./listGeometry";
 import { boxes, boxOf, expectOneBaseline, expectOneEdge, expectSameBox, expectTapRoom } from "./layoutChecks";
+import { amountRowBoxes, expectAmountInTrack, expectSameAmountFrame } from "./moneyGeometry";
 import { fromMore, giftSignInOnPhone, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 import { EXPLORE_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 
@@ -324,6 +325,8 @@ test("B-66, B-67, B-89: the purchase names the merchant once; its values are pil
   expect(chip.radius, "a pill").toBeGreaterThanOrEqual(chip.h / 2 - 1);
   const summary = await page.getByTestId("gift-summary").evaluate((s) => ({ bg: getComputedStyle(s).backgroundColor, border: getComputedStyle(s).borderTopWidth }));
   expect(summary).toEqual({ bg: "rgba(0, 0, 0, 0)", border: "0px" });
+  // B-67: the total says its currency once.
+  await expect(page.getByTestId("gift-summary")).not.toContainText("USD");
 });
 
 test("B-88: no cards says so once, under the title that names them; Accounts is a row", async ({ page }) => {
@@ -416,4 +419,48 @@ test("B-52, B-91: running, the title stands alone on the centre line and the off
   });
   expect(m.spinnerInTitle).toBe(false);
   expect(Math.abs(m.title - m.card), "title centred").toBeLessThanOrEqual(1);
+});
+
+// ------------------------------------------------------------------ amounts (the shared amount row)
+
+test("B-50: CoinJoin's amount is the one amount row with its unit; the button says Mix whatever the field holds; what it may take is said once", async ({ page }) => {
+  await coinJoin(page);
+  const card = page.getByTestId("coinjoin-mix-amount");
+  const empty = await amountRowBoxes(card);
+  expectAmountInTrack(empty);
+  expect(empty.unit, "the amount carries its unit").not.toBeNull();
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Uses up to [\d.]+ tDASH, plus fees\.$/);
+  await page.getByTestId("mix-amount-amount").fill("5");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
+  const typed = await amountRowBoxes(card);
+  expectAmountInTrack(typed);
+  expectSameAmountFrame(empty, typed);
+  await page.getByTestId("mix-amount-max").tap();
+  await expect(page.getByTestId("mix-amount-max")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("B-54: Swap's sell and buy amounts are the one amount row: the amount centred in its track, Max at the row's end", async ({ page }) => {
+  await phone(page);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-sell").tap();
+  const sell = await amountRowBoxes(page.getByTestId("dex-sell-step1"));
+  expectAmountInTrack(sell);
+  expect(sell.max, "Max at the row's end").not.toBeNull();
+  const sellCentre = sell.display.x + sell.display.width / 2 - (sell.track.x + sell.track.width / 2);
+  expect(Math.abs(sellCentre), "sell amount centred in its track").toBeLessThanOrEqual(1);
+  // A step hides the tab bar: the buy step starts from a fresh landing.
+  await phone(page);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-buy").tap();
+  const buy = await amountRowBoxes(page.locator(".dex-amount-part").first());
+  expectAmountInTrack(buy);
+  for (const k of ["x", "width"] as const) expect(Math.abs(buy.track[k] - sell.track[k]), `track ${k} the same on both steps`).toBeLessThanOrEqual(1);
+});
+
+test("B-67, B-86: a gift card's value and its purchase's total say the currency once", async ({ page }) => {
+  await piggyCard(page);
+  await expect(page.getByTestId("gift-order-amount")).toHaveText("$25.00");
 });

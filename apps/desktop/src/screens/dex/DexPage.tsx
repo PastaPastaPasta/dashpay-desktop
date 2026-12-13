@@ -1179,6 +1179,7 @@ export function SellFlow({
             <div className="dex-amount-part">
               <ExternalAmountFields
                 prefix="dex-sell"
+                amountRow
                 shown={dash}
                 maxPending={max.isPending}
                 amount={{
@@ -1459,6 +1460,7 @@ export function BuyFlow({
   const t = useT();
   const b = useBackend();
   const amountId = useId();
+  const compact = useCompact();
   const buyAssets = useMemo(() => assets.filter((a) => a.supportsBuy), [assets]);
   const asset = useMemo(() => resolveCatalogAsset(buyAssets, assetId), [buyAssets, assetId]);
   // The amount waits out typing together with its token, so a new token never quotes an amount typed for the old one.
@@ -1532,6 +1534,17 @@ export function BuyFlow({
 
   const depositCompleted = activeOrder?.status === "completed";
 
+  const buyInput = (
+    <AmountInput
+      id={amountId}
+      className="dex-input"
+      data-testid="dex-buy-amount"
+      placeholder="0.00"
+      aria-invalid={!!amountProblem}
+      value={amountText}
+      onValue={setAmountText}
+    />
+  );
   return (
     <div className="dex-stack" data-testid="dex-buy-flow">
       <div className="dex-panel-head">
@@ -1571,15 +1584,16 @@ export function BuyFlow({
             {asset && (
               <div className="dex-field-block dex-amount-part">
                 <label className="dex-field-label" htmlFor={amountId}>{t("dex.buy.youPay", { symbol: asset.symbol })}</label>
-                <AmountInput
-                  id={amountId}
-                  className="dex-input"
-                  data-testid="dex-buy-amount"
-                  placeholder="0.00"
-                  aria-invalid={!!amountProblem}
-                  value={amountText}
-                  onValue={setAmountText}
-                />
+                {/* A phone draws the app's one amount row: the amount in its track, its two sides and the
+                    line under it held empty (no Max: the wallet holds none of what pays). */}
+                {compact ? (
+                  <div className="ph-amount-row">
+                    <span className="ph-amount-track">{buyInput}</span>
+                    <span className="ph-amount-sub" aria-hidden="true" />
+                  </div>
+                ) : (
+                  buyInput
+                )}
                 <div className="dex-field-feedback">
                   {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
                 </div>

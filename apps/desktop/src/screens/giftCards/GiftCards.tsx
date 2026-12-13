@@ -451,15 +451,7 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
                       </span>
                       <span className="gift-order-row-end">
                         {formatted !== null && (
-                          <span className="gift-order-row-amount">
-                            {formatted}
-                            {!formatted.toUpperCase().includes(order.currency.toUpperCase()) && (
-                              <>
-                                {" "}
-                                <span className="gift-order-row-currency">{order.currency}</span>
-                              </>
-                            )}
-                          </span>
+                          <span className="gift-order-row-amount">{formatted}</span>
                         )}
                         <span className="gift-order-row-chevron" aria-hidden="true">
                           ›

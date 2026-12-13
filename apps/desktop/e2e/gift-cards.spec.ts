@@ -140,7 +140,7 @@ for (const theme of THEMES) {
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary")).toContainText("5%");
     await expect(page.getByTestId("gift-summary")).toContainText("-$1.25");
-    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75");
     await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
     // Clicking Continue to payment prompts inline CTX sign-in when not yet signed in.
@@ -222,12 +222,12 @@ for (const theme of THEMES) {
     await page.getByTestId("gift-mode-fixed").click();
     await page.getByTestId("gift-amount-2500").click();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "ctx");
-    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75");
 
     await offers.getByRole("radio", { name: /PiggyCards/ }).check();
     await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "piggy");
     await expect(page.getByTestId("gift-summary")).toContainText("Pay to");
-    await expect(page.getByTestId("gift-summary")).toContainText("$24.13 USD");
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.13");
 
     await page.getByTestId("gift-quote-submit").click();
     const order = page.getByTestId("gift-order-pane");
@@ -796,7 +796,7 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await openGift(page, "hudson market");
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
-  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50 USD)");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50)");
   await expect(page.getByTestId("gift-switch-bitrefill-guest")).not.toContainText("guest");
   await page.getByTestId("gift-switch-bitrefill-guest").click();
   await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);

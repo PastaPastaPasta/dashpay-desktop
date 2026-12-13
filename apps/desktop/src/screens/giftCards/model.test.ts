@@ -20,7 +20,6 @@ import {
   shortfall,
   formatDiscountBps,
   formatMoney,
-  formatMoneyWithCode,
   formatPlainAmount,
   quotedShortfall,
   fulfillmentProgressPercent,
@@ -501,8 +500,9 @@ describe("an open gift card order", () => {
     expect(formatPlainAmount(100_000, "JPY")).toBe("1000");
     expect(chipMoney(1_000, "KWD")).not.toContain(".0");
     expect(chipMoney(100_000, "KWD")).toMatch(/1,000/);
-    expect(formatMoneyWithCode(2500, "CHF").match(/CHF/g)).toHaveLength(1);
-    expect(formatMoneyWithCode(2500, "USD")).toContain("USD");
+    // The currency once, as the locale writes it: never "$25.00 USD" or "CHF 25.00 CHF".
+    expect(formatMoney(2500, "CHF").match(/CHF/g)).toHaveLength(1);
+    expect(formatMoney(2500, "USD")).toBe("$25.00");
 
     expect(parseCents("-50")).toBeNull();
     expect(parseCents("abc25")).toBeNull();

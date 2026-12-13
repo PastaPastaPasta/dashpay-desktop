@@ -23,7 +23,6 @@ import {
   estimateDuffs,
   formatDiscountBps,
   formatMoney,
-  formatMoneyWithCode,
   formatPlainAmount,
   parseCents,
   pickOffersForAmount,
@@ -732,7 +731,7 @@ export function PurchasePane({
                 {chosen.paymentCents !== null ? (
                   <div className="gift-summary-row is-total">
                     <dt>{t("giftCards.youPayApprox")}</dt>
-                    <dd>{formatMoneyWithCode(chosen.paymentCents, currency)}</dd>
+                    <dd>{formatMoney(chosen.paymentCents, currency)}</dd>
                   </div>
                 ) : (
                   <div className="gift-summary-row" data-testid="gift-estimate-unavailable">
@@ -853,12 +852,12 @@ export function PurchasePane({
               {altBitrefillOffer.accountSignedIn
                 ? altBitrefillOffer.paymentCents !== null
                   ? t("giftCards.bitrefill.buyAccountAt", {
-                      total: formatMoneyWithCode(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
+                      total: formatMoney(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
                     })
                   : t("giftCards.bitrefill.buyAccount")
                 : altBitrefillOffer.paymentCents !== null
                   ? t("giftCards.bitrefill.buyGuestAt", {
-                      total: formatMoneyWithCode(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
+                      total: formatMoney(altBitrefillOffer.paymentCents, altBitrefillOffer.currency),
                     })
                   : t("giftCards.bitrefill.buyGuest")}
             </DashButton>
