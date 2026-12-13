@@ -104,8 +104,13 @@ def has_ccache_command(script: str) -> bool:
             if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
                 continue
             if quote:
-                command = before.rsplit(";", 1)[-1].strip()
-                if not re.search(r"(?:^|[ \t])(?:env|export|bash[ \t]+-c|docker[ \t]+run(?:[ \t]+[^;|&]*)?[ \t]+-e)(?:[ \t]|$)", command):
+                # A quoted assignment is active when the quote opens immediately before
+                # CC=, including `make "CC=..."` and `sh -c "CC=..."`. Ordinary prose
+                # such as `echo "CC=gcc ... ccache"` has ccache after the first value.
+                if match.start() == 0 or line[match.start() - 1] not in "\"'":
+                    continue
+                value = tail.lstrip("\"'").split(None, 1)[0]
+                if not value.lower().startswith("ccache"):
                     continue
             return True
     return False
@@ -127,7 +132,9 @@ def env_nodes(doc):
     if not isinstance(doc, dict):
         return
     for key, value in doc.items():
-        if key == "jobs" and isinstance(value, dict):
+        if key == "env":
+            yield value
+        elif key == "jobs" and isinstance(value, dict):
             for job in value.values():
                 yield from walk(job, skip_strategy=True)
         elif key != "strategy":
@@ -164,7 +171,7 @@ def run_scripts(doc):
                 yield f"runs.steps[{i}]", str(step["run"])
 
 
-LOCAL_SCRIPT = re.compile(r"(?<![A-Za-z0-9_./-])((?:ci|scripts)/[A-Za-z0-9_./-]+\.sh)")
+LOCAL_SCRIPT = re.compile(r"(?<![A-Za-z0-9_/-])((?:\./)?(?:ci|scripts)/[A-Za-z0-9_./-]+\.sh)")
 
 
 def signing_script_errors(root: pathlib.Path, script: str, seen: set[pathlib.Path] | None = None) -> list[str]:

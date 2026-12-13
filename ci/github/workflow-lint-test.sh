@@ -175,6 +175,10 @@ expect pass "diagnostic text mentioning ccache" "$rel" \
 expect pass "matrix axis named env" "$rel" \
   "    strategy:" "      matrix:" "        env: [staging, production]"
 expect fail "env given as an expression" "$rel" "    env: \${{ fromJSON(vars.X) }}"
+# The workflow-level env mapping must be checked too.
+tree
+printf '%s\n' 'env: {CC: "ccache gcc"}' >> "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" >/dev/null 2>&1; then echo "FAIL: top-level env ccache: expected fail"; fail=1; else echo "ok: top-level env ccache"; fi
 expect fail "actions/cache/restore with trailing slash" "$rel" "      - uses: actions/cache/restore/@$sha" "        with: {path: x, key: y}"
 
 exit "$fail"
