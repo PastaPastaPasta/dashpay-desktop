@@ -182,7 +182,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
       }
       setRecipient({ identity: found.identity, username: label });
     } catch (err) {
-      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : t("marketplace.errors.platform"));
+      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : hasCode(err, "platform.timeout") ? t("common.tookTooLong") : t("marketplace.errors.platform"));
     } finally {
       setFinding(false);
     }
@@ -219,7 +219,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     );
   }
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!finding} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose}>
       <form className="pay-form" onSubmit={(e) => void find(e)}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
         <div className="form-field">
@@ -246,7 +246,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
           </p>
         )}
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" type="button" onClick={onClose} disabled={finding}>
+          <DashButton variant="tintedGray" type="button" onClick={onClose}>
             {t("marketplace.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" type="submit" data-testid="marketplace-transfer-next" disabled={finding || !text.trim()}>
