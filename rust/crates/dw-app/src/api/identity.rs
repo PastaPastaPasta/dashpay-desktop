@@ -44,6 +44,7 @@ use self::registration::{
 };
 use self::shielded::{
     FundAmount, MixedShieldQuote, ShieldOutcome, ShieldQuote, ShieldedActivity, ShieldedAddress,
+    ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
     TipBalance, UnshieldToPlatformOutcome,
 };
@@ -1326,6 +1327,75 @@ commands! {
             .unshield_to_platform(credits, to, grant, confirm_unrecorded, progress_id)
             .await?
             .into())
+    }
+
+    /// What moving `credits` from Shielded to the wallet's own Dash wallet
+    /// or Platform address costs, in as many transitions as it takes: the
+    /// amount, every transition's fee summed, what reaches Core.
+    #[facade("DashPay::shielded_move_quote")]
+    fn shielded_move_quote(
+        state,
+        wallet_id: String,
+        to: ShieldedMoveTo,
+        credits: String,
+    ) -> ShieldedSpendQuote {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let credits = shielded::parse_credits(&credits)?;
+        Ok(dashpay.shielded_move_quote(to.into(), credits).await?.into())
+    }
+
+    /// The most a spend of `kind` moves out of Shielded now.
+    #[facade("DashPay::shielded_most")]
+    fn shielded_most(state, wallet_id: String, kind: ShieldedSpendKind) -> ShieldedMost {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shielded_most(kind.into()).await?.into())
+    }
+
+    /// Shielded → the wallet's own Dash wallet or Platform address: moves
+    /// `credits` as quoted, in one or more transitions, under `grant`.
+    #[facade("DashPay::shielded_move")]
+    fn shielded_move(
+        state,
+        wallet_id: String,
+        to: ShieldedMoveTo,
+        credits: String,
+        grant: String,
+        confirm_unrecorded: bool,
+        progress_id: Option<u32>,
+    ) -> ShieldedMoveOutcome {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let credits = shielded::parse_credits(&credits)?;
+        Ok(dashpay
+            .shielded_move(to.into(), credits, grant, confirm_unrecorded, progress_id)
+            .await?
+            .into())
+    }
+
+    /// Runs the rest of the unfinished move `id` under `grant`.
+    #[facade("DashPay::shielded_move_finish")]
+    fn shielded_move_finish(
+        state,
+        wallet_id: String,
+        id: String,
+        grant: String,
+        progress_id: Option<u32>,
+    ) -> ShieldedMoveOutcome {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shielded_move_finish(id, grant, progress_id).await?.into())
+    }
+
+    /// Gives up the rest of the move `id`.
+    #[facade("DashPay::shielded_move_dismiss")]
+    fn shielded_move_dismiss(state, wallet_id: String, id: String) -> ShieldedMoveView {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shielded_move_dismiss(id).await?.into())
+    }
+
+    /// The wallet's moves out of Shielded of several transitions.
+    #[facade("DashPay::shielded_moves")]
+    fn shielded_moves(state, wallet_id: String) -> Vec<ShieldedMoveView> {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.shielded_moves().await?.into_iter().map(Into::into).collect())
     }
 
     /// The wallet's shielded history for Activity, pending first, then

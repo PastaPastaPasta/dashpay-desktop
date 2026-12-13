@@ -979,6 +979,111 @@ impl DashPay {
         .await
     }
 
+    /// What moving `credits` from Shielded to the wallet's own Dash wallet
+    /// or Platform address costs, in as many transitions as it takes (up to
+    /// [`super::MAX_TRANSITIONS`]): the amount, the sum of their fees, and
+    /// what reaches Core ([`super::shielded_move`]).
+    pub async fn shielded_move_quote(
+        &self,
+        to: super::ShieldedMoveTo,
+        credits: u64,
+    ) -> Result<ShieldedSpendQuote, ShieldedError> {
+        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+            super::shielded_move::move_quote(&lib, to, credits).await
+        })
+        .await
+    }
+
+    /// The most a spend of `kind` moves out of Shielded now, in one
+    /// transition and (to Core or Platform) in a move of several.
+    pub async fn shielded_most(
+        &self,
+        kind: super::ShieldedSpendKind,
+    ) -> Result<super::ShieldedMost, ShieldedError> {
+        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+            super::shielded_move::most(&lib, kind).await
+        })
+        .await
+    }
+
+    /// Shielded → the wallet's own Dash wallet or Platform address: moves
+    /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
+    /// under one `ShieldedSpend` lease begun from `grant`;
+    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    pub async fn shielded_move(
+        &self,
+        to: super::ShieldedMoveTo,
+        credits: u64,
+        grant: String,
+        confirm_unrecorded: bool,
+        progress_id: Option<u32>,
+    ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
+        let wallet = self.wallet_id;
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::start(
+                &session,
+                wallet,
+                &lib,
+                to,
+                credits,
+                &grant,
+                confirm_unrecorded,
+            )
+            .await
+        });
+        move_progress::report(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            move_progress::move_outcome,
+        )
+        .await
+    }
+
+    /// Runs the rest of the unfinished move `id` under `grant`, which covers
+    /// what is left of its reviewed total.
+    pub async fn shielded_move_finish(
+        &self,
+        id: String,
+        grant: String,
+        progress_id: Option<u32>,
+    ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
+        let wallet = self.wallet_id;
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::finish(&session, wallet, &lib, &id, &grant).await
+        });
+        move_progress::report(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            move_progress::move_outcome,
+        )
+        .await
+    }
+
+    /// Gives up the rest of the move `id`.
+    pub async fn shielded_move_dismiss(
+        &self,
+        id: String,
+    ) -> Result<super::ShieldedMoveView, ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// The wallet's moves of several transitions, oldest first.
+    pub async fn shielded_moves(&self) -> Result<Vec<super::ShieldedMoveView>, ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, lib| async move {
+            super::shielded_move::views(&session, wallet, &lib).await
+        })
+        .await
+    }
+
     /// The wallet's shielded history for Activity, pending rows first, then
     /// newest first; `limit` at most 500.
     pub async fn shielded_history(

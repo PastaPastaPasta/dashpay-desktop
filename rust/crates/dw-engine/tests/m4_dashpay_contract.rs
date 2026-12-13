@@ -189,6 +189,12 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.unshield_to_core",
     "DashPay.unshield_to_platform_quote",
     "DashPay.unshield_to_platform",
+    "DashPay.shielded_move_quote",
+    "DashPay.shielded_most",
+    "DashPay.shielded_move",
+    "DashPay.shielded_move_finish",
+    "DashPay.shielded_move_dismiss",
+    "DashPay.shielded_moves",
     "DashPay.shielded_history",
     // 0.2 RECOVERY: unfinished transfers.
     "DashPay.unfinished_transfers",
@@ -387,6 +393,7 @@ const NOT_FACADE: &[&str] = &[
     "shielded_import_tests.rs",
     "shielded_kept.rs",
     "shielded_kept_tests.rs",
+    "shielded_move.rs",
     "shielded_payout.rs",
     "shielded_pool.rs",
     "shielded_release.rs",
@@ -1835,6 +1842,16 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.unshield_to_platform(1, None, s(), false, None)
                 .await
                 .map(drop),
+            dp.shielded_move_quote(ShieldedMoveTo::Core, 1)
+                .await
+                .map(drop),
+            dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
+            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None)
+                .await
+                .map(drop),
+            dp.shielded_move_finish(s(), s(), None).await.map(drop),
+            dp.shielded_move_dismiss(s()).await.map(drop),
+            dp.shielded_moves().await.map(drop),
             dp.shielded_history(0, 10).await.map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");

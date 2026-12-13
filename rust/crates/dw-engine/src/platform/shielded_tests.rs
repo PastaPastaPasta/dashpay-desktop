@@ -61,6 +61,7 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+mod moves;
 mod to_platform;
 mod too_many_notes;
 mod unfinished;
@@ -617,6 +618,13 @@ pub(crate) struct FakeShielded {
     /// the artifact, unless `drops_artifact`.
     hooks: AtomicBool,
     drops_artifact: AtomicBool,
+    /// A spend that succeeds marks the notes the library selects spent
+    /// (moves out of Shielded).
+    pub(super) consumes: AtomicBool,
+    /// Runs after each spend that succeeds, with its 0-based index.
+    pub(super) after_spend: Mutex<Option<Box<dyn FnMut(usize, &FakeShielded) + Send>>>,
+    /// The spend of this 0-based index fails with this error.
+    pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
 }
 
 /// A funding that fails after its signatures, as platform-wallet ends one
@@ -796,6 +804,9 @@ impl Default for FakeShielded {
             spent_reads: Mutex::default(),
             spent_asked: Mutex::default(),
             partly_used: Mutex::default(),
+            consumes: AtomicBool::new(false),
+            after_spend: Mutex::new(None),
+            fail_at: Mutex::new(None),
         }
     }
 }
@@ -1003,6 +1014,16 @@ impl FakeShielded {
         }
         // The 0-based index of this spend.
         let n = self.spent.lock().unwrap().len() as u8;
+        {
+            let mut fail_at = self.fail_at.lock().unwrap();
+            if fail_at
+                .as_ref()
+                .is_some_and(|(at, _)| *at == usize::from(n))
+            {
+                let (_, e) = fail_at.take().unwrap();
+                *self.fails.lock().unwrap() = Some(e);
+            }
+        }
         self.spent.lock().unwrap().push(Spent {
             operation,
             to,
@@ -1015,6 +1036,9 @@ impl FakeShielded {
                 // The library arms its re-drive record and keeps the row
                 // pending (`arm_redrive_record`).
                 if matches!(e, PlatformWalletError::ShieldedSpendUnconfirmed { .. }) {
+                    if self.consumes.load(Ordering::SeqCst) {
+                        self.consume(operation, credits, false);
+                    }
                     self.reserved.lock().unwrap().extend(reserved(n));
                     if !self.loses_record.load(Ordering::SeqCst) {
                         self.unresolved.lock().unwrap().push(unresolved(n));
@@ -1042,8 +1066,57 @@ impl FakeShielded {
                 }
                 Err(SpendError::Library(Box::new(e)))
             }
-            None => Ok(()),
+            None => {
+                if self.consumes.load(Ordering::SeqCst) {
+                    self.consume(operation, credits, true);
+                }
+                if let Some(after) = self.after_spend.lock().unwrap().as_mut() {
+                    after(usize::from(n), self);
+                }
+                Ok(())
+            }
         }
+    }
+
+    /// Takes the notes the library's selection takes for `credits` out of
+    /// the free ones: spent (`spent`), or held for a spend it finishes.
+    fn consume(&self, operation: &str, credits: u64, spent: bool) {
+        let kind = match operation {
+            "withdraw" => ShieldedFeeKind::Withdrawal,
+            "unshield" => ShieldedFeeKind::Unshield,
+            _ => ShieldedFeeKind::Base,
+        };
+        let mut now = self.notes_now.lock().unwrap();
+        let notes = now.clone().unwrap_or_else(|| self.notes.clone());
+        let Ok((selected, _, _)) = select_notes_with_fee(
+            &notes,
+            credits,
+            pool::MIN_ACTIONS,
+            kind,
+            version(self.version),
+        ) else {
+            return;
+        };
+        let taken: HashSet<[u8; 32]> = selected.iter().map(|n| n.nullifier).collect();
+        let mut all = self.all_notes.lock().unwrap();
+        let mut every = all.clone().unwrap_or_else(|| notes.clone());
+        for n in &notes {
+            if !every.iter().any(|e| e.nullifier == n.nullifier) {
+                every.push(n.clone());
+            }
+        }
+        for n in every.iter_mut() {
+            if spent && taken.contains(&n.nullifier) {
+                n.is_spent = true;
+            }
+        }
+        *all = Some(every);
+        *now = Some(
+            notes
+                .into_iter()
+                .filter(|n| !taken.contains(&n.nullifier))
+                .collect(),
+        );
     }
 }
 

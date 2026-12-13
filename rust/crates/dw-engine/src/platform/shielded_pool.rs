@@ -738,7 +738,7 @@ fn rules_at(protocol_version: u32) -> Result<&'static PlatformVersion, ShieldedE
 
 /// The account's ledger, bound first; `shielded.not_synced{account}` until
 /// it is established.
-async fn ready_ledger(lib: &impl ShieldedLib) -> Result<Ledger, ShieldedError> {
+pub(super) async fn ready_ledger(lib: &impl ShieldedLib) -> Result<Ledger, ShieldedError> {
     if !lib.bind().await?.is_bound() {
         return Err(ShieldedError::not_synced(Wait::Account));
     }
@@ -1456,7 +1456,7 @@ fn platform_address(network: Network, to: &str) -> Result<PlatformAddress, Shiel
 
 /// C-routes C1-1: an unshield pays only the wallet's own Platform payment
 /// account: `to`, or its receive address when `None`.
-async fn own_platform_address(
+pub(super) async fn own_platform_address(
     lib: &impl ShieldedLib,
     to: Option<&str>,
 ) -> Result<PlatformAddress, ShieldedError> {
@@ -1491,7 +1491,7 @@ pub(crate) fn shielded_address(
 }
 
 /// `to` as a P2PKH or P2SH address of `network`.
-fn core_address(network: Network, to: &str) -> Result<Address, ShieldedError> {
+pub(super) fn core_address(network: Network, to: &str) -> Result<Address, ShieldedError> {
     let invalid = |detail: &str| ShieldedError::InvalidAddress {
         detail: detail.into(),
     };
@@ -1590,7 +1590,11 @@ pub(super) async fn collection_quote(
     Ok((ledger.spendable, quote))
 }
 
-fn spend_quote(credits: u64, fee: u64, expected_duffs: Option<u64>) -> ShieldedSpendQuote {
+pub(super) fn spend_quote(
+    credits: u64,
+    fee: u64,
+    expected_duffs: Option<u64>,
+) -> ShieldedSpendQuote {
     let total = credits.saturating_add(fee);
     ShieldedSpendQuote {
         credits,
@@ -1754,10 +1758,10 @@ fn pending_reason(e: &PlatformWalletError) -> Option<ShieldedPendingReason> {
 
 /// What a spend that went out left.
 pub(super) struct Spent {
-    balance: u64,
+    pub(super) balance: u64,
     pub(super) state: ShieldedSpendState,
-    unresolved: Option<UnresolvedSpend>,
-    pending_reason: Option<ShieldedPendingReason>,
+    pub(super) unresolved: Option<UnresolvedSpend>,
+    pub(super) pending_reason: Option<ShieldedPendingReason>,
     /// An unshield to a Platform address: its `FromShielded` record's row,
     /// once the hook armed it.
     record: Option<String>,
@@ -1962,9 +1966,27 @@ pub(super) async fn arm<'s>(
     session: &'s Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
+    spend: (u64, Quoting<'_>),
+    grant: &str,
+    flow: FlowKind,
+) -> Result<Armed<'s>, ShieldedError> {
+    arm_checked(session, wallet, lib, spend, grant, flow, None::<SpendCheck>).await
+}
+
+/// What [`arm_checked`] asks of a spend's quote and the notes it selects from.
+pub(super) type SpendCheck = fn(&ShieldedSpendQuote, &[ShieldedNote]) -> Result<(), ShieldedError>;
+
+/// [`arm`], with `check` asked of the quote and the notes the spend selects
+/// from under the hold, before the grant's cap is read or the grant
+/// redeemed, so its refusal keeps the grant.
+pub(super) async fn arm_checked<'s>(
+    session: &'s Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
     (credits, quoting): (u64, Quoting<'_>),
     grant: &str,
     flow: FlowKind,
+    check: Option<impl FnOnce(&ShieldedSpendQuote, &[ShieldedNote]) -> Result<(), ShieldedError>>,
 ) -> Result<Armed<'s>, ShieldedError> {
     // Again under the wallet's lock, before the quote, the grant or a key.
     unhooked(lib).await?;
@@ -1983,6 +2005,9 @@ pub(super) async fn arm<'s>(
         Quoting::Withdraw => unshield_plan(lib, credits).await?,
         Quoting::Unshield => unshield_to_platform_plan(lib, credits).await?,
     };
+    if let Some(check) = check {
+        check(&quote, &lib.unspent().await?)?;
+    }
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if quote.total_credits > remaining {
         return Err(PlatformError::GrantExceeded {

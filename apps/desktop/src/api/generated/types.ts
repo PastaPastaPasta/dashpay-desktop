@@ -5020,6 +5020,87 @@ export type ShieldedDirection = "in" | "out" | "selfTransfer";
 export type ShieldedHoldReason = "inFlight" | "carriedOver";
 
 /**
+ * The most a spend moves out of the Shielded balance now, fee out:
+ * `one` in one transition, `whole` in a move of several (to the wallet's
+ * own Dash wallet or Platform address); each `…Every` says it takes every
+ * spendable note.
+ */
+export type ShieldedMost = { one: string, oneEvery: boolean, whole: string, wholeEvery: boolean, spendable: string, };
+
+/**
+ * What a move call did.
+ */
+export type ShieldedMoveOutcome = { view: ShieldedMoveView,
+/**
+ * The shielded balance after.
+ */
+balance: string,
+/**
+ * The code of the refusal that stopped the move, when one did.
+ */
+stopped: string | null,
+/**
+ * Broadcast evidence while a transition is pending.
+ */
+pendingDispatch?: PendingDispatch, unresolved: UnresolvedSpend | null, pendingReason: ShieldedPendingReason | null,
+/**
+ * A move of one transition to Platform: its `fromShielded` row.
+ */
+record: string | null, };
+
+/**
+ * Where a move out of Shielded stands. `pending`: a transition's result
+ * is not known yet and the wallet finishes it; `unfinished`: transitions
+ * are left that the wallet runs (`shieldedMoveFinish`); `stopped`: no more
+ * will run, and what did not move stays in Shielded.
+ */
+export type ShieldedMoveState = "done" | "pending" | "unfinished" | "stopped";
+
+/**
+ * Where a move out of Shielded goes: the wallet's own Dash wallet or its
+ * own Platform address.
+ */
+export type ShieldedMoveTo = "core" | "platform";
+
+/**
+ * A move out of Shielded, as one transfer however many transitions it
+ * takes.
+ */
+export type ShieldedMoveView = {
+/**
+ * `null` for a move of one transition.
+ */
+id: string | null, to: ShieldedMoveTo,
+/**
+ * The address every transition pays.
+ */
+address: string,
+/**
+ * What arrives once every transition is done.
+ */
+credits: string,
+/**
+ * The sum of every transition's fee.
+ */
+feeCredits: string,
+/**
+ * What the done transitions moved.
+ */
+movedCredits: string,
+/**
+ * What is left to sign (amounts and fees) while `unfinished`; else 0.
+ */
+remainingCredits: string,
+/**
+ * For a move to the Dash wallet, what reaches it in all.
+ */
+expectedDuffs: number | null, transitions: number, doneTransitions: number, state: ShieldedMoveState, createdAt: number,
+/**
+ * Each transition's amount, in order.
+ */
+steps: string[], };
+
+/**
  * Why a pending shielded spend was refused at broadcast while its signed
  * transition or notes stay held until verified reads settle it.
  */
@@ -5065,6 +5146,11 @@ export type ShieldedRefusal = "held" | "released";
  * Tree positions a pass scanned of the pool's notes.
  */
 export type ShieldedScanProgress = { checked: number, total: number, };
+
+/**
+ * Which spend `shieldedMost` reads.
+ */
+export type ShieldedSpendKind = "send" | "core" | "platform";
 
 export type ShieldedSpendOutcome = { credits: string,
 /**
