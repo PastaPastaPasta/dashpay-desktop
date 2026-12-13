@@ -22,7 +22,7 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
   const tabs: Tab<SettingsTab>[] = SETTINGS_TABS.map((id) => ({ id, title: t(`settings.tabs.${id}`) }));
   return (
     <Page route="settings">
-      <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs">
+      <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs" pushedOnPhone>
         {tab === "general" && <GeneralTab network={network} />}
         {tab === "security" && <SecurityTab walletId={activeWalletId} />}
         {tab === "wallets" && <WalletsTab network={network} />}

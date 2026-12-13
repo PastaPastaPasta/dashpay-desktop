@@ -138,6 +138,12 @@ test("the outcome is a radiogroup: one tab stop, the arrow keys choose (n1)", as
   expect(await seriousAxeViolations(page)).toEqual([]);
 });
 
+test("governance data never turned on: opening Masternodes turns it on, with no question and no off notice", async ({ page }) => {
+  await open(page, "governance-never-on");
+  await expect(page.getByTestId("proposal-list")).toBeVisible();
+  await expect(page.getByTestId("governance-disabled")).toHaveCount(0);
+});
+
 test("sync off: the Disabled notice turns governance on", async ({ page }) => {
   await open(page, "governance-disabled");
   await expect(page.getByTestId("governance-disabled")).toBeVisible();
@@ -210,15 +216,23 @@ test("Mine: a slow Submit says Sending… and keeps the row (D17)", async ({ pag
   await expect(page.getByTestId("mine-chip-desktop-wallet-i18n")).toHaveText("Fee paid");
 });
 
-test("Show Masternodes On shows the sidebar item and offers governance data", async ({ page }) => {
+test("Show Masternodes On shows the sidebar item and loads governance data without asking; its switch turns it off", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("toolbar").waitFor();
   await expect(page.getByTestId("sidebar-masternodes")).toHaveCount(0);
   await command(page, { kind: "navigate", route: "settings" });
   await page.getByTestId("settings-show-masternodes-on").click();
-  await expect(page.getByTestId("settings-governance-ask")).toBeVisible();
-  await page.getByTestId("settings-governance-turn-on").click();
   await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
+  await expect(page.getByTestId("settings-governance-ask")).toHaveCount(0);
+  const data = page.getByTestId("settings-governance-data");
+  await expect(data).toBeChecked();
+  await data.uncheck();
+  await expect(data).not.toBeChecked();
+  // Turned off here, it stays off when Masternodes opens.
+  await command(page, { kind: "navigate", route: "masternodes" });
+  await page.getByTestId("page-masternodes").waitFor();
+  await command(page, { kind: "navigate", route: "settings" });
+  await expect(page.getByTestId("settings-governance-data")).not.toBeChecked();
 });
 
 for (const theme of THEMES)

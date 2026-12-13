@@ -37,13 +37,6 @@ async function resetSheet(page: Page, theme: Theme, lang: string) {
   await fontsReady(page);
 }
 
-async function governanceAsk(page: Page, theme: Theme, lang: string) {
-  await settings(page, theme, lang);
-  await page.getByTestId("settings-show-masternodes-on").click();
-  await expect(page.getByTestId("settings-governance-ask")).toBeVisible();
-  await fontsReady(page);
-}
-
 test("the unlock sheet names its field, Close and busy button from the catalog", async ({ page }) => {
   const errors = trackPageErrors(page);
   await unlockSheet(page, "light", "en-XA");
@@ -62,11 +55,6 @@ test("the unlock sheet names its field, Close and busy button from the catalog",
 test("Settings ▸ General's sheets name Close and Cancel from the catalog", async ({ page }) => {
   await resetSheet(page, "light", "en-XA");
   await expect(page.getByTestId("settings-reset-sheet").getByRole("button", { name: long("components.sheet.close"), exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.getByTestId("settings-show-masternodes-on").click();
-  const ask = page.getByTestId("settings-governance-ask");
-  await expect(ask.getByRole("button", { name: long("components.sheet.close"), exact: true })).toBeVisible();
-  await expect(ask.getByRole("button", { name: long("common.cancel"), exact: true })).toBeFocused();
 });
 
 test("a copy button's name and its toast come from the catalog", async ({ page }) => {
@@ -107,11 +95,6 @@ for (const theme of THEMES)
     test(`Settings ▸ General's reset sheet shows only catalog text under ${lang}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
       test.setTimeout(120_000);
       await checkArea(page, info, theme, pseudo, { name: "reset-sheet", roots: ["settings-reset-sheet"], open: (lang) => resetSheet(page, theme, lang) });
-    });
-
-    test(`the governance question shows only catalog text under ${lang}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
-      test.setTimeout(120_000);
-      await checkArea(page, info, theme, pseudo, { name: "governance-ask", roots: ["settings-governance-ask"], open: (lang) => governanceAsk(page, theme, lang) });
     });
 
     test(`an empty-state card shows only catalog text under ${lang}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

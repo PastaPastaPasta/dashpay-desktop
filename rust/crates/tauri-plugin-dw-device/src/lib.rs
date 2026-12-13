@@ -344,6 +344,28 @@ impl<R: Runtime> DwDevice<R> {
         self.call::<Reply>("pasteHint", ()).map(|r| r.has_text)
     }
 
+    /// Copies a secret (a key) to the clipboard marked sensitive, so the
+    /// system hides it from its clipboard preview and keyboards from their
+    /// suggestions (Android 13+), and clears it after `clear_after_ms` if the
+    /// clipboard still holds it (at the app's next focus when it is away
+    /// then).
+    pub fn copy_secret(&self, text: &str, clear_after_ms: u64) -> Result<()> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Args<'a> {
+            text: &'a str,
+            clear_after_ms: u64,
+        }
+        self.call::<serde_json::Value>(
+            "copySecret",
+            Args {
+                text,
+                clear_after_ms,
+            },
+        )
+        .map(|_| ())
+    }
+
     /// Puts the system's one-tap Paste button at `place`, or removes it
     /// (`None`). `true` when it is shown (iOS 16+).
     pub fn paste_button(&self, place: Option<&PasteButton>) -> Result<bool> {

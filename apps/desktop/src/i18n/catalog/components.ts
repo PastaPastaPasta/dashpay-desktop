@@ -181,7 +181,9 @@ export const components = {
     betweenOnDay: "{date}, {from} – {to}",
   },
   history: {
-    mixingGroup: { one: "Mixing · {count} transaction", other: "Mixing · {count} transactions" },
+    /** A CoinJoin round, collateral or denomination in the history: past activity, right with mixing off. */
+    coinjoin: "CoinJoin",
+    mixingGroup: { one: "CoinJoin · {count} transaction", other: "CoinJoin · {count} transactions" },
     /** The card for rows whose day is not known (as the phone wallets say it). */
     undated: "Date unknown",
     immature: "Immature, {blocks} blocks left",

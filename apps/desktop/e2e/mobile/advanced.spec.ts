@@ -242,11 +242,17 @@ test("WalletConnect's request says what the app may do in words, not method IDs"
   await expect(sheet.getByTestId("wc-proposal-icon")).toHaveCount(0);
 });
 
-test("CoinJoin is off on a phone until its user turns it on", async ({ page }) => {
+test("CoinJoin is off on a phone until its Mix button: that one button turns it on and mixes", async ({ page }) => {
   await openPhone(page);
-  await fromMore(page, "settings-coinjoin");
-  await expect(page.getByTestId("settings-coinjoin-enabled")).not.toBeChecked();
-  await openPhone(page, "funded", "light", "&coinjoin=on");
-  await fromMore(page, "settings-coinjoin");
-  await expect(page.getByTestId("settings-coinjoin-enabled")).toBeChecked();
+  await fromMore(page, "coinJoin");
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
+  await page.getByTestId("mix-amount-start").tap();
+  await page.getByTestId("coinjoin-explainer-start").tap();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
+  // The knobs are under Advanced, with no second on-switch and no second figure for the same coins.
+  await page.getByTestId("coinjoin-open-settings").tap();
+  await page.getByTestId("settings-coinjoin-multisession").waitFor();
+  await expect(page.getByTestId("settings-coinjoin-enabled")).toHaveCount(0);
+  await expect(page.getByTestId("settings-coinjoin-return")).toHaveCount(0);
 });

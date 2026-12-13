@@ -291,7 +291,11 @@ function WalletChrome({
   // (components/compactShell.tsx); the pages are the same.
   const compact = useCompact();
   const more = useUi((s) => s.more) && compact;
-  const stackDepth = usePageStack().length;
+  const pageStackNow = usePageStack();
+  const stackDepth = pageStackNow.length;
+  // A page opened from More stays in More's tab and keeps the bar, as a tab's pages do on a phone; a
+  // flow opened from Home (Send, Receive) has the screen to itself.
+  const showsTabBar = stackDepth === 1 || pageStackNow[0] === "more";
   const [money, setMoney] = useState(false);
   const scanning = useUi((s) => s.scanner);
   const backend = useBackend();
@@ -377,7 +381,7 @@ function WalletChrome({
               </div>
             )}
             {compact ? (
-              stackDepth === 1 && <TabBar joined={joined} requests={dashpay.requests} moreBadge={masternodesItem.shown ? masternodesItem.badge : 0} onMoney={() => setMoney(true)} />
+              showsTabBar && <TabBar joined={joined} requests={dashpay.requests} moreBadge={masternodesItem.shown ? masternodesItem.badge : 0} onMoney={() => setMoney(true)} />
             ) : (
             <StatusBar
               sync={sync.data}

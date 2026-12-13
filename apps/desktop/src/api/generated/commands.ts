@@ -3693,6 +3693,18 @@ export function devicePasteButton(place: PastePlace | null): Promise<boolean> {
 }
 
 /**
+ * Copies a secret (an operator or Platform node key) to the clipboard on
+ * a phone, marked sensitive so the system's clipboard preview and the
+ * keyboard's suggestions leave it out (Android 13+), and clears it after
+ * a minute if the clipboard still holds it (at the app's next focus when
+ * it is away then). Elsewhere unsupported: the
+ * renderer writes through the web clipboard.
+ */
+export function deviceCopySecret(text: string): Promise<null> {
+  return invoke<null>("device_copy_secret", { text });
+}
+
+/**
  * Opens the app's page in the system settings (a permission the user
  * refused: camera, location).
  */
@@ -5665,6 +5677,7 @@ export type CommandArgs = {
   device_paste_text: {  };
   device_paste_hint: {  };
   device_paste_button: { place: PastePlace | null };
+  device_copy_secret: { text: string };
   device_open_app_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: {  };
@@ -6266,6 +6279,7 @@ export type CommandResults = {
   device_paste_text: string | null;
   device_paste_hint: PasteHint;
   device_paste_button: boolean;
+  device_copy_secret: null;
   device_open_app_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
@@ -6869,6 +6883,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_paste_text: "device",
   device_paste_hint: "device",
   device_paste_button: "device",
+  device_copy_secret: "device",
   device_open_app_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",

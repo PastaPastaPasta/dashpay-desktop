@@ -7,7 +7,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend } from "../../api/queries";
+import { keys, useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
@@ -16,7 +16,8 @@ import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
-import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
+import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCompact } from "../../app/layout";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
@@ -36,6 +37,7 @@ export function MixAmountForm({
   keepIdleAction = false,
   idleNote,
   caveat,
+  upTo = false,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -57,6 +59,8 @@ export function MixAmountForm({
   idleNote?: ReactNode;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
+  /** The button names what it mixes ("Mix 2", "Mix up to 5"): empty, it mixes the most it can. */
+  upTo?: boolean;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -65,10 +69,22 @@ export function MixAmountForm({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
+  const fmtShort = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
   const id = useId();
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
-  const coinjoin = useCoinJoinStatus(walletId).data;
+  const read = useCoinJoinStatus(walletId).data;
+  // On a phone CoinJoin is off until its Mix: wherever this form is, Mix turns it on first, so it checks as if on.
+  const compact = useCompact();
+  const saveSettings = useSaveCoinJoinSettings();
+  // Not for a watch-only wallet: it cannot mix, and the engine reports Disabled before WatchOnly.
+  const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly ?? true;
+  const turnsOn = compact && !watchOnly && read?.unavailable?.kind === "disabled";
+  const coinjoin = turnsOn && read ? { ...read, unavailable: null } : read;
+  const turnOn = async () => {
+    const current = await b.coinjoinSettings();
+    if (!current.enabled) await saveSettings({ ...current, enabled: true });
+  };
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
   // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
@@ -96,28 +112,35 @@ export function MixAmountForm({
   const mask = shown.masked();
   const hidden = discreet && flow.text !== "" && flow.maxText === flow.text;
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, text], queryFn: () => b.parseAmount(text, shown.unit), enabled: text !== "", staleTime: Infinity });
-  const amount = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
+  const typed = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
+  const amount = upTo && text === "" ? (most !== null && most > 0 ? most : null) : typed;
   const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const plan = check && "ok" in check ? check.ok : null;
-  const problem = maxProblem ?? (text !== "" && amount === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
+  const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
       ? MIX_AMOUNT_COPY.started
-      : plan
+      : upTo && text === ""
+        ? ""
+        : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
         : most === null
           ? T.loading
           : "");
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
-    void flow.start(amount, coreDuffs, fmt).then(async (ok) => {
+    if (text === "") flow.setText(fieldAmount(shown, amount), true);
+    void flow.startTurningOn(turnsOn ? turnOn : null, amount, coreDuffs, fmt).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
       if (ok && flow.started) onStarted?.();
     });
   };
-  const showStart = !idleAction || text !== "" || flow.busy;
+  const showStart = upTo || !idleAction || text !== "" || flow.busy;
+  // Empty, the button says the most this start may take from the wallet (the plan's, exact); typed, the amount, with
+  // the plan's line under it.
+  const startLabel = !upTo ? MIX_AMOUNT_COPY.start : amount == null || !plan ? MIX_AMOUNT_COPY.mix : text === "" ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs)) : MIX_AMOUNT_COPY.mixAmount(fmtShort(amount));
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">
@@ -195,7 +218,7 @@ export function MixAmountForm({
         {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
         {showStart && (
           <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
-            {MIX_AMOUNT_COPY.start}
+            {startLabel}
           </DashButton>
         )}
       </Actions>

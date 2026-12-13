@@ -67,12 +67,23 @@ test("Advanced is a list pushed over the hub: nothing moves under the row, Back 
   expect(await page.getByTestId("more-advanced").boundingBox()).toEqual(before);
 });
 
-test("a wallet with masternodes lists them under Advanced, with its badge on the row", async ({ page }) => {
+test("a wallet with its own masternode finds Masternodes at More's top, not under Advanced", async ({ page }) => {
   await openPhone(page, "governance");
   await tab(page, "more");
-  await page.getByTestId("more-advanced").tap();
   await expect(page.getByTestId("more-masternodes")).toBeVisible();
   await expect(page.getByTestId("more-masternodes")).toContainText("Masternodes and governance");
+  await page.getByTestId("more-masternodes").tap();
+  await page.getByTestId("page-masternodes").waitFor();
+  // In More's tab: the bar stays, More current.
+  await expect(page.getByTestId("tab-more")).toHaveAttribute("aria-current", "page");
+});
+
+test("Masternodes shown without one of the wallet's own stays under Advanced", async ({ page }) => {
+  await openPhone(page, "mn-empty");
+  await tab(page, "more");
+  await expect(page.getByTestId("page-more").getByTestId("more-masternodes")).toHaveCount(0);
+  await page.getByTestId("more-advanced").tap();
+  await expect(page.getByTestId("more-masternodes")).toBeVisible();
 });
 
 test("Swap is on the hub on mainnet; on testnet search finds it and says it is mainnet only, and its page opens Network settings", async ({ page }) => {
@@ -233,4 +244,28 @@ test("About: version and network, licenses on a page of their own; no engine or 
   await page.goBack();
   await expect(licenses).toHaveCount(0);
   await expect(page.getByTestId("compact-title")).toHaveText("About");
+});
+
+test("No masternodes yet says what the list is for, and offers Track a masternode", async ({ page }) => {
+  await openPhone(page, "mn-empty");
+  await tab(page, "more");
+  await page.getByTestId("more-advanced").tap();
+  await page.getByTestId("more-masternodes").tap();
+  const empty = page.getByTestId("mn-empty");
+  await expect(empty.getByTestId("mn-empty-line")).toHaveText("Masternodes you run show here.");
+  await empty.getByTestId("mn-empty-track").tap();
+  await expect(page.getByRole("dialog", { name: "Track a masternode" })).toBeVisible();
+});
+
+test("a marketplace name opens as its own page: no second Back inside it, the top bar's back returns to the names", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await fromMore(page, "marketplace");
+  const first = page.locator('[data-testid^="marketplace-name-"]').first();
+  await first.tap();
+  await page.locator(".marketplace-detail").waitFor();
+  await expect(page.getByTestId("marketplace-back")).toBeHidden();
+  await expect(page.locator(".marketplace-toolbar")).toBeHidden();
+  await page.getByTestId("compact-back").tap();
+  await expect(page.locator(".marketplace-detail")).toHaveCount(0);
+  await expect(page.getByTestId("page-marketplace")).toBeVisible();
 });

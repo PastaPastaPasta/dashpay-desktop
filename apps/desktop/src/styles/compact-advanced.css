@@ -98,15 +98,17 @@
   position: relative;
   align-items: center;
   min-height: var(--compact-tap);
+  font-size: var(--dw-type-subhead-size);
 }
 
+/* The choice in the label's own size: one row, one type size. */
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .select-trigger {
   min-height: var(--compact-tap);
   padding-inline: var(--dw-space-s) var(--dw-space-xxs);
   border-color: transparent;
   background: transparent;
   color: var(--dw-role-accent);
-  font-size: var(--dw-type-body-size);
+  font-size: inherit;
 }
 
 [data-layout="compact"] .page-masternodes .mg-toolbar .filter-select .dropdown-chevron {

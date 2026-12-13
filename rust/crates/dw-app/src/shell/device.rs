@@ -344,6 +344,10 @@ pub trait NativeDevice: Send + Sync {
     fn paste_button(&self, _place: Option<PastePlace>) -> DeviceResult<bool> {
         unsupported()
     }
+    /// Copies a secret marked sensitive, cleared after a while if still there.
+    fn copy_secret(&self, _text: &str) -> DeviceResult<()> {
+        unsupported()
+    }
     fn open_app_settings(&self) -> DeviceResult<()> {
         unsupported()
     }

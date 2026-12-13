@@ -5,6 +5,7 @@
 import type { NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { CoinJoinText, resumeView, type CoinJoinView, type ResumeView } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinView, useMaskedAmount, useMixingAction } from "../../coinjoin/queries";
@@ -28,7 +29,11 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
   const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const mixing = useMixingAction(walletId, network);
-  const resume = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
+  const tr = useT();
+  const compact = useCompact();
+  const read = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
+  // A phone has no Settings switch: CoinJoin turns on with Mix on its page.
+  const resume = compact && read?.kind === "settings" ? { ...read, reason: tr("coinjoin.resume.offPhone") } : read;
   const press = async () => {
     switch (resume?.kind) {
       case "resume":
@@ -37,7 +42,9 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
         ui.set({ dialog: "unlock" });
         break;
       case "settings":
-        navigate("settings", { settingsTab: "coinjoin" });
+        // A phone turns CoinJoin on from its page (its one Mix button); a window from Settings ▸ CoinJoin.
+        if (compact) navigate("coinJoin");
+        else navigate("settings", { settingsTab: "coinjoin" });
         break;
       case "held":
         navigate("coinJoin");
@@ -55,14 +62,14 @@ export function mixingTileSubtitle(r: ResumeMixing): string {
   return ["starting", "paused", "stopping", "finished"].includes(r.view.state) ? r.view.title : "";
 }
 
-const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>): string | null => {
+const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>, compact: boolean): string | null => {
   switch (r.kind) {
     case "resume":
       return t("coinjoin.resume.action");
     case "unlock":
       return t("coinjoin.resume.unlock");
     case "settings":
-      return CoinJoinText.openSettings;
+      return compact ? t("coinjoin.resume.openCoinJoin") : CoinJoinText.openSettings;
     case "held":
       return t("coinjoin.resume.openCoinJoin");
     default:
@@ -74,6 +81,7 @@ const buttonLabel = (r: ResumeView, t: ReturnType<typeof useT>): string | null =
  * info sheet has the whole of it; a start the engine refuses opens the sheet, which says why. */
 export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused: () => void }) {
   const t = useT();
+  const compact = useCompact();
   const { resume } = r;
   if (!resume) return null;
   if (resume.kind !== "resume" && resume.kind !== "unlock")
@@ -82,7 +90,7 @@ export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused:
         {resume.short}
       </span>
     );
-  const label = buttonLabel(resume, t);
+  const label = buttonLabel(resume, t, compact);
   return (
     <DashButton
       variant="filledWhiteBlue"
@@ -101,13 +109,14 @@ export function ResumeTileAction({ r, onRefused }: { r: ResumeMixing; onRefused:
 /** The Mixing balance sheet's part: the mixer's state and why, then Resume mixing or what helps. */
 export function ResumeSheetPart({ r }: { r: ResumeMixing }) {
   const t = useT();
+  const compact = useCompact();
   const { resume, view } = r;
   const title = r.stopped ? CoinJoinText.stopped : view.title;
   if (!title) return null;
   // The reason, where there is one, says what the view's line says, and more.
   const line = resume?.reason ? null : view.line;
   const state = r.stopped && line ? line : line ? `${title}: ${line}` : title;
-  const label = resume && buttonLabel(resume, t);
+  const label = resume && buttonLabel(resume, t, compact);
   return (
     <div className="balance-info-mixing" data-testid="balance-info-mixing">
       <p className="field-hint" role="status" data-testid="balance-info-mixing-state">

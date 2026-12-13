@@ -26,6 +26,20 @@ test("Security, Wallets, Backups and About are rows, not buttons or links, and n
   }
 });
 
+test("a pushed Settings page is a plain section its top bar names, not the panel of a tab no one sees", async ({ page }) => {
+  await openPhone(page);
+  for (const tab of ["general", "security", "advanced"]) {
+    await fromMore(page, `settings-${tab}`);
+    const panel = page.getByTestId("page-settings").locator(".tab-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toHaveAttribute("role", "tabpanel");
+    await expect(panel).not.toHaveAttribute("aria-labelledby");
+    await expect(panel).not.toHaveAttribute("id");
+    await expect(page.getByRole("tabpanel")).toHaveCount(0);
+    await page.getByTestId("compact-back").tap();
+  }
+});
+
 test("Security: rows with a glyph and a chevron, auto-lock a value, Wipe a red row alone at the bottom", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-security");
@@ -311,6 +325,28 @@ for (const [lang, edge] of [
     expect(new Set(edges).size, edges.join(",")).toBe(1);
     await expect(sheet.locator('bdi[lang="ar"]')).toHaveAttribute("dir", "rtl");
   });
+
+test("the currency list starts with the common ones, and a search finds a currency by any of its names", async ({ page }) => {
+  await openPhone(page, "fiat-every-currency");
+  await fromMore(page, "settings-general");
+  await page.getByTestId("settings-currency-fold").tap();
+  const sheet = page.getByTestId("settings-currency-fold-sheet");
+  const common = sheet.getByTestId("settings-currency-common").locator(".currency-choice-code");
+  await expect(common.first()).toBeVisible();
+  const codes = await common.allTextContents();
+  for (const c of ["USD", "EUR", "GBP"]) expect(codes).toContain(c);
+  expect(new Set(codes).size).toBe(codes.length);
+  expect(codes.length).toBeLessThanOrEqual(5);
+  await expect(sheet.getByTestId("settings-currency-all").locator(".currency-choice", { hasText: "US Dollar" })).toHaveCount(0);
+  const search = page.getByTestId("settings-currency-search");
+  await search.fill("dollar");
+  await expect(sheet.getByTestId("settings-currency-USD")).toBeVisible();
+  await expect(sheet.getByTestId("settings-currency-common")).toHaveCount(0);
+  await search.fill("rial");
+  await expect(sheet.getByTestId("settings-currency-OMR")).toBeVisible();
+  await search.fill("kwd");
+  await expect(sheet.getByTestId("settings-currency-KWD")).toBeVisible();
+});
 
 for (const [query, row, lands] of [
   ["xpub", "more-find-xpub", "settings-wallets"],

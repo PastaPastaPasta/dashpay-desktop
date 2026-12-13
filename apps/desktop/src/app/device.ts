@@ -115,6 +115,8 @@ export interface DeviceBridge {
   locate?(): Promise<Located>;
   /** The clipboard's text (a native clipboard plugin). */
   pasteText?(): Promise<string>;
+  /** A secret onto the clipboard marked sensitive, cleared after a while if still there (Android). */
+  copySecret?(text: string): Promise<void>;
   /** Sets the colour of the OS status bar's icons (clock, battery) over the page. */
   statusBar?(style: StatusBarStyle): Promise<void>;
   /** Opens the OS's maps app at an address or `lat,lon`. */
@@ -243,6 +245,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.os === "android" || info.os === "ios"
       ? { uncover: () => cmd.deviceUncover().then(() => undefined), pageLoaded: () => cmd.devicePageLoaded().then(() => undefined) }
       : {}),
+    ...(info.os === "android" ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) } : {}),
   };
 }
 
@@ -498,6 +501,12 @@ export const device = {
   async pasteHint(): Promise<boolean | null> {
     if (!bridge.pasteHint) return null;
     return bridge.pasteHint().catch(() => null);
+  },
+  /** Copies a secret (a key): through the shell where it marks it sensitive and clears it later
+   * (Android), else through the web view's clipboard. */
+  async copySecret(text: string): Promise<void> {
+    if (bridge.copySecret) return bridge.copySecret(text);
+    await nav!.clipboard!.writeText(text);
   },
   /** The clipboard's text, trimmed: `""` when it holds none, `null` when it may not be read. */
   async readClipboard(): Promise<string | null> {

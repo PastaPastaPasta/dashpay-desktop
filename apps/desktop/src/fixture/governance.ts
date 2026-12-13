@@ -9,6 +9,7 @@
 
 import type { AppError } from "../api/generated/commands";
 import { BANNED_REJECTION, COLLATERAL_UNRESOLVED, inProgress } from "../governance/model";
+import { rememberTurnedOff } from "../governance/turnedOff";
 import type { GovernanceInfo, GovernanceSyncState, MyProposal, MyProposalState, ProposalDetail, ProposalDraft, ProposalFieldName, ProposalRow, ProposalStatusName, SuperblockDate, ThemeName, VoteCast, VoteOutcomeName, VoteTally, VotingMasternode, WeightRange } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { ListFacts } from "../api/generated/types";
@@ -587,7 +588,13 @@ export function governanceScenarios(base: Base) {
       return w;
     },
     /** Sync off (D6): the Disabled state with Turn on. */
-    "governance-disabled": (t: ThemeName | null) => governanceBase(base, t, { enabled: false, sync: disabled() }),
+    /** Turned off by its user (Settings ▸ Advanced): opening Masternodes leaves it off. */
+    "governance-disabled": (t: ThemeName | null) => {
+      for (const network of ["mainnet", "testnet"]) rememberTurnedOff(network, true);
+      return governanceBase(base, t, { enabled: false, sync: disabled() });
+    },
+    /** Off because it was never turned on: opening Masternodes turns it on. */
+    "governance-never-on": (t: ThemeName | null) => governanceBase(base, t, { enabled: false, sync: disabled() }),
     /** No peer serves governance data. */
     "governance-failed": (t: ThemeName | null) => {
       const w = governanceBase(base, t, {

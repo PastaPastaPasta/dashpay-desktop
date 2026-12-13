@@ -13,7 +13,7 @@ import { device } from "../../app/device";
 import { InfoTip } from "../../components/InfoTip";
 import { ratesStatusText, useRateCurrencies, useRates } from "../../fiat/rates";
 import { currencyMark } from "../../format/currencies";
-import { currencyName, fiatText, firstCurrency, isLocalCurrency } from "../../format/fiat";
+import { currencyName, fiatText, firstCurrency, isLocalCurrency, localeCurrency } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { Hint, Problem, SettingsCard } from "./parts";
@@ -89,6 +89,21 @@ export function LocalCurrencyCard() {
   );
 }
 
+/** A search finds a currency by its code, its name in the app's language or its English name, accents ignored. */
+function matchesCurrency(r: { code: string; name: string }, q: string): boolean {
+  if (!q) return true;
+  const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const query = fold(q);
+  return [r.code, r.name, currencyName(r.code, "en")].some((text) => fold(text).includes(query));
+}
+
+/** The few most people pick: the device region's currency, the chosen one, then USD, EUR and GBP, once each,
+ * those the list has. */
+export function commonCurrencies<R extends { code: string }>(list: R[], chosen: string | null, regionLocale: string | undefined): R[] {
+  const codes = [localeCurrency(regionLocale), chosen, "USD", "EUR", "GBP"].filter((c): c is string => !!c);
+  return [...new Set(codes)].map((c) => list.find((r) => r.code === c)).filter((r): r is R => r !== undefined);
+}
+
 function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; chosen: string | null; busy: boolean; onPick: (code: string) => void }) {
   const t = useT();
   const b = useBackend();
@@ -97,49 +112,74 @@ function CurrencyPicker({ rows, chosen, busy, onPick }: { rows: CurrencyRate[]; 
   const id = useId();
   const local = rows.filter((r) => isLocalCurrency(r.code)).map((r) => ({ ...r, name: currencyName(r.code, b.locale) }));
   const q = search.trim().toLowerCase();
-  const shown = q ? local.filter((r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)) : local;
+  const shown = local.filter((r) => matchesCurrency(r, q));
   // A phone's picker is the platform's: the whole height, a search, the chosen currency first, each
   // row its flag, name and price, the code at the end (screen-level phone branch).
   if (compact) {
-    const listed = [...shown.filter((r) => r.code === chosen), ...shown.filter((r) => r.code !== chosen)];
+    // Searching, one list of every match; otherwise the common ones first (the region's, the chosen one,
+    // USD, EUR, GBP), then all.
+    const found = shown;
+    const common = q ? [] : commonCurrencies(local, chosen, b.regionLocale);
+    const rest = q ? found : local.filter((r) => !common.includes(r));
+    const row = (r: (typeof local)[number]) => {
+      const mark = currencyMark(r.code, device.info.os);
+      const on = r.code === chosen;
+      return (
+        <button
+          key={r.code}
+          type="button"
+          role="radio"
+          aria-checked={on}
+          className="choice-option currency-choice"
+          data-testid={`settings-currency-${r.code}`}
+          data-autofocus={on || undefined}
+          disabled={busy}
+          onClick={() => onPick(r.code)}
+        >
+          <span className={mark.kind === "flag" ? "currency-flag" : `currency-flag is-symbol${mark.text.length > 2 ? " is-long" : ""}`} aria-hidden="true">
+            {mark.text}
+          </span>
+          <span className="currency-choice-text">
+            <span className="currency-choice-name">
+              <bdi>{r.name}</bdi>
+            </span>
+            <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
+          </span>
+          <span className="currency-choice-code">{r.code}</span>
+          <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M4.5 10.5 8 14l7.5-8" />
+          </svg>
+        </button>
+      );
+    };
     return (
       <div className="currency-picker" data-testid="settings-currency-picker">
         <SheetSearch value={search} onChange={setSearch} testId="settings-currency-search" />
         <p className="choice-empty" role="status">
-          {local.length === 0 ? t("settings.currency.emptyList") : listed.length === 0 ? t("components.choices.noMatch") : ""}
+          {local.length === 0 ? t("settings.currency.emptyList") : q && found.length === 0 ? t("components.choices.noMatch") : ""}
         </p>
-        <div className="choice-list currency-choices sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
-          {listed.map((r) => {
-            const mark = currencyMark(r.code, device.info.os);
-            const on = r.code === chosen;
-            return (
-              <button
-                key={r.code}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                className="choice-option currency-choice"
-                data-testid={`settings-currency-${r.code}`}
-                data-autofocus={on || undefined}
-                disabled={busy}
-                onClick={() => onPick(r.code)}
-              >
-                <span className={mark.kind === "flag" ? "currency-flag" : `currency-flag is-symbol${mark.text.length > 2 ? " is-long" : ""}`} aria-hidden="true">
-                  {mark.text}
-                </span>
-                <span className="currency-choice-text">
-                  <span className="currency-choice-name">
-                    <bdi>{r.name}</bdi>
-                  </span>
-                  <span className="currency-choice-price">{fiatText(100_000_000, r.price, r.code, b.locale)}</span>
-                </span>
-                <span className="currency-choice-code">{r.code}</span>
-                <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M4.5 10.5 8 14l7.5-8" />
-                </svg>
-              </button>
-            );
-          })}
+        {/* One choice, one radiogroup: the common currencies and all the others are its two groups. */}
+        <div className="currency-groups sheet-fill" role="radiogroup" aria-label={t("settings.currency.list")}>
+          {common.length > 0 && (
+            <div role="group" aria-labelledby={`${id}-common`}>
+              <h3 className="currency-group-title" id={`${id}-common`}>
+                {t("settings.currency.common")}
+              </h3>
+              <div className="choice-list currency-choices" data-testid="settings-currency-common">
+                {common.map(row)}
+              </div>
+            </div>
+          )}
+          <div role="group" aria-labelledby={common.length > 0 ? `${id}-all` : undefined}>
+            {common.length > 0 && (
+              <h3 className="currency-group-title" id={`${id}-all`}>
+                {t("settings.currency.all")}
+              </h3>
+            )}
+            <div className="choice-list currency-choices" data-testid="settings-currency-all">
+              {rest.map(row)}
+            </div>
+          </div>
         </div>
       </div>
     );
