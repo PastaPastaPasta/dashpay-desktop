@@ -60,6 +60,8 @@ for (const theme of THEMES) {
   });
 
   test(`at every scroll offset nothing in Home's band is cut by the bar, and the bar is opaque (${theme})`, async ({ page }) => {
+    // Fifty offsets, each looked at after two frames.
+    test.setTimeout(120_000);
     await openPhone(page, "catching-up-payment", theme, "&safeTop=47&safeBottom=34");
     await band(page).waitFor();
     await settle(page);
@@ -86,6 +88,18 @@ for (const theme of THEMES) {
       expect(cut.opaque, `offset ${at}: the bar's backing`).toBe(true);
       expect(cut.faded, `offset ${at}: what reaches the bar fades into it`).toBe(true);
     }
+  });
+
+  test(`at rest every part of Home's band is whole, even the row nearest the bar (${theme})`, async ({ page }) => {
+    await openPhone(page, "catching-up-payment", theme, "&safeTop=47&safeBottom=34");
+    await band(page).waitFor();
+    await settle(page);
+    const faded = await page.getByTestId("page-home").evaluate((el) =>
+      [...el.querySelectorAll<HTMLElement>(".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *")]
+        .filter((p) => p.getBoundingClientRect().height > 0 && p.style.opacity !== "")
+        .map((p) => p.className),
+    );
+    expect(faded).toEqual([]);
   });
 
   test(`once the total is under the bar, the bar shows it, and the brand comes back at the top (${theme})`, async ({ page }) => {

@@ -519,8 +519,13 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       const t = Math.min(1, Math.max(0, (edge - box.top) / (box.height * 0.72)));
       root.style.setProperty("--ph-band-t", t.toFixed(4));
       let mini = false;
+      const scrolled = Math.max(0, el.scrollTop);
       for (const part of band.querySelectorAll<HTMLElement>(BAND_PARTS)) {
-        const opacity = Math.min(1, Math.max(0, (part.getBoundingClientRect().top - edge) / BAND_FADE_PX));
+        // A part that rests nearer the edge than the fade fades over the distance it has, so at rest
+        // every part is whole.
+        const gap = part.getBoundingClientRect().top - edge;
+        const span = Math.max(1, Math.min(BAND_FADE_PX, gap + scrolled));
+        const opacity = scrolled === 0 ? 1 : Math.min(1, Math.max(0, gap / span));
         part.style.opacity = opacity >= 1 ? "" : opacity.toFixed(3);
         if (part.classList.contains("hero-amount") && opacity <= 0) mini = true;
       }
