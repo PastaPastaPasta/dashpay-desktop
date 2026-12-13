@@ -4,15 +4,16 @@
 // list and the chosen merchant side by side; a phone opens the merchant in a sheet. Buying a gift
 // card starts from the merchant; My gift cards sits beside the filters.
 
-import { useDeferredValue, useMemo, useState } from "react";
-import type { ExploreSort, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import { onlineManager } from "@tanstack/react-query";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, type SpendFilters } from "../../explore/model";
-import { useCachedLogos, useGiftCardNames, useMerchants, useTerritories } from "../../explore/queries";
+import { DEFAULT_SPEND_FILTERS, distanceUnit, filtersChanged, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { useT } from "../../i18n";
 import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGiftCountry } from "../giftCards/GiftCards";
 import { FavoriteStar } from "../giftCards/FavoriteStar";
@@ -96,21 +97,30 @@ export function SpendTab({
   const namesPending = providerRows && giftNames.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
+  const catalogWait = filters.sort === "discount" && ((catalog.loading && onlineManager.isOnline()) || namesPending);
+  const starved = rows.length === 0 && !needsPlace && !catalogWait && !list.isError && list.hasNextPage && !list.isFetching;
+  useEffect(() => {
+    if (starved) void list.fetchNextPage();
+  }, [starved, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Favorite gift card merchants lead the list, else the ones bought from lately; a search shows
   // every match in its own order.
   const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
+  const pinnedHeld = useRef(new Set<string>());
   const sections = useMemo(() => {
     if (query.trim()) return { pinned: [] as StoreRow[], hasFavorites: false, rest: rows };
-    const gifts = rows.filter((r) => r.gift !== null);
+    const held = namesPending ? merged.held.filter((r) => r.directory) : merged.held;
+    const gifts = [...rows, ...held].filter((r) => r.gift !== null);
     const { pinned, hasFavorites } = merchantSections(gifts.map((r) => r.gift!), catalog.orders, favorites);
     const order = new Map(pinned.map((m, i) => [m.key, i]));
     const first = gifts.filter((r) => order.has(r.gift!.key)).sort((a, b) => order.get(a.gift!.key)! - order.get(b.gift!.key)!);
-    return { pinned: first, hasFavorites, rest: rows.filter((r) => !(r.gift && order.has(r.gift.key))) };
-  }, [rows, query, catalog.orders, favorites]);
+    for (const r of first) if (held.includes(r)) pinnedHeld.current.add(r.key);
+    const unpinned = held.filter((r) => pinnedHeld.current.has(r.key) && !(r.gift && order.has(r.gift.key)));
+    return { pinned: first, hasFavorites, rest: [...rows.filter((r) => !(r.gift && order.has(r.gift.key))), ...unpinned] };
+  }, [rows, merged.held, namesPending, query, catalog.orders, favorites]);
   const changed = filtersChanged(filters, scope);
   const split = !compact;
   const selected = chosen ?? (split ? ((sections.pinned[0] ?? sections.rest[0])?.key ?? null) : null);
-  const selectedRow = rows.find((r) => r.key === selected) ?? null;
+  const selectedRow = [...sections.pinned, ...sections.rest].find((r) => r.key === selected) ?? null;
   const located = useMemo(() => (scope === "online" ? [] : items.filter((m) => m.nearest?.coord)), [items, scope]);
   const logos = useCachedLogos(
     net,
@@ -137,7 +147,7 @@ export function SpendTab({
     else setBuying(null);
   };
   const pinned = (key: string) => {
-    const row = rows.find((r) => r.key === key);
+    const row = [...sections.pinned, ...sections.rest].find((r) => r.key === key);
     if (row) return open(row);
     setBuying(null);
     setChosen(key);
@@ -201,7 +211,7 @@ export function SpendTab({
         </DashButton>
       </div>
     );
-  else if (list.isPending) body = <SkeletonRows />;
+  else if (list.isPending || catalogWait || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">
@@ -237,7 +247,6 @@ export function SpendTab({
                   selected={split && r.key === selected}
                   onOpen={() => open(r)}
                   distance={distance(r.directory?.nearest?.distanceKm)}
-                  sort={filters.sort}
                 />
               ))}
             </ul>
@@ -255,7 +264,6 @@ export function SpendTab({
               selected={split && r.key === selected}
               onOpen={() => open(r)}
               distance={distance(r.directory?.nearest?.distanceKm)}
-              sort={filters.sort}
             />
           ))}
         </ul>
@@ -274,6 +282,10 @@ export function SpendTab({
     setScope("all");
     setFilters({ ...filters, payment: "any", territory: null });
   };
+  // PiggyCards lists its cards only once signed in: where the directory says it sells this one (on
+  // mainnet, where it works), the store page offers it one sign-in away.
+  const placeDetail = useMerchant(net, catalog.piggySupported && !catalog.piggySignedIn ? (buying?.place?.merchantId ?? null) : null, at);
+  const joinOffers = placeDetail.isLoading ? null : placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
   const buyPane = buying && (
     <GiftBuyPane
       key={buyRun}
@@ -283,6 +295,7 @@ export function SpendTab({
       onClose={() => setBuying(null)}
       onOtherStore={otherStore}
       details={buying.place && <MerchantPlaces net={net} id={buying.place.merchantId} at={at} />}
+      signInOffers={joinOffers}
     />
   );
   const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
@@ -320,9 +333,8 @@ export function SpendTab({
   );
 }
 
-function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, sort }: {
+function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: {
   net: string;
-  sort: ExploreSort;
   row: StoreRow;
   wallet: WalletSummary;
   catalog: ReturnType<typeof useGiftCatalog>;
@@ -344,7 +356,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, so
         <span className="explore-row-text">
           <span className="explore-row-title">{row.name}</span>
           <span className="explore-row-sub">{line}</span>
-          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row, sort)} />
+          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}

@@ -21,7 +21,23 @@ export interface MapPoint {
   logo: string | null;
 }
 
-const PlaceMap = lazy(() => import("./PlaceMap"));
+const loadPlaceMap = () => import("./PlaceMap");
+const PlaceMap = lazy(loadPlaceMap);
+
+const TILE_HOST = "https://tiles.openfreemap.org";
+let warmed = false;
+/** Once Spend & buy opens (never at launch): the map's code starts loading and the tile host's
+ * connection opens, so a map shown next draws without waiting for either. */
+export function warmMap() {
+  if (warmed || !mapSupported()) return;
+  warmed = true;
+  void loadPlaceMap().catch(() => undefined);
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = TILE_HOST;
+  link.crossOrigin = "anonymous";
+  document.head.append(link);
+}
 
 let webgl: boolean | null = null;
 /** Whether this web view can draw the map: callers show no box (and no sheet over it) otherwise. */

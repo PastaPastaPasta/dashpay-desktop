@@ -2,9 +2,7 @@ import type { Tree } from "../core";
 
 export const dex = {
   title: "Swap",
-  unavailable: "Swap is available on Mainnet only.",
-  /** Opens Settings ▸ General, where the network is switched. */
-  networkSettings: "Network settings",
+  previewNote: "Swaps run on mainnet.",
   portal: {
     buyTitle: "Buy Dash",
     buyAction: "Buy Dash",

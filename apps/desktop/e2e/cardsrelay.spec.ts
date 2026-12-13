@@ -126,12 +126,17 @@ test("a refund CardsRelay sent shows its transaction even without an amount", as
   await expect(page.getByTestId("cardsrelay-refund-sent")).toContainText("3f2a3f2a");
 });
 
-test("CardsRelay is offered on mainnet only once it is turned on", async ({ page }) => {
+test("on mainnet CardsRelay turns on with the others the first time Stores opens, and stays off once turned off", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();
   await expect(cardsrelayToggle(page)).toBeVisible();
   await expect(cardsrelayToggle(page)).not.toBeChecked();
-  // Spend & buy lists stores on every network; CardsRelay's join it only once it is on.
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-scope-all").click();
+  await expect(giftRow(page, "fixture barcode")).toHaveCount(1);
+  await page.getByTestId("sidebar-settings").click();
+  await expect(cardsrelayToggle(page)).toBeChecked();
+  await cardsrelayToggle(page).uncheck();
   await page.getByTestId("sidebar-explore").click();
   await page.getByTestId("explore-scope-all").click();
   await expect(page.getByTestId("explore-merchants")).toBeVisible();

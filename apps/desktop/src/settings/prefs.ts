@@ -9,7 +9,7 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import { setGiftCardsDecided } from "../explore/removed";
 
 /** The per-network gift card provider lists: a change to one is a choice Spend & buy keeps. */
-const GIFT_KEYS = ["giftCardsNetworks", "ctxGiftCardsNetworks", "bitrefillGiftCardsNetworks"] as const;
+const GIFT_KEYS = ["giftCardsNetworks", "ctxGiftCardsNetworks", "bitrefillGiftCardsNetworks", "cardsrelayGiftCardsNetworks"] as const;
 const changedNetworks = (a: string[], b: string[]) => [...a.filter((n) => !b.includes(n)), ...b.filter((n) => !a.includes(n))];
 
 /** Reads the saved settings at launch; an engine that cannot answer leaves the defaults. */

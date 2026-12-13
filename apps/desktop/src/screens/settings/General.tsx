@@ -196,6 +196,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
   return (
     <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
+        {network.kind === "mainnet" && (
         <SwitchRow
           icon="giftCard"
           tone="orange"
@@ -209,6 +210,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
         >
           {t("giftCards.enable")}
         </SwitchRow>
+        )}
         <SwitchRow
           icon="giftCard"
           tone="orange"
@@ -222,6 +224,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
         >
           {t("giftCards.ctxEnable")}
         </SwitchRow>
+        {network.kind === "mainnet" && (
         <SwitchRow
           icon="giftCard"
           tone="orange"
@@ -235,6 +238,7 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
         >
           {t("giftCards.bitrefillEnable")}
         </SwitchRow>
+        )}
         {CARDSRELAY_NETWORKS.includes(network.kind) && (
           <SwitchRow
             icon="giftCard"

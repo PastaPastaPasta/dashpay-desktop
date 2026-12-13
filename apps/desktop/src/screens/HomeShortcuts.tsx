@@ -85,7 +85,6 @@ function useShortcutContext(walletId: string, network: NetworkInfo, shielded: bo
     joined: status !== undefined && !sidebarJoins(status),
     canLock: lock.data?.encrypted === true,
     shielded,
-    mainnet: network.kind === "mainnet",
   };
 }
 

@@ -880,6 +880,16 @@
   cursor: pointer;
 }
 
+/* A seller one sign-in away: the row itself opens the sign-in. */
+.gift-offer.is-join {
+  display: block;
+  width: 100%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
 .gift-offer > input {
   margin-top: 3px;
 }

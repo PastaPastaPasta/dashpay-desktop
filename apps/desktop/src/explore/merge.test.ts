@@ -64,10 +64,40 @@ describe("mergeStoreRows", () => {
     expect(mergeStoreRows([dir("Target Optical")], true, [gift("target", "Target")], q()).rows.find((r) => r.directory)?.gift).toBeNull();
   });
 
-  it("sorted by saving, a directory row shows the directory's figure, the one it is sorted by", () => {
-    const { rows } = mergeStoreRows([dir("Hudson Market", { discountBps: 300 })], true, [gift("hudson market", "Hudson Market", 900)], q({ sort: "discount" }));
-    expect(rowDiscount(rows[0], "discount")).toBe(300);
-    expect(rowDiscount(rows[0], "name")).toBe(900);
+  it("shows only the saving the store page sells, never the directory's, and never moves a row already shown", () => {
+    const disc = q({ sort: "discount" });
+    // The directory's 9.5% is a provider's that is off: the live offer is 4.8%.
+    const adidas = dir("adidas", { discountBps: 950 });
+    const { rows } = mergeStoreRows([adidas, dir("Bean", { discountBps: 600 })], true, [gift("adidas", "adidas", 480), gift("bean", "Bean", 600)], disc);
+    expect(rows.map((r) => [r.name, rowDiscount(r)])).toEqual([
+      ["Bean", 600],
+      ["adidas", 480],
+    ]);
+    // A smaller saving than the directory's waits for its place on a later page.
+    const paragon = dir("Paragon", { discountBps: 800 });
+    const offers = [gift("adidas", "adidas", 480), gift("paragon", "Paragon", 800)];
+    const page1 = mergeStoreRows([adidas, paragon], false, offers, disc);
+    expect(names(page1.rows)).toEqual(["Paragon"]);
+    // Held back, it can still lead the list as a favorite.
+    expect(names(page1.held)).toEqual(["adidas"]);
+    expect(names(mergeStoreRows([adidas, paragon, dir("Bean", { discountBps: 0, payment: "dash" })], false, offers, disc).rows)).toEqual(["Paragon", "adidas", "Bean"]);
+    // A larger one keeps the directory's place: it never lands above rows already shown.
+    const a = dir("A", { discountBps: 800 });
+    const b = dir("B", { discountBps: 600 });
+    const live = [gift("a", "A", 800), gift("b", "B", 600), gift("c", "C", 700)];
+    const known = ["A", "B", "C"];
+    expect(names(mergeStoreRows([a, b], false, live, disc, known).rows)).toEqual(["A", "B"]);
+    expect(names(mergeStoreRows([a, b, dir("C", { discountBps: 300 })], false, live, disc, known).rows)).toEqual(["A", "B", "C"]);
+    // No live offer: no saving, and its place is among the rows without one.
+    const gone = dir("Gone", { discountBps: 950 });
+    expect(names(mergeStoreRows([gone, a], false, [gift("a", "A", 800)], disc, ["A", "Gone"]).rows)).toEqual(["A"]);
+    const dash = dir("Bean", { payment: "dash" });
+    const all = mergeStoreRows([gone, a, dash], false, [gift("a", "A", 800)], disc, ["A", "Gone"]).rows;
+    expect(all.map((r) => [r.name, rowDiscount(r)])).toEqual([
+      ["A", 800],
+      ["Gone", 0],
+      ["Bean", 0],
+    ]);
   });
 
   it("places provider-only merchants in name order, and holds the later ones until the last page", () => {

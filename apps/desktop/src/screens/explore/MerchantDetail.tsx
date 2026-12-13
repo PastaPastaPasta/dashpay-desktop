@@ -1,17 +1,17 @@
-// One merchant: how it takes Dash, its gift card sellers and discounts (the providers' live offers
-// when one sells it, else the directory's), and its locations nearest first, each with directions
-// and a call. The actions pay in Dash and buy a gift card, which starts here.
+// One merchant: how it takes Dash, its gift card sellers and discounts (the live offers of the
+// providers that are on, and PiggyCards when signing in is the step left), and its locations nearest
+// first, each with directions and a call. The actions pay in Dash and buy a gift card.
 
 import { addressLines } from "../../format/addressLines";
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
 import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { discountText, liveSellers, sellerId } from "../../explore/model";
+import { liveSellers, sellerId } from "../../explore/model";
 import { useMerchant } from "../../explore/queries";
 import { useT } from "../../i18n";
 import ctxLogo from "../giftCards/assets/ctx.svg";
-import type { UnifiedMerchant } from "../giftCards/model";
+import { formatDiscountBps, type UnifiedMerchant } from "../giftCards/model";
 import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 
 /** What buying a gift card can do for a merchant: its live offer, PiggyCards' sign-in when that is
@@ -53,7 +53,12 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
   const offer = gift.offer;
   // The live offers, and the directory's word for a seller they lack (PiggyCards before sign-in).
   const live = offer ? liveSellers(offer) : [];
-  const sellers = [...live, ...d.providers.filter((p) => !live.some((l) => sellerId(l.provider) === sellerId(p.provider)))];
+  // The live offers, and from the directory only a seller one sign-in away here (PiggyCards on
+  // mainnet): never one that is off or cannot sell on this network.
+  const sellers = [
+    ...live,
+    ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy")).map((p) => ({ ...p, discountBps: 0, signIn: true })),
+  ];
   const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
@@ -67,7 +72,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
             {kindLine}
             {nearest?.distanceKm != null && ` · ${t("explore.merchant.away", { distance: distance(nearest.distanceKm) ?? "" })}`}
           </p>
-          <MerchantBadges m={m} gift={offer !== null} discountBps={Math.max(m.discountBps, offer?.bestDiscountBps ?? 0)} />
+          <MerchantBadges m={m} gift={offer !== null} discountBps={offer?.bestDiscountBps ?? 0} />
         </div>
       </header>
 
@@ -182,10 +187,10 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
 
 /** The gift card sellers side by side, the best discount first: one row each, its saving at the
  * end. */
-function Sellers({ providers }: { providers: ProviderOffer[] }) {
+function Sellers({ providers }: { providers: (ProviderOffer & { signIn?: boolean })[] }) {
   const t = useT();
   const sorted = [...providers].sort((a, b) => b.discountBps - a.discountBps);
-  const best = sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
+  const best = !providers.some((p) => p.signIn) && sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
   return (
     <section className="explore-detail-section">
       <h3>{t("explore.merchant.sellers")}</h3>
@@ -199,7 +204,8 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
               </span>
               <span className="explore-seller-end">
                 {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
-                {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: discountText(p.discountBps) })}</span>}
+                {p.signIn && <span className="explore-muted">{t("giftCards.joinToBuy")}</span>}
+                {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: formatDiscountBps(p.discountBps) })}</span>}
               </span>
             </li>
           );

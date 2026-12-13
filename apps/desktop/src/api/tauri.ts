@@ -333,6 +333,8 @@ export class IpcBackend implements Backend {
   dexAssets = cmd.dexAssets;
   dexSellMax = cmd.dexSellMax;
   dexQuote = cmd.dexQuote;
+  dexPreviewAssets = cmd.dexPreviewAssets;
+  dexPreviewQuote = cmd.dexPreviewQuote;
   dexOrders = cmd.dexOrders;
   dexRefreshOrder = cmd.dexRefreshOrder;
   dexPrepareSellDraft = cmd.dexPrepareSellDraft;

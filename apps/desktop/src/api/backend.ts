@@ -301,6 +301,8 @@ export interface Backend {
   dexAssets(walletId: string): Promise<DexCatalog>;
   dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null>;
   dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote>;
+  dexPreviewAssets(): Promise<DexCatalog>;
+  dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote>;
   dexOrders(walletId: string): Promise<DexOrder[]>;
   dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder>;
   dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number): Promise<number>;

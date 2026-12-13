@@ -182,3 +182,27 @@ test("the map's credit shows, then folds to its ⓘ by itself, in the app's colo
   await expect(page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib")).toHaveClass(/maplibregl-compact(?!-)/);
   await expect(page.getByTestId("explore-map").locator(".maplibregl-ctrl-attrib")).not.toHaveClass(/maplibregl-compact-show/);
 });
+
+// The chosen place is the origin of the list, the count and the map: a place far from every ATM
+// says none is near and shows the nearest beyond, each with its distance, instead of a count of
+// every ATM anywhere beside the place's name.
+test("ATMs near a place far from all of them: none near, the nearest beyond, the count for the place", async ({ page }) => {
+  await openExplore(page, "light");
+  await tabTo(page, "ATMs");
+  await page.getByTestId("explore-footer").waitFor();
+  await page.getByTestId("explore-atm-location").tap();
+  await page.getByTestId("explore-place-input").fill("Chic");
+  await page.getByTestId("explore-place-results").getByRole("button", { name: "Chicago, Illinois" }).tap();
+  await expect(page.getByTestId("explore-atm-location")).toContainText("Chicago, Illinois");
+  await expect(page.getByTestId("explore-atm-location")).toContainText("0 ATMs");
+  await expect(page.getByTestId("explore-atms-empty")).toContainText(/No ATMs within \d+ (mi|km)\./);
+  const nearest = page.getByTestId("explore-atms-nearest").getByTestId("explore-atm-row");
+  await expect(nearest.first()).toBeVisible();
+  expect(await nearest.count()).toBeLessThanOrEqual(3);
+  // Hundreds of miles (or km) away, and said so on each row.
+  await expect(nearest.first().locator(".explore-row-distance")).toHaveText(/^\d[\d,]{2,} (mi|km)$/);
+  // Back near New York: ATMs there, counted for New York.
+  await chooseNewYork(page, "explore-atm-location");
+  await expect(page.getByTestId("explore-atms-empty")).toHaveCount(0);
+  await expect(page.getByTestId("explore-atm-row").first()).toBeVisible();
+});

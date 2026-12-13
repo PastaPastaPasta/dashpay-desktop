@@ -182,7 +182,10 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
     m.getCanvas().setAttribute("aria-label", label);
     // A style, tile host or worker that never answers leaves the box quiet instead of pulsing.
     const giveUp = setTimeout(onFail, LOAD_TIMEOUT_MS);
-    m.on("load", () => {
+    // The map shows, its pins on it, as soon as its style is in; the tiles fill in as they arrive
+    // instead of a blank box waiting for every one of them (MapLibre's "load").
+    const start = () => {
+      if (ready.current) return;
       clearTimeout(giveUp);
       if (creditShown) foldCredit();
       else creditTimer = setTimeout(foldCredit, CREDIT_SHOWN_MS);
@@ -190,7 +193,11 @@ export default function PlaceMap({ points, center, selected, onSelect, dark, lab
       fit(false);
       draw();
       onReady();
+    };
+    m.on("styledata", () => {
+      if (m.isStyleLoaded()) start();
     });
+    m.on("load", start);
     m.on("zoomend", draw);
     // The style failing is fatal; a tile that fails just leaves its square blank.
     m.on("error", (e) => {

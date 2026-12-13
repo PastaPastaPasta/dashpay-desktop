@@ -93,6 +93,8 @@ export const explore = {
     emptySearch: "No merchants match “{text}”.",
     emptyFiltered: "No merchants match these filters.",
     emptyAtms: "No ATMs match.",
+    emptyAtmsNear: "No ATMs within {distance}.",
+    nearest: "Nearest",
     clearFilters: "Clear filters",
     failed: "The directory could not be read.",
   },

@@ -45,9 +45,7 @@ function nocase(a: string, b: string): number {
 function rank(row: StoreRow, q: MergeQuery): [number, number, string] {
   const d = row.directory;
   const name = d?.name ?? row.name;
-  // The directory sorts by its own saving (and its rows then show it); a provider-only row by its
-  // live one.
-  if (q.sort === "discount") return [-(d?.discountBps ?? row.gift?.bestDiscountBps ?? 0), 0, name];
+  if (q.sort === "discount") return d && !waits(row, q) ? [-d.discountBps, 0, name] : [-rowDiscount(row), rowDiscount(row) === 0 ? -1 : 1, name];
   if (q.sort === "distance" && q.located) {
     const online = !d || d.kind === "online" || q.scope === "online";
     const km = d?.nearest?.distanceKm;
@@ -122,7 +120,7 @@ export function mergeStoreRows(
   catalog: readonly UnifiedMerchant[],
   q: MergeQuery,
   giftNames: readonly string[] | null = null,
-): { rows: StoreRow[]; count: number } {
+): { rows: StoreRow[]; count: number; held: StoreRow[] } {
   const offers = offersByKey(catalog);
   const matched = new Set<string>();
   for (const name of giftNames ?? []) {
@@ -135,18 +133,29 @@ export function mergeStoreRows(
     return { key: `d:${d.merchantId}`, name: d.name, directory: d, gift };
   });
   const only = giftOnly(catalog, matched, q).map((m): StoreRow => ({ key: `g:${m.key}`, name: m.name, directory: null, gift: m }));
-  only.sort((a, b) => (before(rank(a, q), rank(b, q)) ? -1 : before(rank(b, q), rank(a, q)) ? 1 : 0));
+  const moved = dirRows.filter((r) => waits(r, q));
+  const inOrder = moved.length ? dirRows.filter((r) => !moved.includes(r)) : dirRows;
+  const waiting = [...only, ...moved];
+  waiting.sort((a, b) => (before(rank(a, q), rank(b, q)) ? -1 : before(rank(b, q), rank(a, q)) ? 1 : 0));
   const rows: StoreRow[] = [];
   let j = 0;
-  for (const row of dirRows) {
-    while (j < only.length && before(rank(only[j], q), rank(row, q))) rows.push(only[j++]);
+  for (const row of inOrder) {
+    while (j < waiting.length && before(rank(waiting[j], q), rank(row, q))) rows.push(waiting[j++]);
     rows.push(row);
   }
-  if (complete) while (j < only.length) rows.push(only[j++]);
-  return { rows, count: giftNames || complete ? only.length : j };
+  if (complete) while (j < waiting.length) rows.push(waiting[j++]);
+  const placed = rows.filter((r) => r.directory === null).length;
+  return { rows, count: giftNames || complete ? only.length : placed, held: waiting.slice(j) };
 }
 
-/** The saving a row shows: the provider's live one when it has one, else the directory's. Sorted
- * by saving, a directory row shows the directory's figure, the one its place in the list is by. */
-export const rowDiscount = (r: StoreRow, sort?: ExploreSort): number =>
-  r.directory && sort === "discount" ? r.directory.discountBps : Math.max(r.gift?.bestDiscountBps ?? 0, r.directory?.discountBps ?? 0);
+/** Sorted by saving, the directory orders by its own figure, which can be a provider's that is off
+ * or cannot sell here. A row keeps its directory place unless it shows a smaller saving (or none):
+ * then it waits, as a provider-only row does, for the place that saving gives it (one with none,
+ * for the directory's first row without a saving), so nothing lands above rows already shown when
+ * a page loads. */
+const waits = (r: StoreRow, q: MergeQuery) => q.sort === "discount" && r.directory !== null && rowDiscount(r) < r.directory.discountBps;
+
+/** The saving a row shows: only what the store page offers, the live offer of a provider that is on
+ * and sells here; never the directory's figure, which can come from one that is off (the adidas
+ * "Save 9.5%" that only PiggyCards, switched off, gives). */
+export const rowDiscount = (r: StoreRow): number => r.gift?.bestDiscountBps ?? 0;
