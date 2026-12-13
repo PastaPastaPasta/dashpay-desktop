@@ -78,8 +78,10 @@ export function Onboarding({
   useEffect(() => {
     if (step === "done" || step === "welcome") setRestoreText("");
   }, [step]);
-  // Only the steps that show or take a secret keep the window out of screen captures (D15, D27):
-  // each waits for that before it shows (`SecretStep`).
+  // On a phone only the steps that show or take a secret keep the screen out of captures and the
+  // app switcher (D15, D27), each waiting for that before it shows (`SecretStep`); a computer's
+  // window is kept out of captures for the whole flow, from Welcome.
+  const whole = !device.info.mobile;
   // System back (compact layout) steps back through the flow, or closes Add Wallet at Welcome;
   // the pages under the flow never take it.
   useBackSuspended(true);
@@ -133,8 +135,14 @@ export function Onboarding({
           <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />
         </header>
         <main className="onboarding-body" ref={body} data-testid={`onboarding-${step}`}>
-          <SecretSteps.Provider value={{ onCancel, focus: focusStep }}>
-            <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+          <SecretSteps.Provider value={{ onCancel, focus: focusStep, whole }}>
+            {whole ? (
+              <ProtectedStep>
+                <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+              </ProtectedStep>
+            ) : (
+              <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+            )}
           </SecretSteps.Provider>
         </main>
       </div>
@@ -142,15 +150,17 @@ export function Onboarding({
   );
 }
 
-/** The flow's Cancel and its focus, for a step that waits for the screen protection. */
-const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void }>({ onCancel: null, focus: () => undefined });
+/** The flow's Cancel and its focus, for a step that waits for the screen protection; `whole` when
+ * the whole flow already waits for it. */
+const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void; whole: boolean }>({ onCancel: null, focus: () => undefined, whole: false });
 
 /** A step that shows or takes a secret (a recovery phrase, its check, a restore, a passphrase):
  * shown only once the window is kept out of screen captures and the app switcher (D15, D27), and
  * that protection lasts until a frame after it is gone (`useSecretScreen`). `when` false: no
  * secret here, shown as it is. */
 function SecretStep({ when = true, children }: { when?: boolean; children: ReactNode }) {
-  return when ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
+  const { whole } = useContext(SecretSteps);
+  return when && !whole ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
 }
 
 function ProtectedStep({ children }: { children: ReactNode }) {
