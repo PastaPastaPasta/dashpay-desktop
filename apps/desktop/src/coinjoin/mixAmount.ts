@@ -22,7 +22,12 @@ import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { actionFailureText, settingsFailureText } from "./model";
 
-export type MixAmountApi = Pick<Backend, "coinjoinSettings" | "coinjoinLimits" | "coinjoinStatus" | "setMixingTarget" | "startMixing" | "listWallets">;
+export type MixAmountApi = Pick<Backend, "coinjoinSettings" | "setCoinjoinSettings" | "coinjoinLimits" | "coinjoinStatus" | "setMixingTarget" | "startMixing" | "listWallets">;
+
+/** When a phone's Mix last turned CoinJoin on to start: the phone's guard (`usePhoneMixingGuard`) leaves a
+ * CoinJoin that is on with nothing running alone for a moment after, while that start reaches the engine. */
+let phoneStartAt = Number.NEGATIVE_INFINITY;
+export const phoneStartedAt = () => phoneStartAt;
 
 const DUFFS_PER_DASH = 100_000_000;
 
@@ -175,27 +180,6 @@ export class MixAmountFlow extends Model {
     this.changed();
   }
 
-  /** Turns CoinJoin on (`turnOn`, when given), then `start`: the phone's one control. A failed turn-on says why
-   * and never starts. */
-  async startTurningOn(turnOn: (() => Promise<void>) | null, amountDuffs: number, coreDuffs: number, fmt: (duffs: number) => string): Promise<boolean> {
-    if (this.busy || this.text.trim() === "") return false;
-    if (turnOn) {
-      this.busy = true;
-      this.problem = null;
-      this.changed();
-      try {
-        await turnOn();
-      } catch (e) {
-        this.problem = settingsFailureText(e);
-        return false;
-      } finally {
-        this.busy = false;
-        this.changed();
-      }
-    }
-    return this.start(amountDuffs, coreDuffs, fmt);
-  }
-
   /** A fresh form: the amount, its line and the last start's result are gone. */
   reset() {
     this.generation += 1;
@@ -208,8 +192,12 @@ export class MixAmountFlow extends Model {
 
   /** Sets the target to cover `amountDuffs` and starts the mixer if it is off. `true` once mixing
    * runs and the form was not reset meanwhile; the amount is cleared then, so another start needs a
-   * fresh entry. A failed start puts the target back. */
-  async start(amountDuffs: number, coreDuffs: number, fmt: (duffs: number) => string): Promise<boolean> {
+   * fresh entry. A failed start puts the target back.
+   *
+   * `turnOn` (a phone's one control, where CoinJoin is off until this press): the target is set first, then
+   * CoinJoin is turned on, then the mixer starts; if the start fails or is refused, CoinJoin goes back off
+   * (when this press turned it on) and the target back, so a failed press leaves nothing on. */
+  async start(amountDuffs: number, coreDuffs: number, fmt: (duffs: number) => string, turnOn = false): Promise<boolean> {
     if (this.busy || this.text.trim() === "") return false;
     const generation = this.generation;
     const here = () => generation === this.generation;
@@ -224,7 +212,10 @@ export class MixAmountFlow extends Model {
         this.api.coinjoinStatus(this.walletId),
         otherWalletsMixing(this.api, this.walletId),
       ]);
-      const check = mixAmountCheck(amountDuffs, coreDuffs, status, settings, limits, fmt, othersMixing);
+      // Off, a phone's press checks the amount as if on: it turns CoinJoin on itself.
+      const turnsOn = turnOn && !settings.enabled;
+      const checked = turnsOn && status.unavailable?.kind === "disabled" ? { ...status, unavailable: null } : status;
+      const check = mixAmountCheck(amountDuffs, coreDuffs, checked, settings, limits, fmt, othersMixing);
       if (!("ok" in check)) {
         if (here()) this.problem = check.text;
         return false;
@@ -238,11 +229,26 @@ export class MixAmountFlow extends Model {
           return false;
         }
       }
+      const putBack = async () => {
+        if (turnsOn) await turnOff(this.api);
+        return target === settings.targetAmountDash || (await restore(this.api, this.walletId, target, settings.targetAmountDash));
+      };
+      if (turnsOn) {
+        phoneStartAt = Date.now();
+        try {
+          // A fresh read: the target just set stays.
+          await this.api.setCoinjoinSettings({ ...(await this.api.coinjoinSettings()), enabled: true });
+        } catch (e) {
+          await putBack();
+          if (here()) this.problem = settingsFailureText(e);
+          return false;
+        }
+      }
       if (status.state === "idle") {
         try {
           await this.api.startMixing(this.walletId);
         } catch (e) {
-          const restored = target === settings.targetAmountDash || (await restore(this.api, this.walletId, target, settings.targetAmountDash));
+          const restored = await putBack();
           const text = actionFailureText(e, fmt);
           if (here()) this.problem = restored ? text : `${text} ${t("coinjoin.mixAmount.targetKept", { target: fmt(target * DUFFS_PER_DASH) })}`;
           return false;
@@ -265,6 +271,17 @@ export class MixAmountFlow extends Model {
 
 /** Where the form is: Transfer's Dash wallet → Mixing, or the CoinJoin page. Each keeps its own amount. */
 export type MixAmountPlace = "transfer" | "coinjoin";
+
+/** Turns CoinJoin off again after a phone press that turned it on and could not start, best effort: a fresh
+ * read, so the target and every other value stay as they are. */
+async function turnOff(api: MixAmountApi): Promise<void> {
+  try {
+    const now = await api.coinjoinSettings();
+    if (now.enabled) await api.setCoinjoinSettings({ ...now, enabled: false });
+  } catch {
+    // The phone's guard turns an idle CoinJoin off at its next read.
+  }
+}
 
 /** Puts the target back to `before` when a fresh read still finds `set`, under the engine's check
  * for other wallets' mixing; `true` once it is back. */

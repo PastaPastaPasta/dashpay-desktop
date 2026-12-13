@@ -4,6 +4,7 @@
 
 import type { NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
@@ -32,8 +33,9 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
   const tr = useT();
   const compact = useCompact();
   const read = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
-  // A phone has no Settings switch: CoinJoin turns on with Mix on its page.
-  const resume = compact && read?.kind === "settings" ? { ...read, reason: tr("coinjoin.resume.offPhone") } : read;
+  // A phone has no Settings switch and no resume: CoinJoin turns on with Mix on its page, for the amount it names.
+  const phoneOff = compact && (read?.kind === "settings" || (device.info.mobile && read?.kind === "resume"));
+  const resume = phoneOff && read ? { kind: "settings" as const, short: CoinJoinText.disabledTitle, reason: tr("coinjoin.resume.offPhone") } : read;
   const press = async () => {
     switch (resume?.kind) {
       case "resume":

@@ -10,6 +10,7 @@ import { useCompact } from "../../app/layout";
 import { useBackend, useBalance, useConfirmedPlainSpendable, useLockStatus, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
+import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { ActionOnPhone } from "../../components/adaptive";
@@ -51,7 +52,8 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const running = status !== undefined && status.state !== "idle";
-  const off = view.state === "disabled";
+  // A phone is off whenever nothing runs: its guard turns CoinJoin off too (`coinjoin/phoneGuard`).
+  const off = view.state === "disabled" || (device.info.mobile && status?.state === "idle" && view.state !== "watchOnly");
   const lockNote = running ? lockLine(lock.data?.state) : null;
   const stop = view.action?.kind === "stop" ? view.action : null;
   return (

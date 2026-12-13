@@ -6,9 +6,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { CoinJoinSettings, CoinJoinStatus, NetworkInfo } from "../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance } from "../api/queries";
-import { useUi } from "../app/ui";
+import { device } from "../app/device";
+import { navigate, useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
+import { turnOffWhenQuiet } from "./phoneGuard";
 import { actionFailureText, coinjoinView, sameMarks, START_WINDOW_MS, type CoinJoinView, type MixerMarks, type SeenStart } from "./model";
 
 /** dw-coinjoin's fixed values: they never change while the app runs. */
@@ -92,7 +94,8 @@ export function useCoinJoinStatus(walletId: string, enabled = true) {
 }
 
 /** Start or Stop Mixing for the wallet (D9): one call at a time; the failure's text until the next
- * press; the status is read again either way. */
+ * press; the status is read again either way. A phone starts only from its Mix form, which names an
+ * amount: Start opens it. A phone's Stop also turns CoinJoin off. */
 export function useMixingAction(walletId: string, network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
@@ -101,10 +104,15 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
   const [problem, setProblem] = useState<string | null>(null);
   const run = async (kind: "start" | "stop") => {
     if (busy) return false;
+    if (kind === "start" && device.info.mobile) {
+      navigate("coinJoin");
+      return true;
+    }
     setBusy(true);
     setProblem(null);
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
+      if (kind === "stop" && device.info.mobile) await turnOffWhenQuiet(b, [walletId]).catch(() => null);
       return true;
     } catch (e) {
       setProblem(actionFailureText(e, amount));
