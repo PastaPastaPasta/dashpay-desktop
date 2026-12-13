@@ -1788,8 +1788,29 @@
   min-width: min(260px, 100%);
 }
 
-[data-layout="compact"] .transfer-end > .field-hint[id] {
+[data-layout="compact"] .transfer-end > .field-hint[id]:not(.transfer-from-gap) {
   display: none;
+}
+
+/* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
+   only read out, so the two figures never disagree unexplained. */
+[data-layout="compact"] .transfer-end > .transfer-from-gap {
+  max-inline-size: calc(100% + 6em);
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* It ends clear of the swap button, which sits half into this row. The sheet grows upward, so another source
+   moves nothing by leaving the line out. */
+[data-layout="compact"] .transfer-end:not([data-pool="core"]) > .transfer-from-gap.is-empty {
+  display: none;
+}
+
+[data-layout="compact"] .transfer-end[data-pool="core"]:has(> .transfer-from-gap) {
+  padding-block-end: calc(var(--dw-space-s) + 18px);
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */

@@ -11960,6 +11960,14 @@ html:not([data-layout="compact"]) .compact-only {
   }
 }
 
+/* Under Transfer's From figure, what of Home's Dash it leaves out: one line, its room kept. */
+.transfer-from-gap {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Paste: the clipboard glyph, and in a window its word beside it. */
 .paste-button {
   display: inline-flex;

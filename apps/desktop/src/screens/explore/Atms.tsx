@@ -1,5 +1,6 @@
 // ATMs: machines that sell Dash for cash, buy it for cash, or both, nearest first.
 
+import { addressLines } from "../../format/addressLines";
 import { useDeferredValue, useMemo, useState } from "react";
 import type { AtmFilter, AtmSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
@@ -71,7 +72,7 @@ export function AtmsTab({ net }: { net: string }) {
                 </span>
                 <span className="explore-row-text">
                   <span className="explore-row-title">{a.name}</span>
-                  <span className="explore-row-sub">{[a.address[0], a.city].filter(Boolean).join(", ")}</span>
+                  <span className="explore-row-sub">{[addressLines(a.address)[0], a.city].filter(Boolean).join(", ")}</span>
                   <span className="explore-badges">
                     <AtmBadge kind={a.kind} />
                     {a.manufacturer && <span className="explore-row-maker">{a.manufacturer}</span>}
@@ -161,7 +162,7 @@ function AtmDetail({ atm, distance, inSheet = false }: { atm: AtmSummary; distan
       <RowActions kind="atm" id={atm.id} coord={atm.coord} label={atm.name} website={atm.hasWebsite} phone={atm.phone !== null} testId="explore-atm-actions" />
       <section className="explore-detail-section">
         <address className="explore-address">
-          {atm.address.map((line) => (
+          {addressLines(atm.address).map((line) => (
             <span key={line}>{line}</span>
           ))}
           {atm.city && !atm.address.some((l) => l.includes(atm.city!)) && <span>{[atm.city, atm.territory].filter(Boolean).join(", ")}</span>}

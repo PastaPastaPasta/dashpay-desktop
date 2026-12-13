@@ -2,6 +2,7 @@
 // when one sells it, else the directory's), and its locations nearest first, each with directions
 // and a call. The actions pay in Dash and buy a gift card, which starts here.
 
+import { addressLines } from "../../format/addressLines";
 import type { Coord, ExploreLocation, MerchantDetail, MerchantSummary, ProviderOffer } from "../../api/generated/types";
 import { openPayForm } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
@@ -116,7 +117,7 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
 /** A place's two lines: its street, then its city and region; a place the directory gives no
  * address for reads as the merchant's name. */
 export function placeLines(l: Pick<ExploreLocation, "address" | "city" | "territory">, name: string): [string, string] {
-  const parts = [l.address[0], l.city, l.territory].map((p) => p?.trim() ?? "").filter((p, i, all) => p !== "" && all.indexOf(p) === i);
+  const parts = [addressLines(l.address)[0], l.city, l.territory].map((p) => p?.trim() ?? "").filter((p, i, all) => p !== "" && all.indexOf(p) === i);
   return parts.length === 0 ? [name, ""] : [parts[0], parts.slice(1).join(", ")];
 }
 

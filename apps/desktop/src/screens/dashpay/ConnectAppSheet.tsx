@@ -2,6 +2,7 @@
 // did not hand the link to DashPay Desktop directly. Routes valid links through the same
 // `openLinkText` path File ▸ Open URI uses, which opens AppConnectSheet.
 
+import { device } from "../../app/device";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -49,7 +50,8 @@ export function ConnectAppSheet({
       if (text === null) throw new Error("the clipboard could not be read");
       return text;
     });
-    if (ok) inputRef.current?.focus();
+    // A phone raises no keyboard over Continue after a paste; a computer keeps the focus in the field.
+    if (ok && !device.info.mobile) inputRef.current?.focus();
   };
   const onDrop = (e: DragEvent<HTMLFormElement>) => {
     const file = imageOf(e.dataTransfer);

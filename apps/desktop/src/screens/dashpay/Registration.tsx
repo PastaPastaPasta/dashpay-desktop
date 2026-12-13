@@ -16,6 +16,7 @@ import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive
 import { InsetGroup } from "../../components/InsetGroup";
 import { CredentialPlace, Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
+import { useCoreGapText } from "../../payments/coreGap";
 import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
@@ -691,6 +692,11 @@ function SourceChoice({ id, row, note, selected, wiz, onPick }: { id: string; ro
             {row.reason}
           </span>
         )}
+        {row.detail && (
+          <span className="pay-with-detail" data-testid={`pay-with-${row.source}-detail`}>
+            {row.detail}
+          </span>
+        )}
       </span>
     </label>
   );
@@ -729,7 +735,11 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
   };
   // A balance reads as everywhere else on the device (a phone's two decimals); what a source needs stays exact.
   const held: Record<PaySource, number | null> = { core: core?.availableDuffs ?? null, platform: platformDuffs, shielded: shieldedDuffs };
-  const brief = (r: PaySourceRow): PaySourceRow => (r.balance === null || held[r.source] === null ? r : { ...r, balance: `${shown.brief(held[r.source]!)} ${shown.name}` });
+  const coreGap = useCoreGapText(walletId, network, core?.availableDuffs ?? null);
+  const brief = (r: PaySourceRow): PaySourceRow => {
+    const said = r.source === "core" && coreGap ? { ...r, detail: coreGap } : r;
+    return said.balance === null || held[said.source] === null ? said : { ...said, balance: `${shown.brief(held[said.source]!)} ${shown.name}` };
+  };
   const step = privacyStep(pay);
   const briefStep: SourceStep =
     step.kind === "sources"

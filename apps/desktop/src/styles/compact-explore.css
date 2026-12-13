@@ -41,9 +41,8 @@
   padding-inline: var(--dw-space-m);
 }
 
-[data-layout="compact"] .explore-list > li + li > .explore-row {
-  background-position: 68px 0;
-  background-size: calc(100% - 68px) 1px;
+[data-layout="compact"] .explore-list {
+  --explore-divider-inset: 68px;
 }
 
 [data-layout="compact"] .explore-setup,

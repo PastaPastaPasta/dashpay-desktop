@@ -79,7 +79,6 @@
   --ph-tab-label-tracking: 0.1px;
   --ph-money-size: 46px;
   --ph-sheet-radius: 30px; /* iOS 26's sheet, close to the screen's own corner */
-  --ph-toast-top: calc(var(--safe-top) + var(--dw-space-xxs)); /* over the bar, as the OS's own banners */
 }
 
 /* Android: Material's short navigation bar (the selected glyph in a pill), 12 sp labels, a 52 dp
@@ -101,7 +100,6 @@
   --ph-sheet-radius: 28px;
   --ph-large-title-size: calc(28rem / 16);
   --ph-large-title-line: calc(34rem / 16);
-  --ph-toast-top: auto;
 }
 
 /* Dark: stepped surfaces with a faint ring instead of shadows, softer separators, a lighter
@@ -374,11 +372,37 @@
 
 /* ------------------------------------------------------------------ toasts */
 
-/* iOS shows a toast at the top, over the bar's title, where it covers no content, nothing pinned
-   and nothing under the thumb; Android a snackbar above the tab bar or the pinned action. */
-[data-layout="compact"][data-os="ios"] .toast-stack {
-  top: var(--ph-toast-top);
+/* A toast is a pill above the tab bar or the pinned action, on iOS as on Android (compact.css): at the top it
+   covered the header's logo, title and buttons, which the user is reading. While a sheet is open its own
+   actions are at the foot and its title at its top, so the toast is a compact pill in the band the sheet
+   leaves above it (compact.css: the scrim's top padding, the safe area and 24px), over the dimmed page. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack.toast-stack {
+  top: calc(var(--safe-top) + 2px);
   bottom: auto;
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast.toast {
+  max-inline-size: 100%;
+  overflow: hidden;
+  padding: 1px var(--dw-space-m);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its row is as wide as the stack, not its text, so the pill's ellipsis has an edge to stop at. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-host {
+  max-inline-size: 100%;
+}
+
+/* An alert waiting under the sheet takes no room there, nor keeps a line for the toast under it. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-alert.is-under-sheet {
+  display: none;
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack.has-alert .toast-host {
+  min-block-size: 0;
 }
 
 [data-layout="compact"] :is(.toast, .toast-alert) {

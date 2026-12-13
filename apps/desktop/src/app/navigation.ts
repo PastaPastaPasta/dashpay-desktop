@@ -76,6 +76,15 @@ export function openKey(key: StackKey) {
   else navigate(key);
 }
 
+/** A finished payment's Done on a phone: back to the page the flow was opened from (the one under it in
+ * the stack: Home, a contact's page, Activity), Home when nothing is under it; never the emptied form. A
+ * window keeps its page. */
+export function leaveFinishedFlow() {
+  if (layoutClass() !== "compact") return;
+  if (stack.length > 1) openKey(stack[stack.length - 2]);
+  else if (stack[0] !== "home") navigate("home");
+}
+
 // ------------------------------------------------------------------ overlays
 
 type Handler = { current: () => void; page: boolean };

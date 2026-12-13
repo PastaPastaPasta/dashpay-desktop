@@ -17,6 +17,9 @@ async function open(page: Page, scenario: string, theme: Theme = "light") {
 }
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
+/** The protection ends a frame after a secret view is gone: then "off" is asked. A view opened
+ * before that keeps it on and asks nothing. */
+const protectionEnded = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(() => setTimeout(r)))));
 /** Reads the fixture's world in the page (`read` is sent as source, so it captures nothing). */
 const world = <T>(page: Page, read: (w: World) => T) =>
   page.evaluate(`(${read.toString()})(window.__dwFixture.world)`) as Promise<T>;
@@ -536,6 +539,7 @@ test("secret surfaces wait until the window is protected, and stay closed when i
   await expect(page.getByTestId("protection-pending")).toHaveCount(0);
   await page.getByTestId("onboarding-cancel").click();
   await expect(page.getByTestId("onboarding")).toHaveCount(0);
+  await protectionEnded(page);
 
   // Show Recovery Phrase: no passphrase field until then.
   release = await hold();
@@ -546,6 +550,7 @@ test("secret surfaces wait until the window is protected, and stay closed when i
   await expect(page.getByTestId("recovery-passphrase-field")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
+  await protectionEnded(page);
 
   // A refusal keeps the sheet closed to secrets; Try again asks once more.
   await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
@@ -572,8 +577,7 @@ test("only the latest protection request counts: an older answer opens nothing (
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
-  // The protection ends a frame after the secret is gone: then "off" is asked.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(() => setTimeout(r)))));
+  await protectionEnded(page);
   await command(page, { kind: "recoveryPhrase" });
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   // The first answer arrives while "off" is still on its way: the sheet keeps waiting.

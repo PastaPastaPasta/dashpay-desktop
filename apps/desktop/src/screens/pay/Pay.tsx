@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { device } from "../../app/device";
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo } from "../../api/generated/types";
@@ -45,6 +47,7 @@ import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
+import { useCoreGapText } from "../../payments/coreGap";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -283,7 +286,7 @@ export function Pay({
   onScanned.current = (s) => {
     changeRecipient(s.address);
     fillRequest(s);
-    focusRecipient();
+    if (!device.info.mobile) focusRecipient();
   };
   const scanner = useModel(useMemo(() => new PayScanModel(b, network.dirName, (s) => onScanned.current(s)), [b, network.dirName]));
   useEffect(() => () => scanner.dispose(), [scanner]);
@@ -389,8 +392,14 @@ export function Pay({
   const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const mixedAvailable = mixedAvailableRead.duffs;
   const live = liveSources(network.kind);
+  // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
+  const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
+  // While the mixer is idle a normal payment spends CoinJoin's coins too: its figure (`maxSpendable`) holds
+  // them, so they are not part of the difference; said once that figure is read, not from the stand-in.
+  const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
+  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
   const rows = fromRows({
-    coreDuffs: coreRowDuffs(advanced.coins === "selected", available, corePool), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
@@ -1057,7 +1066,7 @@ export function Pay({
           }}
         />
       )}
-      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} />
+      <ShieldedSheet flow={shieldedFlow} walletId={walletId} network={network} status={shielded.status} onSentDone={leaveFinishedFlow} />
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
           chooseSaved(address, name);
@@ -1117,7 +1126,11 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} onReview={specKey && !hold ? reviewAgain : undefined} />
+        <ResultSheet outcome={phase.outcome} network={network} draft={draft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+          const sent = phase.outcome.kind === "sent";
+          sheets.done(show);
+          if (sent && !show) leaveFinishedFlow();
+        }} onReview={specKey && !hold ? reviewAgain : undefined} />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet

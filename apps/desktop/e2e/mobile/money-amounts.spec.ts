@@ -142,7 +142,7 @@ test("Confirm: To, the exact fee and total in DASH with fiat beside them; how th
   await expect(page.getByTestId("pay-confirm-send")).toHaveText("Send with Face ID", { timeout: 15_000 });
 });
 
-test("Sent: a check, the amount with fiat, a short recipient, haptics; the form waits behind until Done", async ({ page }) => {
+test("Sent: a check, the amount with fiat, a short recipient, haptics; the form waits behind until Done, which leaves Send", async ({ page }) => {
   const errors = trackPageErrors(page);
   await openSend(page);
   await page.getByTestId("pay-address").fill(ADDRESS);
@@ -163,6 +163,10 @@ test("Sent: a check, the amount with fiat, a short recipient, haptics; the form 
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
   await page.getByTestId("pay-result-close").tap();
   await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  // Done returns to where Send was opened from; Send opened again starts empty.
+  await expect(page.getByTestId("page-pay")).toHaveCount(0);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
   await expect(page.getByTestId("pay-recipient-chip")).toHaveCount(0);
   expect(errors).toEqual([]);

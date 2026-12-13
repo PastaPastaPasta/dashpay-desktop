@@ -46,6 +46,23 @@ test("both menus list each balance with its amount", async ({ page }) => {
   }
 });
 
+test("From keeps the line the Dash wallet's caption takes, so Shielded moves nothing (Platform's route has fields of its own)", async ({ page }) => {
+  await open(page, "funded");
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await fontsReady(page);
+  const ids = ["transfer-amount", "transfer-max", "transfer-continue"];
+  const boxes = () => Promise.all(ids.map((id) => page.getByTestId(id).boundingBox()));
+  await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
+  const before = await boxes();
+  for (const pool of ["shielded", "core"]) {
+    await page.getByTestId("transfer-from").click();
+    await page.getByTestId(`transfer-picker-${pool}`).click();
+    await expect(page.getByTestId("transfer-from")).toHaveAttribute("data-pool", pool);
+    expect(await boxes(), pool).toEqual(before);
+  }
+});
+
 test("From and To are dropdowns over the sheet: nothing moves; keys and a click outside close them, a scroll that leaves them in view does not", async ({ page }) => {
   await open(page, "funded");
   await openTransfer(page, "coreToShielded");

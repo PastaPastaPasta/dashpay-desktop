@@ -5,6 +5,7 @@
 // writes exactly the request's outputs into it before it signs, sends it at most once per order
 // (`bip70Broadcast`), then tells the merchant and reads the answer.
 
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
@@ -433,6 +434,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
             const { outcome } = phase;
             if (outcome.kind !== "failed") recordPaid(outcome.txid);
             sheets.done(show);
+            if (outcome.kind === "sent" && !show) leaveFinishedFlow();
           }}
         />
       )}

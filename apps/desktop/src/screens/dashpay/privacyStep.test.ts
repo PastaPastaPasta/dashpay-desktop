@@ -27,6 +27,7 @@ vi.mock("../../api/queries", async (original) => ({
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
 }));
+vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
 vi.mock("../../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../../dashpay/queries")>()),
   useUsernameQuote: () => state.core,

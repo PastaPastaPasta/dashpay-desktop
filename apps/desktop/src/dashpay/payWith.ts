@@ -72,6 +72,8 @@ export interface PaySourceRow {
   balance: string | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
+  /** What of Home's Dash figure the Dash wallet's balance here leaves out (payments/coreGap.ts). */
+  detail?: string | null;
 }
 
 /** The first readiness check that fails, in the engine's order, as the step says it (F16). When a

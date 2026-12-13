@@ -1,6 +1,7 @@
 // Explore's pure parts: distance units and labels, the radius steps, discounts as percentages, the
 // list queries a screen state stands for, and the Buy Dash providers.
 
+import { addressLines } from "../format/addressLines";
 import type { AtmFilter, AtmQuery, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter, ProviderOffer } from "../api/generated/types";
 import { systemRegionLocale } from "../i18n";
 import type { UnifiedMerchant } from "../screens/giftCards/model";
@@ -92,7 +93,7 @@ export function monogramTone(name: string): number {
 export function nearestLine(m: Pick<MerchantSummary, "nearest">): string | null {
   const n = m.nearest;
   if (!n) return null;
-  return [n.address[0], n.city].filter(Boolean).join(", ") || null;
+  return [addressLines(n.address)[0], n.city].filter(Boolean).join(", ") || null;
 }
 
 export interface BuyOption {

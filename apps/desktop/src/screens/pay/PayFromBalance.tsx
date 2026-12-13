@@ -2,6 +2,7 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
@@ -61,7 +62,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                 type="radio"
                 name={`${id}-source`}
                 checked={picked}
-                aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : r.detail ? `${id}-${r.source}-detail` : undefined}
+                aria-describedby={[r.reason !== null && `${id}-${r.source}-reason`, r.detail && (r.reason === null || r.source === "core") && `${id}-${r.source}-detail`].filter(Boolean).join(" ") || undefined}
                 onChange={() => {
                   onChange(r.source);
                   close();
@@ -83,7 +84,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                   {r.reason}
                 </span>
               )}
-              {!picked && r.reason === null && r.detail && (
+              {!picked && r.detail && (r.reason === null || r.source === "core") && (
                 <span className="sr-only" id={`${id}-${r.source}-detail`}>
                   {r.detail}
                 </span>
@@ -95,16 +96,16 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
         )}
       </FoldOnPhone>
       <div className="pay-from-said" data-testid="pay-from-said">
-        {chosen && chosen.reason !== null ? (
+        {chosen && chosen.reason !== null && (
           <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>
             {chosen.reason}
           </span>
-        ) : (
-          chosen?.detail && (
-            <span className="pay-from-note" id={`${id}-${chosen.source}-detail`}>
-              {chosen.detail}
-            </span>
-          )
+        )}
+        {/* The Dash wallet's difference from Home's figure is said whether or not it can pay. */}
+        {chosen?.detail && (chosen.reason === null || chosen.source === "core") && (
+          <span className="pay-from-note" id={`${id}-${chosen.source}-detail`} data-testid={`pay-from-${chosen.source}-detail`}>
+            {chosen.detail}
+          </span>
         )}
         {chosenForYou && chosen && (
           <span className="pay-from-note pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
@@ -300,6 +301,11 @@ export function BalancePaySheet({
   useEffect(() => () => flow.grants.cancel(), [flow]);
   const close = () => onClose((step === "done" && outcome !== null && outcome.state !== "notSent") || step === "lost");
   const state = step === "lost" ? "pending" : outcome?.state;
+  // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
+  const finish = () => {
+    close();
+    if (state === "sent") leaveFinishedFlow();
+  };
   const text = state ? outcomeText(state, name) : null;
   const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
@@ -307,7 +313,7 @@ export function BalancePaySheet({
   const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
   return (
     <>
-      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={close}>
+      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
@@ -374,7 +380,7 @@ export function BalancePaySheet({
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={close}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={finish}>
                   {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>

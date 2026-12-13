@@ -243,11 +243,15 @@ export function RecipientField({
     if (!pasted) return;
     close();
     scanner.dismiss();
+    // A phone asks for no keyboard after a paste: an address that resolves moves on to the amount's own
+    // keypad, and a field left focused (Paste keeps the focus where it was) kept Android's keyboard up
+    // over it. A computer keeps the focus in the field.
+    if (device.info.mobile) inputRef.current?.blur();
     if (/^(dash|pay):/i.test(pasted)) void scanner.codes([pasted]);
     else {
       onText(pasted);
       setPopup("search");
-      inputRef.current?.focus();
+      if (!device.info.mobile) inputRef.current?.focus();
     }
   };
   const title = t("pay.toAddress.payTo");
