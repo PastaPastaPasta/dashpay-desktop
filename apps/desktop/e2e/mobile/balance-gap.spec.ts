@@ -134,4 +134,9 @@ test("at text size 1.6 on a 360-wide Android with the keypad up, From's figure s
   await expect(page.getByTestId("transfer-from-gap")).toHaveClass(/sr-only/);
   await page.getByTestId("transfer-from").tap();
   await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 confirming");
+  await page.keyboard.press("Escape");
+  // Given the room again (a taller screen), the caption comes back under the figure.
+  await page.setViewportSize({ width: 360, height: 1100 });
+  await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
+  await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
 });

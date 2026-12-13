@@ -197,8 +197,9 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
+  const compact = useCompact();
   const anchor = useRef<HTMLSpanElement>(null);
-  const tucked = useNoRoomForCaption(anchor, useCompact() && end === "from" && pool === "core");
+  const tucked = useNoRoomForCaption(anchor, compact && end === "from" && pool === "core");
   const options = listedPools(pools, end, t.from).map((p): DropdownOption<Pool> => {
     const amount = p === "mixing" ? undefined : endBalance(p, pools);
     return {
@@ -221,7 +222,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
             </span>
           )}
           {/* The Dash wallet's difference from Home's figure, here too: where From has no room for it, a tap away. */}
-          {end === "from" && p === "core" && pools.coreGapText && (
+          {compact && end === "from" && p === "core" && pools.coreGapText && (
             <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
               {pools.coreGapText}
             </span>
@@ -285,31 +286,39 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
 
 /** On a phone at a large text size, with the keypad up, the sheet can lack room for From's caption line: its body
  * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
- * away in the From list) until its line fits again. `saving`: what tucking it gave back, so it comes back only when
- * that much room is there (no flicker). */
+ * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
+ * the room its scrim leaves it (no flicker). */
 function useNoRoomForCaption(anchor: RefObject<HTMLElement | null>, enabled: boolean): boolean {
   const [tucked, setTucked] = useState(false);
   const before = useRef(0);
   const saving = useRef(0);
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setTucked(false);
+      return;
+    }
     const row = anchor.current?.closest<HTMLElement>(".transfer-end");
     const body = row?.closest<HTMLElement>(".sheet-body");
-    if (!row || !body) return;
+    const sheet = body?.closest<HTMLElement>(".sheet");
+    const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
+    if (!row || !body || !sheet || !scrim) return;
     if (tucked && before.current) {
       saving.current = before.current - row.offsetHeight;
       before.current = 0;
     }
+    const room = () => {
+      const s = getComputedStyle(scrim);
+      return scrim.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    };
     const check = () => {
       if (!tucked && body.scrollHeight - body.clientHeight > 1) {
         before.current = row.offsetHeight;
         setTucked(true);
-      } else if (tucked && body.scrollHeight + saving.current <= body.clientHeight) setTucked(false);
+      } else if (tucked && sheet.offsetHeight + saving.current <= room()) setTucked(false);
     };
     check();
     const seen = new ResizeObserver(check);
-    seen.observe(body);
-    if (body.firstElementChild) seen.observe(body.firstElementChild);
+    for (const el of [scrim, sheet, body, body.firstElementChild]) if (el) seen.observe(el);
     return () => seen.disconnect();
   }, [anchor, enabled, tucked]);
   return enabled && tucked;

@@ -402,6 +402,20 @@
   white-space: nowrap;
 }
 
+/* An alert raised while a sheet is open lies on the header row as the banner does, and a toast waits behind it
+   rather than stacking into the sheet. */
+[data-layout="compact"]:has(.sheet-scrim) .toast-alert:not(.is-under-sheet) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--dw-layout-compact-top-bar-height);
+  margin-block-end: 0;
+  background: linear-gradient(var(--ph-toast-fill), var(--ph-toast-fill)), var(--dw-role-canvas);
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast-stack:has(.toast-alert:not(.is-under-sheet)) .toast-host {
+  display: none;
+}
+
 /* An alert waiting under the sheet takes no room there, nor keeps a line for the toast under it. */
 [data-layout="compact"]:has(.sheet-scrim) .toast-alert.is-under-sheet {
   display: none;
