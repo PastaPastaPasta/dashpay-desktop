@@ -700,19 +700,19 @@ export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", conta
   return e instanceof Error ? e.message : String(e);
 }
 
-/** A P2PKH input and a change output, in bytes (dw-engine plan sizes), and the most inputs a payment may carry. */
+/** A P2PKH input (the engine counts 148) and a change output, in bytes, and the most inputs a payment may carry. */
 const INPUT_BYTES = 149;
 const CHANGE_BYTES = 34;
 const MAX_INPUTS = 500;
 
 /** Whether "Any available funds" is known to spend plain coins alone: the engine plans with the plain coins
- * first (a coin `assetLockSpendable` is a subset of them: the send account's, not a denomination, locked or
- * confirmed) and stops there when they pay. They pay when they cover the payment and the fee of a plan that
+ * first (a confirmed coin `assetLockSpendable` is a subset of them: the send account's, not a denomination; an
+ * unconfirmed one may be held back for its chain) and stops there when they pay. They pay when they cover the payment and the fee of a plan that
  * spent every one of them, at the estimate's rate; a plan that reached the fully mixed coins proves they did
  * not. */
 function plainCoinsPay(coins: readonly Utxo[], estimate: Pick<TxEstimate, "totalSent" | "fee" | "leftOver" | "sizeBytes" | "spendsFullyMixed">): boolean {
   if (estimate.spendsFullyMixed || estimate.sizeBytes <= 0) return false;
-  const plain = coins.filter((c) => c.spendable && c.assetLockSpendable && !c.coinjoinDenominated && !c.pendingUnproven && c.excluded === null);
+  const plain = coins.filter((c) => c.spendable && c.assetLockSpendable && c.confirmations > 0 && !c.coinjoinDenominated && !c.pendingUnproven && c.excluded === null);
   if (plain.length === 0 || plain.length > MAX_INPUTS) return false;
   const rate = Math.max(0, estimate.fee - estimate.leftOver) / estimate.sizeBytes;
   const worstFee = Math.ceil(rate * (estimate.sizeBytes + plain.length * INPUT_BYTES + CHANGE_BYTES));

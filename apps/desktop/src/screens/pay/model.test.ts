@@ -590,13 +590,13 @@ describe("paysWithUnmixed", () => {
   const status = (state: CoinJoinStatus["state"], fullyMixed: number) =>
     ({ state, balances: { fullyMixed }, amountAndRounds: { rounds: 4 } }) as unknown as CoinJoinStatus;
   const coin = (vout: number, denominated: boolean, rounds: number | null, amount = 100_000_000) =>
-    ({ outpoint: { txid: "aa".repeat(32), vout }, amount, coinjoinDenominated: denominated, coinjoinRounds: rounds, spendable: true, assetLockSpendable: !denominated, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false }) as unknown as Utxo;
+    ({ outpoint: { txid: "aa".repeat(32), vout }, amount, coinjoinDenominated: denominated, coinjoinRounds: rounds, spendable: true, confirmations: 3, assetLockSpendable: !denominated, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false }) as unknown as Utxo;
   const key = (vout: number) => `${"aa".repeat(32)}:${vout}`;
   const coins = [coin(0, false, null), coin(1, true, 4), coin(2, true, 7), coin(3, true, 2), coin(4, true, null)];
   const selected = (...vouts: number[]) => ({ ...DEFAULT_ADVANCED, coins: "selected" as const, selected: vouts.map(key) });
 
   it("says Any available funds is unmixed only when the plain coins alone pay it: the engine plans with them first", () => {
-    const est = (totalSent: number, fee = 226, spendsFullyMixed = false) => ({ totalSent, fee, leftOver: 0, sizeBytes: 226, spendsFullyMixed });
+    const est = (totalSent: number, fee = 226, spendsFullyMixed = false, leftOver = 0, sizeBytes = 226) => ({ totalSent, fee, leftOver, sizeBytes, spendsFullyMixed });
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0), est(50_000_000))).toBe(true);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(50_000_000))).toBe(true);
     // More than the one plain coin holds: the plan may take denominations alone, so nothing is said.
@@ -613,6 +613,14 @@ describe("paysWithUnmixed", () => {
     const small = Array.from({ length: 20 }, (_, i) => coin(10 + i, false, null, 60_000));
     expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 2_260))).toBe(false);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 226))).toBe(true);
+    // A dust rest in the fee is not rate: the same plan with 2_034 of it left over is at 1 duff a byte.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 2_260, false, 2_034))).toBe(true);
+    // No size, or more plain coins than a payment may carry: unknown.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(1_000, 226, false, 0, 0))).toBe(false);
+    const many = Array.from({ length: 501 }, (_, i) => coin(100 + i, false, null, 1_000_000));
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, many, status("idle", 1), est(1_000))).toBe(false);
+    // Unconfirmed plain coins may be held back for their chain: they do not count.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, [{ ...coins[0], confirmations: 0 }, ...denoms], status("idle", 1), est(1_000))).toBe(false);
     // Unread coins or no estimate: unknown, so nothing.
     expect(paysWithUnmixed(DEFAULT_ADVANCED, undefined, status("mixing", 0), est(1_000))).toBe(false);
     expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0))).toBe(false);
