@@ -601,12 +601,27 @@
 /* ------------------------------------------------------------------ Join DashPay */
 
 /* The pitch: the Dash mark, then what a username gets you as three icon rows, and About DashPay
-   under them, set a little below the title: on the common phone heights (SE to 844 pt) the space
-   above and below them is shared; what loads later (a readiness card, a shortfall) goes under them
-   and moves nothing above. A phone's title already says "Join DashPay", so the headline is for a screen
-   reader. */
+   and Advanced under them, centred between the title and the pinned actions so the space above
+   and below is shared, and none when it is tight. A phone's title already says "Join DashPay", so
+   the headline is for a screen reader. */
+[data-layout="compact"] .app-page > main.page-joinDashPay:has(.join-actions.action-bar) > .page-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* An iPhone's page runs on under the tab bar to its own end space (compact-design.css): the column
+   fills the page above that. */
+[data-layout="compact"][data-os="ios"] .app-body:has(> .tab-bar) > :where(.app-pages) > :where(.app-page) > main.page-joinDashPay:has(.join-actions.action-bar) > .page-column {
+  min-height: calc(100% - var(--compact-chrome-bottom) - var(--ph-scrim-fade));
+}
+
 [data-layout="compact"] .page-joinDashPay .join-intro {
-  margin-top: clamp(var(--dw-space-m), 8vh, 72px);
+  margin-top: auto;
+}
+
+[data-layout="compact"] .page-joinDashPay .join-links {
+  margin-bottom: auto;
 }
 
 [data-layout="compact"] .join-hero {
@@ -627,22 +642,11 @@
   fill: currentColor;
 }
 
-/* The picture and the space over it give way before anything else, so the rows, About DashPay
-   and Advanced stay above the pinned actions: a 844 pt iPhone loses most of the space, an SE or
-   a 740 dp Android the picture too. */
-@media (max-height: 900px) {
-  [data-layout="compact"] .page-joinDashPay .join-intro {
-    margin-top: var(--dw-space-l);
-  }
-}
-
+/* Under an 800 pt screen (SE, a 740 dp Android) the picture gives way, so the rows, About DashPay
+   and Advanced stay above the pinned actions. */
 @media (max-height: 800px) {
   [data-layout="compact"] .join-hero {
     display: none;
-  }
-
-  [data-layout="compact"] .page-joinDashPay .join-intro {
-    margin-top: 0;
   }
 }
 

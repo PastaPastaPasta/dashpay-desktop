@@ -159,11 +159,11 @@ for (const [w, h] of [[390, 844], [360, 780], [375, 667]] as const)
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
     const title = await box('[data-testid="page-header"]');
     const intro = await box('[data-testid="join-intro"]');
-    const about = await box('[data-testid="join-faq"]');
+    const links = await box(".join-links");
     const actions = await box(".join-actions.action-bar");
     const above = intro.y - (title.y + title.height);
-    const below = actions.y - (about.y + about.height);
-    // About DashPay is above the pinned actions, and the space is shared, not one band under it.
+    const below = actions.y - (links.y + links.height);
+    // About DashPay and Advanced are above the pinned actions, and the space is shared, not one band under them.
     expect(below).toBeGreaterThanOrEqual(0);
     expect(Math.abs(above - below)).toBeLessThan(48);
     await noOverflow(page);
