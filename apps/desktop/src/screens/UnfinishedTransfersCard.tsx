@@ -493,7 +493,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
 function RestoreDestination({ locks, model, format, close }: { locks: UnfinishedLock[]; model: RecoveryModel; format: (duffs: number) => string; close: () => void }) {
   const tr = useT();
   const amount = format(locks.filter((lock) => lock.recoveryPlan).reduce((total, lock) => total + lock.duffs, 0));
-  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
+  return <QuestionSheet title={tr("pay.route.restoreTitle")} text={tr("pay.route.restoreText", { amount })} confirm={tr("pay.route.restoreConfirm")} testId="restore-destination" confirmTestId="restore-to-self" arm onClose={close} onConfirm={() => { close(); void model.checkAgain(locks); }} />;
 }
 
 /** MG's confirmation of a recover: the amount Platform's proved state showed left just now. */

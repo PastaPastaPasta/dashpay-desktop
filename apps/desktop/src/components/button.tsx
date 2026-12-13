@@ -43,7 +43,7 @@ export function DashButton({
         title={reason || rest.title}
         aria-describedby={describedBy}
         aria-disabled={arming || rest["aria-disabled"]}
-        data-arming={arming ? "" : undefined}
+        data-arming={arming ? "" : rest["data-arming" as keyof typeof rest]}
         // A press while it arms does nothing, a form's submit included.
         onClick={arming ? (e) => e.preventDefault() : rest.onClick}
         className={`dash-button dash-button-${variant} dash-button-${size} ${fill ? "dash-button-fill" : ""} ${className ?? ""}`}

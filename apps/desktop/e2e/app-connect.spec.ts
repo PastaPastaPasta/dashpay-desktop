@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { APP_ID, CONNECT_HOST, CONNECT_LINKS, deliverConnect, openConnect, quoted } from "./connect";
-import { authorize, fontsReady, trackPageErrors } from "./helpers";
+import { armed, authorize, fontsReady, trackPageErrors } from "./helpers";
 import { toAdvanced } from "./identities";
 
 // "Sign in to an app" (DashPay App Connect) on the fixture backend: the sheet says who asks (the
@@ -57,9 +57,11 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await quoted(page);
   await page.getByTestId("connect-limit").fill("0");
   await expect(page.getByTestId("connect-limit-problem")).toHaveText("Enter an amount of Dash more than 0 and at most 5, like 0.5.");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-limit").fill("0.123456789");
   await expect(page.getByTestId("connect-limit-problem")).not.toBeEmpty();
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-limit").fill("0.01");
   await quoted(page);
@@ -232,6 +234,7 @@ test("a temporary Platform error when refreshing after a group mismatch keeps Tr
   await expect(page.getByTestId("connect-plan-changed")).toBeVisible();
   await expect(page.getByTestId("connect-quote-error")).toHaveText("Couldn't check this request with Platform. Try again.");
   await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 
   await page.getByTestId("connect-quote-retry").click();
@@ -239,6 +242,7 @@ test("a temporary Platform error when refreshing after a group mismatch keeps Tr
   await expect(page.getByTestId("connect-refusal")).toHaveCount(0);
   await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform isn't available right now. Try again.");
   await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await expect(page.getByTestId("connect-limit")).toBeDisabled();
   await expect(page.getByTestId("connect-binding").nth(1).getByTestId("connect-binding-check")).toBeDisabled();
@@ -269,6 +273,7 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
   await openConnect(page, "quoteOffline");
   await expect(page.getByTestId("connect-quote-error")).toHaveText("Dash Platform isn't available right now. Try again.");
   await expect(page.getByTestId("connect-limit")).toBeDisabled();
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-quote-retry").click();
   await quoted(page);
@@ -282,10 +287,12 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
 test("a credit shortfall opens the top-up sheet and cancel keeps approval disabled", async ({ page }) => {
   await openConnect(page, "credits");
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("topup-back").click();
   await page.getByTestId("connect-quote-retry").click();
   await expect(page.getByTestId("topup-sheet")).toBeVisible();
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 });
 
@@ -374,21 +381,25 @@ test("custom end date validates past dates and the 1-year maximum with an inline
   // Past date
   await dateInput.fill("2026-10-05");
   await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Choose a date after today.");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 
   // Today (not after today)
   await dateInput.fill("2026-10-06");
   await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Choose a date after today.");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 
   // Over 1-year maximum
   await dateInput.fill("2027-10-07");
   await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Access can last at most 1 year (on or before Oct 6, 2027).");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 
   // Cleared / empty date
   await dateInput.fill("");
   await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Enter a valid end date.");
+  await armed(page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 
   // Valid custom date

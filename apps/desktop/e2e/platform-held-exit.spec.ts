@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The way out of a held Platform item, on the fixture backend: a payment that may still go through
 // is moved to the Dash wallet instead (only one of the two goes through), and a held move or contact
@@ -62,6 +62,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       });
       await expect.poll(() => calls(page, "platform_activity")).toBeGreaterThan(reads + 1);
       await expect(page.getByTestId("platform-move-quote")).toBeVisible();
+      await armed(page.getByTestId("platform-move-go"));
       await expect(page.getByTestId("platform-move-go")).toBeDisabled();
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `exit-confirm-checking-${theme}.png`) });

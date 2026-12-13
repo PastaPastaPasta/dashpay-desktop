@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { marketplaceWorld } from "../src/fixture/marketplace";
 import { seriousAxeViolations } from "./axe";
-import { authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The username marketplace on the fixture: names for sale lead, cheapest first, and the rest show
 // in a search or under All names; its trade controls buy a listed name, list, reprice and delist one
@@ -167,6 +167,7 @@ test("a purchase the identity's credits can't cover stays in its sheet and says 
 test("listing an own name at a price, then removing the listing", async ({ page }) => {
   await openName(page, "alice");
   await page.getByTestId("marketplace-list").click();
+  await armed(page.getByTestId("marketplace-list-confirm"));
   await expect(page.getByTestId("marketplace-list-confirm")).toBeDisabled();
   await page.getByTestId("marketplace-list-price").fill("0");
   await page.getByTestId("marketplace-list-confirm").click();

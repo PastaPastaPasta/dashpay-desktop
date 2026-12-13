@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { reconciles } from "./transfer";
 
 // DP6-02: withdraw credits from My Profile on the fixture backend, by parity ID IOS-070 (withdraw
@@ -148,6 +148,7 @@ test("IOS-070: the quote refuses an amount outside Platform's range or past the 
   await page.getByTestId("withdraw-amount").fill("0.000001");
   await page.getByTestId("withdraw-next").click();
   await expect(page.getByTestId("withdraw-quote-error")).toHaveText("Withdraw between 0.0000119 tDASH and 500.00 tDASH.");
+  await armed(page.getByTestId("withdraw-go"));
   await expect(page.getByTestId("withdraw-go")).toBeDisabled();
   await page.getByTestId("withdraw-back").click();
   await page.getByTestId("withdraw-amount").fill("1.845");

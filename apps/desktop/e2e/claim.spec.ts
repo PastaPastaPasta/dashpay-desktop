@@ -4,7 +4,7 @@ import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP5-03: the invitation claim screen on the fixture backend. Both entries (welcome: the link
 // replayed after onboarding; Join: a link opened in a wallet, from Links you opened or Join's
@@ -167,6 +167,7 @@ test("a contested invitation with insufficient funding for both names cannot sta
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm")).toContainText("This invitation does not cover this username.");
+  await armed(page.getByTestId("registration-pay"));
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });

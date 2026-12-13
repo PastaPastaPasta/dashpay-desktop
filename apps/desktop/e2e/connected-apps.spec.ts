@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
 import { toAdvanced } from "./identities";
 
 // Settings ▸ Advanced ▸ Connected apps & Disconnect (DashPay App Connect):
@@ -123,6 +123,7 @@ test("Disconnect refuses unverified key ownership with a plain error", async ({ 
   await expect(page.getByTestId("disconnect-error")).toContainText(
     "Couldn't tell which keys belong to this app, so nothing was changed.",
   );
+  await armed(page.getByTestId("disconnect-confirm"));
   await expect(page.getByTestId("disconnect-confirm")).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -162,8 +163,10 @@ test("older keys require individual confirmation before Disconnect", async ({ pa
   const group = page.getByRole("group", { name: "Confirm older app keys" });
   await expect(group).toBeVisible();
   const confirm = page.getByTestId("disconnect-confirm");
+  await armed(confirm);
   await expect(confirm).toBeDisabled();
   await group.getByRole("checkbox", { name: "Key 6 belongs to this app" }).check();
+  await armed(confirm);
   await expect(confirm).toBeDisabled();
   await group.getByRole("checkbox", { name: "Key 7 belongs to this app" }).check();
   await expect(confirm).toBeEnabled();

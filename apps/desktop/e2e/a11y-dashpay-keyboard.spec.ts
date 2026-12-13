@@ -662,6 +662,7 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
   await page.keyboard.press("Enter");
   await authorizeFrom(page, ok);
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("start_registration_past_unknown_funding"))).toBe(true);
+  await armed(ok);
   await expect(ok).toBeDisabled();
   await rendered(page);
   await expect.poll(async () => ((await wedge.evaluate((el) => el === document.activeElement)) ? "the wedge sheet" : await focusName(page))).toBe("the wedge sheet");

@@ -749,6 +749,7 @@ test.describe("Transfer quotes", () => {
     await release(page);
     await expect(page.getByTestId("shielded-unseen")).toBeVisible();
     await page.getByTestId("breakdown-shielded").click();
+    await armed(page.getByTestId("pending-finish"));
     await expect(page.getByTestId("pending-finish")).toBeDisabled();
     await expect(page.getByTestId("balance-info-sheet").locator(".dash-button-why")).toHaveText("Your Shielded move has an update.");
     await page.keyboard.press("Escape");

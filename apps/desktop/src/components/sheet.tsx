@@ -389,6 +389,7 @@ export function QuestionSheet({
   confirmTestId,
   onConfirm,
   onClose,
+  arm = false,
 }: {
   title: string;
   text: string;
@@ -397,6 +398,8 @@ export function QuestionSheet({
   confirmTestId: string;
   onConfirm: () => void;
   onClose: () => void;
+  /** Its confirm asks for a grant: it takes no press while it arms (`DashButton`'s `arm`). */
+  arm?: boolean;
 }) {
   const t = useT();
   return (
@@ -409,6 +412,7 @@ export function QuestionSheet({
         <DashButton
           variant="filledBlue"
           data-testid={confirmTestId}
+          arm={arm}
           onClick={() => {
             onClose();
             onConfirm();

@@ -185,6 +185,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               variant="filledBlue"
               size="large"
               data-testid="shielded-unrecorded-go"
+              arm
               onClick={() => {
                 setAsking(false);
                 void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(flow.walletId, q, status));

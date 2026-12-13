@@ -90,9 +90,6 @@ export async function enabledNow(button: Locator): Promise<boolean> {
   return button.isEnabled({ timeout: 250 }).catch(() => false);
 }
 
-/** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default); on a
- * fixture phone's device-protected wallet, its button raises the phone's prompt instead, and on its
- * PIN wallet the biometric button, or the pad (the fixture PIN), answers. */
 /** Waits until a review's confirming action has armed (`DashButton`'s `arm`, QT-059): a key press on
  * it does nothing before then. A tap or click waits for it by itself (it is `aria-disabled`). */
 export async function armed(action: Locator) {
@@ -118,14 +115,12 @@ export async function pressAsItShows(page: Page, testId: string, bring: () => Pr
   return page.evaluate(() => performance.now() - (window as unknown as { __shownAt: number }).__shownAt);
 }
 
-/** What asks for the grant: an action (pressed once it has armed), or the press itself (a key, a
- * form's Enter); `"pending"`: the request a test has just looked at, already asked and waiting (a
- * computer's step stays until answered); `null`: the next request after the last one this helper
- * saw (a flow that asks twice). */
-export type GrantPress = Locator | (() => Promise<unknown>) | "pending" | null;
+/** What asks for the grant: an action (pressed once it has armed: tapped on a touch screen, else
+ * clicked), or the press itself (a key, a form's Enter); `"pending"`: the request a test has just
+ * looked at, already asked and waiting (a computer's step stays until answered). */
+export type GrantPress = Locator | (() => Promise<unknown>) | "pending";
 
 type GrantState = { asked: number; settled: number; device: boolean; pad: boolean; field: boolean };
-const grantsSeen = new WeakMap<Page, number>();
 
 /** The fixture's grant counts and the credential step waiting for an answer, read at one moment. */
 const grantState = (page: Page): Promise<GrantState> =>
@@ -154,25 +149,23 @@ export async function authorize(page: Page, press: GrantPress, opts: string | { 
   if (press === "pending") {
     await expect.poll(async () => { const s = await grantState(page); return s.asked > s.settled; }, { timeout: 20_000 }).toBe(true);
     from = (await grantState(page)).asked - 1;
-  } else if (press === null) {
-    const seen = grantsSeen.get(page);
-    if (seen === undefined) throw new Error("authorize(page, null) follows an earlier authorize on this page");
-    from = seen;
   } else {
     from = (await grantState(page)).asked;
     if (typeof press === "function") await press();
     else {
       await armed(press);
-      await press.click();
+      if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await press.tap();
+      else await press.click();
     }
+    if (!or)
+      await expect
+        .poll(async () => (await grantState(page)).asked > from, { timeout: 20_000, message: "the press asked for no grant (nothing reached GrantModel.obtain)" })
+        .toBe(true);
   }
   let usedDevice = false;
   for (;;) {
     const s = await grantState(page);
-    if ((s.asked > from || (or && (await or.isVisible()))) && s.settled >= s.asked) {
-      grantsSeen.set(page, s.asked);
-      return;
-    }
+    if ((s.asked > from || (or && (await or.isVisible()))) && s.settled >= s.asked) return;
     const act = s.device && !usedDevice ? "device" : s.pad ? "pad" : s.field ? "field" : "none";
     if (act === "device") {
       usedDevice = true;

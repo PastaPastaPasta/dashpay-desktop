@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, finishFromBalance, fixtureUrl, openTransfer, pendingCaption, platformMoveWhy, trackPageErrors } from "./helpers";
+import { armed, authorize, finishFromBalance, fixtureUrl, openTransfer, pendingCaption, platformMoveWhy, trackPageErrors } from "./helpers";
 
 // 0.2 X1b slice 1 on the fixture backend: Receive on Platform, and Pay ▸ To an address paying a
 // Platform address from the Platform balance (quote with the fee bound, Max, confirm, outcomes,
@@ -535,6 +535,7 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.0001");
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("Too small to add: the smallest amount is 0.00056001 tDASH.");
+    await armed(page.getByTestId("platform-fund-go"));
     await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
   });
 

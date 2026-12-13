@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -568,6 +568,7 @@ test.describe("network choice", () => {
     await page.evaluate(() => window.__dwFixture!.fail("credits_pending_top_ups", "none"));
     await page.getByTestId("settings-network-choice-mainnet").click();
     await expect(checking).toHaveText("Checking for pending transfers…");
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await releaseRead.evaluate((r) => r());
     await expect(page.getByTestId("network-switch-pending")).toBeVisible();
@@ -584,6 +585,7 @@ test.describe("network choice", () => {
     const checking = page.getByTestId("network-switch-checking");
     const switched = () => page.evaluate(() => window.__dwFixture!.calls.includes("switch_network"));
     await expect(checking).toHaveText("Checking for pending transfers…");
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await confirm.click({ force: true });
     // The list arrives; one transfer read is still out.
@@ -591,6 +593,7 @@ test.describe("network choice", () => {
     await page.evaluate(() => window.__dwFixture!.release("list_wallets"));
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("unfinished_transfers"))).toBe(true);
     await expect(checking).toBeVisible();
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await confirm.click({ force: true });
     await page.waitForTimeout(200);

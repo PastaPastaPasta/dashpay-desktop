@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { authorize, fixtureUrl, fontsReady, openProfileFromHeader, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, openProfileFromHeader, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-10: My Profile, the username request card, the credits block and the top-up sheet on the
 // fixture backend, by parity ID: IOS-068 (the username request status: tallies, deadline,
@@ -392,6 +392,7 @@ test("T8 / D17: the quote's refusal shows before Confirm; a refusal at pay route
   await page.getByTestId("profile-top-up").click();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote-error")).toBeVisible();
+  await armed(page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-pay")).toBeDisabled();
 });
 

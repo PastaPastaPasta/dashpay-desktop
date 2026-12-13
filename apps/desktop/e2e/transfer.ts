@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { MoveStage } from "../src/api/generated/types";
-import { authorize, openTransfer, transferSourceNotOffered, type TransferRoute } from "./helpers";
+import { armed, authorize, openTransfer, transferSourceNotOffered, type TransferRoute } from "./helpers";
 
 // Transfer's states (POLISH 25) on the fixture backend: each route × idle, unavailable, insufficient,
 // Max, confirm, in progress, done, failed and its pending lock or answer, and the sheet's own rows.
@@ -457,6 +457,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE_ON_NEXT_STEP);
       await page.getByTestId("transfer-continue").click();
       await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier move to Platform is still pending.");
+      await armed(page.getByTestId("platform-fund-go"));
       await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
     },
   },
