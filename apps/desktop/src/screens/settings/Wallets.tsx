@@ -215,7 +215,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
       >
         <div className="form-field">
           <label htmlFor={`${id}-name`}>{t("settings.wallets.name")}</label>
-          <input id={`${id}-name`} aria-describedby={`${id}-hint`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id={`${id}-name`} aria-describedby={`${id}-hint`} className="verbatim" data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           <Hint id={`${id}-hint`}>{t("settings.wallets.renameHint")}</Hint>
         </div>
         <Problem text={model.error} testId="settings-rename-error" />
