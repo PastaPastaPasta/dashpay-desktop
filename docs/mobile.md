@@ -100,9 +100,8 @@ The script needs macOS and:
 It installs the renderer's packages and runs `tauri ios build`, which builds
 the renderer, then the Xcode project, whose "Build Rust Code" phase builds
 `dw-app` as `libapp.a`. A simulator build needs no signing. A device build
-is signed with the team in `APPLE_DEVELOPMENT_TEAM`. One was tried on a real
-iPhone: it stops at launch, in the walk of the data directory from `/`; the
-fix is on a separate branch.
+is signed with the team in `APPLE_DEVELOPMENT_TEAM`; the first one crashed at
+launch where every simulator build started (see "iOS on a device" below).
 The app lands in `rust/crates/dw-app/gen/apple/build/arm64-sim/DashPay.app`
 (simulator) or as an `.ipa` under `gen/apple/build` (device). Intel-Mac
 simulators (`x86_64-apple-ios`) are not supported.
@@ -673,4 +672,92 @@ quick actions' labels after a change of language, the cover in the app
 switcher, the web camera sheet in WKWebView (`getUserMedia` needs the usage
 description), and whether the official scanner's iOS full-screen mode can be
 closed (then `nativeScan` could be true on iOS only).
+
+### iOS on a device
+
+**What was tried.** A debug device build of `feat/mobile-apps` at
+`e5a5b44bc`, signed with the owner's team, on an iPhone 17 (2026-12-13). It
+aborted in Tauri's setup hook: `app.data_dir: cannot create
+/private/var/mobile/Containers/Data/Application/<UUID>/Library/Application
+Support/org.dash.wallet.mobile: /private: Operation not permitted (os error
+1)`. dw-fs walked every path from `/`, opening each directory with
+`O_RDONLY | O_DIRECTORY` (Linux and Android use `O_PATH`, which needs only
+search permission). The iOS sandbox lets an app look names up through
+`/private` but not open it to read, so the walk failed at its first step. A
+simulator app runs on the Mac's file system, where `/private` opens.
+
+**The fix.** On iOS (the simulator too) a path in the app's data container is
+walked from the container's own directory (`…/Containers/Data/Application/<UUID>`,
+found in the path), which the kernel reaches by lookup alone. App group
+(`Containers/Shared/AppGroup`, which is also where the Files app keeps "On My
+iPhone") and extension containers are not matched: the app has neither. Above it every app runs as the same
+user (`mobile`) and the sandbox, not uid or mode, keeps other apps out, so
+nothing there is checked. Inside it the walk and `insecure_ancestor` keep every
+rule they have elsewhere (0700 and 0600 on what they create, no mode change at
+or below a symlink in the app's part, none below a directory others can write,
+the container itself checked as `/` is), and a symlink or `..` that leads out
+of the container, or a container directory that is itself a symlink, is
+refused. On a device the container must be below `/private/var/mobile` (or
+`/var/mobile`); in the simulator, directly below a simulated device's `data`
+(`…/CoreSimulator/Devices/<UUID>/data/Containers/…`, or an Xcode test clone's
+`…/XCTestDevices/<UUID>/data/…`). A path that matches neither is walked from
+`/`, as before. `/var` and `/private/var` are both accepted for a symlink's
+absolute target. The tests put a directory of mode 0311 above a
+container-shaped tree: on macOS the walk from `/` fails there as on the phone,
+and the walk from the container succeeds; on Linux `O_PATH` passes 0311 either
+way, so there a regression is caught only by the check that nothing above the
+container is opened. Darwin's `O_SEARCH` was not used: rustix has no constant
+for it on Apple targets, and what the iOS sandbox does with it on `/private`
+can only be learned on a device. Off iOS the walk is the old one; only the
+order of errors changed when two things fail at once (`walk` and
+`insecure_ancestor` now check the path before they look at `/`).
+
+**Not yet run on a phone.** Only the simulator and the macOS and Linux tests
+have run it; item 3 of the release checklist below is the proof.
+
+What else touches paths on a device (checked by reading, not on a phone):
+
+- Inside the container, by absolute path: the data root (`instance.rs`, from
+  Tauri's `app_data_dir`, which is `$HOME/Library/Application Support/<id>`),
+  `instance.lock`, `app.sqlite`, SPV storage, backups, caches and the share
+  folder. The kernel's lookup through `/private` is allowed.
+- `canonicalize` (`dw-app/src/instance.rs:40` and the engine's store and
+  shielded-pool paths): `realpath` reads metadata of each ancestor. Expected to
+  work in the sandbox. The data root reads as `/private/var/…` afterwards.
+- `platform-wallet-storage`'s ancestor check (`parent_permissions.rs`) stats
+  every ancestor up to `/`, but only logs a warning and never fails.
+- Files from the open or save dialog may be security-scoped URLs outside the
+  container (Still open on iOS, above). Untested on a device.
+
+#### iOS release checklist
+
+1. `cargo check -p dw-app --target aarch64-apple-ios` (the device target) and
+   `--target aarch64-apple-ios-sim`, both clean.
+2. `ios-build.sh release sim`: launches on a simulator, creates its data
+   folder 0700, unlocks.
+3. **A real-device launch.** A simulator launch does not prove a phone launch.
+   Install a device build on an iPhone, launch it cold, create or restore a
+   testnet wallet, lock and unlock it, and read the device's log for the rows
+   below (`log collect --device-udid <udid> --last 10m`, then `log show
+   --predicate 'process == "DashPay"'` on the archive).
+
+#### What to check on the phone
+
+| What | Where to look | Wrong looks like |
+| --- | --- | --- |
+| Data folder | `dw-app: startup …` lines, then the first unlock and network open | A panic `Failed to setup app` with `cannot create …` or `Operation not permitted`; `leads outside the app's container`; the error code `storage_not_private` |
+| Owner and mode of the container and `Library` | The first network open after a create | `storage_not_private` naming the container or `Library`: on a phone their real owner and mode are unknown, and one that is group-writable, or owned by neither `mobile` nor root, is refused at launch |
+| An iPhone build on an Apple-silicon Mac ("Designed for iPad") | Launch it from the Mac's App Store install | Untested: its container is `~/Library/Containers/<id>/Data/…`, which is not matched, so it walks from `/` as macOS does. Opt out of Mac availability in App Store Connect until it is checked |
+| Keychain items with the real team id | Create a PIN wallet, turn on Face ID, unlock with each; MOBILE-UNLOCK.md "What a simulator cannot prove" | `errSecMissingEntitlement` (-34018), `vault.os_store_unavailable`, `keyLost` right after a create |
+| Face ID | The first unlock prompt shows the `NSFaceIDUsageDescription` text | A crash on the first prompt; `LAError` -6 (not available) with Face ID enrolled |
+| A new face invalidates `.biometryCurrentSet` items | Re-enroll Face ID, then unlock | The old biometric unlock still opens the wallet |
+| Boot clock across sleep | Wrong PINs, lock the phone for longer than the wait, unlock | The wait restarts, or Auto-Lock does not fire after sleep |
+| Presence on a real lock button | Press the side button with the app open, then unlock | No `dw-presence: away` / `front` pair; the wallet visible without a PIN after the Auto-Lock limit |
+| Backup exclusion | `dashpay: data root excluded from backups` (shell/ios.rs); `Library/WebKit` excluded at launch | `dashpay: data root still in backups` or `… not excluded from backups: …`; the data root in a Finder or iCloud backup |
+| File protection class | Lock the phone during a sync, check that the app keeps working after unlock | `Operation not permitted` or `SQLITE_IOERR` on `app.sqlite` while locked |
+| Camera and scanner | Scan a QR code; first use shows `NSCameraUsageDescription` | A crash on the first scan; a black preview |
+| Paste control | Paste an address into Send | A system "Allow Paste" prompt on every paste; `dw-device: paste look` missing |
+| Notifications | Receive a payment with the app in the background; tap the notification | No permission prompt; a tap that opens nothing |
+| WKWebView content process | Use the app for 15 minutes, switch apps often | A white screen after a return (`WebContent` process terminated, jetsam) |
+| Debug seams | A device release build | `DW_DEBUG_FRONT_DELAY_MS` or `debug.dw…` behavior. A debug build compiles them in but they stay off unless the Xcode scheme sets them |
 
