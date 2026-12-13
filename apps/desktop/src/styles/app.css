@@ -2286,8 +2286,14 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
-/* Stale (rates-engine §2): the caution colour and marker; the title gives the price's time. */
-.fiat-line.is-stale,
+/* Stale (rates-engine §2): the caution colour and marker; the title gives the price's time. On a
+   card the warning ink, which reads on it; on the band the caution amber. */
+.fiat-line.is-stale {
+  color: var(--dw-role-warning);
+  opacity: 1;
+}
+
+.hero-band .fiat-line.is-stale,
 .hero-fiat .fiat-line.is-stale,
 .hero-fiat-note.is-caution {
   color: var(--dw-role-caution);
