@@ -27,9 +27,11 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   unit?: ReactNode;
 };
 
-/** How large a phone draws an amount of `chars` characters, so a long one still fits its row. */
-export function amountSize(chars: number): "l" | "m" | "s" {
-  return chars > 8 ? "s" : chars > 5 ? "m" : "l";
+/** How large a phone draws an amount of `chars` characters: one step, once, past six (B-23), on the
+ * same box and baseline (compact-amount.css); past the track the digits scroll in their own clip. */
+export const AMOUNT_STEP_AT = 6;
+export function amountSize(chars: number): "l" | "s" {
+  return chars > AMOUNT_STEP_AT ? "s" : "l";
 }
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
@@ -99,6 +101,11 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     [inputRef],
   );
   const shown = keypad && active && host !== null && !disabled;
+  // A long amount, however it got there (typed, Max, a link), shows its end.
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (keypad && el && el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+  }, [keypad, value]);
   useEffect(() => () => {
     if (activeField === field) activate(null);
   }, [field]);
@@ -115,6 +122,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     requestAnimationFrame(() => {
       const at = el.value.length;
       el.setSelectionRange?.(at, at);
+      el.scrollLeft = el.scrollWidth;
     });
   };
   const input = (
