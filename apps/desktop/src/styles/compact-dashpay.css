@@ -2036,6 +2036,33 @@
   text-align: center;
 }
 
+/* The one picked in Add a contact, as a sheet: the name is its title, then who, then one full-width action. */
+[data-layout="compact"] .sheet .add-contact-candidate {
+  padding: 0;
+  border: 0;
+  text-align: center;
+}
+
+[data-layout="compact"] .sheet .add-contact-candidate .contact-detail-header {
+  padding-top: 0;
+}
+
+[data-layout="compact"] .sheet .add-contact-candidate .add-contact-name {
+  display: none;
+}
+
+[data-layout="compact"] .sheet .add-contact-candidate :is(.add-contact-identity > *, .add-contact-meta) {
+  justify-content: center;
+}
+
+[data-layout="compact"] .sheet .add-contact-action-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout="compact"] .sheet .add-contact-action-slot {
+  block-size: var(--ph-button-large);
+}
+
 /* In a sheet, the code needs no card of its own. */
 [data-layout="compact"] .sheet .my-code {
   margin: 0;

@@ -213,6 +213,25 @@ export async function expectInViewport(page: Page, overlay: import("@playwright/
   return box;
 }
 
+/** A control the user can press where it is: wholly on screen and above the home indicator, not
+ * covered at its centre (by the tab bar or anything else), and at least a finger tall (44 pt on
+ * iOS, 48 dp on Android). */
+export async function expectReachable(page: Page, control: import("@playwright/test").Locator) {
+  await expect(control).toBeVisible();
+  await settle(page);
+  const box = await overlayBox(control);
+  expect(box.top, "top edge").toBeGreaterThanOrEqual(box.safeTop - 1);
+  expect(box.bottom, "bottom edge, above the home indicator").toBeLessThanOrEqual(box.height - box.safeBottom + 1);
+  const android = (await page.locator("html").getAttribute("data-os")) === "android";
+  expect(box.bottom - box.top, "height").toBeGreaterThanOrEqual(android ? 48 : 44);
+  const hit = await control.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top !== null && (el === top || el.contains(top));
+  });
+  expect(hit, "nothing covers it").toBe(true);
+}
+
 /** An element's box with the screen's size and its safe-area insets (the app's `--safe-*`). */
 export async function overlayBox(overlay: import("@playwright/test").Locator, timeout?: number) {
   return overlay.evaluate((el) => {
