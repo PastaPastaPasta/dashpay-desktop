@@ -54,6 +54,13 @@ for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", S
       await whole(page.getByTestId("request-address"));
     });
 
+    test("Shielded's receive address shows whole", async ({ page }) => {
+      await page.goto(fixtureUrl("shielded-syncing", "light"));
+      await page.getByTestId("sidebar-receive").click();
+      await page.getByTestId("shielded-receive-open").click();
+      await whole(page.getByTestId("shielded-receive-address"));
+    });
+
     test("a payment from Shielded: the route's review shows the whole address", async ({ page }) => {
       await page.goto(fixtureUrl("funded", "light"));
       await page.getByTestId("hero-amount").waitFor();
@@ -80,4 +87,13 @@ test("a long Shielded address wraps whole in the route's review at the minimum w
   await expect(page.getByText("Checking recipient…")).toHaveCount(0);
   await page.getByTestId("pay-continue").click();
   await whole(page.getByTestId("pay-route-confirm-to"), SHIELDED);
+});
+
+test("beside the Dash sheet's Finish the recipient wraps whole, a long translation too", async ({ page }) => {
+  for (const lang of ["en", "en-XA"]) {
+    await page.goto(fixtureUrl("two-step-ready", "light", `&lang=${lang}`));
+    await page.getByTestId("hero-amount").waitFor();
+    await page.getByTestId("breakdown-core").click();
+    await whole(page.getByTestId("balance-info-sheet").getByTestId("route-finish-row"));
+  }
 });
