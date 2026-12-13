@@ -66,7 +66,14 @@ export const coinjoin = {
   disabled: "CoinJoin is turned off in Settings ▸ CoinJoin.",
   moveRunning: "Wait for the move of your mixed coins to finish, then start mixing.",
   /** The CoinJoin page once mixing has stopped: where what it held is now. */
-  page: { inDash: "{amount} is in your Dash balance." },
+  page: {
+    /** A phone's one line on what mixing is. */
+    what: "Mixing makes your payments harder to trace. Each round pays a small network fee.",
+    /** Under a phone's Mix button: Stop does not bring coins back. */
+    stopLeaves: "Stopping leaves coins already in CoinJoin where they are.",
+    off: "Mixing is off",
+    advanced: "Advanced",
+  },
   explainer: {
     link: "How CoinJoin works",
     title: "How CoinJoin works",
@@ -179,6 +186,11 @@ export const coinjoin = {
     introTransfer: "This amount leaves your Dash wallet to be mixed.",
     start: "Start mixing",
     started: "Mixing started.",
+    mix: "Mix",
+    /** The page's one button with an amount typed (`amount` with its unit). */
+    mixAmount: "Mix {amount}",
+    /** The page's one button with no amount typed: the most it will mix. */
+    mixUpTo: "Mix up to {amount}",
     targetLine: "Mixes until {target} is fully mixed.",
     maxCore: "Mixing may use up to {amount}, plus network fees.",
     aboveCore: "Not enough Dash: {amount} available to mix.",

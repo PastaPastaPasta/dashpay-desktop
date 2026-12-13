@@ -94,6 +94,18 @@ const SHOTS: Shot[] = [
       await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
     },
   },
+  { name: "30-coinjoin-off", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("mix-amount-start").waitFor()) },
+  { name: "31-coinjoin-on", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("mix-amount-start").waitFor()) },
+  { name: "32-coinjoin-mixing", scenario: "coinjoin-mixing", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("coinjoin-action").waitFor()) },
+  { name: "33-coinjoin-held", scenario: "coinjoin-resume", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("coinjoin-status").waitFor()) },
+  { name: "34-coinjoin-advanced", extra: "&coinjoin=on", go: settings("coinjoin") },
+  {
+    name: "35-coinjoin-rows",
+    go: async (p) => {
+      await p.getByTestId("tab-activity").tap();
+      await p.locator(".tx-mixing-group").first().scrollIntoViewIfNeeded();
+    },
+  },
   { name: "04-advanced", scenario: "fiat", go: settings("advanced") },
   {
     name: "20-date-days",

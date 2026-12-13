@@ -6,6 +6,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
+import { useCompact } from "../../app/layout";
 import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
 import type { VectorName } from "../../components/icons/vector";
 import { device } from "../../app/device";
@@ -49,6 +50,7 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
   const settings = useCoinJoinSettings();
   const limits = useCoinJoinLimits();
   const t = useT();
+  const compact = useCompact();
   if (!settings.data || !limits.data)
     return (
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin-loading">
@@ -57,8 +59,10 @@ export function CoinJoinTab({ network }: { network: NetworkInfo }) {
     );
   return (
     <>
-      <HeldCoinsCard network={network} />
-      <CoinJoinForm current={settings.data} limits={limits.data} />
+      {/* A phone says what CoinJoin holds once, on the CoinJoin page with its way back, and turns
+          mixing on there: this page keeps the knobs (screen-level phone branch). */}
+      {!compact && <HeldCoinsCard network={network} />}
+      <CoinJoinForm current={settings.data} limits={limits.data} onOff={!compact} />
     </>
   );
 }
@@ -101,7 +105,7 @@ function HeldCoinsWalletCard({ walletId, network }: { walletId: string; network:
   );
 }
 
-function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: CoinJoinLimits }) {
+function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; limits: CoinJoinLimits; onOff: boolean }) {
   const t = useT();
   const save = useSaveCoinJoinSettings();
   const id = useId();
@@ -196,7 +200,7 @@ function CoinJoinForm({ current, limits }: { current: CoinJoinSettings; limits: 
   return (
     <>
       <SettingsCard title={t("settings.coinjoin.title")} testId="settings-coinjoin">
-        {box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }), "coinJoin")}
+        {onOff && box("settings-coinjoin-enabled", CoinJoinText.enableFeatures, shown.enabled, (enabled) => ({ enabled }), "coinJoin")}
         {box("settings-coinjoin-multisession", CoinJoinText.multiSession, shown.multiSession, (multiSession) => ({ multiSession }), "layers")}
       </SettingsCard>
       <SettingsCard title={t("settings.coinjoin.mixing")} testId="settings-coinjoin-mixing">

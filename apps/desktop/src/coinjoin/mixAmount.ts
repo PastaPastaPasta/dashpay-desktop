@@ -140,6 +140,11 @@ export const MIX_AMOUNT_COPY = {
   get started() {
     return t("coinjoin.mixAmount.started");
   },
+  get mix() {
+    return t("coinjoin.mixAmount.mix");
+  },
+  mixAmount: (amount: string) => t("coinjoin.mixAmount.mixAmount", { amount }),
+  mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
 };
@@ -167,6 +172,12 @@ export class MixAmountFlow extends Model {
     this.maxText = fromMax ? text : null;
     this.problem = null;
     this.started = false;
+    this.changed();
+  }
+
+  /** A step before the start failed (turning CoinJoin on): its words take the line. */
+  fail(problem: string) {
+    this.problem = problem;
     this.changed();
   }
 

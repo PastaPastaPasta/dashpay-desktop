@@ -6,13 +6,13 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus, NetworkInfo } from "../../api/generated/types";
 import { pendingCoreDuffs } from "../../format/spendable";
-import { corePools } from "../../format/homeBalance";
 import { useCompact } from "../../app/layout";
 import { useBackend, useBalance, useConfirmedPlainSpendable, useLockStatus, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
+import { ActionOnPhone } from "../../components/adaptive";
 import { DataList } from "../../components/DataList";
 import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
@@ -29,6 +29,150 @@ import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
 export function CoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const compact = useCompact();
+  return compact ? <PhoneCoinJoinPage walletId={walletId} network={network} /> : <WindowCoinJoinPage walletId={walletId} network={network} />;
+}
+
+/** A phone's CoinJoin (screen-level phone branch): what mixing is in one line, one button that turns
+ * it on and says what it mixes, what CoinJoin holds once with the way back, and the knobs under
+ * Advanced. Mixing stays off until that button (off by default on a phone). */
+function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const t = useT();
+  const { view, status, retry } = useCoinJoinView(walletId, network);
+  const act = useViewAction(walletId, network, retry);
+  const lock = useLockStatus();
+  const settings = useCoinJoinSettings();
+  const save = useSaveCoinJoinSettings();
+  const balance = useBalance(walletId).data;
+  const spendable = useConfirmedPlainSpendable(walletId);
+  const b = useBackend();
+  const id = useId();
+  const [explainer, setExplainer] = useState(false);
+  const explainerOpener = useRef<HTMLButtonElement>(null);
+  const amount = useCoinJoinBalance(network);
+  const masked = useMaskedAmount(network);
+  const running = status !== undefined && status.state !== "idle";
+  const off = view.state === "disabled";
+  const lockNote = running ? lockLine(lock.data?.state) : null;
+  const stop = view.action?.kind === "stop" ? view.action : null;
+  const enable = async () => {
+    if (settings.data && !settings.data.enabled) await save({ ...settings.data, enabled: true });
+  };
+  return (
+    <Page route="coinJoin">
+      {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => (markExplainerSeen(walletId), setExplainer(false))} />}
+      <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
+        <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
+        <div className="coinjoin-card-body">
+          <div className="coinjoin-card-live">
+            <h2 className="coinjoin-status-title" id={`${id}-title`} data-testid="coinjoin-status-title">
+              {view.state === "loading" ? t("coinjoin.loading") : off ? t("coinjoin.page.off") : view.title}
+              {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
+            </h2>
+            <p className="field-hint coinjoin-what" data-testid="coinjoin-what">
+              {t("coinjoin.page.what")}
+            </p>
+            {running && <ViewFacts view={view} testId="coinjoin-status" />}
+            {!running && !off && view.line && (
+              <p className="coinjoin-line" data-testid="coinjoin-status-line">
+                {view.line}
+              </p>
+            )}
+          </div>
+          {act.problem && (
+            <p className="form-problem" role="alert" data-testid="coinjoin-problem">
+              {act.problem}
+            </p>
+          )}
+        </div>
+      </section>
+      {status && !running && <InCoinJoinRow walletId={walletId} network={network} status={status} shown={(d) => masked ?? amount(d)} />}
+      {view.state !== "watchOnly" && view.state !== "readFailed" && (
+        <section className="coinjoin-mix-amount card-l1" data-testid="coinjoin-mix-amount" aria-labelledby={`${id}-mix`}>
+          <h2 className="card-title" id={`${id}-mix`}>
+            {MIX_AMOUNT_COPY.title}
+          </h2>
+          <MixAmountForm
+            flow={mixAmountFor(b, walletId, "coinjoin")}
+            walletId={walletId}
+            network={network}
+            coreDuffs={mixCore(balance, status, spendable)}
+            pending={pendingCoreDuffs(balance)}
+            upTo
+            enable={enable}
+            idleAction={stop ? (busy) => (
+              <>
+                <DashButton variant="tintedBlue" size="large" className="coinjoin-status-action" data-testid="coinjoin-action" disabled={stop.disabled || act.busy || busy} onClick={() => act.press("stop")}>
+                  {stop.label}
+                </DashButton>
+                {act.sheet}
+              </>
+            ) : undefined}
+            keepIdleAction={stop !== null}
+            caveat={
+              <div className="coinjoin-caveats">
+                <p className="field-hint coinjoin-caveat" data-testid="coinjoin-stop-leaves">
+                  {t("coinjoin.page.stopLeaves")}
+                </p>
+                {lockNote && (
+                  <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+                    {lockNote}
+                  </p>
+                )}
+              </div>
+            }
+          />
+        </section>
+      )}
+      {view.state === "readFailed" && view.action && (
+        <DashButton variant="filledBlue" size="large" data-testid="coinjoin-action" onClick={() => act.press("retry")}>
+          {view.action.label}
+        </DashButton>
+      )}
+      <div className="settings-card coinjoin-more-rows" data-testid="coinjoin-more">
+        <ActionOnPhone ref={explainerOpener} variant="tintedGray" icon="info" tone="gray" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
+          {t("coinjoin.explainer.link")}
+        </ActionOnPhone>
+        {status && (running || view.progressed) && <SessionDetails status={status} network={network} />}
+        <ActionOnPhone variant="tintedGray" icon="sliders" tone="gray" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+          {t("coinjoin.page.advanced")}
+        </ActionOnPhone>
+      </div>
+    </Page>
+  );
+}
+
+/** What CoinJoin holds once mixing is idle, under the name every screen uses ("2.22 in CoinJoin"),
+ * and the way back to the Dash wallet beside it. The figure is the one Send and Home name
+ * (`payments/coreGap`: the pool's confirmed balance). */
+function InCoinJoinRow({ walletId, network, status, shown }: { walletId: string; network: NetworkInfo; status: CoinJoinStatus; shown: (duffs: number) => string }) {
+  const t = useT();
+  const b = useBackend();
+  const move = moveMixedFor(b, walletId);
+  const back = returnToCoreFor(b, walletId);
+  useModel(move);
+  useModel(back);
+  const held = status.balances.poolBalance;
+  const busy = move.open || move.running || back.open || back.running;
+  if (held <= 0 && !busy) return null;
+  const way = status.balances.heldFromMixing > 0 ? () => back.begin() : status.balances.coinjoinAccount > 0 ? () => move.begin("wallet") : null;
+  return (
+    <section className="coinjoin-in card-l1" data-testid="coinjoin-in">
+      <p className="coinjoin-in-amount" data-testid="coinjoin-in-amount">
+        {t("home.core.gap.coinjoin", { amount: shown(held) })}
+      </p>
+      {way && (
+        <DashButton variant="tintedBlue" size="small" data-testid="coinjoin-return-open" onClick={way}>
+          {RETURN_COPY.open}
+        </DashButton>
+      )}
+      <MoveMixedSheet flow={move} network={network} />
+      <ReturnToCoreSheet flow={back} network={network} />
+    </section>
+  );
+}
+
+function WindowCoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const { view, status, retry } = useCoinJoinView(walletId, network);
   const act = useViewAction(walletId, network, retry);
@@ -53,13 +197,6 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const amount = useCoinJoinBalance(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
-  // Stopped, a phone's Home counts what CoinJoin held as Dash (homeBalance's fold): the page says so,
-  // with Home's figure.
-  const compact = useCompact();
-  const balance = useBalance(walletId).data;
-  const split = balance && status ? corePools(balance, status) : null;
-  const held = split ? (split.mixing === "absent" ? 0 : split.mixing) + (split.mixed === "absent" ? 0 : split.mixed) : 0;
-  const stoppedHere = compact && status?.state === "idle" && view.state !== "disabled" && held > 0 ? (masked ?? amount(held)) : null;
   const caveat = lockNote && (
     <div className="coinjoin-caveats">
       <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
@@ -102,11 +239,6 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
             </h2>
             {/* Off, the title and its one action say it all. */}
             {view.state === "disabled" ? null : <ViewFacts view={facts} testId="coinjoin-status" />}
-            {stoppedHere !== null && (
-              <p className="field-hint coinjoin-in-dash" data-testid="coinjoin-in-dash">
-                {t("coinjoin.page.inDash", { amount: stoppedHere })}
-              </p>
-            )}
           </div>
           {view.state === "disabled" && primary && primary(false)}
           {act.problem && (
@@ -315,9 +447,9 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <DashButton variant="tintedGray" size="small" data-testid="coinjoin-details-open" onClick={() => setOpen(true)}>
+      <ActionOnPhone variant="tintedGray" size="small" icon="list" tone="gray" data-testid="coinjoin-details-open" onClick={() => setOpen(true)}>
         {CoinJoinText.details}
-      </DashButton>
+      </ActionOnPhone>
       {open && (
         <Sheet title={CoinJoinText.details} width="large" testId="coinjoin-details" onClose={() => setOpen(false)}>
           <SessionDetailsBody status={status} network={network} />

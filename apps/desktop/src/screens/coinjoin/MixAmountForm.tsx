@@ -17,6 +17,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { MIX_AMOUNT_COPY, mixAmountCheck, mixAmountMax, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
 import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
+import { settingsFailureText } from "../../coinjoin/model";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
@@ -36,6 +37,8 @@ export function MixAmountForm({
   keepIdleAction = false,
   idleNote,
   caveat,
+  upTo = false,
+  enable,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -57,6 +60,10 @@ export function MixAmountForm({
   idleNote?: ReactNode;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
+  /** The button names what it mixes ("Mix 2", "Mix up to 5"): empty, it mixes the most it can. */
+  upTo?: boolean;
+  /** Turns CoinJoin on before the first start: the button is the one control that does. */
+  enable?: () => Promise<void>;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -65,10 +72,13 @@ export function MixAmountForm({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
+  const fmtShort = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
   const id = useId();
   // Max fills the amount without closing the keypad under it.
   const keepsKeypad = useKeepsKeypad();
-  const coinjoin = useCoinJoinStatus(walletId).data;
+  const read = useCoinJoinStatus(walletId).data;
+  // Off, the form checks as if on: its Mix turns CoinJoin on first (`enable`).
+  const coinjoin = enable && read?.unavailable?.kind === "disabled" ? { ...read, unavailable: null } : read;
   const settings = useCoinJoinSettings().data;
   const limits = useCoinJoinLimits().data;
   // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
@@ -96,10 +106,11 @@ export function MixAmountForm({
   const mask = shown.masked();
   const hidden = discreet && flow.text !== "" && flow.maxText === flow.text;
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, text], queryFn: () => b.parseAmount(text, shown.unit), enabled: text !== "", staleTime: Infinity });
-  const amount = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
+  const typed = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
+  const amount = upTo && text === "" ? (most !== null && most > 0 ? most : null) : typed;
   const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
   const plan = check && "ok" in check ? check.ok : null;
-  const problem = maxProblem ?? (text !== "" && amount === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
+  const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
   const line =
     problem ??
@@ -112,12 +123,18 @@ export function MixAmountForm({
           : "");
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
-    void flow.start(amount, coreDuffs, fmt).then(async (ok) => {
+    if (text === "") flow.setText(fieldAmount(shown, amount), true);
+    const turnOn = enable && read?.unavailable?.kind === "disabled" ? enable() : Promise.resolve();
+    void turnOn.then(() => flow.start(amount, coreDuffs, fmt), (e: unknown) => {
+      flow.fail(settingsFailureText(e));
+      return false;
+    }).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
       if (ok && flow.started) onStarted?.();
     });
   };
-  const showStart = !idleAction || text !== "" || flow.busy;
+  const showStart = upTo || !idleAction || text !== "" || flow.busy;
+  const startLabel = !upTo ? MIX_AMOUNT_COPY.start : amount == null ? MIX_AMOUNT_COPY.mix : text === "" ? MIX_AMOUNT_COPY.mixUpTo(fmtShort(amount)) : MIX_AMOUNT_COPY.mixAmount(fmtShort(amount));
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
     <div className="topup-form">
@@ -195,7 +212,7 @@ export function MixAmountForm({
         {idleAction && (keepIdleAction || !showStart) && idleAction(flow.busy)}
         {showStart && (
           <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
-            {MIX_AMOUNT_COPY.start}
+            {startLabel}
           </DashButton>
         )}
       </Actions>

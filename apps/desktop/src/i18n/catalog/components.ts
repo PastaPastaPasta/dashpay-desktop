@@ -187,7 +187,7 @@ export const components = {
     betweenOnDay: "{date}, {from} – {to}",
   },
   history: {
-    mixingGroup: { one: "Mixing · {count} transaction", other: "Mixing · {count} transactions" },
+    mixingGroup: { one: "CoinJoin · {count} transaction", other: "CoinJoin · {count} transactions" },
     undated: "Undated",
     immature: "Immature, {blocks} blocks left",
     chainLocked: "ChainLocked",
