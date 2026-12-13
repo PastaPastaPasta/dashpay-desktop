@@ -1426,6 +1426,8 @@ fn reads_use_the_sessions_provenance() {
 #[derive(Default)]
 struct FakeNames {
     names: BTreeMap<Identifier, Vec<&'static str>>,
+    /// Names held beyond the first page `usernames` answers.
+    more: BTreeMap<Identifier, Vec<&'static str>>,
     hold: Option<tokio::sync::Semaphore>,
     asked: Mutex<Vec<Identifier>>,
     answered: AtomicUsize,
@@ -1447,6 +1449,22 @@ impl NameSource for FakeNames {
                 .map(|n| n.into_iter().map(str::to_owned).collect())
                 .ok_or(PlatformError::Unavailable)
         })
+    }
+
+    fn holds(
+        &self,
+        identity: Identifier,
+        label: String,
+    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>> {
+        let held = (self
+            .names
+            .get(&identity)
+            .into_iter()
+            .chain(self.more.get(&identity)))
+        .flatten()
+        .find(|n| n.eq_ignore_ascii_case(&label))
+        .map(|n| (*n).to_owned());
+        Box::pin(async move { Ok(held) })
     }
 }
 
@@ -1685,6 +1703,63 @@ fn a_contact_shows_the_name_it_was_added_by() {
     assert_eq!(shown(BOB).as_deref(), Some("premium"));
     assert_eq!(shown(CAROL).as_deref(), Some("carol"));
     assert_eq!(shown(DAVE).as_deref(), Some("2dave"));
+}
+
+/// An identity holding more names than one page of Platform's answer: the
+/// name the wallet added it by is asked for by itself, so it shows rather
+/// than the first of the page; after a restart too, once the chosen names
+/// load. A name the identity does not hold stays unshown.
+#[test]
+fn a_chosen_name_beyond_the_first_page_shows() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| m.apply_established_contact(established_contact(BOB, 1_000, 2_000)));
+    let names = &f.s.platform.contacts.names;
+    let fake = FakeNames {
+        names: BTreeMap::from([(id(BOB), vec!["0934580934", "123", "a01", "abc"])]),
+        more: BTreeMap::from([(id(BOB), vec!["dash-evo-tool-11"])]),
+        ..Default::default()
+    };
+    *guard(&names.source) = Some(Arc::new(fake) as Arc<dyn NameSource>);
+    let shown = || names.shown(&f.wallet, &id(BOB));
+    // Fetched before the wallet chose a name: the first of the page.
+    f.page();
+    wait_for("the names", Duration::from_secs(10), || {
+        !names.labels(&id(BOB)).is_empty()
+    });
+    assert_eq!(shown().as_deref(), Some("0934580934"));
+
+    names.choose(f.wallet, id(BOB), "dash-evo-tool-11".into());
+    (f.engine)
+        .block_on(f.s.record_chosen_name(f.wallet, id(BOB), "dash-evo-tool-11".into()))
+        .unwrap();
+    f.page();
+    wait_for("the chosen name", Duration::from_secs(10), || {
+        shown().as_deref() == Some("dash-evo-tool-11")
+    });
+
+    // A restart: the page landed before the chosen names load.
+    names.forget(&f.wallet);
+    names.show(id(BOB), "0934580934");
+    assert_eq!(shown().as_deref(), Some("0934580934"));
+    f.page();
+    wait_for(
+        "the chosen name after a restart",
+        Duration::from_secs(10),
+        || {
+            f.page();
+            shown().as_deref() == Some("dash-evo-tool-11")
+        },
+    );
+
+    // A chosen name the identity does not hold is not shown.
+    names.choose(f.wallet, id(BOB), "someone-else".into());
+    names.expire(&id(BOB));
+    f.page();
+    wait_for("the names again", Duration::from_secs(10), || {
+        !names.in_flight(&id(BOB))
+    });
+    assert_eq!(shown().as_deref(), Some("0934580934"));
 }
 
 /// `send_request`'s `username`: a name DPNS could not hold is refused

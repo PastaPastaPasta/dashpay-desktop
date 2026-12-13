@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dash_sdk::platform::dpns_usernames::{convert_to_homograph_safe_chars, is_contested_username};
+use dpp::document::DocumentV0Getters;
+use dpp::platform_value::Value;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 
@@ -50,6 +52,13 @@ pub(super) trait NameSource: Send + Sync {
         &self,
         identity: Identifier,
     ) -> BoxedFuture<'_, Result<Vec<String>, PlatformError>>;
+    /// `label` as Platform spells it if `identity` holds it, else `None`: a
+    /// chosen name the first page of [`Self::usernames`] left out.
+    fn holds(
+        &self,
+        identity: Identifier,
+        label: String,
+    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>>;
 }
 
 /// DPNS through the SDK: of the first `NAMES_PER_IDENTITY` domains Platform
@@ -72,6 +81,33 @@ impl NameSource for SdkNames {
                 .filter(|n| n.owner_id == identity && n.records_identity_id == Some(identity))
                 .map(|n| n.label)
                 .collect())
+        })
+    }
+
+    fn holds(
+        &self,
+        identity: Identifier,
+        label: String,
+    ) -> BoxedFuture<'_, Result<Option<String>, PlatformError>> {
+        Box::pin(async move {
+            let Some(doc) = (self.0)
+                .get_dpns_domain_document_by_name(&format!("{label}.dash"))
+                .await?
+            else {
+                return Ok(None);
+            };
+            let properties = doc.properties();
+            let records = match properties.get("records") {
+                Some(Value::Map(records)) => (records.iter())
+                    .find(|(k, _)| k.as_text() == Some("identity"))
+                    .and_then(|(_, v)| v.to_identifier().ok()),
+                _ => None,
+            };
+            let spelled = properties
+                .get("label")
+                .and_then(|v| v.as_text())
+                .map(str::to_owned);
+            Ok(spelled.filter(|_| doc.owner_id() == identity && records == Some(identity)))
         })
     }
 }
@@ -182,7 +218,27 @@ impl ContactNames {
         contact: Identifier,
         name: String,
     ) -> Option<String> {
+        self.refetch_unless_held(contact, &name);
         (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name)
+    }
+
+    /// The names any wallet chose for `contact`.
+    fn chosen_for(&self, contact: &Identifier) -> Vec<String> {
+        (guard(&self.chosen).values())
+            .filter_map(|c| c.names.get(contact).cloned())
+            .collect()
+    }
+
+    /// Makes `contact`'s names due again when its fetched names lack the
+    /// chosen `name`: the next read asks Platform for that name itself.
+    fn refetch_unless_held(&self, contact: Identifier, name: &str) {
+        let name = convert_to_homograph_safe_chars(name);
+        if let Some(state) = guard(&self.states).get_mut(&contact)
+            && state.checked.is_some()
+            && !(state.labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == name)
+        {
+            state.checked = None;
+        }
     }
 
     /// Undoes [`Self::choose`]: `before` is what it returned.
@@ -230,10 +286,16 @@ impl ContactNames {
             return BTreeSet::new();
         };
         c.loaded = true;
+        let mut landed = Vec::new();
         for (contact, name) in rows {
-            c.names.entry(contact).or_insert(name);
+            landed.push((contact, c.names.entry(contact).or_insert(name).clone()));
         }
-        std::mem::take(&mut c.waiters)
+        let waiters = std::mem::take(&mut c.waiters);
+        drop(chosen);
+        for (contact, name) in landed {
+            self.refetch_unless_held(contact, &name);
+        }
+        waiters
     }
 
     /// Marks the due ones of `ids` in flight and records `waiter` on each
@@ -397,7 +459,20 @@ impl NetworkSession {
         };
         (self.platform.contacts).spawn(&self.rt, async move {
             while let Some(&contact) = owed.ids.front() {
-                let answer = tokio::time::timeout(FETCH_TIMEOUT, source.usernames(contact))
+                let chosen = owed.names.chosen_for(&contact);
+                let fetch = async {
+                    let mut labels = source.usernames(contact).await?;
+                    for name in chosen {
+                        let safe = convert_to_homograph_safe_chars(&name);
+                        if !(labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == safe)
+                            && let Some(spelled) = source.holds(contact, name).await?
+                        {
+                            labels.push(spelled);
+                        }
+                    }
+                    Ok(labels)
+                };
+                let answer = tokio::time::timeout(FETCH_TIMEOUT, fetch)
                     .await
                     .unwrap_or(Err(PlatformError::Timeout));
                 owed.ids.pop_front();
