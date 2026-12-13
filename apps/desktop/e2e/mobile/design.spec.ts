@@ -31,14 +31,19 @@ test("an iPhone's tab bar floats as a capsule over the home indicator; Android's
 test("an iPhone's pages end clear of the floating bar, and pinned bars reach the screen's foot", async ({ page }) => {
   await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
   const bar = await box(page, "tab-bar");
-  // Home's parts may still arrive after the first scroll: scroll to the end again each look.
+  // Home has settled once History's rows are drawn (its loading card gives way to them). Later parts
+  // may still arrive, so each look scrolls to the end again and measures the last block in the same
+  // step it finds it.
+  await page.locator(".page-overview .tx-row").first().waitFor();
   await expect
-    .poll(async () => {
-      await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
-      const last = (await page.getByTestId("page-home").locator(".page-column > :visible").last().boundingBox())!;
-      return last.y + last.height <= bar.y;
-    })
-    .toBe(true);
+    .poll(() =>
+      page.getByTestId("page-home").evaluate((el) => {
+        el.scrollTo(0, el.scrollHeight);
+        const blocks = [...el.querySelectorAll(".page-column > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+        return blocks.at(-1)!.bottom;
+      }),
+    )
+    .toBeLessThanOrEqual(bar.y);
   await page.getByTestId("tab-contacts").tap();
   const action = page.locator(".action-bar").first();
   if (await action.count()) {
