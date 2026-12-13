@@ -685,16 +685,15 @@ function SourceChoice({ id, row, note, selected, wiz, onPick }: { id: string; ro
             <bdi dir="ltr">{row.balance}</bdi>
           </span>
         )}
-        {row.reason !== null ? (
+        {row.reason !== null && (
           <span className="pay-with-reason" data-testid={`pay-with-${row.source}-reason`}>
             {row.reason}
           </span>
-        ) : (
-          row.detail && (
-            <span className="pay-with-detail" data-testid={`pay-with-${row.source}-detail`}>
-              {row.detail}
-            </span>
-          )
+        )}
+        {row.detail && (
+          <span className="pay-with-detail" data-testid={`pay-with-${row.source}-detail`}>
+            {row.detail}
+          </span>
         )}
       </span>
     </label>
@@ -736,7 +735,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
   const held: Record<PaySource, number | null> = { core: core?.availableDuffs ?? null, platform: platformDuffs, shielded: shieldedDuffs };
   const coreGap = useCoreGapText(walletId, network, core?.availableDuffs ?? null);
   const brief = (r: PaySourceRow): PaySourceRow => {
-    const said = r.source === "core" && coreGap && r.reason === null ? { ...r, detail: coreGap } : r;
+    const said = r.source === "core" && coreGap ? { ...r, detail: coreGap } : r;
     return said.balance === null || held[said.source] === null ? said : { ...said, balance: `${shown.brief(held[said.source]!)} ${shown.name}` };
   };
   const step = privacyStep(pay);

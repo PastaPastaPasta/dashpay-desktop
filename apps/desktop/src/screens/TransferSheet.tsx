@@ -250,11 +250,17 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
             {shown !== null && <bdi dir="ltr">{shown}</bdi>}
           </span>
           {gap !== null ? (
-            <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap">
+            <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
               {gap}
             </span>
           ) : (
             pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
+          )}
+          {/* The Dash wallet's From keeps the line its difference takes, so nothing moves as it comes or goes. */}
+          {gap === null && end === "from" && pool === "core" && (
+            <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
+              {"\u00a0"}
+            </span>
           )}
           {fromMixed && pools.mixed?.mixing && (
             <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>

@@ -2,6 +2,7 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
@@ -95,16 +96,16 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
         )}
       </FoldOnPhone>
       <div className="pay-from-said" data-testid="pay-from-said">
-        {chosen && chosen.reason !== null ? (
+        {chosen && chosen.reason !== null && (
           <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>
             {chosen.reason}
           </span>
-        ) : (
-          chosen?.detail && (
-            <span className="pay-from-note" id={`${id}-${chosen.source}-detail`}>
-              {chosen.detail}
-            </span>
-          )
+        )}
+        {/* The Dash wallet's difference from Home's figure is said whether or not it can pay. */}
+        {chosen?.detail && (chosen.reason === null || chosen.source === "core") && (
+          <span className="pay-from-note" id={`${id}-${chosen.source}-detail`} data-testid={`pay-from-${chosen.source}-detail`}>
+            {chosen.detail}
+          </span>
         )}
         {chosenForYou && chosen && (
           <span className="pay-from-note pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
@@ -374,7 +375,10 @@ export function BalancePaySheet({
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={close}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={() => {
+                  close();
+                  if (state === "sent") leaveFinishedFlow();
+                }}>
                   {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>

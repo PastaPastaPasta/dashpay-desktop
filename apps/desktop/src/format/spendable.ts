@@ -21,7 +21,15 @@ export type CoreGap = { confirming: number; coinjoin: number; reserved: number; 
 export function coreGap(
   home: number | null | undefined,
   offered: number | null | undefined,
-  i: { balance: Balances | null | undefined; status: CoinJoinStatus | null | undefined; coins: readonly Utxo[] | null | undefined; elsewhere?: number },
+  i: {
+    balance: Balances | null | undefined;
+    status: CoinJoinStatus | null | undefined;
+    coins: readonly Utxo[] | null | undefined;
+    /** What of CoinJoin's money Home shows in its own Mixed or Mixing row. */
+    elsewhere?: number;
+    /** The offer already holds CoinJoin's coins (a normal payment while the mixer is idle spends them). */
+    coinjoinOffered?: boolean;
+  },
 ): CoreGap | null {
   if (typeof home !== "number" || typeof offered !== "number" || !i.balance) return null;
   let rest = home - offered;
@@ -33,8 +41,9 @@ export function coreGap(
   };
   const confirming = take(pendingCoreDuffs(i.balance));
   // CoinJoin's money Home shows in another row (Mixed, Mixing) is not in its Dash figure.
-  const coinjoin = take((i.status?.balances.poolBalance ?? 0) - (i.elsewhere ?? 0));
-  const reserved = take((i.coins ?? []).filter((c) => c.reserved && !c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0));
+  // While the status is unread, the balance's CoinJoin bucket stands in for its pool.
+  const coinjoin = i.coinjoinOffered ? 0 : take((i.status?.balances.poolBalance ?? i.balance.coinjoin ?? 0) - (i.elsewhere ?? 0));
+  const reserved = take((i.coins ?? []).filter((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0));
   return { confirming, coinjoin, reserved, other: rest };
 }
 
@@ -47,6 +56,8 @@ export function coreGapText(gap: CoreGap | null, format: (duffs: number) => stri
     reserved: (amount: string) => t("home.core.gap.reserved", { amount }),
     other: (amount: string) => t("home.core.gap.rest", { amount }),
   };
-  const parts = (["confirming", "coinjoin", "reserved", "other"] as const).filter((k) => gap[k] > 0).map((k) => words[k](format(gap[k])));
+  // A part too small for the amounts shown ("0.00") is not said; a masked amount (discreet) is.
+  const shown = (["confirming", "coinjoin", "reserved", "other"] as const).filter((k) => gap[k] > 0).map((k) => [k, format(gap[k])] as const);
+  const parts = shown.filter(([, s]) => !/\d/.test(s) || /[1-9]/.test(s)).map(([k, s]) => words[k](s));
   return parts.length > 0 ? parts.join(t("home.core.separator")) : null;
 }

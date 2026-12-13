@@ -101,14 +101,11 @@ function PayWith({ flow, walletId, rows, hold, coreHeld }: { flow: TopUpFlow; wa
               <bdi dir="ltr">{r.balance}</bdi>
             </span>
           )}
-          {r.reason !== null ? (
-            <span className="topup-choice-buys topup-source-reason">{r.reason}</span>
-          ) : (
-            r.detail && (
-              <span className="topup-choice-buys topup-source-detail" data-testid={`topup-source-${r.source}-detail`}>
-                {r.detail}
-              </span>
-            )
+          {r.reason !== null && <span className="topup-choice-buys topup-source-reason">{r.reason}</span>}
+          {r.detail && (
+            <span className="topup-choice-buys topup-source-detail" data-testid={`topup-source-${r.source}-detail`}>
+              {r.detail}
+            </span>
           )}
         </label>
       ))}
