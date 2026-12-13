@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { authorize, expectWhole, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 
 // A two-step payment on Home (src/screens/RoutePending.tsx): one pending row To the recipient, no card;
 // Finish only where the user must authenticate (the Dash sheet and the payment's sheet); Home's one
@@ -27,6 +27,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     await expect(row.locator(".address-line")).toHaveCount(1);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("breakdown-core").click();
+    await expectWhole(page.getByTestId("balance-info-sheet").getByTestId("route-finish-row").locator(".route-to"));
     await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("route-finish"));
     await expect(row).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "send_route_finish").length)).toBe(1);
@@ -56,7 +57,8 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     const errors = await open(page, "two-step-moving");
     await page.locator(ROUTE_ROW).click();
     const sheet = page.getByTestId("route-sheet");
-    await expect(sheet.getByTestId("route-sheet-to").locator(".address-line")).toHaveCount(1);
+    // The window shows the address whole (a phone keeps it to one line).
+    await expectWhole(sheet.getByTestId("route-sheet-to"));
     await expect(sheet.getByTestId("route-sheet-pending")).toHaveText("Pending");
     await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
     await expect(sheet.getByTestId("route-sheet-text")).toHaveCount(0);
