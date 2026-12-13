@@ -160,7 +160,7 @@ function revealFocus(doc: Document) {
   const el = doc.activeElement;
   if (!(el instanceof HTMLElement) || !el.matches("input, textarea, select, [contenteditable]")) return;
   // An amount row on the app's keypad sits where its sheet put it: scrolled only when hidden (past what is pinned
-  // over the scroller's foot, its scroll-padding), so the fields above it stay; measured once the sheet has taken
+  // over the scroller's foot, its scroll-margin), so the fields above it stay; measured once the sheet has taken
   // the inset.
   const row = el.getAttribute("inputmode") === "none" ? el.closest(".ph-amount-row") : null;
   if (!row) {

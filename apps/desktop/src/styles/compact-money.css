@@ -1955,15 +1955,15 @@
   box-shadow: 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
 }
 
-/* Revealed, the amount row brings the fee line under it (the only drawn reason Continue waits) above Continue. */
+/* Revealed, the amount row brings the fee line under it (the only drawn reason Continue waits) above the
+   pinned row: the fee's slot and its gap, the body's foot, the row's top space and Continue, whose line grows
+   with the text size. On the row, not the body's scroll-padding, so nothing else in the body (an open
+   picker's choices) is scrolled for it. */
 [data-layout="compact"] [data-testid="transfer-sheet"] .topup-form .ph-amount-row {
-  scroll-margin-block-end: calc(var(--dw-space-m) + 2 * var(--dw-type-footnote-line));
-}
-
-/* What the keypad's field is scrolled to stays above the pinned action row: the body's own foot, the row's
-   top space and Continue, whose line grows with the text size. */
-[data-layout="compact"] [data-testid="transfer-sheet"] .sheet-body:has(.topup-form > .transfer-amount-actions) {
-  scroll-padding-bottom: calc(var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px));
+  scroll-margin-block-end: calc(
+    var(--dw-space-m) + 2 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) +
+      max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */
