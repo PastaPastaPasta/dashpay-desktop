@@ -269,6 +269,12 @@ export function txChip(status: TxStatusInfo): string | null {
   }
 }
 
+/** A phone's chip (A-55): one word per state across the app. InstantSend is final, as confirmed
+ * is: no chip, the list's "quiet when fine". */
+export function phoneChip(chip: string | null): string | null {
+  return chip === TxTitle.chipInstantSend ? null : chip;
+}
+
 /** A collapsed mixing group's chip: Pending if any row is, else InstantSend if any row is. */
 export function groupChip(rows: TxRow[]): string | null {
   const chips = rows.map((row) => txChip(row.status));

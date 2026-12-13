@@ -2,6 +2,7 @@ import type { Message } from "../core";
 
 export const pt: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "Atualização disponível", "shell.sidebar.restartToUpdate": "Reiniciar para atualizar",
+  "components.date.at": "{date} às {time}",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",
   "routes.home": "Início", "routes.pay": "Enviar", "routes.receive": "Receber", "routes.contacts": "Contactos", "routes.activity": "Atividade", "routes.settings": "Definições", "routes.tools": "Ferramentas",
   "settings.tabs.general": "Geral", "settings.tabs.security": "Segurança", "settings.tabs.wallets": "Carteiras", "settings.general.display": "Ecrã", "settings.general.appearance": "Aparência", "settings.general.language": "Idioma", "settings.general.languageSystem": "Predefinição do sistema ({language})",

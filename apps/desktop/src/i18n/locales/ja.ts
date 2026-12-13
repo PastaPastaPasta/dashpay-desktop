@@ -2,6 +2,7 @@ import type { Message } from "../core";
 
 export const ja: Record<string, Message> = {
   "shell.sidebar.updateAvailable": "アップデートがあります", "shell.sidebar.restartToUpdate": "再起動して更新",
+  "components.date.at": "{date} {time}",
   "common.cancel": "キャンセル", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "ホーム", "routes.pay": "送金", "routes.receive": "受取", "routes.contacts": "連絡先", "routes.activity": "アクティビティ", "routes.settings": "設定", "routes.tools": "ツール",
   "settings.tabs.general": "一般", "settings.tabs.security": "セキュリティ", "settings.tabs.wallets": "ウォレット", "settings.general.display": "表示", "settings.general.appearance": "外観", "settings.general.language": "言語", "settings.general.languageSystem": "システムの既定（{language}）",

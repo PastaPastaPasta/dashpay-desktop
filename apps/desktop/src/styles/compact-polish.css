@@ -21,7 +21,7 @@
 
 /* A status pill's small text on its tint: the link colour a step toward the text colour, so it
    meets AA on the tint in light and in dark. */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"], [data-tone="final"]):not([data-tone="progress"])) {
   color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
 }
 

@@ -153,6 +153,8 @@ export const activity = {
     /** The payment's details, under its status. */
     detail:
       "This payment to {recipient} used Dash from an incoming transaction that was never valid, so it couldn't go through. Nothing left your wallet. If {recipient} still needs paying, send it again.",
+    /** A phone's: the address is the To row's, right under it. */
+    "detail@mobile": "This payment used Dash from an incoming transaction that was never valid. Nothing left your wallet.",
   },
   /** Transaction details ▸ Details (QT-090, IOS-032). */
   detail: {
@@ -161,6 +163,9 @@ export const activity = {
     receivedWith: "Received with",
     /** After an address the wallet owns. */
     ownAddress: "(own address)",
+    /** A phone's mark after an output's address: one of this wallet's addresses, or its change. */
+    ownChip: "Yours",
+    changeChip: "Change",
     rawTransaction: "Raw transaction",
     /** The row's copy button. */
     copyRawTransaction: "Copy raw transaction",

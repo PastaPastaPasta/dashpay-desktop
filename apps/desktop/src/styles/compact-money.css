@@ -2137,6 +2137,29 @@
   justify-content: flex-start;
 }
 
+/* Measured into its box (AddressLine): the cut is drawn at the seam with the tail, in the line's
+   own font, so the ellipsis never leaves a gap. */
+[data-layout="compact"] .address-line-head[data-cut] {
+  position: relative;
+  text-overflow: clip;
+  -webkit-text-fill-color: transparent;
+}
+
+[data-layout="compact"] .address-line-head[data-cut]::before {
+  content: attr(data-cut);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* In a list of facts an identifier is a value like the others: the row's own font and size. */
+[data-layout="compact"] :is(.detail-value, .io-row) .address-line {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 [data-layout="compact"] .address-line-head {
   min-width: 0;
   overflow: hidden;
