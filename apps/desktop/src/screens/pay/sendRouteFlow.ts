@@ -152,6 +152,10 @@ export class SendRouteFlow extends Model {
   watched: string | null = null;
   /** Start has its authorization and is sending. */
   sending = false;
+  /** A paid route its sheet let go of while another call still ran: forgotten once that call ends,
+   * and kept out of the card until then. */
+  forgetting: string | null = null;
+  #forget: { view: SendRouteView; after: () => void } | null = null;
   readonly grants: GrantModel;
 
   constructor(
@@ -177,7 +181,28 @@ export class SendRouteFlow extends Model {
     } finally {
       this.busy = null;
       this.changed();
+      const later = this.#forget;
+      this.#forget = null;
+      if (later) void this.#forgetNow(later.view, later.after);
     }
+  }
+
+  async #forgetNow(v: SendRouteView, after: () => void) {
+    await this.dismiss(v);
+    this.forgetting = null;
+    this.changed();
+    after();
+  }
+
+  /** Forgets the paid route `v` (Dismiss) as soon as no call runs: at once, or when the running one
+   * ends. Start may still be settling its own records after the recipient was paid. `after` runs
+   * once it was tried; a refusal is kept for the route's card. One at a time: no payment can start
+   * while a call runs, so no second one is asked for before the first was tried. */
+  forgetWhenIdle(v: SendRouteView, after: () => void): void {
+    this.forgetting = v.id;
+    this.changed();
+    if (this.busy === null) void this.#forgetNow(v, after);
+    else this.#forget = { view: v, after };
   }
 
   start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {

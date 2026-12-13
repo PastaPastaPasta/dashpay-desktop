@@ -598,7 +598,6 @@ export const pay = {
       sendingTo: "Sending to {recipient}",
       sentTo: "Sent to {recipient}",
       keepsGoing: "You can close this. The payment keeps going.",
-      fee: "Network fee {fee}",
     },
     card: {
       title: "Payments",

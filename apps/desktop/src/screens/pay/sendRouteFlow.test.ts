@@ -219,6 +219,40 @@ describe("SendRouteFlow", () => {
     expect(flow.watched).toBeNull();
   });
 
+  it("forgets a paid route at once when idle, else when the running call ends, and keeps a refusal for its card", async () => {
+    let answer: (v: SendRouteView) => void = () => {};
+    const sendRouteDismiss = vi.fn(async () => null);
+    const api = {
+      sendRouteCancel: vi.fn(() => new Promise<SendRouteView>((resolve) => { answer = resolve; })),
+      sendRouteDismiss,
+    } as unknown as SendRouteApi;
+    const flow = new SendRouteFlow(api, "w");
+    const paid = view({ kind: "sent", txid: "a" });
+    const after = vi.fn();
+    // Idle: at once, hidden from the card meanwhile.
+    flow.forgetWhenIdle(paid, after);
+    expect(flow.forgetting).toBe("r1");
+    await vi.waitFor(() => expect(after).toHaveBeenCalledTimes(1));
+    expect([sendRouteDismiss.mock.calls.length, flow.forgetting, flow.error]).toEqual([1, null, null]);
+
+    // A call still runs: nothing is asked of the engine until it ends.
+    const running = flow.cancel({ ...view({ kind: "ready" }), id: "r2" });
+    flow.forgetWhenIdle(paid, after);
+    await Promise.resolve();
+    expect([sendRouteDismiss.mock.calls.length, flow.forgetting]).toEqual([1, "r1"]);
+    answer(view({ kind: "cancelled", moved: true }));
+    await running;
+    await vi.waitFor(() => expect(after).toHaveBeenCalledTimes(2));
+    expect([sendRouteDismiss.mock.calls.length, flow.forgetting]).toEqual([2, null]);
+
+    // Refused: the route comes back to its card with the reason.
+    sendRouteDismiss.mockRejectedValueOnce(refused("open"));
+    flow.forgetWhenIdle(paid, after);
+    await vi.waitFor(() => expect(after).toHaveBeenCalledTimes(3));
+    expect(flow.forgetting).toBeNull();
+    expect(flow.error).toEqual({ id: "r1", call: "dismiss", error: refused("open") });
+  });
+
   it("runs one call at a time and keeps a refusal for its route", async () => {
     let release: () => void = () => {};
     const api = {
