@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# release.yml (ios): the unsigned iOS app for testers, staged as OUT_DIR/dashpay-mobile-<version>-ios-arm64.ipa, and its
+# path echoed. Testers re-sign it with their own Apple ID (docs/release/MOBILE-CANDIDATES.md).
+#
+#   ci/github/ios-release-build.sh OUT_DIR VERSION
+#
+# An `xcodebuild archive` of gen/apple for iphoneos (arm64) in the release configuration, with code signing off. The
+# project's "Build Rust Code" phase (apps/desktop/scripts/ios-tauri.sh, with no Tauri CLI running) builds the renderer
+# and dw-app for aarch64-apple-ios itself. The app's Info.plist then gets CFBundleShortVersionString X.Y.Z and
+# CFBundleVersion from ci/github/mobile-version.sh (the committed plist says 1.0.0 for both), and the .app is zipped
+# under Payload/ as an .ipa.
+# SwiftPM resolves one remote package while the Tauri plugins' Swift code builds: swift-rs, which Tauri's iOS API
+# package names `from: "1.0.9"`. Every Package.resolved the build leaves must pin it, and anything else it resolves, to
+# a revision listed in SWIFT_PINS below, or the build fails before anything is staged.
+# Needs macOS with Xcode (DEVELOPER_DIR or xcode-select), rustup with rust/rust-toolchain.toml's toolchain and the
+# aarch64-apple-ios target, node and pnpm with apps/desktop's packages installed, and the pinned-sources protoc.
+# Signing for TestFlight or the App Store is not here: see "Signed iOS builds (later)" in MOBILE-CANDIDATES.md.
+set -euo pipefail
+
+out=${1:?usage: $0 OUT_DIR VERSION}
+version=${2:?usage: $0 OUT_DIR VERSION}
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+apple=$root/rust/crates/dw-app/gen/apple
+# identity revision (git commit) of every remote Swift package the build may resolve.
+SWIFT_PINS="swift-rs 207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8"
+
+[[ "$(uname -s)" == Darwin ]] || { echo "ios-release-build: needs macOS" >&2; exit 1; }
+xcodebuild -version >&2
+code=$("$here/mobile-version.sh" code "$version")
+short=$("$here/mobile-version.sh" short "$version")
+work=${RUNNER_TEMP:-$(mktemp -d)}/ios-build
+rm -rf "$work"
+mkdir -p "$work"
+
+# The engine reads DW_BUILD_VERSION at compile time; xcodebuild hands its environment to the build phase. protoc and
+# node by path as well, in case the phase's PATH is Xcode's short one.
+PROTOC=${PROTOC:-$(command -v protoc)} NODE_BINARY=${NODE_BINARY:-$(command -v node)}
+export PROTOC NODE_BINARY
+echo "ios-release-build: protoc $PROTOC, node $NODE_BINARY, pnpm $(command -v pnpm), cargo $(command -v cargo)" >&2
+DW_BUILD_VERSION=$version xcodebuild -project "$apple/dw-app.xcodeproj" -scheme dw-app_iOS -configuration release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/dd" -archivePath "$work/DashPay.xcarchive" \
+  archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= >&2
+
+# What SwiftPM resolved, wherever it wrote it.
+resolved=()
+while IFS= read -r f; do resolved+=("$f"); done < <(
+  find "${CARGO_HOME:-$HOME/.cargo}/registry/src" "${CARGO_HOME:-$HOME/.cargo}/git/checkouts" "$root/rust" "$work/dd" \
+    -name Package.resolved -not -path '*/.build/checkouts/*' 2>/dev/null | LC_ALL=C sort)
+((${#resolved[@]})) || { echo "::error::ios-release-build: no Package.resolved anywhere: cannot check the Swift pins" >&2; exit 1; }
+python3 -I - "$SWIFT_PINS" "${resolved[@]}" >&2 <<'PY'
+import json, sys
+pins = dict(zip(*[iter(sys.argv[1].split())] * 2))
+seen = set()
+for path in sys.argv[2:]:
+    doc = json.load(open(path))
+    entries = doc.get("pins") or doc.get("object", {}).get("pins") or []
+    for p in entries:
+        ident = (p.get("identity") or p.get("package") or "").lower()
+        rev = (p.get("state") or {}).get("revision")
+        print(f"ios-release-build: {path}: {ident} {(p.get('state') or {}).get('version')} {rev}")
+        if pins.get(ident) != rev:
+            sys.exit(f"::error::ios-release-build: {path} resolves {ident} at {rev}, not a pinned revision ({pins.get(ident)})")
+        seen.add(ident)
+if "swift-rs" not in seen:
+    sys.exit("::error::ios-release-build: no Package.resolved names swift-rs: the Swift pins were not checked")
+PY
+
+app=$work/DashPay.xcarchive/Products/Applications/DashPay.app
+[[ -d "$app" ]] || { echo "::error::ios-release-build: no $app" >&2; exit 1; }
+plutil -replace CFBundleShortVersionString -string "$short" "$app/Info.plist"
+plutil -replace CFBundleVersion -string "$code" "$app/Info.plist"
+exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+[[ "$id" == org.dash.wallet.mobile ]] || { echo "::error::ios-release-build: bundle id $id, not org.dash.wallet.mobile" >&2; exit 1; }
+archs=$(lipo -archs "$app/$exe")
+[[ "$archs" == arm64 ]] || { echo "::error::ios-release-build: $exe is for '$archs', not arm64 alone" >&2; exit 1; }
+grep -aqF "$version" "$app/$exe" || { echo "::error::ios-release-build: $exe does not carry version $version" >&2; exit 1; }
+if codesign -dv "$app" >/dev/null 2>&1; then echo "::error::ios-release-build: the app is signed" >&2; exit 1; fi
+echo "ios-release-build: $id $short ($code), $exe for $archs, unsigned" >&2
+
+mkdir -p "$work/ipa/Payload" "$out"
+cp -R "$app" "$work/ipa/Payload/"
+dest="$(cd "$out" && pwd)/dashpay-mobile-$version-ios-arm64.ipa"
+rm -f "$dest"
+(cd "$work/ipa" && zip -qry -X "$dest" Payload)
+echo "ios-release-build: $dest ($(wc -c <"$dest") bytes)" >&2
+echo "$dest"

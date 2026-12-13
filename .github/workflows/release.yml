@@ -1,16 +1,21 @@
 # Release artifacts and continuous delivery (0.1: RELEASE-PLAN §1, PK-01/PK-02, DEC-1058;
 # 1.0 detached-sigs model: docs/release/SIGNING.md).
 #
-# The build jobs hold no signing secret. Only macos-sign and dashpay-desktop-rc-feed, on release candidates,
-# reach CI's keys (the `release-signing` environment): Apple's, and the candidate updater key. Both build nothing. Every trigger but a pull request builds
+# The build jobs hold no signing secret. Only macos-sign, dashpay-desktop-rc-feed and android-sign, on release candidates,
+# reach CI's keys (the `release-signing` environment): Apple's, the candidate updater key and the candidate Android key.
+# All three build nothing. Every trigger but a pull request builds
 # the unsigned Tauri app in release mode, without the `selftest` feature, one job per OS:
 #   macos    a universal .dmg (aarch64 + x86_64), ad-hoc signed ("-"); on stable vX.Y.Z tags also
 #            packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
 #            on a candidate, macos-sign then signs, notarizes and staples it with CI's Developer ID;
 #   windows  an unsigned NSIS .exe installer;
 #   linux    an x86_64 AppImage and .deb, built on ubuntu-22.04 so they need glibc 2.35 at most;
-#   flatpak  a Flatpak bundle (GNOME runtime) repackaging the linux job's .deb.
-# Each job then launches the built app for 30 s and uploads a screenshot (`launch-<os>`). The
+#   flatpak  a Flatpak bundle (GNOME runtime) repackaging the linux job's .deb;
+#   android  the phone app as an unsigned arm64 release APK (decide: mobile, every build but a stable tag or a signed
+#            candidate); on a candidate, android-sign then signs it with CI's candidate Android key;
+#   ios      the phone app as an unsigned arm64 .ipa (decide: mobile), which testers re-sign with their own Apple ID.
+# The phone jobs and their pins: docs/release/MOBILE-CANDIDATES.md. They launch nothing (no device or emulator).
+# Each desktop job then launches the built app for 30 s and uploads a screenshot (`launch-<os>`). The
 # launch uses an empty private data dir and `--network regtest --no-platform` with an unreachable
 # DAPI address, so the app starts no mainnet or testnet sync and touches no network. It fails the
 # job if the process dies before the screenshot (test bar 7). Windows launches the installed app,
@@ -22,7 +27,9 @@
 # time.
 #
 # Bundles are staged under stable names, dashpay-desktop-<version>-<os-arch>.<ext>, and uploaded as
-# `dist-<os>` (the Flatpak as `dist-flatpak`). The `sbom` job writes two CycloneDX JSON SBOMs,
+# `dist-<os>` (the Flatpak as `dist-flatpak`); the phone builds as dashpay-mobile-<version>-android-arm64.apk
+# with dashpay-mobile-<version>-android-sbom-gradle.cdx.json (`dist-android`, only once android-sign signed the APK) and
+# dashpay-mobile-<version>-ios-arm64.ipa (`dist-ios`). The `sbom` job writes two CycloneDX JSON SBOMs,
 # dashpay-desktop-<version>-sbom-rust.cdx.json (the app crate's dependencies, every target) and
 # -sbom-npm.cdx.json (the renderer's production dependencies), uploaded as `dist-sbom`
 # (ci/github/release-sbom.sh). The `checksums` job gathers all seven files, writes SHA256SUMS
@@ -31,6 +38,9 @@
 # held v1.0.0-rc.10 for hours), a keyless release candidate or a push to main still gets SHA256SUMS over the six
 # other files and publishes, with a warning in the run and a line in the release notes. A stable tag and a
 # signed candidate (whose signed manifests list the Flatpak) still stop there, as on any other job's failure.
+# The phone builds never stop a release either: SHA256SUMS lists the IPA unless the ios job failed and the APK only when
+# android-sign signed it, and a candidate's notes name each phone file it lacks and why (no candidate Android key in
+# CI, or a failed job). A stable tag and a signed candidate build no phone apps at all.
 #
 # What publishes, by trigger (ci/github/release-publish.sh has the logic and refuses anything else;
 # ci/github/release-publish-test.sh tests it on every run):
@@ -39,12 +49,15 @@
 #   push of a tag vX.Y.Z-rc.N that candidate's prerelease (never Latest, no .asc): the macOS .dmg is signed with
 #                             CI's Developer ID, notarized and stapled (macos-sign); Windows and Linux stay
 #                             keyless. 8 assets, plus latest.json and the notarized .app.tar.gz (10) with the
-#                             candidate update feed, which also moves dashpay-desktop-rc-feed;
+#                             candidate update feed, which also moves dashpay-desktop-rc-feed; plus the signed APK
+#                             with its Gradle SBOM and the unsigned IPA (13), each when its job succeeded, with an
+#                             install section in the notes;
 #   push of a tag vX.Y.Z      fails closed by default: attests the unsigned build artifacts and waits
 #                             for local detached signing + release-publish-signed.yml (docs/release/SIGNING.md);
 #                             publishes the 8 unsigned assets only when DW_ALLOW_UNSIGNED_STABLE=1 is set
 #                             (and DW_SIGNING_REQUIRED != 1);
-#   anything else             builds and uploads CI artifacts only: the schedule and workflow_dispatch.
+#   anything else             builds and uploads CI artifacts only: the schedule and workflow_dispatch (the phone
+#                             apps included: android-unsigned-apk, and the IPA in release-v<version>).
 #                             Pull requests (forks included) build nothing. None reaches the publish job.
 #
 # On stable vX.Y.Z tags only, the build jobs pass DW_ENABLE_UPDATER=1 to ci/github/tauri-build.sh so
@@ -78,8 +91,10 @@
 # caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
 # on the runner, scripts and actions included. So a poisoned entry would be built into a release that is
 # then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
-# Tenderdash sources, the .deb files and CycloneDX afresh, each checked against its pin
-# (pinned-sources and linux-host-deps with `cache: 'false'`). ci/github/workflow-lint.py enforces this.
+# Tenderdash sources, the .deb files, CycloneDX, the Android SDK pieces, Gradle and its dependencies afresh, each
+# checked against its pin (pinned-sources and linux-host-deps with `cache: 'false'`, android-sdk.sh,
+# android-release-build.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
+# see a secret, build nothing, and only `publish` may write.
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
 # (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
@@ -207,6 +222,8 @@ jobs:
       detached: ${{ steps.kind.outputs.detached }}
       sign_macos: ${{ steps.kind.outputs.sign_macos }}
       rc_feed: ${{ steps.kind.outputs.rc_feed }}
+      mobile: ${{ steps.kind.outputs.mobile }}
+      sign_android: ${{ steps.kind.outputs.sign_android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -708,17 +725,182 @@ jobs:
           path: ${{ runner.temp }}/launch/
           if-no-files-found: warn
 
+  # The phone apps (decide: mobile; docs/release/MOBILE-CANDIDATES.md): every run that builds, but a stable tag or a
+  # signed candidate. Like the desktop builds, android and ios hold no secret and restore no cache: the Android SDK
+  # pieces, Gradle, every Gradle dependency and the one remote Swift package are checked against pins
+  # (ci/github/android-sdk.sh, android-release-build.sh, ios-release-build.sh). The APK is built unsigned and goes to
+  # android-sign under a name checksums never collects; the IPA is the unsigned file testers re-sign. Neither job can
+  # hold up a release: checksums and publish go on without a phone file whose job failed, and the notes say so.
+  android:
+    name: Android APK (unsigned, arm64)
+    runs-on: ubuntu-24.04
+    needs: decide
+    if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/release-version.sh
+      # Also deletes the image's own Android SDK, which this job never uses.
+      - name: Free disk space
+        run: ci/github/linux-free-disk.sh
+      - name: Rust toolchain (rust-toolchain.toml) and the phone target
+        working-directory: rust
+        run: |
+          ../ci/github/rust-toolchain-only.sh
+          rustup target add aarch64-linux-android
+      - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Android platform, build tools and NDK (pinned zips, checked against their SHA-256)
+        run: ci/github/android-sdk.sh "$RUNNER_TEMP/android-sdk" all >> "$GITHUB_ENV"
+      - name: JDK 17 (the runner's)
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_17_X64/bin/java" -version
+      - name: tauri android build (aarch64, release, unsigned; Gradle and its dependencies checked against pins)
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
+          DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
+        run: ci/github/android-release-build.sh "$RUNNER_TEMP/android" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned-apk
+          path: ${{ runner.temp }}/android/
+          if-no-files-found: error
+
+  # Release candidates (decide: sign_android): signs the android job's APK with CI's candidate Android key, the same key
+  # for every candidate so that each installs over the one before. The only job that sees that key; like macos-sign it
+  # builds nothing: it fetches the pinned build tools (zipalign, apksigner) before any secret is in reach, and only the
+  # signing step gets the four ANDROID_RC_* secrets; without them it signs nothing and says so (signed=false). No fallback key.
+  android-sign:
+    name: Android APK signing (release candidates, CI's candidate key)
+    needs: [decide, android]
+    if: ${{ needs.decide.outputs.sign_android == 'true' && github.event_name == 'push' }}
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      signed: ${{ steps.verify.outputs.signed || 'false' }}
+      cert_sha256: ${{ steps.verify.outputs.cert_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/release-version.sh
+      - name: Android build tools (pinned zip, checked against its SHA-256)
+        run: ci/github/android-sdk.sh "$RUNNER_TEMP/android-sdk" build-tools >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned-apk
+          path: ${{ runner.temp }}/unsigned
+      # Parsed before the key is in reach: the APK comes from a job that ran the build's dependencies.
+      - name: The APK is the android job's, unsigned
+        run: ci/github/android-apk-check.sh "$RUNNER_TEMP/unsigned/dashpay-mobile-$VERSION-android-arm64-unsigned.apk" "$VERSION" unsigned
+      - name: zipalign and apksigner with the candidate key
+        id: sign
+        env:
+          ANDROID_RC_KEYSTORE_B64: ${{ secrets.ANDROID_RC_KEYSTORE_B64 }}
+          ANDROID_RC_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RC_KEYSTORE_PASSWORD }}
+          ANDROID_RC_KEY_ALIAS: ${{ secrets.ANDROID_RC_KEY_ALIAS }}
+          ANDROID_RC_KEY_PASSWORD: ${{ secrets.ANDROID_RC_KEY_PASSWORD }}
+        run: |
+          ci/github/android-sign.sh sign "$RUNNER_TEMP/unsigned/dashpay-mobile-$VERSION-android-arm64-unsigned.apk" \
+            "$RUNNER_TEMP/dist/dashpay-mobile-$VERSION-android-arm64.apk"
+      # The same key as every candidate before (DW_ANDROID_RC_CERT_SHA256, else the last published candidate APK).
+      - name: apksigner verify, and the certificate is the candidate key's
+        id: verify
+        if: ${{ steps.sign.outputs.configured == 'true' }}
+        env:
+          DW_ANDROID_RC_CERT_SHA256: ${{ vars.DW_ANDROID_RC_CERT_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: ci/github/android-sign.sh verify "$RUNNER_TEMP/dist/dashpay-mobile-$VERSION-android-arm64.apk" "$VERSION"
+      # The APK's SBOM (the Maven libraries in it, from the android job) is published with it.
+      - name: Stage the APK's SBOM beside it
+        if: ${{ steps.verify.outputs.signed == 'true' }}
+        run: cp "$RUNNER_TEMP/unsigned/dashpay-mobile-$VERSION-android-sbom-gradle.cdx.json" "$RUNNER_TEMP/dist/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.verify.outputs.signed == 'true' }}
+        with:
+          name: dist-android
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  # Unsigned: CI has no iOS distribution identity or provisioning profile. Testers re-sign it with their own Apple ID.
+  # TestFlight later: a separate job in `release-signing` that builds nothing would sign and upload this archive, as
+  # macos-sign does the dmg (MOBILE-CANDIDATES.md, "Signed iOS builds (later)"); it does not exist yet.
+  ios:
+    name: iOS IPA (unsigned, arm64)
+    runs-on: macos-26
+    needs: decide
+    if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/release-version.sh
+      # docs/mobile.md: the project is built with Xcode 27. The newest Xcode 27 on the image, else the image's default.
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [[ -n "$xcode" ]]; then
+            echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no Xcode 27 on this image; building with $(xcode-select -p)"
+          fi
+      - name: Rust toolchain (rust-toolchain.toml) and the phone target
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+          rustc --version
+      - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: pnpm install
+        working-directory: apps/desktop
+        run: pnpm install --frozen-lockfile
+      - name: xcodebuild archive (aarch64-apple-ios, release, code signing off)
+        env:
+          DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
+        run: ci/github/ios-release-build.sh "$RUNNER_TEMP/dist" "$VERSION"
+      # A push to main (which publishes no phone build) keeps it out of dist-*.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'mobile-ios' || 'dist-ios' }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
   checksums:
     name: SHA256SUMS
-    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]
+    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom, android, android-sign, ios]
     # Every result is checked by name, not with failure(), so that a failed Flatpak can pass: only on a push of
     # main or of a keyless release candidate (publish, not stable_tag, not detached). macos-sign is skipped
     # unless a candidate is signed; any other failure, macos-sign's included, still stops here.
     if: ${{ !cancelled() && needs.decide.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.sbom.result == 'success' && needs.macos-sign.result != 'failure' && (needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') && (needs.flatpak.result == 'success' || ((needs.flatpak.result == 'failure' || needs.flatpak.result == 'cancelled') && github.event_name == 'push' && needs.decide.outputs.publish == 'true' && needs.decide.outputs.stable_tag != 'true' && needs.decide.outputs.detached != 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The phone jobs never stop it: a phone file whose job failed (or whose key is not configured) is left out and named.
     outputs:
       flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}
+      android_missing: ${{ steps.sums.outputs.android_missing }}
+      android_cert_sha256: ${{ needs.android-sign.outputs.cert_sha256 }}
+      ios_missing: ${{ steps.sums.outputs.ios_missing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -739,6 +921,13 @@ jobs:
         working-directory: ${{ runner.temp }}/release
         env:
           FLATPAK_RESULT: ${{ needs.flatpak.result }}
+          # A push to main publishes no phone build: its IPA is not in dist-*, and nothing is missing.
+          MOBILE: ${{ needs.decide.outputs.mobile == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          SIGN_ANDROID: ${{ needs.decide.outputs.sign_android }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          ANDROID_SIGN_RESULT: ${{ needs.android-sign.result }}
+          ANDROID_SIGNED: ${{ needs.android-sign.outputs.signed }}
         run: |
           if [[ "$FLATPAK_RESULT" == success ]]; then
             want=7
@@ -750,10 +939,33 @@ jobs:
             echo "flatpak_missing=true" >> "$GITHUB_OUTPUT"
             echo "::warning::The flatpak job's result is $FLATPAK_RESULT: SHA256SUMS lists the six other files, and this build publishes without the Linux Flatpak"
           fi
+          # The phone builds (decide: mobile): the IPA unless its job failed; the APK and its SBOM only when android-sign
+          # signed it.
+          ios_missing= android_missing=
+          if [[ "$MOBILE" == true && "$IOS_RESULT" == success ]] && compgen -G './dashpay-mobile-*-ios-arm64.ipa' >/dev/null; then
+            want=$((want + 1))
+          else
+            rm -f ./dashpay-mobile-*.ipa
+            if [[ "$MOBILE" == true ]]; then
+              ios_missing=1
+              echo "::warning::The ios job's result is $IOS_RESULT: this build has no iOS IPA"
+            fi
+          fi
+          if [[ "$ANDROID_SIGN_RESULT" == success && "$ANDROID_SIGNED" == true ]]; then
+            want=$((want + 2)) # the APK and its SBOM
+          else
+            rm -f ./dashpay-mobile-*-android-*
+            if [[ "$SIGN_ANDROID" == true ]]; then
+              if [[ "$ANDROID_SIGN_RESULT" == success ]]; then android_missing=unconfigured; else android_missing=failed; fi
+              echo "::warning::No Android APK in this build: android $ANDROID_RESULT, android-sign $ANDROID_SIGN_RESULT ($android_missing)"
+            fi
+          fi
+          echo "ios_missing=$ios_missing" >> "$GITHUB_OUTPUT"
+          echo "android_missing=$android_missing" >> "$GITHUB_OUTPUT"
           ls -l
           # The list is taken before the redirect creates SHA256SUMS.
           mapfile -t files < <(find . -maxdepth 1 -mindepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-          [[ ${#files[@]} -eq $want ]] || { echo "::error::expected $want files (dmg, exe, AppImage, deb, two SBOMs, and the flatpak unless its job failed), found ${#files[@]}"; exit 1; }
+          [[ ${#files[@]} -eq $want ]] || { echo "::error::expected $want files (dmg, exe, AppImage, deb, two SBOMs, the flatpak unless its job failed, and the phone builds whose jobs succeeded), found ${#files[@]}"; exit 1; }
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
@@ -848,6 +1060,9 @@ jobs:
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
           DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}
+          DW_ANDROID_MISSING: ${{ needs.checksums.outputs.android_missing }}
+          DW_ANDROID_CERT_SHA256: ${{ needs.checksums.outputs.android_cert_sha256 }}
+          DW_IOS_MISSING: ${{ needs.checksums.outputs.ios_missing }}
         run: |
           rc=0
           ci/github/release-publish.sh prepare || rc=$?
@@ -867,5 +1082,8 @@ jobs:
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
           DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}
+          DW_ANDROID_MISSING: ${{ needs.checksums.outputs.android_missing }}
+          DW_ANDROID_CERT_SHA256: ${{ needs.checksums.outputs.android_cert_sha256 }}
+          DW_IOS_MISSING: ${{ needs.checksums.outputs.ios_missing }}
           GH_TOKEN: ${{ github.token }}
         run: ci/github/release-publish.sh publish
