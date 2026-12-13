@@ -160,7 +160,7 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
     address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
-    ...(amount === 0 && !replaced && !unknown && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
+    ...(amount === 0 && !replaced && !unknown && creditsToDuffs(a.credits) === 0 && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
   };
 }
 

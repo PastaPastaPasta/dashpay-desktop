@@ -3,7 +3,7 @@
 // list, Rename, Remove (D18), the extended public key and a watch-only wallet.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
@@ -259,7 +259,6 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
 export function RemoveSheet({ row, displayName, network, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
-  const funded = useFundedAmount(row, network);
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
   useModel(model);
   useLockTimer(model.lock);
@@ -302,16 +301,7 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      {/* One warning: what it holds, when it holds something; otherwise the question. */}
-      {funded ? (
-        <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
-          {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount: funded })}
-        </p>
-      ) : (
-        <p className="sheet-warning" role="note">
-          {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
-        </p>
-      )}
+      <RemoveWarning row={row} displayName={displayName} network={network} />
       {model.encrypted ? (
         <PassphrasePrompt
           testId="settings-remove-passphrase"
@@ -335,6 +325,29 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   );
 }
 
+/** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
+ * A closed wallet's balance is not read. */
+function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
+  const t = useT();
+  const question = (
+    <p className="sheet-warning" role="note">
+      {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
+    </p>
+  );
+  return row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question;
+}
+
+function FundedWarning({ row, displayName, network, question }: { row: WalletRow; displayName: string; network: NetworkInfo; question: ReactNode }) {
+  const t = useT();
+  const funded = useFundedAmount(row, network);
+  if (!funded) return question;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
+      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount: funded })}
+    </p>
+  );
+}
+
 /** What the wallet holds, as Home's total counts it; null while that is zero, or while a part
  * of it is still being read or could not be read (a partial total is not what it holds). */
 function useFundedAmount(row: WalletRow, network: NetworkInfo) {
@@ -346,7 +359,7 @@ function useFundedAmount(row: WalletRow, network: NetworkInfo) {
   // As Home counts it: what the engine reports on its way from Platform or Shielded included.
   const incoming = (useIncomingTransfers(row.walletId).data ?? []).reduce((sum, t) => sum + t.duffs, 0);
   const total = balance && !partial ? homeBalance(balance, shielded, platform, undefined, undefined, incoming).total : 0;
-  if (!row.loaded || total <= 0) return null;
+  if (total <= 0) return null;
   return <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
 }
 

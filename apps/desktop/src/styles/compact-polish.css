@@ -578,11 +578,32 @@
 
 /* ------------------------------------------------------------------ the recovery phrase */
 
-/* Revealing the phrase is a screen of its own: the sheet opens to its full height. The warning
-   before it leads with a crossed-out eye, centred; the words sit on one card of their own under a
-   line that says who may see them, the same eye leading it. */
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has(:is([data-testid="recovery-words"], .sheet-warning[role="note"])) {
-  height: 100%;
+/* Revealing the phrase keeps one height from the PIN to Done (the rule for stepped sheets): the
+   words step's, the taller, which the PIN step keeps with an unseen frame of the words
+   (RecoveryPhrase.tsx `WordsGhost`), its PIN pad at the foot. The warning before it leads with a
+   crossed-out eye, centred; the words sit on one card of their own under a line that says who may
+   see them, the same eye leading it. */
+[data-layout="compact"] .sheet-step-stack {
+  display: grid;
+  flex: 1 1 auto;
+  gap: inherit;
+}
+
+[data-layout="compact"] .sheet-step-stack > * {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+
+[data-layout="compact"] .sheet-step-stack > .sheet-step {
+  justify-content: space-between;
+}
+
+[data-layout="compact"] .sheet-step-ghost {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
@@ -612,7 +633,7 @@
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"]::before,
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text::before {
   content: "";
   flex: none;
   width: 32px;
@@ -622,25 +643,25 @@
   mask: var(--polish-eye-off) center / contain no-repeat;
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text {
   display: flex;
   align-items: flex-start;
   gap: var(--dw-space-s);
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text::before {
   width: 24px;
   height: 24px;
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] [data-testid="recovery-words"] {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-words"], [data-testid="recovery-words-ghost"]) {
   padding: var(--dw-space-s);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
-/* Done (or the reveal) waits at the foot of the full-height sheet. */
+/* Done (or the reveal) waits at the foot of the sheet. */
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-done"], [data-testid="recovery-reveal"], [data-testid="recovery-passphrase-submit"]) {
   margin-top: auto;
 }

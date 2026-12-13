@@ -2997,6 +2997,7 @@ select.verbatim,
 
 .tx-row-party,
 .tx-row-note,
+.tx-row-sep,
 .tx-row-time {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);

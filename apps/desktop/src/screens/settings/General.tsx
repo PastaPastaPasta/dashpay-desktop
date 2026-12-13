@@ -291,8 +291,8 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
   );
 }
 
-/** Reset Options (QT-141, D8): every display setting back to its default. In a window it asks
- * first; nothing is lost by it, so a phone does it at once (screen-level phone branch). */
+/** Reset Options (QT-141, D8): every display setting back to its default, after a confirmation on
+ * every platform (audit C-02). The early-release notice once acknowledged stays acknowledged. */
 function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
   const t = useT();
   const [resetting, setResetting] = useState(false);

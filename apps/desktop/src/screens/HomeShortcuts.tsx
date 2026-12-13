@@ -11,7 +11,7 @@ import { layoutClass, useCompact } from "../app/layout";
 import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, moveShortcut, moveShortcutTo, placeShortcut, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
-import { DashButton, GlyphIcon, Icon } from "../components/basics";
+import { DashButton, GlyphIcon, Icon, VisuallyHidden } from "../components/basics";
 import { VectorIcon, type VectorName } from "../components/icons/vector";
 import type { UsedIcon } from "../components/icons";
 import { Sheet } from "../components/sheet";
@@ -318,6 +318,7 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
     void savePrefs(backend, launch, { homeShortcuts: map }).catch(() => showToast(t("home.shortcuts.editor.failed")));
   };
   const isDefault = bar.join() === shownShortcuts(undefined, ctx).join();
+  const compact = useCompact();
   const { dragging, props: drag } = useSlotDrag(bar.length, (from, to) => {
     device.haptic("light");
     save(moveShortcutTo(bar, from, to));
@@ -385,7 +386,15 @@ function ShortcutEditor({ walletId, ctx, bar, initialSlot, onClose }: { walletId
                   <span className="shortcut-choice-title">{shortcutTitle(t, id)}</span>
                   <span className="shortcut-choice-hint">{t(`home.shortcuts.hints.${id}`)}</span>
                 </span>
-                {at >= 0 && <span className="shortcut-choice-on">{at === slot ? "✓" : t("home.shortcuts.editor.onHome")}</span>}
+                {at >= 0 &&
+                  (compact ? (
+                    <span className="shortcut-choice-on">
+                      <span aria-hidden="true">✓</span>
+                      <VisuallyHidden>{t("home.shortcuts.editor.onHome")}</VisuallyHidden>
+                    </span>
+                  ) : (
+                    <span className="shortcut-choice-on">{at === slot ? "✓" : t("home.shortcuts.editor.onHome")}</span>
+                  ))}
               </button>
             </li>
           );

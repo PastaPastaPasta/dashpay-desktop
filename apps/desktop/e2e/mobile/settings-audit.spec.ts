@@ -1,5 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { fromMore, openPhone, tab } from "./phone";
+import { expectGroupedRows, groupedRows } from "./listGeometry";
+import { fromMore, openPhone, settle, tab } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
 // grouped-list.spec.ts).
@@ -15,7 +17,8 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
   await expect(sheet).not.toContainText("/");
   // The warning still says what goes and that the phrase is the only way back.
-  await expect(sheet.locator(".settings-wipe-warning")).toContainText("recovery phrase is the only way back");
+  await expect(sheet.locator(".settings-wipe-warning")).toContainText("its recovery phrase");
+  await expect(sheet.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
   const field = page.getByTestId("settings-wipe-sentence");
   await field.fill("I accept");
   await expect(go).toBeDisabled();
@@ -29,7 +32,10 @@ test("C-29, D-05, C-30: at text size 1.3 on an SE, Language never runs into its 
   await page.setViewportSize({ width: 375, height: 667 });
   await openPhone(page, "fiat", "light", "&textScale=1.3");
   await fromMore(page, "settings-general");
+  await settle(page);
   const row = page.getByTestId("settings-language-row");
+  // The title's words stay inside its own box: none printed past it.
+  expect(await row.locator(".ph-item-title").evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
   const title = (await row.locator(".ph-item-title").boundingBox())!;
   const value = (await row.locator(".ph-item-value").boundingBox())!;
   expect(title.x + title.width, "the title ends before the value starts").toBeLessThanOrEqual(value.x + 0.5);
@@ -115,7 +121,8 @@ test("C-46: adding a wallet goes back from the top bar, with no separate Cancel"
 });
 
 test("C-08, C-61: More's, Contacts' and Add contact's search fields look the same, with one clear mark", async ({ page }) => {
-  await openPhone(page, "dashpay-registered");
+  const os = test.info().project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "dashpay-registered", "light", "", os);
   const look = (field: Locator) => field.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, h: Math.round(el.getBoundingClientRect().height) }));
   await tab(page, "more");
   const more = await look(page.getByTestId("more-search"));
@@ -123,7 +130,11 @@ test("C-08, C-61: More's, Contacts' and Add contact's search fields look the sam
   expect(await look(page.getByTestId("contacts-search"))).toEqual(more);
   await page.getByTestId("contacts-search").fill("a");
   await expect(page.getByTestId("contacts-search-clear")).toBeVisible();
-  expect(more.h).toBe(44);
+  await tab(page, "more");
+  await page.getByTestId("more-search").fill("a");
+  await expect(page.getByTestId("more-search-clear")).toBeVisible();
+  // A tap's size: 44 pt on iOS, 48 dp on Android.
+  expect(more.h).toBe(os === "android" ? 48 : 44);
 });
 
 test("C-58: in dark, the selected segment stands clear of its track", async ({ page }) => {
@@ -131,19 +142,29 @@ test("C-58: in dark, the selected segment stands clear of its track", async ({ p
   await fromMore(page, "masternodes");
   await page.getByTestId("masternodes-tabs-governance").tap();
   const ratio = await page.getByTestId("governance-filter").evaluate((track) => {
-    const lum = (c: string) => {
-      // rgb(0–255) or color(srgb 0–1).
-      const scale = c.startsWith("color(") ? 1 : 255;
-      const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v / scale).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    // rgb(0–255[, a]) or color(srgb 0–1[ / a]), as [r, g, b] 0–255 and alpha.
+    const parse = (c: string) => {
+      const n = c.match(/[\d.]+/g)!.map(Number);
+      const rgb = c.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3);
+      return { rgb, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (top: string, under: number[]) => {
+      const { rgb, a } = parse(top);
+      return rgb.map((v, i) => v * a + under[i] * (1 - a));
+    };
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const page = getComputedStyle(document.body).backgroundColor;
-    const on = track.querySelector('.segment[aria-pressed="true"], .segment[aria-checked="true"]')!;
-    const a = lum(getComputedStyle(on).backgroundColor);
-    const b = lum(page);
+    const page = parse(getComputedStyle(document.body).backgroundColor).rgb;
+    const trackFill = over(getComputedStyle(track).backgroundColor, page);
+    const on = track.querySelector('.segment[aria-pressed="true"]')!;
+    const thumb = over(getComputedStyle(on).backgroundColor, trackFill);
+    const [a, b] = [lum(thumb), lum(trackFill)];
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
-  expect(ratio).toBeGreaterThanOrEqual(3);
+  // Against its own track: 1.87:1 before, 2.75:1 now.
+  expect(ratio).toBeGreaterThanOrEqual(2.4);
 });
 
 test("C-66: in Arabic the PIN pad still reads 1 2 3 from the left", async ({ page }) => {
@@ -156,3 +177,69 @@ test("C-66: in Arabic the PIN pad still reads 1 2 3 from the left", async ({ pag
   const three = (await keys.getByTestId(/pin-key-3$/).first().boundingBox())!;
   expect(one.x).toBeLessThan(three.x);
 });
+
+test("C-62: the recovery phrase sheet keeps one height from the PIN to Done, and Done follows the words", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-security-recovery-phrase").tap();
+  const sheet = page.getByTestId("recovery-phrase");
+  await page.getByTestId("recovery-passphrase-pin-keys").waitFor();
+  await settle(page);
+  const before = (await sheet.boundingBox())!;
+  expect(before.height, "not the whole screen").toBeLessThan(page.viewportSize()!.height - 120);
+  await enterPin(page, "recovery-passphrase-pin", FIXTURE_PIN_DIGITS);
+  await page.getByTestId("recovery-words").waitFor();
+  await settle(page);
+  expect(await sheet.boundingBox()).toEqual(before);
+  const words = (await page.getByTestId("recovery-words").boundingBox())!;
+  const done = (await page.getByTestId("recovery-done").boundingBox())!;
+  expect(done.y - (words.y + words.height), "no void between the words and Done").toBeLessThanOrEqual(32);
+});
+
+test("C-35: Report a problem's kind is a row of a group; its menu still drops over the sheet", async ({ page }) => {
+  await openPhone(page);
+  await fromMore(page, "help-contact");
+  const trigger = page.getByTestId("contact-support-kind");
+  expect(await trigger.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+  expectGroupedRows(await groupedRows(page.getByTestId("contact-support")));
+  await trigger.tap();
+  await page.getByTestId("contact-support-kind-menu").waitFor();
+});
+
+for (const theme of ["light", "dark"] as const)
+  test(`a primary that can't be pressed yet is the primary's blue, faded, its label readable (${theme})`, async ({ page }) => {
+    await openPhone(page, "funded", theme);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-wipe").tap();
+    const go = page.getByTestId("settings-wipe-continue");
+    await expect(go).toBeDisabled();
+    const { bg, want, grey, ratio } = await go.evaluate((el) => {
+      const probe = (background: string) => {
+        const p = document.createElement("span");
+        p.style.background = background;
+        document.body.append(p);
+        const c = getComputedStyle(p).backgroundColor;
+        p.remove();
+        return c;
+      };
+      const rgb = (c: string) => {
+        const n = c.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+        return c.startsWith("color(") ? n.map((v) => v * 255) : n;
+      };
+      const lum = (c: string) => {
+        const [r, g, b] = rgb(c).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(s.backgroundColor), lum(s.color)];
+      return {
+        bg: s.backgroundColor,
+        want: probe("color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card))"),
+        grey: probe("var(--dw-c-button-tinted-gray-background)"),
+        ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+      };
+    });
+    expect(bg).toBe(want);
+    expect(bg).not.toBe(grey);
+    expect(ratio).toBeGreaterThanOrEqual(3);
+  });

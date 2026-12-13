@@ -761,21 +761,6 @@
   white-space: nowrap;
 }
 
-/* The rows under the card share its group, a hairline from the text's start. */
-[data-layout="compact"] .more-group-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-[data-layout="compact"] .more-group-rows > li .more-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
-}
-
 /* A list pushed over the hub (Settings, Tools, Help & support, Advanced) starts under the top bar. */
 [data-layout="compact"] .more-list {
   padding-top: var(--dw-space-s);

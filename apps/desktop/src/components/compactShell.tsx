@@ -264,21 +264,22 @@ export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boole
 
 // ------------------------------------------------------------------ money actions
 
-type MoneyAction = { id: string; icon: VectorName; tone: "receive" | "send" | "scan" | "transfer"; title: string; run: () => void };
+type MoneyAction = { id: string; icon: VectorName; tone: VectorTone; title: string; run: () => void };
 type Product = { id: string; icon: VectorName; tone: VectorTone; title: string; run: () => void };
 
-/** The tab bar's centre: moving your own Dash first, then where to spend and buy it, one tap each.
- * A product this build lacks is left out; what decides it is known before the sheet opens. */
+/** The tab bar's centre: moving your own Dash first, as Home's shortcuts start (the same four, in
+ * their order and look), then where to spend and buy it, one tap each. A product this build lacks is
+ * left out; what decides it is known before the sheet opens. */
 export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const actions: MoneyAction[] = [
-    { id: "send", tone: "send", icon: "send", title: t("shell.mobile.money.send"), run: () => openPayForm() },
-    { id: "receive", tone: "receive", icon: "receive", title: t("shell.mobile.money.receive"), run: () => navigate("receive") },
-    { id: "scan", tone: "scan", icon: "scan", title: t("shell.mobile.money.scan"), run: openScanner },
+    { id: "receive", tone: "success", icon: "receive", title: t("shell.mobile.money.receive"), run: () => navigate("receive") },
+    { id: "send", tone: "accent", icon: "send", title: t("shell.mobile.money.send"), run: () => openPayForm() },
+    { id: "scan", tone: "accent", icon: "scan", title: t("shell.mobile.money.scan"), run: openScanner },
     {
       id: "transfer",
-      tone: "transfer",
+      tone: "accent",
       icon: "transfer",
       title: t("shell.mobile.money.transfer"),
       run: () => {
@@ -304,9 +305,7 @@ export function MoneySheet({ walletId, onClose }: { walletId: string; onClose: (
         {actions.map((a) => (
           <li key={a.id}>
             <button type="button" className="money-action" data-testid={`money-${a.id}`} onClick={go(a.run)}>
-              <span className={`money-action-icon is-${a.tone}`}>
-                <VectorIcon name={a.icon} size={22} stroke={2.1} />
-              </span>
+              <VectorBadge name={a.icon} look="tint" tone={a.tone} size={36} />
               <span className="money-action-text">
                 <span className="money-action-title">{a.title}</span>
               </span>
