@@ -18,6 +18,8 @@ import { useContactActions, useContactList, useContactsOwner, useHasKeys } from 
 import { dayTitle, detailDate, groupByDay, rowWhen } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
+import { device } from "../../app/device";
+import { useNotificationPermission } from "../../app/notifyPermission";
 import { useT } from "../../i18n";
 import { eventLink, eventText, feedOf, inbox, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
@@ -166,11 +168,28 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
   else body = null;
   return (
     <Page route="notifications">
+      <NotificationsOff />
       <div className="notifications" data-testid="notifications-payments">
         <ReceivedSection walletId={walletId} network={network} onOpen={(txid) => ui.set({ detail: txid })} />
       </div>
       {body}
     </Page>
+  );
+}
+
+/** The OS refused notifications: the page says so, with the way to turn them on where the shell can open its settings. */
+function NotificationsOff() {
+  const t = useT();
+  if (useNotificationPermission() !== "denied") return null;
+  return (
+    <div className="notifications-off" role="status" data-testid="notifications-off">
+      <span>{t("notifications.off")}</span>
+      {device.info.capabilities.appSettings && (
+        <DashButton variant="tintedBlue" size="small" data-testid="notifications-open-settings" onClick={() => void device.openAppSettings()}>
+          {t("notifications.openSettings")}
+        </DashButton>
+      )}
+    </div>
   );
 }
 

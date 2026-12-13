@@ -5,7 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
-import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
+import { askNotificationsOnce } from "./notifyPermission";
+import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
@@ -186,6 +187,12 @@ function WalletChrome({
   useEffect(() => {
     if (route === "walletConnect" && !walletConnect) navigate("home");
   }, [route, walletConnect]);
+  const hasWallet = wallet !== undefined;
+  const gateClosed = useWalletGateClosed();
+  const onboardingOpen = useUi((s) => s.onboarding);
+  useEffect(() => {
+    if (route === "receive" && hasWallet && !gateClosed && !lockUnconfirmed() && !onboardingOpen) void askNotificationsOnce();
+  }, [route, hasWallet, gateClosed, onboardingOpen]);
 
   const walletsBlocked =
     walletsLoading ??

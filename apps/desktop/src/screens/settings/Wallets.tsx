@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
-import { ActionOnPhone, CompactOnly, RegularOnly } from "../../components/adaptive";
+import { ActionOnPhone, CompactOnly, RegularOnly, SwitchRow } from "../../components/adaptive";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
@@ -156,17 +156,15 @@ function WalletItem({
       </RegularOnly>
       {!model.fallback && (
         <RegularOnly>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid={`${testId}-startup`}
-              checked={row.loadOnStartup}
-              disabled={busy || !untickable}
-              aria-describedby={untickable ? undefined : `${id}-startup-why`}
-              onChange={(e) => void model.setStartup(row.walletId, e.target.checked).then(() => onChanged())}
-            />
+          <SwitchRow
+            data-testid={`${testId}-startup`}
+            checked={row.loadOnStartup}
+            disabled={busy || !untickable}
+            aria-describedby={untickable ? undefined : `${id}-startup-why`}
+            onChange={(e) => void model.setStartup(row.walletId, e.target.checked).then(() => onChanged())}
+          >
             {t("settings.wallets.openAtStart")}
-          </label>
+          </SwitchRow>
           {!untickable && (
             <span id={`${id}-startup-why`} className="field-hint" data-testid={`${testId}-startup-why`}>
               {WalletsText.oneOpensAtStart}

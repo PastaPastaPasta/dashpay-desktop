@@ -3059,6 +3059,13 @@ select.verbatim,
   line-height: var(--dw-type-subhead-line);
 }
 
+/* Send's names while DashPay starts: the busy mark and its few words. */
+.pay-contact-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
 .loading-state {
   display: flex;
   align-items: center;
@@ -4055,6 +4062,10 @@ select.verbatim,
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-linecap: round;
+}
+
+.hero-sub {
+  display: contents;
 }
 
 .hero-pending {

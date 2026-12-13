@@ -9,7 +9,7 @@
 //     Only in the compact layout: an affordance it adds (Paste beside a field, Share). A regular
 //     window renders nothing of it, so its layout stays exactly as is.
 
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
@@ -47,6 +47,35 @@ export function RowIcon({ name, tone = "blue" }: { name: VectorName; tone?: RowT
 /** A row's glyph on a phone only (a switch's label), nothing in a window. */
 export function PhoneRowIcon(props: { name: VectorName; tone?: RowTone }) {
   return useCompact() ? <RowIcon {...props} /> : null;
+}
+
+/** A checkbox in a window; on a phone, where it is drawn as a switch, it is announced as one. */
+export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role">) {
+  const compact = useCompact();
+  return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
+}
+
+/** An on/off setting: a checkbox in a window, a switch on a phone, named by its row's words. */
+export function SwitchRow({
+  icon,
+  tone,
+  rowTestId,
+  children,
+  ...input
+}: Omit<ComponentProps<"input">, "type" | "children" | "role"> & {
+  icon?: VectorName;
+  tone?: RowTone;
+  rowTestId?: string;
+  children: ReactNode;
+}) {
+  const name = useId();
+  return (
+    <label className="checkbox-row" data-testid={rowTestId}>
+      <SwitchInput aria-labelledby={input["aria-label"] ? undefined : name} {...input} />
+      {icon && <PhoneRowIcon name={icon} tone={tone} />}
+      <span id={name}>{children}</span>
+    </label>
+  );
 }
 
 /**

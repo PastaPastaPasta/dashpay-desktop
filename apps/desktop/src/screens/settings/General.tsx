@@ -27,7 +27,7 @@ import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
 import { device } from "../../app/device";
-import { ActionOnPhone, ChoiceOnPhone, RegularOnly, type Choice, PhoneRowIcon } from "../../components/adaptive";
+import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
@@ -162,16 +162,15 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
 function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
   const t = useT();
   return (
-    <label className="checkbox-row">
-      <input
-        type="checkbox"
-        data-testid="settings-subtract-fee"
-        checked={prefs.subtractFeeByDefault}
-        onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
-      />
-      <PhoneRowIcon name="send" tone="blue" />
+    <SwitchRow
+      icon="send"
+      tone="blue"
+      data-testid="settings-subtract-fee"
+      checked={prefs.subtractFeeByDefault}
+      onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
+    >
       {t("settings.general.subtractFee")}
-    </label>
+    </SwitchRow>
   );
 }
 
@@ -197,62 +196,57 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
   return (
     <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-piggycards"
-            checked={prefs.giftCardsNetworks.includes(network.dirName)}
-            onChange={(e) => void save({
-              giftCardsNetworks: e.target.checked
-                ? [...prefs.giftCardsNetworks, network.dirName]
-                : prefs.giftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
-          <PhoneRowIcon name="giftCard" tone="orange" />
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-piggycards"
+          checked={prefs.giftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            giftCardsNetworks: e.target.checked
+              ? [...prefs.giftCardsNetworks, network.dirName]
+              : prefs.giftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.enable")}
-        </label>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-ctx"
-            checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
-            onChange={(e) => void save({
-              ctxGiftCardsNetworks: e.target.checked
-                ? [...prefs.ctxGiftCardsNetworks, network.dirName]
-                : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
-          <PhoneRowIcon name="giftCard" tone="orange" />
+        </SwitchRow>
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-ctx"
+          checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            ctxGiftCardsNetworks: e.target.checked
+              ? [...prefs.ctxGiftCardsNetworks, network.dirName]
+              : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.ctxEnable")}
-        </label>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-bitrefill"
-            checked={prefs.bitrefillGiftCardsNetworks.includes(network.dirName)}
-            onChange={(e) => void save({
-              bitrefillGiftCardsNetworks: e.target.checked
-                ? [...prefs.bitrefillGiftCardsNetworks, network.dirName]
-                : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
-          <PhoneRowIcon name="giftCard" tone="orange" />
+        </SwitchRow>
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-bitrefill"
+          checked={prefs.bitrefillGiftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            bitrefillGiftCardsNetworks: e.target.checked
+              ? [...prefs.bitrefillGiftCardsNetworks, network.dirName]
+              : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.bitrefillEnable")}
-        </label>
+        </SwitchRow>
         {CARDSRELAY_NETWORKS.includes(network.kind) && (
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid="settings-gift-cards-cardsrelay"
-              checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
-              onChange={(e) => void save({
-                cardsrelayGiftCardsNetworks: e.target.checked
-                  ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
-                  : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
-              })}
-            />
+          <SwitchRow
+            data-testid="settings-gift-cards-cardsrelay"
+            checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
+            onChange={(e) => void save({
+              cardsrelayGiftCardsNetworks: e.target.checked
+                ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
+                : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
+            })}
+          >
             {t("giftCards.cardsrelayEnable")}
-          </label>
+          </SwitchRow>
         )}
       </SettingsCard>
       <RegularOnly>
@@ -260,20 +254,19 @@ function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo }
       </RegularOnly>
       {walletConnectPlatformSupported() && network.kind === "testnet" && (
         <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid="settings-walletconnect-toggle"
-              checked={prefs.walletConnectNetworks.includes("testnet")}
-              onChange={(e) => void save({
-                walletConnectNetworks: e.target.checked
-                  ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                  : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
-              })}
-            />
-            <PhoneRowIcon name="walletConnect" tone="blue" />
+          <SwitchRow
+            icon="walletConnect"
+            tone="blue"
+            data-testid="settings-walletconnect-toggle"
+            checked={prefs.walletConnectNetworks.includes("testnet")}
+            onChange={(e) => void save({
+              walletConnectNetworks: e.target.checked
+                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
+                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
+            })}
+          >
             {t("walletconnect.enable")}
-          </label>
+          </SwitchRow>
         </SettingsCard>
       )}
       <DustCard />
@@ -351,26 +344,25 @@ function WalletCard({ children }: { children?: ReactNode }) {
   return (
     <SettingsCard title={t("settings.general.wallet")} testId="settings-wallet">
       {children}
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-spend-unconfirmed"
-          checked={on}
-          disabled={turning !== null}
-          onChange={(e) => {
-            const want = e.target.checked;
-            setTurning(want);
-            void backend
-              .setSpendUnconfirmedChange(want)
-              // Available and Max (`maxSpendable`, under the coin keys) count what the setting allows.
-              .then(() => Promise.all([client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }), client.invalidateQueries({ queryKey: ["coins"] })]))
-              .catch(() => undefined)
-              .finally(() => setTurning(null));
-          }}
-        />
-        <PhoneRowIcon name="coins" tone="green" />
+      <SwitchRow
+        icon="coins"
+        tone="green"
+        data-testid="settings-spend-unconfirmed"
+        checked={on}
+        disabled={turning !== null}
+        onChange={(e) => {
+          const want = e.target.checked;
+          setTurning(want);
+          void backend
+            .setSpendUnconfirmedChange(want)
+            // Available and Max (`maxSpendable`, under the coin keys) count what the setting allows.
+            .then(() => Promise.all([client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }), client.invalidateQueries({ queryKey: ["coins"] })]))
+            .catch(() => undefined)
+            .finally(() => setTurning(null));
+        }}
+      >
         {t("settings.general.spendUnconfirmedChange")}
-      </label>
+      </SwitchRow>
     </SettingsCard>
   );
 }
@@ -407,23 +399,22 @@ function DustCard() {
   return (
     <SettingsCard title={t("settings.general.dust")} testId="settings-dust">
       {dust.isError && <Problem text={failureText(dust.error)} testId="settings-dust-error" />}
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-dust-on"
-          checked={on}
-          // One save at a time: a second click's answer could arrive first (D36).
-          disabled={turning !== null}
-          onChange={(e) => {
-            const want = e.target.checked;
-            const t = dustThreshold(shown);
-            setTurning(want);
-            void apply(want ? (typeof t === "number" ? t : DEFAULT_DUST) : null).finally(() => setTurning(null));
-          }}
-        />
-        <PhoneRowIcon name="eyeOff" tone="gray" />
+      <SwitchRow
+        icon="eyeOff"
+        tone="gray"
+        data-testid="settings-dust-on"
+        checked={on}
+        // One save at a time: a second click's answer could arrive first (D36).
+        disabled={turning !== null}
+        onChange={(e) => {
+          const want = e.target.checked;
+          const t = dustThreshold(shown);
+          setTurning(want);
+          void apply(want ? (typeof t === "number" ? t : DEFAULT_DUST) : null).finally(() => setTurning(null));
+        }}
+      >
         {t("settings.general.dustOn")}
-      </label>
+      </SwitchRow>
       <ChoiceOnPhone
         title={t("settings.general.dustThreshold")}
         choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString() }), testId: `settings-dust-${n}` }))}

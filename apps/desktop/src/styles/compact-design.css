@@ -1710,10 +1710,6 @@
     display: none;
   }
 
-  [data-layout="compact"] .page-overview .page-column {
-    padding-top: var(--dw-space-m);
-  }
-
   [data-layout="compact"] .page-overview .shortcut-item {
     padding-block: var(--dw-space-xxs);
   }
@@ -1855,4 +1851,53 @@
 /* A menu of actions has no check column: its items start at the menu's own padding. */
 [data-layout="compact"] .dropdown-menu[role="menu"] .dropdown-option {
   padding-inline-start: var(--dw-space-m);
+}
+
+/* Home's History before the first payment: one quiet line where the rows will be. */
+[data-layout="compact"] .page-overview .history-empty-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-l) var(--dw-space-m);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--ph-subhead-size);
+  line-height: var(--ph-subhead-line);
+  text-align: center;
+}
+
+[data-layout="compact"] .page-overview .history-empty-line > p {
+  margin: 0;
+}
+
+/* One step under the action card: card to block, block to block and block to History read the same.
+   The heading's text sits 10 px into its box, so it pulls up by that much (collapsing with the
+   block's gap above it, or out of the column's top padding when nothing comes before it). */
+[data-layout="compact"] .page-overview .page-column > :has(~ .history-header) {
+  margin-bottom: var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-overview .page-column > .history-header {
+  margin-top: -10px;
+}
+
+/* Under the balance, one line that is always there: the price and, for Dash alone, what is pending
+   beside it; the pending button keeps its 44 pt target without making the line taller. */
+[data-layout="compact"] .page-overview .hero-band .hero-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--dw-space-s);
+  min-block-size: var(--dw-type-callout-line);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-sub > .hero-fiat {
+  margin-top: 0;
+  line-height: var(--dw-type-callout-line);
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-sub > .hero-pending {
+  margin-block: calc((var(--dw-type-callout-line) - var(--compact-tap)) / 2);
+  line-height: var(--dw-type-callout-line);
 }

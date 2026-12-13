@@ -13,7 +13,7 @@ import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { AddressLine } from "../../components/AddressLine";
-import { Chevron, ChoiceOnPhone } from "../../components/adaptive";
+import { Chevron, ChoiceOnPhone, SwitchInput } from "../../components/adaptive";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { useDebounced } from "../../app/useDebounced";
@@ -209,8 +209,7 @@ function ChangeFields({ advanced, onChange, paste = false }: Props & { paste?: b
   return (
     <div className="change-choice">
       <label className="checkbox-row">
-        <input
-          type="checkbox"
+        <SwitchInput
           data-testid="change-custom"
           checked={custom}
           onChange={(e) => onChange({ ...advanced, changeAddress: e.target.checked ? "" : null })}

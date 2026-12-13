@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useBackend } from "../../api/queries";
 import { DashButton, DashLogo } from "../../components/basics";
+import { SwitchRow } from "../../components/adaptive";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { channelLocked, installClosesApp, unavailableText, updatesModel, type UpdatesModel, type UpdatesView } from "../../settings/updates";
@@ -25,16 +26,14 @@ export function UpdatesCard() {
 
   const candidatesRow = status?.candidates && (
     <>
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-updates-candidates"
-          checked={prefs.updateChannel === "candidate"}
-          disabled={channelLocked(view, model.busy)}
-          onChange={(e) => void choose(e.target.checked)}
-        />
+      <SwitchRow
+        data-testid="settings-updates-candidates"
+        checked={prefs.updateChannel === "candidate"}
+        disabled={channelLocked(view, model.busy)}
+        onChange={(e) => void choose(e.target.checked)}
+      >
         {t("settings.updates.candidates")}
-      </label>
+      </SwitchRow>
     </>
   );
 
@@ -56,15 +55,13 @@ export function UpdatesCard() {
         <>
           {/* First, as without a stable feed: ticking it adds rows below it, never above. */}
           {candidatesRow}
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid="settings-updates-auto"
-              checked={prefs.checkUpdatesAutomatically}
-              onChange={(e) => void turn(e.target.checked)}
-            />
+          <SwitchRow
+            data-testid="settings-updates-auto"
+            checked={prefs.checkUpdatesAutomatically}
+            onChange={(e) => void turn(e.target.checked)}
+          >
             {t("settings.updates.auto")}
-          </label>
+          </SwitchRow>
           <Hint>{t("settings.updates.autoHint")}</Hint>
           {(view.kind === "idle" || view.kind === "checking" || view.kind === "upToDate" || view.kind === "found") && (
             <div className="settings-row">

@@ -24,7 +24,7 @@ import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
 import { QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
-import { ActionOnPhone, FoldOnPhone } from "../../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { CoinControl } from "./CoinControl";
@@ -868,7 +868,7 @@ export function Pay({
                     <InsetGroup testId="pay-options-rows">
                       {!balance.active && (
                         <label className="checkbox-row pay-options-subtract">
-                          <input type="checkbox" data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
+                          <SwitchInput data-testid="pay-options-subtract-fee" checked={subtractFee} onChange={(e) => setSubtractFee(e.target.checked)} />
                           {t("pay.form.subtractFee")}
                         </label>
                       )}
