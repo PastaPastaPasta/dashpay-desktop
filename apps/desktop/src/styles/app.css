@@ -3704,6 +3704,36 @@ select.verbatim,
   margin-top: var(--dw-space-xs);
 }
 
+/* A payment on its way or paid, in the sheet that sent it: one footprint for both, so nothing
+   moves when it lands. */
+.pay-route-progress-mark {
+  display: grid;
+  place-items: center;
+  width: calc(var(--dw-space-xxxl) + var(--dw-space-sm));
+  height: calc(var(--dw-space-xxxl) + var(--dw-space-sm));
+}
+
+.pay-route-progress-mark .spinner {
+  width: var(--dw-space-xxxl);
+  height: var(--dw-space-xxxl);
+  border-width: var(--dw-space-xxs);
+}
+
+.pay-route-progress > p {
+  margin: 0;
+}
+
+.pay-route-progress-text {
+  overflow-wrap: anywhere;
+}
+
+.pay-route-progress-note {
+  min-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 /* "Add note", "Add recipient" and "Advanced": one quiet row above the footer. A note and the
    advanced options fold open under it, so the row itself never moves. */
 .pay-options {

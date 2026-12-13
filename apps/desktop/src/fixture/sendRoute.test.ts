@@ -3,6 +3,8 @@
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listen } from "@tauri-apps/api/event";
+import { ENGINE_EVENT, type AppEvent } from "../api/generated/commands";
 import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
@@ -30,6 +32,54 @@ const passphrase = { kind: "passphrase" as const, passphrase: FIXTURE_PASSPHRASE
 const refusal = (reason: string) => expect.objectContaining({ code: "send.route_refused", data: { kind: "reason", reason } });
 
 describe("fixture two-step payment", () => {
+  it("pays a started payment a moment later as the engine does, with its history event, and leaves a seeded one as it is", async () => {
+    vi.useFakeTimers();
+    try {
+      install("funded");
+      const events: string[] = [];
+      await listen<AppEvent>(ENGINE_EVENT, (e) => events.push(e.payload.kind));
+      const q = await backend.sendRouteQuote(W, "shielded", PAYEE, 10_000_000);
+      const grant = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }, W, passphrase);
+      const approval = await backend.authorize({ kind: "spend", maxDuffs: 10_000_000 + ROUTE_STEP2_FEE }, W, passphrase);
+      const started = await backend.sendRouteStart(W, "shielded", PAYEE, 10_000_000, q.step1Credits, approval.id, grant.id, false);
+      expect(started).toMatchObject({ state: { kind: "moving" }, auto: { kind: "armed" } });
+      const first = (await backend.sendRoutes(W))![0];
+      expect(first.state.kind).toBe("moving");
+      await vi.advanceTimersByTimeAsync(5_000);
+      const paid = (await backend.sendRoutes(W))![0];
+      expect(paid).toMatchObject({ id: started.id, state: { kind: "sent" }, auto: { kind: "off" } });
+      // A read handed out earlier keeps saying what it said.
+      expect(first.state.kind).toBe("moving");
+      expect(events).toContain("historyChanged");
+      expect(fixture.payRoute(started.id)).toBe(false);
+
+      install("two-step-moving");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await backend.sendRoutes(W))![0].state.kind).toBe("moving");
+      expect(fixture.payRoute("route-1")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a started payment on its way until it is paid by hand when the scenario says so", async () => {
+    vi.useFakeTimers();
+    try {
+      install("funded");
+      fixture.world.sendRoutePaysAfterMs = null;
+      const q = await backend.sendRouteQuote(W, "platform", PAYEE, 10_000_000);
+      const grant = await backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: q.grant.maxCredits }, W, passphrase);
+      const approval = await backend.authorize({ kind: "spend", maxDuffs: 10_000_000 + ROUTE_STEP2_FEE }, W, passphrase);
+      const started = await backend.sendRouteStart(W, "platform", PAYEE, 10_000_000, q.step1Credits, approval.id, grant.id, false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await backend.sendRoutes(W))![0].state.kind).toBe("moving");
+      expect(fixture.payRoute(started.id)).toBe(true);
+      expect((await backend.sendRoutes(W))![0].state.kind).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("quotes step 1 to cover the amount and step 2's fee, the recipient getting exactly the amount", async () => {
     install("funded");
     const q = await backend.sendRouteQuote(W, "platform", PAYEE, 10_000_000);

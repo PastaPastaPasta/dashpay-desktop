@@ -1,18 +1,18 @@
 import type { TipRecipient } from "../../dashpay/tips";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
-import { keys, useBackend, useLockStatus, useSendRoutes, useShieldedStatus } from "../../api/queries";
+import { keys, SEND_ROUTE_WATCH_MS, useBackend, useLockStatus, useSendRoutes, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
-import { DashButton } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { QuestionSheet, Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
-import { autoRefusalText, paymentTotal, routeErrorText, routeOpen, routeText, sendRouteFor, type PaymentQuote, type SendRouteFlow } from "./sendRouteFlow";
+import { autoRefusalText, paymentTotal, routeErrorText, routeOpen, routeProgress, routeText, sendRouteFor, type PaymentQuote, type RouteProgress, type SendRouteFlow } from "./sendRouteFlow";
 
 function Row({ label, testId, children, address }: { label: string; testId: string; children: ReactNode; address?: boolean }) {
   return (
@@ -21,6 +21,70 @@ function Row({ label, testId, children, address }: { label: string; testId: stri
       <dd className={address ? "detail-value withdraw-to" : "detail-value"} data-testid={testId}>
         {children}
       </dd>
+    </div>
+  );
+}
+
+/** A payment the sheet started, from Send to its result: on its way, paid, or stopped. Sending and
+ * sent share one footprint, so nothing moves when the payment lands; a stopped one says more. */
+function RouteProgressView({ progress, amount, recipient, fee, refused, starting, resuming, onResume, onClose, onDone }: {
+  progress: RouteProgress;
+  amount: string;
+  recipient: string;
+  fee: string;
+  /** Why Resume did not send it. */
+  refused: string | null;
+  /** Start still runs: the payment can't be left yet. */
+  starting: boolean;
+  resuming: boolean;
+  onResume: () => void;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useT();
+  const to = <bdi className="withdraw-to" dir="ltr">{recipient}</bdi>;
+  const sent = progress.kind === "sent";
+  const stopped = progress.kind === "stopped" ? progress : null;
+  const look = sent ? "result-sent" : stopped?.ended ? "result-failed" : stopped ? "result-unknown" : "";
+  return (
+    <div className="form-stack">
+      <div className={`result pay-route-progress ${look}`} role="status" data-testid="pay-route-progress" data-state={progress.kind} data-result-success={sent || undefined}>
+        <span className="pay-route-progress-mark">
+          {progress.kind === "sending" ? <span className="spinner" aria-hidden="true" /> : <Icon id={sent ? "txDetailSent" : stopped?.ended ? "txDetailError" : "messageWarning"} size={50} />}
+        </span>
+        <p className="result-amount">
+          <bdi dir="ltr">{amount}</bdi>
+        </p>
+        <p className="result-text pay-route-progress-text" data-testid="pay-route-progress-text">
+          {stopped ? stopped.text : t.rich(sent ? "pay.route.sheet.sentTo" : "pay.route.sheet.sendingTo", { recipient: to })}
+        </p>
+        <p className="pay-route-progress-note" data-testid="pay-route-progress-note">
+          {sent ? t("pay.route.sheet.fee", { fee }) : progress.kind === "sending" && !starting ? t("pay.route.sheet.keepsGoing") : null}
+        </p>
+      </div>
+      {refused && (
+        <p className="form-problem" role="alert" data-testid="pay-route-refused">
+          {refused}
+        </p>
+      )}
+      <div className="sheet-actions">
+        {sent ? (
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-done" data-autofocus data-result-action onClick={onDone}>
+            {t("transfer.outcome.done")}
+          </DashButton>
+        ) : (
+          <>
+            <DashButton variant="tintedGray" size="large" data-testid="pay-route-close" data-autofocus={!stopped?.resume || undefined} disabled={starting || resuming} onClick={onClose}>
+              {t("pay.result.close")}
+            </DashButton>
+            {stopped?.resume && (
+              <DashButton variant="filledBlue" size="large" data-testid="pay-route-resume" data-autofocus disabled={resuming} onClick={onResume}>
+                {resuming ? t("pay.route.card.finishing") : t("pay.route.card.finish")}
+              </DashButton>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -41,24 +105,80 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const status = useShieldedStatus(walletId);
   const warning = quote.source === "shielded" && (!!status.data?.unrecordedSpends.length || isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend));
   const [result, setResult] = useState<"sent" | "pending" | "unknown" | null>(null);
+  // The two-step payment this sheet started: it stays up until the payment lands or the user
+  // leaves it to its card.
+  const [started, setStarted] = useState<SendRouteView | null>(null);
+  // From Send to Start's answer, once it had its authorization: the model reports the answer a
+  // render before `started` is set, and the sending view must not blink in between.
+  const [launching, setLaunching] = useState(false);
+  const authorized = useRef(false);
+  if (launching && flow.sending) authorized.current = true;
+  const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
+  // Read often only while it is on its way: not once it landed or stopped.
+  const [watching, setWatching] = useState(false);
+  const routes = useSendRoutes(walletId, watching ? SEND_ROUTE_WATCH_MS : undefined);
+  const route = started && (routes.data?.find((r) => r.id === started.id) ?? started);
+  const starting = quote.source !== "core" && launching && authorized.current;
+  const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
+  const onItsWay = route !== null && progress?.kind === "sending";
+  useEffect(() => setWatching(onItsWay), [onItsWay]);
+  const routeId = started?.id ?? null;
+  useEffect(() => {
+    flow.watch(routeId);
+    return () => flow.watch(null);
+  }, [flow, routeId]);
   const close = () => {
     if (flow.busy !== null) return;
     flow.clearError();
-    onClose(result !== null);
+    onClose(result !== null || started !== null);
   };
-  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }, quote.source) : null;
+  const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, format, quote.source) : null;
+  const after = () => void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
+  // A paid route's Done (or Escape) forgets it: nothing of a finished payment stays on Send. A
+  // refusal to forget it is left to its card, which shows it.
+  const done = async () => {
+    if (flow.busy !== null) return;
+    if (route?.state.kind !== "sent") return close();
+    await flow.dismiss(route);
+    if (flow.error === null) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.filter((r) => r.id !== route.id));
+    after();
+    onClose(true);
+  };
   const start = async () => {
+    authorized.current = false;
+    setLaunching(true);
     const view = await flow.start(quote, warning, tip);
-    void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
+    after();
+    setLaunching(false);
     if (view === null) return;
     if (view === "unknown") setResult("unknown");
     else if ("txid" in view) {
       void client.invalidateQueries({ queryKey: keys.shieldedStatus(walletId) });
       setResult(view.state.kind === "applied" ? "sent" : "pending");
-    } else onClose(true);
+    } else setStarted(view);
   };
+  if (progress) {
+    const stopped = progress.kind === "stopped" ? progress : null;
+    const title = progress.kind === "sending" ? t("pay.result.sendingTitle") : progress.kind === "sent" ? t("pay.result.title.sent") : stopped?.ended ? t("pay.result.title.failed") : t("pay.route.pendingTitle");
+    return (
+      <Sheet title={title} width="small" testId="pay-route-sheet" focusKey={progress.kind} onClose={progress.kind === "sent" ? () => void done() : close}>
+        <RouteProgressView
+          progress={progress}
+          amount={fmt.duffs(quote.amountDuffs)}
+          recipient={quote.recipient}
+          fee={fmt.duffs(total - quote.amountDuffs)}
+          refused={route && flow.error?.id === route.id ? routeErrorText(flow.error.error, flow.error.call, format) : null}
+          starting={route === null}
+          resuming={flow.busy === "finish"}
+          onResume={() => route && void flow.finish(route).then(after)}
+          onClose={close}
+          onDone={() => void done()}
+        />
+      </Sheet>
+    );
+  }
   return (
-    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" onClose={close}>
+    <Sheet title={result === null ? t("pay.confirm.title") : result === "sent" ? t("pay.result.title.sent") : result === "pending" ? t("pay.route.pendingTitle") : t("pay.result.title.unknown")} width="small" testId="pay-route-sheet" focusKey="confirm" onClose={close}>
       <div className="form-stack">
         <dl className="detail-list topup-quote" data-testid="pay-route-confirm">
           <Row label={t("pay.route.confirm.to")} testId="pay-route-confirm-to" address>
@@ -147,10 +267,12 @@ export function SendRoutesCard({ walletId, network }: { walletId: string; networ
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
-  const routes = useSendRoutes(walletId).data;
   const flow = useModel(sendRouteFor(b, walletId));
   const [asking, setAsking] = useState<SendRouteView | null>(null);
   // The flow's grant prompt, for the confirm's step 1 too: one per flow.
+  const all = useSendRoutes(walletId).data;
+  // A route its own sheet is showing on its way stays out of the card until that sheet lets go.
+  const routes = all?.filter((v) => v.id !== flow.watched);
   if (!routes || routes.length === 0) return <GrantSheet grants={flow.grants} />;
   return (
     <section className="pay-routes card-l1" data-testid="pay-routes" aria-labelledby="pay-routes-title">

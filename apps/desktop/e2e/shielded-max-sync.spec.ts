@@ -147,7 +147,7 @@ test.describe("Pay from Shielded: Max", () => {
     await page.getByTestId("pay-continue").click();
     await page.getByRole("button", { name: "Send anyway" }).click();
     await authorize(page);
-    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("pay-route-progress")).toHaveAttribute("data-state", "sent");
     expect(await callsOf(page, "send_route_start")).toBe(1);
   });
 

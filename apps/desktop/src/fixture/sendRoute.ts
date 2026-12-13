@@ -3,8 +3,10 @@
 // step 1 moving the funds to the wallet's own Dash address, step 2 paying the recipient from
 // there. Step 1 runs the fixture's own move (`platform_move_to_core`, `unshield_to_core`), so its
 // balances, grants and refusals are theirs. The route's record is `World.sendRoutes`; a scenario
-// seeds it in any state. Not modelled: the funds' arrival, which a scenario or test sets
-// (`state: ready`) as the engine derives it from the coins at the route's address.
+// seeds it in any state. The funds' arrival is not modelled: a scenario or test sets it
+// (`state: ready`) as the engine derives it from the coins at the route's address. A payment
+// started here is paid a moment later (`World.sendRoutePaysAfterMs`), as the engine's automatic
+// step 2 pays it: its record reads sent and `historyChanged` names its transaction.
 
 import type { AppError, MoveToCoreQuote, SendRouteQuote, SendRouteSource, SendRouteView, ShieldedSpendQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
@@ -15,6 +17,10 @@ import { FIXTURE_NOW } from "./wallet";
 /** dw-engine `route_step2_fee`: the minimum relay fee for a 1,000-byte payment. */
 export const ROUTE_STEP2_FEE = 1_000;
 const NOW = Math.floor(FIXTURE_NOW.getTime() / 1000);
+
+/** How long a started payment stays on its way unless the scenario says (`World.sendRoutePaysAfterMs`). */
+const PAYS_AFTER_MS = 1_200;
+const STEP2_TXID = "5e".repeat(32);
 
 const fail = (code: string, message: string, data: unknown = null): AppError => ({ code, message, data }) as AppError;
 const refused = (reason: string) => fail("send.route_refused", `the two-step payment cannot do this now: ${reason}`, { kind: "reason", reason });
@@ -109,6 +115,8 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
       auto: { kind: "armed" },
     };
     routes.unshift(view);
+    const after = ctx.world.sendRoutePaysAfterMs === undefined ? PAYS_AFTER_MS : ctx.world.sendRoutePaysAfterMs;
+    if (after !== null) setTimeout(() => payRoute(ctx, walletId, view.id), after);
     return view;
   },
   send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId).map((route) =>
@@ -123,7 +131,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     const refusal = ctx.world.sendRouteFinishRefusal;
     if (refusal) throw refusal;
     useGrant(ctx.world, grant);
-    v.state = { kind: "sent", txid: "5e".repeat(32) };
+    v.state = { kind: "sent", txid: STEP2_TXID };
     v.auto = { kind: "off" };
     return v;
   },
@@ -143,6 +151,18 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     return null;
   },
 };
+
+/** The engine's automatic step 2 pays route `id`, armed and on its way: its record reads sent, and
+ * `historyChanged` names the payment as the engine's does. `false` when there is no such route. */
+export function payRoute(ctx: Ctx, walletId: string, id: string): boolean {
+  const routes = routesOf(ctx, walletId);
+  const i = routes.findIndex((r) => r.id === id && open(r) && r.auto.kind === "armed");
+  if (i < 0) return false;
+  // A new record: a read handed out earlier keeps saying what it said.
+  routes[i] = { ...routes[i], state: { kind: "sent", txid: STEP2_TXID }, auto: { kind: "off" } };
+  ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [STEP2_TXID] });
+  return true;
+}
 
 /** A route in `state` paying the fixture's Dash payee, for scenarios. */
 export function seededRoute(source: SendRouteSource, state: SendRouteView["state"], own: string): SendRouteView {
