@@ -233,7 +233,8 @@ export const dashpay = {
       continue: "Continue without mixing",
       start: "Start mixing",
     },
-    watchOnly: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
+    watchOnly: "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
+    trezor: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
     shieldedReadiness: {

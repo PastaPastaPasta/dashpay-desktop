@@ -711,6 +711,7 @@ export function Pay({
         <section className="pay-section">
           {tip && <p className="sheet-text" data-testid="tip-payee">{t(`dashpay.tips.paying.${tip.kind}`, { name: tip.username ? `@${tip.username}` : shortId(tip.identity) })}</p>}
           <RecipientField
+            addressOnly={trezor}
             walletId={walletId}
             network={network.dirName}
             owner={owner}
@@ -746,7 +747,7 @@ export function Pay({
             onContact={pickContact}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
-            onMyself={contact === null ? () => transferFor(b, walletId).start(undefined) : undefined}
+            onMyself={!trezor && contact === null ? () => transferFor(b, walletId).start(undefined) : undefined}
             onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");

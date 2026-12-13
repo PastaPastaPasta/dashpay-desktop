@@ -23,6 +23,7 @@ import type { ContactsOwner } from "../../contacts/model";
 type PickedPayee = { payee: Payee; unverified: boolean };
 
 type Props = {
+  addressOnly?: boolean;
   walletId: string;
   network: string;
   owner: ContactsOwner;
@@ -52,7 +53,7 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
+  addressOnly, walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
   addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onMyself, onSaved, onClear,
 }: Props) {
   const t = useT();
@@ -243,7 +244,7 @@ export function RecipientField({
       <div className="pay-recipient-head">
         {selectedUser ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
         <div className="pay-recipient-actions">
-          <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
+          {!addressOnly && <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsing} aria-controls={hasOptions && browsing ? `${id}-options` : undefined} onClick={() => {
             if (open && browsing) return close();
             scanner.dismiss();
             inputRef.current?.focus();
@@ -251,7 +252,7 @@ export function RecipientField({
             setPopup("contacts");
           }}>
             {t("pay.recipient.contacts")}
-          </DashButton>
+          </DashButton>}
           <DashButton variant="tintedGray" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
             {t("pay.toAddress.addressBook")}
           </DashButton>
@@ -290,7 +291,7 @@ export function RecipientField({
               role="combobox"
               autoComplete="off"
               spellCheck={false}
-              placeholder={t("pay.recipient.placeholder")}
+              placeholder={t(addressOnly ? "pay.toAddress.placeholder" : "pay.recipient.placeholder")}
               aria-autocomplete="list"
               aria-controls={hasOptions ? `${id}-options` : undefined}
               aria-expanded={hasOptions}

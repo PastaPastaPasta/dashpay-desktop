@@ -230,6 +230,9 @@ async function reviewTrezor(page: Page, theme: Theme) {
   const errors = await open(page, "trezor", theme);
   await expect(page.getByTestId("pay-continue")).toHaveText("Review");
   await expect(page.getByTestId("pay-trezor-source")).toContainText("Trezor");
+  await expect(page.getByTestId("pay-contacts")).toHaveCount(0);
+  await expect(page.getByTestId("pay-myself")).toHaveCount(0);
+  await expect(page.getByTestId("pay-address")).toHaveAttribute("placeholder", "Dash address");
   await expect(page.getByTestId("pay-from")).toHaveCount(0);
   await expect(page.getByTestId("pay-more-options")).toBeHidden();
   await enter(page);

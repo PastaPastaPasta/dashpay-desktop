@@ -295,7 +295,7 @@ function WalletChrome({
             bellOwner={bellOwner}
           />
           <div className="app-body">
-            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
+            <Sidebar trezor={wallet?.trezor} joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
             <div className="app-pages" ref={slot} />
             <StatusBar
               sync={sync.data}

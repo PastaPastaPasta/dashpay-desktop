@@ -274,14 +274,16 @@ function HeroFiat({ fiat, duffs, hidden }: { fiat: Fiat; duffs: number; hidden: 
 // U-03 D16: the Home shortcut bar; Back up comes with the recovery phrase (U-02).
 // Transfer opens the sheet at Dash wallet → Shielded, or → Platform when Shielded is not active.
 // Titles are read at render, so a language change shows at once.
-function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
+function ShortcutCard({ onTransfer }: { onTransfer?: () => void }) {
   const tr = useT();
   const shortcuts = [
     { id: "receive", path: "M16 4 4 16m10 0H4V6", title: tr("home.shortcuts.receive"), run: () => navigate("receive") },
     { id: "send", path: "M4 16 16 4M6 4h10v10", title: tr("home.shortcuts.send"), run: () => openPayForm() },
+  ];
+  if (onTransfer) shortcuts.push(
     { id: "transfer", path: "M3 6h14l-4-4m4 12H3l4 4", title: tr("transfer.shortcut"), run: onTransfer },
     { id: "backup", path: "M10 2 3 5v4c0 4 3 7 7 9 4-2 7-5 7-9V5L10 2Zm-3 8 2 2 4-5", title: tr("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
-  ];
+  );
   return (
     <nav className="shortcut-card" aria-label={tr("home.shortcuts.label")} data-testid="shortcut-card">
       {shortcuts.map((shortcut) => (
@@ -432,6 +434,7 @@ export function wheelDeltaPixels(
 
 export function Overview({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const tr = useT();
+  const trezor = useWallets().data?.find((wallet) => wallet.walletId === walletId)?.trezor;
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
   const coinjoin = useCoinJoinStatus(walletId).data;
@@ -541,10 +544,10 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             network={network}
             hero={hero}
           />
-          <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
+          <ShortcutCard onTransfer={trezor ? undefined : () => transfer.start(defaultRoute(transferPools))} />
         </div>
         <div className="page-column">
-          <HomeDashPayCard walletId={walletId} network={network} />
+          {!trezor && <HomeDashPayCard walletId={walletId} network={network} />}
           <TransferSheet walletId={walletId} network={network} />
           {/* Who the wallet pays most is payment history: discreet mode hides it too (D8). */}
           {!discreet && <HomeFrequent walletId={walletId} />}

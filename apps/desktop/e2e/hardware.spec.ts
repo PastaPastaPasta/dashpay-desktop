@@ -94,9 +94,16 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("onboarding-done")).toContainText("Your Trezor is ready");
     expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].summary)).toMatchObject({ watchOnly: true, trezor: true, hasMnemonic: false });
     await page.getByTestId("onboarding-open").click();
-    await page.getByTestId("sidebar-joinDashPay").click();
+    await expect(page.getByTestId("shortcut-send")).toBeVisible();
+    await expect(page.getByTestId("shortcut-receive")).toBeVisible();
+    for (const id of ["shortcut-transfer", "shortcut-backup", "sidebar-swap", "sidebar-coinJoin", "sidebar-joinDashPay"]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+    await expect(page.getByTestId("page-home")).not.toContainText(/watch-only|needs this wallet.s keys/i);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
     await expect(page.getByTestId("join-readiness")).toContainText("Use a separate software wallet to join.");
     await expect(page.getByTestId("join-readiness")).toContainText("Never enter your hardware wallet");
+    await expect(page.getByTestId("join-readiness")).not.toContainText(/watch-only/i);
     expect(errors).toEqual([]);
   });
 
