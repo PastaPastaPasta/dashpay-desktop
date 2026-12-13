@@ -64,7 +64,7 @@ describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
   });
 
   it("keeps the sync message while identity discovery is unsettled", () => {
-    const syncing = { text: "Your DashPay identity is not available. Try again once DashPay has synced.", join: false };
+    const syncing = { text: "Your DashPay account isn't available. Try again once DashPay has synced.", join: false };
     expect(usernameProblem(contactsOwner(undefined))).toEqual(syncing);
     expect(usernameProblem(contactsOwner({ kind: "startupIncomplete", startup: "starting" }))).toEqual(syncing);
   });

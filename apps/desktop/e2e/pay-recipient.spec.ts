@@ -172,7 +172,7 @@ test("a wallet without an identity can join DashPay from a username or user link
 });
 
 for (const [scenario, message] of [
-  ["dashpay-starting", "Your DashPay identity is not available. Try again once DashPay has synced."],
+  ["dashpay-starting", "Your DashPay account isn't available. Try again once DashPay has synced."],
   ["dashpay-waiting-for-sync", "You can join DashPay once the wallet has synced."],
   ["dashpay-watch-only", "A watch-only wallet cannot pay contacts."],
 ]) {

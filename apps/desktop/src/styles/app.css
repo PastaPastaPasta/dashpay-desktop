@@ -4030,6 +4030,11 @@ select.verbatim,
   height: auto;
 }
 
+:where(:root[data-layout="compact"]) .pay-recipient-feedback > .dash-button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .pay-recipient:not(:focus-within) .pay-scan-hint.is-resting,
 .pay-recipient:has(.pay-recipient-popover) .pay-scan-hint.is-resting {
   opacity: 0;
