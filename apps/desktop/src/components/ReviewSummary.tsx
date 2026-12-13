@@ -146,7 +146,7 @@ export function FeeParts({ line, duffs, testId }: { line: FeeLineData; duffs: (d
         </div>
       ))}
       {many && (
-        <div className="detail-row review-summary-total">
+        <div className="detail-row review-fee-parts-total">
           <dt className="detail-label">{line.label}</dt>
           <dd className="detail-value"><bdi dir="ltr">{duffs(Number(line.total))}</bdi></dd>
         </div>
@@ -245,7 +245,7 @@ function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duf
  * the fees is what arrives, to the duff. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, taken, takenId, takenBound = "exact", duffs, details, remember,
+  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, duffs, details, remember,
 }: {
   testId: string;
   source: ReviewSource;
@@ -265,6 +265,10 @@ export function ReviewSummary({
   taken: bigint;
   takenId?: string;
   takenBound?: FeeBound;
+  /** The Total is what the authorisation binds (exact, or the grant's cap "up to"): marked
+   * `review-summary-total`, the figure a confirmation repeats. Where Platform may take more than the cap
+   * (its metered fee has none), the Total is an estimate and unmarked. */
+  binds?: boolean;
   /** Duffs as shown (the display unit, or masked). */
   duffs: (duffs: number) => string;
   /** Rows under To (a memo). */
@@ -310,7 +314,7 @@ export function ReviewSummary({
         </DetailRow>
         {details}
         {fees.length > 0 && <FeeLine line={line} duffs={duffs} testId={testId} />}
-        <div className="detail-row review-summary-total">
+        <div className={`detail-row ${binds ? "review-summary-total" : "review-summary-sum"}`}>
           <dt className="detail-label">{t(totalLabel)}</dt>
           <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{total(d.taken)}</bdi></dd>
         </div>

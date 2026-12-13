@@ -6,9 +6,9 @@ import { useT } from "../i18n";
 import { AddressLine } from "./AddressLine";
 import { CopyIconButton } from "./copy";
 
-export function DetailRow({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
+export function DetailRow({ label, children, testId, className }: { label: string; children: ReactNode; testId?: string; className?: string }) {
   return (
-    <div className="detail-row" data-testid={testId}>
+    <div className={className ? `detail-row ${className}` : "detail-row"} data-testid={testId}>
       <dt className="detail-label">{label}</dt>
       <dd className="detail-value">{children}</dd>
     </div>

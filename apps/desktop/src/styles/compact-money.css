@@ -2178,8 +2178,22 @@
   white-space: nowrap;
 }
 
+/* A review never elides who is paid (B-31): on the value's side of its row, the address shrinks a little to
+   fit, then wraps under itself at any character. */
 [data-layout="compact"] .confirm .address-line {
-  justify-content: flex-start;
+  display: block;
+  max-width: none;
+  text-align: end;
+  white-space: normal;
+  word-break: break-all;
+}
+
+[data-layout="compact"] .confirm:dir(rtl) .address-line {
+  text-align: left;
+}
+
+[data-layout="compact"] .confirm .address-line > :is(.address-line-head, .address-line-tail) {
+  overflow: visible;
 }
 
 [data-layout="compact"] .address-line-head {

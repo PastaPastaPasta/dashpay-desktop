@@ -66,7 +66,6 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 destinationId="return-to-core-destination"
                 received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
                 receivedId="return-to-core-receive"
-                receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="return-to-core-amount"
                 duffs={exact}
