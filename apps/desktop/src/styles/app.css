@@ -6979,26 +6979,26 @@ select.verbatim,
     grid-row: 1 / span 2;
   }
 
-  .contact-row > .contact-row-text,
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-text,
+  .contact-row > .contact-row-body > .contact-row-trailing {
     grid-column: 2 / -1;
   }
 
-  .contact-row > .contact-row-trailing {
+  .contact-row > .contact-row-body > .contact-row-trailing {
     justify-content: flex-start;
   }
 
   /* With no chip and no note there is no second line: the row stays one line, the name level
      with the avatar. */
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-avatar {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-avatar {
     grid-row: auto;
   }
 
-  .contact-row:has(> .contact-row-trailing:empty) > .contact-row-text {
+  .contact-row:has(> .contact-row-body > .contact-row-trailing:empty) > .contact-row-body > .contact-row-text {
     grid-column: auto;
   }
 
-  .contact-row > .contact-row-trailing:empty {
+  .contact-row > .contact-row-body > .contact-row-trailing:empty {
     display: none;
   }
 }

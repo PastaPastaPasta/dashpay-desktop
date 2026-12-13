@@ -177,7 +177,7 @@ test("AND-095 the counters follow the text; over a limit or empty cannot be save
   await expect(save(page)).toBeDisabled();
 });
 
-test("AND-095 Q1: closing with changes asks; Keep Editing keeps them, Discard drops them", async ({ page }) => {
+test("AND-095 Q1: closing with changes asks; Keep editing keeps them, Discard drops them", async ({ page }) => {
   await openEditor(page);
   await page.getByTestId("edit-profile-cancel").click();
   await expect(sheet(page)).toHaveCount(0);

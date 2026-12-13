@@ -454,7 +454,7 @@ export const dashpay = {
     },
     recovery:
       "Your funds are safe. DashPay Desktop finishes the registration once the payment confirms; if it doesn't, use Tools ▸ Repair.",
-    /** A phone's actions (Open Repair) say the rest. */
+    /** A phone's screen says the rest with its actions. */
     "recovery@mobile": "Your funds are safe.",
     failed: { title: "Registration failed", another: "Choose another username", startNew: "Start a new registration", reviewCost: "Review the fee" },
     stopped: { title: "Registration stopped" },
@@ -665,12 +665,12 @@ export const dashpay = {
       title: "Image link",
       text: "Paste a link to a picture anyone can open on the internet.",
       field: "Image link",
-      fetch: "Fetch Image",
-      fetching: "Fetching Image",
+      fetch: "Fetch image",
+      fetching: "Fetching image",
     },
     gravatar: {
       title: "Gravatar",
-      field: "Enter your Gravatar Email ID",
+      field: "Your Gravatar email",
       placeholder: "sample@email.com",
       disclaimer:
         "Your email is only used to look up your Gravatar. It isn't stored.",
@@ -680,7 +680,7 @@ export const dashpay = {
     crop: {
       title: "Move and zoom your photo to find the perfect fit",
       zoom: "Zoom",
-      use: "Use Photo",
+      use: "Use photo",
       preparing: "Preparing your picture…",
       frame: "Picture crop. Drag, or use the arrow keys to move it and + or − to zoom.",
       "frame@mobile": "Picture crop. Drag to move it.",
@@ -689,7 +689,7 @@ export const dashpay = {
     discard: {
       title: "Discard your changes?",
       text: "You made changes to your profile that are not saved.",
-      keep: "Keep Editing",
+      keep: "Keep editing",
       confirm: "Discard",
     },
     errors: {
