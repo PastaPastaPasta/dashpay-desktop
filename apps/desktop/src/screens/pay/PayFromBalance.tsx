@@ -23,7 +23,7 @@ import { FoldOnPhone } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
 import { CoinJoinFree } from "../../components/CoinJoinFree";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { FormField, type usePayAmount } from "./form";
+import { FormField, PhoneAmountRow, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
 import { contactsUpdatingNotice } from "./model";
 import { platformHoldText } from "../../api/platformHold";
@@ -179,6 +179,8 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
+  // A phone: Send's one amount row, whatever the source, so changing it moves nothing.
+  if (shown.phone) return <PhoneAmountRow shown={shown} amount={amount} inputRef={inputRef} said={fiat.error ?? amount.error ?? error} max={max} />;
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (

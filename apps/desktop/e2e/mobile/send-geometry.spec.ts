@@ -246,3 +246,37 @@ test("B-09: From alone on the Shielded route keeps its four corners", async ({ p
   });
   for (const r of radii) expect(r, `corners ${radii}`).toBeGreaterThan(0);
 });
+
+// A PIN step over a review names the review's headline amount (`.review-summary-amount`, read by the
+// shared in-place PIN step): a routed payment's review and its pending sheet mark their one amount,
+// drawn as the row's other values.
+async function expectHeadline(sheet: import("@playwright/test").Locator, amountTestId: string) {
+  const headline = sheet.locator(".review-summary-amount");
+  await expect(headline).toHaveCount(1);
+  await expect(headline).toHaveText((await sheet.getByTestId(amountTestId).locator("bdi").first().innerText()).trim());
+  const sizes = await sheet.getByTestId(amountTestId).evaluate((dd) => [getComputedStyle(dd).fontSize, getComputedStyle(dd.querySelector(".review-summary-amount")!).fontSize]);
+  expect(sizes[1], "drawn as the row's values").toBe(sizes[0]);
+}
+
+test("a routed payment's review marks its headline amount", async ({ page }, info) => {
+  await openSend(page, info.project.name);
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-fold-sheet").waitFor();
+  await page.getByText("Shielded balance", { exact: true }).first().tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-amount").tap();
+  for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await expect(page.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("pay-continue").tap();
+  const sheet = page.getByTestId("pay-route-sheet");
+  await expect(sheet.getByTestId("pay-route-confirm-amount")).toBeVisible();
+  await expectHeadline(sheet, "pay-route-confirm-amount");
+});
+
+test("a pending two-step payment's sheet marks its headline amount", async ({ page }, info) => {
+  await openPhone(page, "two-step-ready", "light", "", os(info.project.name));
+  await page.locator('[data-txid="route:route-1"]').tap();
+  const sheet = page.getByTestId("route-sheet");
+  await expect(sheet.getByTestId("route-sheet-amount")).toBeVisible();
+  await expectHeadline(sheet, "route-sheet-amount");
+});

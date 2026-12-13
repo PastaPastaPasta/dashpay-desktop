@@ -3190,6 +3190,15 @@ select.verbatim,
   }
 }
 
+/* A review's headline amount that is a row's value (a routed payment's Amount): marked for what reads
+   it (a PIN step's line), drawn as the row's other values. */
+.detail-value > bdi.review-summary-amount {
+  max-width: none;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 /* A button busy with what it started: the spinner before its label, in the label's colour. */
 .dash-button[data-busy] {
   gap: var(--dw-space-s);

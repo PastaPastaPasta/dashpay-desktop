@@ -516,66 +516,37 @@ export function AmountFields({
   dock?: boolean;
 }) {
   const t = useT();
-  const id = useId();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
   const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
   const said = fiat.error ?? amount.error ?? error ?? max.error;
-  if (shown.phone) {
-    // A phone: the shared amount row (compact-amount.css). The amount and its unit in the track, Max at
-    // the end, and under them one line held from the first frame: the other currency and its switch,
-    // or in its place what is wrong with the amount (nothing moves when either comes).
-    const described = said ? `${id}-error` : `${id}-sub`;
+  if (shown.phone)
     return (
-      <div className="pay-amount-row ph-amount-row">
-        <label className="form-field ph-amount-track" htmlFor={id}>
-          {t("pay.form.amount", { unit: fiat.unitName })}
-          <AmountInput
-            id={id}
-            inputRef={inputRef}
-            dock={dock}
-            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
-            data-testid="pay-amount"
-            value={fiat.value}
-            autoComplete="off"
-            placeholder={fiat.placeholder}
-            aria-invalid={!!said}
-            aria-describedby={described}
-            onValue={(text) => {
-              max.clearError();
-              fiat.onChange(text);
-            }}
-          />
-        </label>
-        <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="ph-amount-max" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
-          {t("pay.form.max")}
-        </DashButton>
-        <div className="ph-amount-sub amount-switch-line" id={said ? undefined : `${id}-sub`}>
-          {said ? (
-            <span id={`${id}-error`} className="field-error">
-              {said}
+      <PhoneAmountRow
+        shown={shown}
+        amount={amount}
+        inputRef={inputRef}
+        dock={dock}
+        said={said}
+        max={{ run: () => void max.run(), disabled: max.disabled }}
+        onValue={(text) => {
+          max.clearError();
+          fiat.onChange(text);
+        }}
+      >
+        {/* From already says the balance: the available line stays for a screen reader's read of the field. */}
+        {available !== undefined && (
+          <span className="pay-available-line">
+            <span className="pay-available" data-testid="pay-available">
+              {coins === "any"
+                ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
+                : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
             </span>
-          ) : (
-            <>
-              <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-              <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
-            </>
-          )}
-          {/* From already says the balance: the available line stays for a screen reader's read of the field. */}
-          {available !== undefined && (
-            <span className="pay-available-line">
-              <span className="pay-available" data-testid="pay-available">
-                {coins === "any"
-                  ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
-                  : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
-              </span>
-              {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
-            </span>
-          )}
-        </div>
-      </div>
+            {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
+          </span>
+        )}
+      </PhoneAmountRow>
     );
-  }
   return (
     <FormField
       label={t("pay.form.amount", { unit: fiat.unitName })}
@@ -644,6 +615,75 @@ export function AmountFields({
   );
 }
 
+
+/** A phone's amount on Send, from any source (compact-amount.css, the shared amount row): the amount
+ * and its unit in the track, Max at the end, and under them one line held from the first frame, the
+ * other currency and its switch or in its place what is wrong with the amount, so nothing moves when
+ * either comes or the source changes. `children`: more for a screen reader's read of the line. */
+export function PhoneAmountRow({
+  shown,
+  amount,
+  inputRef,
+  dock = false,
+  said,
+  max,
+  onValue,
+  children,
+}: {
+  shown: Shown;
+  amount: ReturnType<typeof usePayAmount>;
+  inputRef?: Ref<HTMLInputElement>;
+  dock?: boolean;
+  said: string | null;
+  max?: { run: () => void; disabled: boolean; busy?: boolean; why?: string | null };
+  /** What a key does to the text: the entry's own change by default. */
+  onValue?: (text: string) => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  const id = useId();
+  const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
+  return (
+    <div className="pay-amount-row ph-amount-row">
+      <label className="form-field ph-amount-track" htmlFor={id}>
+        {t("pay.form.amount", { unit: fiat.unitName })}
+        <AmountInput
+          id={id}
+          inputRef={inputRef}
+          dock={dock}
+          unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
+          data-testid="pay-amount"
+          value={fiat.value}
+          autoComplete="off"
+          placeholder={fiat.placeholder}
+          aria-invalid={!!said}
+          aria-describedby={said ? `${id}-error` : `${id}-sub`}
+          onValue={onValue ?? fiat.onChange}
+        />
+      </label>
+      {max && (
+        <DashButton {...keepsKeypad} variant="tintedBlue" size="small" className="ph-amount-max" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+          {t("pay.form.max")}
+          {max.busy !== undefined && <span className="spinner" aria-hidden="true" style={{ visibility: max.busy ? "visible" : "hidden" }} />}
+        </DashButton>
+      )}
+      <div className="ph-amount-sub amount-switch-line" id={said ? undefined : `${id}-sub`}>
+        {said ? (
+          <span id={`${id}-error`} className="field-error">
+            {said}
+          </span>
+        ) : (
+          <>
+            <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
+            <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
+          </>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /** A phone's ⓘ after the available line: the exact amount, and what is still arriving. */
 function AvailableInfo({ shown, available, pending }: { shown: Shown; available: number; pending: number }) {
