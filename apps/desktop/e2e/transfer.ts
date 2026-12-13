@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { MoveStage } from "../src/api/generated/types";
-import { authorize, openTransfer, transferSourceNotOffered, type TransferRoute } from "./helpers";
+import { armed, authorize, openTransfer, transferSourceNotOffered, type TransferRoute } from "./helpers";
 
 // Transfer's states (POLISH 25) on the fixture backend: each route × idle, unavailable, insufficient,
 // Max, confirm, in progress, done, failed and its pending lock or answer, and the sheet's own rows.
@@ -57,8 +57,7 @@ export const PLATFORM_RECEIVE = "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0"
 
 export async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
   await confirm(page, route, AMOUNT[route]);
-  await page.getByTestId(GO[route]).click();
-  await authorize(page);
+  await authorize(page, page.getByTestId(GO[route]));
 }
 
 /** Every text, field value and label in Transfer's sheet that shows an amount in clear. */
@@ -458,6 +457,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE_ON_NEXT_STEP);
       await page.getByTestId("transfer-continue").click();
       await expect(page.getByTestId("platform-fund-quote-error")).toHaveText("An earlier move to Platform is still pending.");
+      await armed(page.getByTestId("platform-fund-go"));
       await expect(page.getByTestId("platform-fund-go")).toBeDisabled();
     },
   },
@@ -887,8 +887,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-amount").fill("0.1");
       await expect(page.getByTestId("transfer-fee")).toHaveText(FEE);
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-shield-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-shield-go"));
       await expect(page.getByTestId("platform-shield-outcome-title")).toHaveText("Moved to Shielded");
       await expect(page.getByTestId("platform-shield-outcome-text")).toHaveText("0.10000000 tDASH is in your Shielded balance after its next sync.");
       expect(await callsOf(page, "platform_shield")).toBe(1);

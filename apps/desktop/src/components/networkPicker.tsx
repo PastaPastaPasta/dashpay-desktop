@@ -156,14 +156,16 @@ export function NetworkPicker({ state, testId, row = false, assumed }: { state: 
       <span className="settings-row-title" id={`${id}-label`}>
         {NetworkText.title}
       </span>
-      <div className="segmented" role="group" aria-labelledby={`${id}-label`}>
+      {/* A radio group with its title, each choice by its name: what a screen reader lists. */}
+      <div className="segmented" role="radiogroup" aria-labelledby={`${id}-label`}>
         {NETWORK_CHOICES.map((c) => (
           <button
             key={c.choice}
             type="button"
+            role="radio"
             className="segment"
             data-testid={`${testId}-${c.choice}`}
-            aria-pressed={shown === c.choice}
+            aria-checked={shown === c.choice}
             disabled={!available || switching !== null}
             onClick={() => (choice === null && shown === c.choice ? undefined : state.choose(c.choice))}
           >

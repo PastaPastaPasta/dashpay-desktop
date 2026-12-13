@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { device } from "../app/device";
-import { PIN_LENGTH } from "../app/pin";
+import { FEW_PIN_TRIES, PIN_LENGTH, triesLeftText, wrongPinText } from "../app/pin";
 import { useT, type Translate } from "../i18n";
 import { monotonicMs } from "../app/monotonic";
 
@@ -286,7 +286,7 @@ export function PinPadView({
   disabled?: boolean;
   biometric?: PinBiometricKey | null;
   status?: string | null;
-  /** The phone's attempts left once few remain: said in the line when `status` says nothing. */
+  /** The phone's attempts left, from the first wrong one: said in the line when `status` says nothing. */
   attemptsLeft?: number | null;
   /** A wait's seconds left: in the status line, said at its start and at coarse steps. */
   waitSecs?: number | null;
@@ -351,9 +351,10 @@ export function NewPin({ testId, error, busy = false, onPin }: { testId: string;
   );
 }
 
-/** The line under the dots, where the eye is after the dots shake: "Wrong PIN", another refusal, or
- * a wait ("Try again in 5:59"); either with the attempts left once few remain (`status`, else the
- * phone's `attemptsLeft`, so the warning is there before the last attempt too). The wait
+/** The line under the dots, where the eye is after the dots shake, always one line: "Wrong PIN · 7
+ * tries left" (the refusal's own line, else from the phone's `attemptsLeft`, so the count is there
+ * before the next attempt too), the last few saying what the last try does, another refusal, or a
+ * wait ("Try again in 5:59 · 6 tries left", the count in its short form). The wait
  * is a timer a screen reader does not read out each second: the same words are said when it starts
  * and again at coarse steps (each minute; each ten minutes above an hour). Its height is kept. */
 export function PinStatus({
@@ -370,16 +371,20 @@ export function PinStatus({
   wrong?: boolean;
 }) {
   const t = useT();
-  const status = given ?? (attemptsLeft != null ? t("lock.pin.attemptsLeft", { count: attemptsLeft }) : null);
+  // Before a try, only the last few are said (what the last one does); a wrong one says the count.
+  const status = given ?? (attemptsLeft != null && attemptsLeft <= FEW_PIN_TRIES ? triesLeftText(t, attemptsLeft) : null);
+  // Beside a wait only the count (never a refusal's own line): the whole line stays one line.
   const wait = waitSecs ? t("lock.pin.wait", { wait: waitText(t, waitSecs) }) : null;
-  const shown = wait && status ? t("lock.pin.waitAnd", { wait, left: status }) : wait;
+  const shown = wait && attemptsLeft != null ? t("lock.pin.waitAnd", { wait, left: t("lock.pin.triesLeft", { count: attemptsLeft }) }) : wait;
   const said = useRef<{ step: number; text: string } | null>(null);
   if (!waitSecs || !shown) said.current = null;
   else {
     const step = waitSecs >= 3600 ? Math.floor(waitSecs / 600) : Math.floor(waitSecs / 60);
     if (said.current?.step !== step) said.current = { step, text: shown };
   }
-  const line = wrong ? (status ? t("components.pin.wrongLeft", { left: status }) : t("components.pin.wrong")) : status;
+  // A wrong PIN says so with the count (the refusal's own line when it gave one); the last few say
+  // what the last try does instead.
+  const line = wrong ? (given ?? (attemptsLeft != null ? wrongPinText(t, attemptsLeft) : t("components.pin.wrong"))) : status;
   return (
     <>
       {shown ? (

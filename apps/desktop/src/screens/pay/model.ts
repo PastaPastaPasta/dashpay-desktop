@@ -11,6 +11,7 @@ import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinSt
 import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
 import { t } from "../../i18n";
+import { wrongPinText } from "../../app/pin";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
 import { failureText as vaultFailureText } from "../../onboarding/model";
@@ -465,12 +466,12 @@ export type AuthRefusal =
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
 /** A PIN wallet's refusals (docs/design/MOBILE-UNLOCK.md "App PIN (contract)") read as the pad's:
- * words only for the last few attempts, a wait as its seconds (the pad counts it down), and a
+ * the tries left from the first wrong one, a wait as its seconds (the pad counts it down), and a
  * biometric that cannot answer leaves the pad. */
 export function authRefusal(e: AppError): AuthRefusal {
   if (e.code === "app.pin_wrong") {
     const left = pinAttemptsLeft(e);
-    return { kind: "wrongPassphrase", text: left === null ? "" : t("lock.pin.attemptsLeft", { count: left }), waitSecs: 0 };
+    return { kind: "wrongPassphrase", text: left === null ? "" : wrongPinText(t, left), waitSecs: 0 };
   }
   if (e.code === "app.pin_wait") return { kind: "wrongPassphrase", text: "", waitSecs: retryAfterSecs(e) };
   if (e.code === "app.pin_required" || e.code === "app.pin_biometric_changed" || e.code === "app.pin_biometric_unavailable") return { kind: "wrongPassphrase", text: "", waitSecs: 0 };

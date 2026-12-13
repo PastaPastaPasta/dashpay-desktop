@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openProfile(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -72,8 +72,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
   await expect(page.getByTestId("registration-screen").getByRole("heading", { level: 2 })).toHaveText("Added @alice2");
@@ -133,8 +132,7 @@ for (const theme of THEMES) {
     await page.getByTestId("registration-name-field").fill("alice2");
     await expect(page.getByTestId("registration-next")).toBeEnabled();
     await page.getByTestId("registration-next").click();
-    await page.getByTestId("registration-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("registration-pay"));
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -162,8 +160,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
   await expect(page.getByTestId("registration-screen").getByRole("heading", { level: 2 })).toHaveText("Voting for your username has begun");
@@ -198,8 +195,7 @@ test("contested extra username offers the instant name and quotes both from the 
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   await page.evaluate(() => {
     const fixture = window.__dwFixture!;
     const row = fixture.world.dashpay.registrations.at(-1)!;
@@ -224,12 +220,12 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-quote-failed")).toHaveText("The DashPay balance does not cover this username.");
+  await armed(page.getByTestId("registration-pay"));
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
   await page.getByTestId("registration-top-up").click();
   await expect(page.getByTestId("topup-sheet")).toBeVisible();
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
@@ -248,8 +244,7 @@ test("insufficient credits refusal and Cancel returning to My Profile", async ({
   await page.getByTestId("registration-name-field").fill("alice2");
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   await expect(page.getByTestId("topup-sheet")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("topup-sheet")).toHaveCount(0);

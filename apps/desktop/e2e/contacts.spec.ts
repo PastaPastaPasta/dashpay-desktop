@@ -233,8 +233,7 @@ test("a search only DashPay answers: rows with avatar, name, username and Add co
   await expect(page.getByTestId("add-contact-username")).toHaveText("@2345");
   await expect(page.getByTestId("add-contact-identity").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.two345);
   await expect(page.getByTestId("contacts-split")).not.toHaveClass(/is-solo/);
-  await page.getByTestId("add-contact-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("add-contact-send"));
   // The request is sent: Priya is a pending request of the list now, and no longer a result.
   await expect(page.getByTestId("add-contact-line")).toBeVisible();
   await search(page).fill("");

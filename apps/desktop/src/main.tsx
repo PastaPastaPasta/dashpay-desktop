@@ -33,7 +33,7 @@ import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
 import { installShellTexts } from "./app/shellTexts";
 import { installDropGuard } from "./app/dropGuard";
-import { installInputModality, installKeyboardInset, installLayoutClass } from "./app/layout";
+import { installInputModality, installKeyboardInset, installLayoutClass, installReturnCloses } from "./app/layout";
 import { installSystemBack } from "./app/navigation";
 import { resetRootQueries } from "./app/retryQueries";
 import { exposeSelftest, runTauriSelftest } from "./app/selftest";
@@ -140,6 +140,7 @@ async function boot() {
   installLayoutClass();
   installKeyboardInset();
   installInputModality();
+  installReturnCloses();
   installSystemBack();
   installShellTexts();
   installA11yRefresh();

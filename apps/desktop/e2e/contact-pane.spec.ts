@@ -29,7 +29,7 @@ test("IOS-074 accepts a request from the pane under a passphrase grant; the cont
   await expect(page.getByTestId("contact-accept")).toHaveAttribute("data-phase", "accepting");
   await expect(page.getByTestId("contact-accept")).toHaveAccessibleName("Accepting…");
   await expect(page.getByTestId("grant-sheet")).toContainText("authorize this Dash Platform operation");
-  await authorize(page);
+  await authorize(page, "pending");
   await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
   await expect(names(page, "contacts")).toContainText(["heidi"]);
@@ -45,8 +45,7 @@ test("D28 after a keyboard accept in the pane, focus goes to what the pane offer
   await openContacts(page);
   await row(page, "heidi").click();
   await page.getByTestId("contact-accept").focus();
-  await page.keyboard.press("Enter");
-  await authorize(page);
+  await authorize(page, () => page.keyboard.press("Enter"));
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
   await expect(page.getByTestId("contact-pane-actions")).toBeFocused();
   await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
@@ -61,8 +60,7 @@ test("D28 after a keyboard accept in the pane, focus goes to what the pane offer
 test("D28 a request row's keyboard Accept hands focus to the next request, the last to the heading", async ({ page }) => {
   await openContacts(page);
   await rowItem(page, "heidi").getByTestId("contact-row-accept").focus();
-  await page.keyboard.press("Enter");
-  await authorize(page);
+  await authorize(page, () => page.keyboard.press("Enter"));
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
   await expect(row(page, "Grace Hopper")).toBeFocused();
   await rowItem(page, "Grace Hopper").getByTestId("contact-row-ignore").focus();
@@ -108,15 +106,13 @@ test("IOS-074 saves an alias and a note under a grant; Hide saves at once and mo
   await page.getByTestId("contact-alias").fill("Bobby");
   await page.getByTestId("contact-note").fill("Met at the meetup");
   await expect(save).toBeEnabled();
-  await save.click();
-  await authorize(page);
+  await authorize(page, save);
   await expect(page.locator(".toast-host")).toHaveText("Saved");
   await expect(names(page, "contacts")).toContainText(["Bobby"]);
   await expect(page.getByTestId("contact-alias")).toHaveValue("Bobby");
   await expect(save).toBeDisabled();
 
-  await page.getByTestId("contact-hide").check();
-  await authorize(page);
+  await authorize(page, () => page.getByTestId("contact-hide").check());
   await expect(names(page, "contacts")).not.toContainText(["Bobby"]);
   await group(page, "hidden").getByRole("button").click();
   await expect(names(page, "hidden")).toContainText(["Bobby"]);
@@ -128,8 +124,7 @@ test("D7 Hide keeps an alias being typed, and a short balance keeps the saved va
   await openContacts(page);
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-alias").fill("Bobby");
-  await page.getByTestId("contact-hide").check();
-  await authorize(page);
+  await authorize(page, () => page.getByTestId("contact-hide").check());
   await expect(page.locator(".toast-host")).toHaveText("Saved");
   await expect(page.getByTestId("contact-hide")).toBeChecked();
   // Hide saved the alias as it was; the one typed stays, unsaved.
@@ -138,8 +133,7 @@ test("D7 Hide keeps an alias being typed, and a short balance keeps the saved va
 
   await openContacts(page, "dashpay-low-credits");
   await row(page, "Bob Builder").click();
-  await page.getByTestId("contact-hide").check();
-  await authorize(page);
+  await authorize(page, () => page.getByTestId("contact-hide").check());
   await expect(page.getByTestId("topup-quote")).toBeVisible();
   await page.getByTestId("topup-back").click();
   await expect(page.getByTestId("contact-hide")).not.toBeChecked();
@@ -200,8 +194,7 @@ test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, an
   const before = await boxes();
   for (const box of before) expect(box).not.toBeNull();
 
-  await page.getByTestId("contacts-enable").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("contacts-enable"));
   await expect(page.locator(".toast")).toHaveText("DashPay is enabled.");
   await expect(banner).toHaveCount(0);
   await expect(accept).toBeEnabled();
@@ -217,8 +210,7 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   await openContacts(page);
   await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "artifact"));
   await row(page, "heidi").click();
-  await page.getByTestId("contact-accept").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("contact-accept"));
   const alert = page.getByTestId("toast-alert");
   const why = "This may already have gone through. Check before trying again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);

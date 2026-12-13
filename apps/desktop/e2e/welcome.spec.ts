@@ -20,8 +20,7 @@ async function toWelcome(page: Page, theme: Theme = "light", whileRunning?: () =
   await page.getByTestId("registration-name-field").fill(LABEL);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
   await whileRunning?.();
   await page.evaluate(() => {

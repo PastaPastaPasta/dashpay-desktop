@@ -16,8 +16,7 @@ async function topUp(page: Page, original: string, amount: string) {
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
   await expect(page.getByTestId("topup-quote")).toContainText(amount);
   expect(await calls(page, "credits_top_up")).toBe(0);
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   expect(await calls(page, original)).toBe(1);
   await page.getByTestId("topup-done").click();
@@ -34,11 +33,9 @@ for (const { label, outcome, amount } of [
     await page.getByTestId("registration-name-field").fill(label);
     await page.getByTestId("registration-next").click();
     const confirm = page.getByTestId("registration-pay");
-    await confirm.click();
-    await authorize(page);
+    await authorize(page, confirm);
     await topUp(page, "register_name", amount);
-    await confirm.click();
-    await authorize(page);
+    await authorize(page, confirm);
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", outcome);
     expect(await calls(page, "credits_top_up")).toBe(1);
   });
@@ -50,11 +47,9 @@ test("tops up before retrying a contact request", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Search username" }).fill("mal");
   await page.getByTestId("add-contact-hit").filter({ hasText: "Mallory" }).click();
   const send = page.getByTestId("add-contact-send");
-  await send.click();
-  await authorize(page);
+  await authorize(page, send);
   await topUp(page, "dashpay_send_request", "0.01 tDASH");
-  await send.click();
-  await authorize(page);
+  await authorize(page, send);
   await expect(page.getByTestId("add-contact-line")).toHaveText("Contact request sent.");
 });
 
@@ -62,13 +57,11 @@ test("tops up before accepting a contact request from the bell", async ({ page }
   await open(page, "dashpay-low-credits", "contacts");
   await page.getByTestId("toolbar-bell").click();
   const accept = page.getByTestId("bell-accept").first();
-  await accept.click();
-  await authorize(page);
+  await authorize(page, accept);
   await expect(page.getByTestId("topup-sheet")).toBeVisible();
   await expect(page.getByTestId("bell-popover")).toHaveCount(0);
   await topUp(page, "dashpay_accept_request", "0.01 tDASH");
-  await accept.click();
-  await authorize(page);
+  await authorize(page, accept);
   await expect(page.locator(".toast-host")).toContainText("are now contacts.");
 });
 
@@ -78,12 +71,10 @@ test("tops up before retrying a profile update", async ({ page }) => {
   const name = page.getByTestId("edit-profile-name");
   const save = page.getByTestId("edit-profile-save");
   await name.fill("Alice L.");
-  await save.click();
-  await authorize(page);
+  await authorize(page, save);
   await topUp(page, "dashpay_update_profile", "0.01 tDASH");
   await expect(name).toHaveValue("Alice L.");
-  await save.click();
-  await authorize(page);
+  await authorize(page, save);
   await expect(page.getByTestId("profile-name")).toHaveText("Alice L.");
 });
 
@@ -91,15 +82,13 @@ test("tops up before approving App Connect keys", async ({ page }) => {
   await open(page, "dashpay-low-credits", "profile");
   await deliverConnect(page, "ok");
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   expect(await calls(page, "app_connect_approve")).toBe(0);
   await page.getByTestId("topup-done").click();
   await quoted(page);
   expect(await calls(page, "app_connect_approve")).toBe(0);
-  await page.getByTestId("connect-approve").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("connect-approve"));
   await expect(page.getByTestId("connect-done")).toBeVisible();
 });
 
@@ -108,14 +97,12 @@ test("tops up before disconnecting an app", async ({ page }) => {
   await toAdvanced(page);
   await page.getByTestId("connected-app-disconnect").first().click();
   await expect(page.getByTestId("topup-quote")).toBeVisible();
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("disconnect-fee")).toContainText("DASH");
   expect(await calls(page, "app_connect_disconnect")).toBe(0);
-  await page.getByTestId("disconnect-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("disconnect-confirm"));
   await expect(page.getByTestId("connected-apps-done")).toBeVisible();
 });
 
@@ -123,20 +110,16 @@ test("a pending top-up finishes the same payment before the profile update can c
   await open(page, "dashpay-short-pending", "profile");
   await page.getByTestId("profile-edit").click();
   await page.getByTestId("edit-profile-name").fill("Alice L.");
-  await page.getByTestId("edit-profile-save").click();
-  await authorize(page);
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("edit-profile-save"));
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "proofWaiting");
   expect(await calls(page, "dashpay_update_profile")).toBe(1);
-  await page.getByTestId("topup-finish").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-finish"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   expect(await calls(page, "credits_top_up")).toBe(1);
   expect(await calls(page, "credits_resume_top_up")).toBe(1);
   await page.getByTestId("topup-done").click();
-  await page.getByTestId("edit-profile-save").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("edit-profile-save"));
   await expect(page.getByTestId("profile-name")).toHaveText("Alice L.");
 });
 
@@ -144,8 +127,7 @@ test("insufficient Dash offers Receive and preserves the profile edits", async (
   await open(page, "dashpay-short-unfunded", "profile");
   await page.getByTestId("profile-edit").click();
   await page.getByTestId("edit-profile-name").fill("Alice L.");
-  await page.getByTestId("edit-profile-save").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("edit-profile-save"));
   await expect(page.getByTestId("topup-quote-error")).toContainText("Not enough Dash");
   expect(await calls(page, "credits_top_up")).toBe(0);
   await page.getByTestId("topup-receive").click();

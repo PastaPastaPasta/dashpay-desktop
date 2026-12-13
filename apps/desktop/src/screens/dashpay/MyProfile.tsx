@@ -367,7 +367,7 @@ function Credits({
                 {PROFILE_COPY.pending.arrived}
               </DashButton>
             )}
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
               {PROFILE_COPY.pending.finish}
             </DashButton>
           </div>

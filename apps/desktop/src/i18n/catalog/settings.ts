@@ -401,9 +401,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       passphraseSet: "Passphrase set",
       confirmEvery: "Confirm every payment",
       turnOnText: "Turn on: every payment asks you to confirm it.",
-      /** The spending limit on a PIN wallet: payments up to it skip the prompt for 5 minutes after
-       * unlocking; Face ID or fingerprint confirms any amount, so it is no cap. */
-      turnOffText: "Turn off: payments up to your limit won't ask for 5 minutes after you unlock.",
+      /** The spending limit on a PIN wallet: payments up to it skip the prompt from the unlock until
+       * the wallet locks or the user leaves the app; Face ID or fingerprint confirms any amount, so it
+       * is no cap. */
+      turnOffText: "Turn off: payments up to your limit won't ask until you lock or leave the app.",
       spendLimit: "Pay without confirming up to",
       spendLimitUnreadable: "This limit couldn't be read, so every payment asks you to confirm it. Set it again.",
     },
@@ -481,6 +482,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     turnOnDeviceText: "Turn on: every payment asks for {method}.",
     turnOnText: "Turn on: confirm every payment.",
     turnOffText: "Turn off: payments up to the spending limit won't ask again for 5 minutes after you unlock with your passphrase.",
+    "turnOffText@mobile": "Turn off: payments up to the spending limit won't ask again until you lock or leave the app.",
+    /** Under a phone's spending limit (a phone shows it only), the one rule: the limit is the total
+     * from an unlock, and it lasts until the wallet locks or the user leaves the app. */
+    limitRule: "In total, until you lock or leave the app.",
     turnOn: "Turn on",
     turnOff: "Turn off",
     spendLimit: "Spending limit",

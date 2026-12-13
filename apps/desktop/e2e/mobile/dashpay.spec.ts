@@ -130,9 +130,7 @@ test("a request is answered from its row with a tick and a cross that name the p
   // The name keeps its line beside them.
   const name = requests.getByTestId("contact-row").filter({ hasText: "Grace Hopper" }).locator(".contact-row-name");
   expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await accept.tap();
-  const grant = page.getByTestId("grant-sheet");
-  if (await grant.isVisible().catch(() => false)) await authorize(page);
+  await authorize(page, accept);
   await expect(requests.getByText("Grace Hopper")).toHaveCount(0);
 });
 
@@ -189,8 +187,7 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   await expect(page.getByTestId("registration-fee")).toBeVisible();
   await expect(page.getByTestId("registration-source")).toContainText("Shielded");
   await noOverflow(page);
-  await page.getByTestId("registration-pay").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   const stepper = page.getByTestId("registration-stepper");
   await expect(stepper).toBeVisible();
   await expect(stepper.locator("li")).toHaveCount(3);
@@ -222,7 +219,7 @@ for (const os of ["ios", "android"] as const) {
     await expect(field).not.toBeFocused();
     await field.tap();
     await expect(field).toBeFocused();
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("registration-stepper")).toBeVisible();
   });
 }

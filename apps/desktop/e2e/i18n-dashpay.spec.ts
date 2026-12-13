@@ -74,8 +74,7 @@ async function offered(page: Page) {
 
 async function started(page: Page, label = LABEL) {
   await confirm(page, label);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 }
 
 /** The Join page's voting card, once it offers `action`. */
@@ -272,8 +271,7 @@ export const STATES: Record<string, State> = {
     roots: ["page-joinDashPay"],
     go: async (page) => {
       await onScreen(page, "repair");
-      await page.getByTestId("registration-finish").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-finish"));
       await page.getByTestId("registration-finished").waitFor();
     },
   },

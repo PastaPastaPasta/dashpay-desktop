@@ -9,7 +9,7 @@ import type { Backend } from "../api/backend";
 import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../api/backend";
 import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
-import { isPinCredential } from "../app/pin";
+import { isPinCredential, wrongPinText } from "../app/pin";
 import { failureText, Model, tryAgainIn } from "./model";
 import { monotonicMs } from "../app/monotonic";
 
@@ -58,6 +58,12 @@ export class LockModel extends Model {
   disabled = false;
   #pinGone = false;
   message: string | null = null;
+  /** The tries left a wrong PIN's `message` says, while it says them; `null` otherwise. */
+  get pinTriesLeft(): number | null {
+    return this.message !== null && this.message === this.#pinLine ? this.#pinLeft : null;
+  }
+  #pinLine: string | null = null;
+  #pinLeft: number | null = null;
   /** The engine's code for the last refused attempt (a cancelled phone prompt reads differently). */
   code: string | null = null;
   /** The last attempt was an app PIN: its refusals read as the pad's (no sentence, a countdown). */
@@ -190,9 +196,11 @@ export class LockModel extends Model {
         this.#wait(retryAfterSecs(e));
         this.message = this.pin ? null : tryAgainIn(retryAfterSecs(e));
       } else if (hasCode(e, "app.pin_wrong")) {
-        // The dots shake; words only for the last few attempts (docs/design/MOBILE-UNLOCK.md "App PIN").
+        // The dots shake; the line says the tries left from the first wrong one (docs/design/MOBILE-UNLOCK.md "App PIN").
         const left = pinAttemptsLeft(e);
-        this.message = left === null ? null : t("lock.pin.attemptsLeft", { count: left });
+        this.message = left === null ? null : wrongPinText(t, left);
+        this.#pinLine = this.message;
+        this.#pinLeft = left;
       } else if (hasCode(e, "app.pin_wait")) {
         this.#wait(retryAfterSecs(e));
         this.message = null;

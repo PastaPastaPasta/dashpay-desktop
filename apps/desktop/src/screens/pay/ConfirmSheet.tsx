@@ -30,6 +30,7 @@ import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
 import { Sheet } from "../../components/sheet";
+import { useArmed } from "../../components/arm";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
@@ -85,9 +86,6 @@ export interface ConfirmContact {
 function coinsText(coins: Advanced): string {
   return coins.coins === "selected" ? tr("pay.confirm.selectedCoins", { count: coins.selected.length }) : USING[coins.coins];
 }
-
-/** How long Send takes no press after the sheet opens. */
-const ARM_MS = 600;
 
 export function ConfirmSheet({
   confirmed,
@@ -166,13 +164,8 @@ export function ConfirmSheet({
   const [busy, setBusy] = useState(false);
   // Send takes no press for a moment after the sheet opens (QT-059: a double click or a held Enter
   // that opened the review must not also send). It looks ready all along: no number, no other label.
-  const [armed, setArmed] = useState(false);
-  const countdown = armed ? 0 : 1;
+  const countdown = useArmed() ? 0 : 1;
   const compact = useCompact();
-  useEffect(() => {
-    const id = window.setTimeout(() => setArmed(true), ARM_MS);
-    return () => window.clearTimeout(id);
-  }, []);
   const [checkingContact, setCheckingContact] = useState(false);
   const [creatingUnsigned, setCreatingUnsigned] = useState(false);
   /** When the vault takes the next attempt (on `monotonicMs`, never the wall clock), as on the lock screen; null: now. */

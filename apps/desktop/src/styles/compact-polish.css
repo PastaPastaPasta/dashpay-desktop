@@ -240,9 +240,11 @@
 
 /* ------------------------------------------------------------------ welcome */
 
-/* One brand element: the app's mark over its name. The wordmark and network capsule in the header
-   give way while the welcome offers the network choice (under Advanced), which says the network. */
-[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-network-choice]) .onboarding-brand {
+/* One brand element: the app's mark over its name. The header's wordmark gives way while the welcome
+   offers the network choice (under Advanced); the network capsule stays once it is not Mainnet, so a
+   choice of Testnet shows at once (none on Mainnet: nothing moves). */
+[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-network-choice]) .onboarding-brand:not(:has(> .network-capsule)),
+[data-layout="compact"] .onboarding:has([data-testid="onboarding-welcome"] [data-network-choice]) .onboarding-brand > .onboarding-logo {
   display: none;
 }
 
@@ -255,7 +257,7 @@
 /* Once a network is open the choice is quiet: under the two buttons, one centred line (the name
    of the control and the two segments) and its explanation, both small. A first run, whose
    buttons wait for the choice, keeps it above them. */
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) {
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-checked="true"]) {
   order: 1;
   margin-top: var(--dw-space-xs);
   text-align: center;
@@ -265,26 +267,26 @@
   order: 2;
 }
 
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) > .settings-row {
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-checked="true"]) > .settings-row {
   justify-content: center;
   gap: var(--dw-space-s);
   min-height: var(--compact-tap);
   padding: 0;
 }
 
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-row-title {
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-checked="true"]) .settings-row-title {
   flex: none;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .segment {
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-checked="true"]) .segment {
   min-height: 40px;
   padding-inline: var(--dw-space-m);
 }
 
-[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-pressed="true"]) .settings-hint {
+[data-layout="compact"] [data-testid="onboarding-welcome"] > .network-picker:has(.segment[aria-checked="true"]) .settings-hint {
   max-width: 34ch;
   margin-inline: auto;
   font-size: var(--dw-type-caption1-size);
@@ -346,12 +348,14 @@
 
 /* A segmented control's chosen segment stands above its track in dark too (the card colour sits
    below the track's tint there, so the chosen one read as the unchosen). */
-[data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"] {
+[data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"],
+[data-layout="compact"][data-theme="dark"] .network-picker .segment[aria-checked="true"] {
   background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
 }
 
 @media (prefers-color-scheme: dark) {
-  [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"] {
+  [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"],
+  [data-layout="compact"]:not([data-theme="light"]) .network-picker .segment[aria-checked="true"] {
     background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
   }
 }

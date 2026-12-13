@@ -4,7 +4,7 @@ import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP5-03: the invitation claim screen on the fixture backend. Both entries (welcome: the link
 // replayed after onboarding; Join: a link opened in a wallet, from Links you opened or Join's
@@ -95,8 +95,7 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   await expect(page.getByTestId("claim-recipient-text")).toContainText("extended public key");
   await expect(page.getByTestId("claim-recipient").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.bob);
   await axe(page);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 
   // C1 (D10): the claim's own steps.
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
@@ -147,8 +146,7 @@ test("contested invitation offers an instant username by default and pays for bo
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   const row = await lastRow(page);
   expect(row).toMatchObject({ label: "diana", temporaryLabel: "diana2", invitation: { inviter: IDENTITY.bob } });
   await complete(page, row.draft);
@@ -169,6 +167,7 @@ test("a contested invitation with insufficient funding for both names cannot sta
   await page.getByTestId("instant-offer-create").click();
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm")).toContainText("This invitation does not cover this username.");
+  await armed(page.getByTestId("registration-pay"));
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
@@ -179,8 +178,7 @@ test("F2 (D7): the opt-out asks no one; a request refused for good says so on Do
   await toConfirm(page);
   await page.getByTestId("claim-request").uncheck();
   await expect(page.getByTestId("claim-recipient-text")).toHaveCount(0);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   let row = await lastRow(page);
   expect(row.invitation).toMatchObject({ inviter: null });
   await complete(page, row.draft);
@@ -191,8 +189,7 @@ test("F2 (D7): the opt-out asks no one; a request refused for good says so on Do
   await page.evaluate(() => (window.__dwFixture!.world.dashpay.requestRefusal = "contact.ineligible"));
   await openSaved(page);
   await toConfirm(page);
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   row = await lastRow(page);
   await complete(page, row.draft);
   await expect(page.getByTestId("registration-lines")).toContainText(
@@ -239,8 +236,7 @@ test("C1: a claim stopped by a relaunch resumes from Home with no duffs, to Done
   await expect(card).toContainText("(2/3) Creating your account");
   await card.getByTestId("dashpay-card-action").click();
   await expect(screen(page)).toHaveAttribute("data-kind", "paused");
-  await page.getByTestId("registration-continue").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-continue"));
   // D9: the invitation's own grant, nothing in duffs.
   const grant = await page.evaluate(() => window.__dwFixture!.world.grants.at(-1)!.grant.purpose);
   expect(grant).toMatchObject({ kind: "platformOp", maxDuffs: 0 });

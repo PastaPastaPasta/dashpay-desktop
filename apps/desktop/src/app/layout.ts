@@ -171,6 +171,24 @@ export function plainSearch(target: EventTarget | null) {
 }
 
 
+/** On a phone, Return on a one-line field ends its typing: the field's own Return runs (save, search, submit), then
+ * it lets go of the focus and the keyboard goes down. iOS has no Done bar above its keyboard here, so nothing else
+ * closes it. Not a field whose key moves on or sends ("next", "send"), nor a keypad's field (no system keyboard), nor the
+ * Return that ends an IME composition (WebKit sends it as keyCode 229 after compositionend). */
+const KEEPS_FOCUS = ["next", "previous", "send"];
+export function installReturnCloses(win: Window = window) {
+  const root = win.document.documentElement;
+  win.document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || (root.dataset.os !== "ios" && root.dataset.os !== "android")) return;
+    const field = e.target;
+    if (typeof HTMLInputElement === "undefined" || !(field instanceof HTMLInputElement) || !raisesKeyboard(field)) return;
+    if (KEEPS_FOCUS.includes(field.enterKeyHint)) return;
+    win.setTimeout(() => {
+      if (win.document.activeElement === field) field.blur();
+    });
+  });
+}
+
 /** How the user last acted, as `<html data-input>`: `keyboard` after Tab or an arrow key (keys that move focus), `touch`
  * after a tap or a click. The compact layout draws focus rings for the keyboard only. */
 export function installInputModality(win: Window = window) {

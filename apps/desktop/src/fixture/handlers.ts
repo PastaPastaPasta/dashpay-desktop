@@ -667,7 +667,8 @@ function unlock(ctx: Ctx, passphrase: string, state: "unlocked" | "unlockedMixin
   const shielded = world.pending.shielded;
   if (state === "unlocked" && shielded && (shielded.account === "locked" || shielded.account === "mixingOnly")) shielded.account = "bound";
   setLock(ctx, state);
-  world.signingUntil = state === "unlocked" ? Date.now() + SIGNING_WINDOW_MS : null;
+  // A phone's window lasts until the lock or an away (shell::vault_lock::window_lasts); a computer's, five minutes.
+  world.signingUntil = state === "unlocked" ? (world.phone ? Number.POSITIVE_INFINITY : Date.now() + SIGNING_WINDOW_MS) : null;
   world.windowCharged = 0;
   return world.lock;
 }
@@ -1203,7 +1204,7 @@ export const HANDLERS: Handlers = {
       lastPassphraseAt: world.lastPassphraseAt ?? null,
       signingWindowOpen: windowOpen(world),
       signingWindowRemainingDuffs: windowOpen(world) && !world.spendLimitUnreadable ? Math.max(0, world.spendLimitDuffs - (world.windowCharged ?? 0)) : null,
-      signingWindowSecs: SIGNING_WINDOW_MS / 1000,
+      signingWindowSecs: world.phone ? 0 : SIGNING_WINDOW_MS / 1000,
       spendLimitUnreadable: unreadable,
     };
   },
@@ -1222,7 +1223,7 @@ export const HANDLERS: Handlers = {
       lastPassphraseAt: world.lastPassphraseAt ?? null,
       signingWindowOpen: windowOpen(world),
       signingWindowRemainingDuffs: windowOpen(world) ? Math.max(0, spendLimitDuffs - (world.windowCharged ?? 0)) : null,
-      signingWindowSecs: SIGNING_WINDOW_MS / 1000,
+      signingWindowSecs: world.phone ? 0 : SIGNING_WINDOW_MS / 1000,
       spendLimitUnreadable: false,
     };
   },

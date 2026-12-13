@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { confirmPrompt, openPhone, settle } from "./phone";
+import { openPhone, settle } from "./phone";
+import { authorize } from "../helpers";
 
 // A transfer on its way to Shielded or Platform is pending: on its balance row and in history, never
 // a card. The wallet finishes it by itself once its lock is proved; only what needs the user asks.
@@ -71,8 +72,7 @@ test.describe("a transfer on its way is pending", () => {
     await settle(page);
     await page.getByTestId("balance-info-sheet").getByTestId("unfinished-finish").tap();
     // A restored lock's destination is reviewed before its grant.
-    await page.getByTestId("restore-to-self").tap();
-    await confirmPrompt(page, "grant-sheet");
+    await authorize(page, page.getByTestId("restore-to-self"));
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/, { timeout: 15_000 });
   });
 });

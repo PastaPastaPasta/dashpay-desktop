@@ -115,8 +115,7 @@ async function runFails(page: Page, label: string, source: "shielded" | "platfor
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
   await page.getByTestId("registration-fee").waitFor();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   await page.evaluate(() => {
     const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
     while (window.__dwFixture!.advanceRegistration(d));

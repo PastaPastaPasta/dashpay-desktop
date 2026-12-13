@@ -20,9 +20,9 @@ export function pendingText(q: { isError: boolean; error: unknown }): string {
   return q.isError ? failureText(q.error) : "…";
 }
 
-export function Hint({ children, id }: { children: ReactNode; id?: string }) {
+export function Hint({ children, id, testId }: { children: ReactNode; id?: string; testId?: string }) {
   return (
-    <p className="field-hint settings-hint" id={id}>
+    <p className="field-hint settings-hint" id={id} data-testid={testId}>
       {children}
     </p>
   );

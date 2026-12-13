@@ -73,15 +73,14 @@ export const lock = {
     mismatch: "Doesn't match",
     /** A wait after wrong PINs: shown and said the same, ticking. */
     wait: "Try again in {wait}",
-    /** The same, once few attempts remain: `left` is "2 attempts left". */
+    /** The same with the tries left: `left` is "6 tries left". */
     waitAnd: "{wait} · {left}",
     /** A wait of an hour or more, as a person reads it. */
     waitHours: "{hours} h {minutes} min",
-    /** Once few attempts remain: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). */
-    attemptsLeft: {
-      one: "{count} attempt left, then only your recovery phrase opens this wallet",
-      other: "{count} attempts left, then only your recovery phrase opens this wallet",
-    },
+    /** The tries left before the PIN goes, from the first wrong one: one short line. */
+    triesLeft: { one: "{count} try left", other: "{count} tries left" },
+    /** The last few: what the last one does (the PIN goes, docs/design/MOBILE-UNLOCK.md). One line. */
+    lastTries: { one: "Last try, then you need your phrase", other: "{count} tries, then you need your phrase" },
     forgot: "Forgot PIN?",
     /** After the phone dropped the PIN's key: its Face ID or fingerprint sets a new one. */
     setNew: "Set a new PIN",

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
@@ -24,12 +24,6 @@ const HOW: Record<`${Source}→${Dest}`, "direct" | "twoStep" | "moveFirst"> = {
   "platform→core": "twoStep", "platform→shielded": "moveFirst", "platform→platform": "direct",
 };
 
-/** With the signing window open, a payment's grant may need no passphrase. */
-async function grantIfAsked(page: Page, after: Locator) {
-  const sheet = page.getByTestId("grant-sheet");
-  await expect(sheet.or(after).first()).toBeVisible();
-  if (await sheet.isVisible()) await authorize(page);
-}
 
 async function payTo(page: Page, scenario: string, theme: Theme, address: string, amount = "", extra = "") {
   await page.goto(fixtureUrl(scenario, theme, extra));
@@ -82,8 +76,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("pay-route-go")).toHaveText("Send");
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `send-route-${theme}-confirm-${source}.png`), fullPage: true });
-      await page.getByTestId("pay-route-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("pay-route-go"));
       await expect(sheet).toHaveCount(0);
       // The started payment opens its own sheet, the same one its history row opens; one
       // authorization covered both steps, so the second runs on its own.
@@ -110,8 +103,7 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-to").locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
     await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
-    await page.getByTestId("pay-route-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pay-route-go"));
     await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
     const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
     expect(pool.balance).toBe("0");
@@ -122,8 +114,7 @@ for (const theme of THEMES) {
     await payTo(page, "shielded-empty", theme, ADDRESSES.shielded, "0.1", outcome === "unknown" ? "&fail=shield_payment:none" : "");
     if (outcome === "pending") await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.shield = "proofWaiting"; });
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("pay-route-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pay-route-go"));
     await expect(page.getByTestId("pay-route-sheet")).toContainText(outcome === "pending" ? "Payment pending" : "Payment status unknown");
     await expect(page.getByTestId("pay-route-back")).toHaveCount(0);
     await page.getByTestId("pay-route-go").click();
@@ -135,8 +126,7 @@ for (const theme of THEMES) {
       await page.getByTestId("breakdown-shielded").click();
       const row = page.getByTestId("pending-shielded").getByTestId("pending-row");
       await expect(row.locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
-      await row.getByTestId("pending-finish").click();
-      await authorize(page);
+      await authorize(page, row.getByTestId("pending-finish"));
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Payment sent");
       const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
       expect(pool.balance).toBe("0");
@@ -155,9 +145,9 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("route-sheet-cancel")).toBeEnabled();
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-auto-refused.png`), fullPage: true });
-    await page.getByTestId("route-sheet-finish").click();
     const facts = page.getByTestId("route-sheet-facts");
-    await grantIfAsked(page, page.locator('[data-testid="route-sheet-facts"][data-state="sent"]'));
+    // With the signing window open, a payment's grant may need no passphrase.
+    await authorize(page, page.getByTestId("route-sheet-finish"), { or: page.locator('[data-testid="route-sheet-facts"][data-state="sent"]') });
     await expect(facts).toHaveAttribute("data-state", "sent");
     await expect(refused).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -168,9 +158,8 @@ for (const theme of THEMES) {
     await payTo(page, "two-step-moving", theme, ADDRESSES.core, "0.1");
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("pay-route-go").click();
     const refused = page.getByTestId("pay-route-refused");
-    await grantIfAsked(page, refused);
+    await authorize(page, page.getByTestId("pay-route-go"), { or: refused });
     await expect(refused).toHaveText("Another payment is pending. Wait for it to finish or cancel it first.");
     await expect(page.getByTestId("pay-route-back")).toHaveCount(0);
     await fontsReady(page);
@@ -242,8 +231,7 @@ for (const theme of THEMES) {
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-pay-waiting.png`), fullPage: true });
     await page.getByTestId("route-waiting-action").click();
     const sheet = page.getByTestId("route-sheet");
-    await sheet.getByTestId("route-sheet-finish").click();
-    await authorize(page);
+    await authorize(page, sheet.getByTestId("route-sheet-finish"));
     await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(page.getByTestId("pay-route-lines")).toHaveCount(0);
@@ -260,8 +248,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-state", "ready");
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `send-route-${theme}-resume-home.png`), fullPage: true });
-    await sheet.getByTestId("route-sheet-finish").click();
-    await authorize(page);
+    await authorize(page, sheet.getByTestId("route-sheet-finish"));
     await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-state", "sent");
     await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);

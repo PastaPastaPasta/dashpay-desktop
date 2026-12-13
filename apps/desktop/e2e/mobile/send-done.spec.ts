@@ -65,8 +65,7 @@ test("paid from the Platform balance on a contact's page, Done returns to that c
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("pay-balance-go").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await page.getByTestId("pay-balance-done").tap();
   await expect(page.getByTestId("page-pay")).toHaveCount(0);
@@ -83,8 +82,7 @@ test("paid to a shielded address from Shielded, Done returns to Home", async ({ 
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("shielded-go").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("shielded-go"));
   await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
   await page.getByTestId("shielded-done").tap();
   await expect(page.getByTestId("page-pay")).toHaveCount(0);
@@ -101,8 +99,7 @@ async function shieldedSent(page: Page) {
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("shielded-go").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("shielded-go"));
   await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
 }
 
@@ -133,8 +130,7 @@ test("closed by system back after a payment sent, the balance sheet returns to t
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
-  await page.getByTestId("pay-balance-go").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await page.goBack();
   await expect(page.getByTestId("page-pay")).toHaveCount(0);

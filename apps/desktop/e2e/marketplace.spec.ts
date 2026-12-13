@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { marketplaceWorld } from "../src/fixture/marketplace";
 import { seriousAxeViolations } from "./axe";
-import { authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The username marketplace on the fixture: names for sale lead, cheapest first, and the rest show
 // in a search or under All names; its trade controls buy a listed name, list, reprice and delist one
@@ -146,7 +146,7 @@ test("buying a listed name asks for the passphrase, then the name is the wallet'
   // Buy is the authorisation: its credential step is the buy sheet's own, not a second sheet.
   await expect(page.getByTestId("marketplace-buy-sheet").getByTestId("grant-sheet")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
-  await authorize(page);
+  await authorize(page, "pending");
   await expect(page.getByTestId("marketplace-buy-sheet")).toHaveCount(0);
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("bob-shop is yours now.");
   await expect(page.getByTestId("marketplace-owned")).toBeVisible();
@@ -158,8 +158,7 @@ test("buying a listed name asks for the passphrase, then the name is the wallet'
 test("a purchase the identity's credits can't cover stays in its sheet and says so", async ({ page }) => {
   await openName(page, "coffee");
   await page.getByTestId("marketplace-buy").click();
-  await page.getByTestId("marketplace-buy-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("marketplace-buy-confirm"));
   await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your DashPay balance is too low. Top it up and try again.");
   await expect(page.getByTestId("marketplace-buy-sheet")).toBeVisible();
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("");
@@ -168,20 +167,19 @@ test("a purchase the identity's credits can't cover stays in its sheet and says 
 test("listing an own name at a price, then removing the listing", async ({ page }) => {
   await openName(page, "alice");
   await page.getByTestId("marketplace-list").click();
+  await armed(page.getByTestId("marketplace-list-confirm"));
   await expect(page.getByTestId("marketplace-list-confirm")).toBeDisabled();
   await page.getByTestId("marketplace-list-price").fill("0");
   await page.getByTestId("marketplace-list-confirm").click();
   await expect(page.getByTestId("marketplace-list-invalid")).toHaveText("Enter a price above zero.");
   await page.getByTestId("marketplace-list-price").fill("3");
-  await page.getByTestId("marketplace-list-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("marketplace-list-confirm"));
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice is listed for sale.");
   await expect(page.getByTestId("marketplace-detail")).toContainText("3.00 tDASH");
   await expect(page.getByTestId("marketplace-name-alice")).toContainText("3.00 tDASH");
 
   await page.getByTestId("marketplace-delist").click();
-  await page.getByTestId("marketplace-delist-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("marketplace-delist-confirm"));
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice is no longer for sale.");
   await expect(page.getByTestId("marketplace-delist")).toHaveCount(0);
   await expect(page.getByTestId("marketplace-name-alice")).toContainText("Not for sale");
@@ -204,8 +202,7 @@ test("transferring an own name finds the user, confirms, then the name is theirs
   await page.getByTestId("marketplace-transfer-next").click();
   await expect(page.getByTestId("marketplace-transfer-sheet")).toContainText("Give alice-art to @marta?");
   await expect(page.getByTestId("marketplace-transfer-recipient-id")).toHaveText(IDENTITY.marta);
-  await page.getByTestId("marketplace-transfer-confirm").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("marketplace-transfer-confirm"));
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice-art was transferred.");
   await expect(page.getByTestId("marketplace-detail")).toContainText(IDENTITY.marta);
   await expect(page.getByTestId("marketplace-owned")).toHaveCount(0);

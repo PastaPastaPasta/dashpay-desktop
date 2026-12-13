@@ -12,6 +12,16 @@ use super::away;
 use crate::error::AppError;
 use crate::state::AppState;
 
+/// How long the signing window lasts in `session`'s vault: on a phone until the wallet locks or
+/// the user leaves the app ([`window_after_presence`]), with no deadline, so two payments under
+/// the limit a few minutes apart are treated alike; on a computer the vault's own deadline.
+/// Called for every session the app opens, before commands can reach it.
+pub(crate) fn window_lasts(session: &NetworkSession, phone: bool) {
+    if phone {
+        session.vault().keep_signing_window_until_locked();
+    }
+}
+
 /// Ends the signing window of the active session's vault now.
 pub(crate) fn end_signing_window(state: &AppState) {
     if let Some(session) = state.session_for_lock() {

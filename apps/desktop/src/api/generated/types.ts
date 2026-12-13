@@ -1516,8 +1516,8 @@ pin: boolean,
 pinWaitSecs: number | null,
 /**
  * A PIN wallet's attempts left before its last one destroys the PIN,
- * once [`PIN_WARN_LEFT`] or fewer remain; `None` while the last attempt
- * destroys nothing (its phrase is not backed up).
+ * from the first wrong one; `None` before any, and while the last
+ * attempt destroys nothing (its phrase is not backed up).
  */
 pinAttemptsLeft: number | null, };
 
@@ -4064,7 +4064,8 @@ signingWindowOpen: boolean,
  */
 signingWindowRemainingDuffs: number | null,
 /**
- * How long that window lasts, in seconds.
+ * How long that window lasts after an unlock, in seconds; 0 on a phone,
+ * where it lasts until the wallet locks or the user leaves the app.
  */
 signingWindowSecs: number,
 /**

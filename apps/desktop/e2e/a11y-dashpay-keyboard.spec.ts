@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { armRecorder, expectSaid, heardBy, liveRegion, liveState } from "./liveRegion";
 
 // H-05 O5a: each DashPay task done with the keyboard alone (Tab, Shift+Tab, Enter, Space, Escape,
@@ -42,6 +42,8 @@ const rendered = (page: Page) => page.evaluate(() => new Promise((r) => requestA
 /** Presses Tab (Shift+Tab with `back`) until `target` has focus: how a keyboard user gets there. */
 async function tabTo(page: Page, target: Locator, { back = false, max = 60 } = {}) {
   await target.waitFor();
+  // A review's confirming action takes no key until it has armed (QT-059).
+  await armed(target);
   const path: string[] = [];
   for (let i = 0; i <= max; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
@@ -660,6 +662,7 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
   await page.keyboard.press("Enter");
   await authorizeFrom(page, ok);
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("start_registration_past_unknown_funding"))).toBe(true);
+  await armed(ok);
   await expect(ok).toBeDisabled();
   await rendered(page);
   await expect.poll(async () => ((await wedge.evaluate((el) => el === document.activeElement)) ? "the wedge sheet" : await focusName(page))).toBe("the wedge sheet");

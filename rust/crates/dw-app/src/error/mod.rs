@@ -402,8 +402,9 @@ pub enum ErrorData {
         network: crate::dto::NetworkInfo,
         rolled_back: bool,
     },
-    /// `app.pin_wrong`: the attempts left before the PIN is destroyed, only
-    /// once there are three or fewer.
+    /// `app.pin_wrong`: the attempts left before the PIN is destroyed, from
+    /// the first wrong one; none on a wallet whose last attempt destroys
+    /// nothing (its phrase is not backed up).
     PinWrong { attempts_left: Option<u32> },
     /// `vault.wrong_passphrase`: failed attempts so far, and the wait before
     /// the next try once the vault throttles.

@@ -22,8 +22,7 @@ test.describe("item 2: Move waits for Activity's check", () => {
     await page.evaluate(`window.__dwFixture.release("platform_activity")`);
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.relaunch());
@@ -114,8 +113,7 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
   test("the move's outcome names the fee the engine took", async ({ page }) => {
     await open(page);
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await page.getByTestId("platform-move-details-toggle").click();
     await expect(page.getByTestId("platform-move-details")).toContainText("Platform fee paid: 0.00002000 tDASH");
   });
@@ -145,8 +143,7 @@ test.describe("item 7: replaced moves, an unproved arrival, the 50-coin refusal"
       p.nextMove = "unproved";
     });
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     const text = page.getByTestId("platform-move-outcome-text");
     await expect(text).toContainText("0.40000000 tDASH left your Platform addresses");
     await expect(text).not.toContainText("on its way");
@@ -163,8 +160,7 @@ test.describe("item 7: replaced moves, an unproved arrival, the 50-coin refusal"
     await open(page);
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "tooManyCoins"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-refusal")).toHaveText("Your Platform addresses hold too many separate balances to move at once. Consolidate coins first.");
   });
 });
@@ -206,8 +202,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await page.getByTestId("transfer-amount").fill("0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(row).toBeVisible();
@@ -215,8 +210,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
 
   test("Check again reads the same lock and clears it once it is proved", async ({ page }) => {
     await open(page, "shielded-checking");
-    await page.getByTestId("pending-checking-action").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pending-checking-action"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("pending-checking")).toHaveCount(0);
@@ -252,8 +246,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await expect(page.getByTestId("shielded-unrecorded-dialog")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_send").length)).toBe(0);
     await page.getByTestId("shielded-go").click();
-    await page.getByTestId("shielded-unrecorded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-unrecorded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
   });
 
@@ -261,8 +254,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await open(page, "shielded-unrecorded");
     await toConfirm(page, "out");
     await expect(page.getByTestId("shielded-unrecorded-go")).toHaveText("Move anyway");
-    await page.getByTestId("shielded-unrecorded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-unrecorded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
   });
 
@@ -271,9 +263,8 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await openTransfer(page, "coreToShielded");
     await page.getByTestId("transfer-amount").fill("0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-unrecorded-dialog")).toHaveCount(0);
-    await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
   });
 });

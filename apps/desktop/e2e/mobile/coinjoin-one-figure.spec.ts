@@ -74,8 +74,7 @@ test("paying a contact, Return to wallet runs over Send: its passphrase sends th
   for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-from-coinjoin-free").tap();
   await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(1);
-  await page.getByTestId("return-to-core-confirm").tap();
-  await authorize(page);
+  await authorize(page, page.getByTestId("return-to-core-confirm"));
   await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-outcome", "done");
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
   await page.getByTestId("return-to-core-close").tap();

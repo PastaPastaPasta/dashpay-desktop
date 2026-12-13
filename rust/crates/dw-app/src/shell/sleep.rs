@@ -47,12 +47,14 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Makes `session`'s vault need the watcher's beats when this process runs
-/// the watcher. Called for every session the app opens, before commands
-/// can reach it.
+/// the watcher, and sets how long its signing window lasts
+/// ([`super::vault_lock::window_lasts`]). Called for every session the app
+/// opens, before commands can reach it.
 pub(crate) fn require_beats(session: &dw_engine::NetworkSession) {
     if WATCHED.load(Ordering::SeqCst) {
         session.vault().require_signing_window_heartbeat();
     }
+    super::vault_lock::window_lasts(session, cfg!(mobile));
 }
 
 fn watch<R: Runtime>(app: AppHandle<R>) {

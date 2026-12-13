@@ -84,7 +84,6 @@ export function AtmsTab({ net }: { net: string }) {
     body = (
       <>
         <div className="explore-empty card-l1" data-testid="explore-atms-empty">
-          <h3>{t("explore.list.emptyTitle")}</h3>
           <p className="explore-muted">{noneNear ? t("explore.list.emptyAtmsNear", { distance: distance(radiusKm) ?? "" }) : t("explore.list.emptyAtms")}</p>
         </div>
         {nearest.length > 0 && (

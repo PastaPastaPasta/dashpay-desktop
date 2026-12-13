@@ -25,7 +25,7 @@ import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../app/deviceUnlock";
-import { isPinWallet, pinCredential } from "../app/pin";
+import { FEW_PIN_TRIES, isPinWallet, pinCredential } from "../app/pin";
 import { NewPin, PinDots, PinKeys, PinStatus, useCountdown, usePinEntry } from "../components/PinPad";
 import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
@@ -315,18 +315,22 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     onInput: fade,
   });
   const biometricKey = useBiometricKey(() => void promptUnlock());
-  // A scan's answer is the news now: a plain Wrong PIN before it no longer is. The attempts left
-  // stay, with their Wrong PIN, over the scan's answer: they matter more.
+  // A scan's answer is the news now: a Wrong PIN before it (with its count) no longer is. The last
+  // few tries stay, with their words, over the scan's answer: they matter more.
   // Only when the scan's answer arrives: a wrong PIN after it is news again.
   const scannedKey = scanned?.key;
   const lastScanned = useRef(scannedKey);
-  const now = useRef({ entry: pinEntry, attempts: model.message !== null });
-  now.current = { entry: pinEntry, attempts: model.message !== null };
+  const fewLeft = () => model.message !== null && (model.pinTriesLeft === null || model.pinTriesLeft <= FEW_PIN_TRIES);
+  const now = useRef({ entry: pinEntry, few: fewLeft() });
+  now.current = { entry: pinEntry, few: fewLeft() };
   useEffect(() => {
     if (scannedKey === lastScanned.current) return;
     lastScanned.current = scannedKey;
-    const { entry, attempts } = now.current;
-    if (scannedKey && entry.refused && !attempts) entry.reset();
+    const { entry, few } = now.current;
+    if (!scannedKey || !entry.refused || few) return;
+    entry.reset();
+    // Its count gives way too (its room kept), until the next wrong PIN says it again.
+    if (model.message !== null) setFaded(model.message);
   }, [scannedKey]);
 
   // One Scan to pay (it keeps the page it opened Pay over): a tile in a phone's thumb zone, a button

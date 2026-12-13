@@ -161,3 +161,22 @@ test("tucked at text size 1.6, From still reads out what is in CoinJoin, with th
   await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
   await expect(page.getByTestId("transfer-coinjoin-free")).toHaveCount(0);
 });
+
+test("a coin locked in coin control is said as locked under Send's and Transfer's From, never left unexplained", async ({ page }) => {
+  await openPhone(page, "funded");
+  const locked = await page.evaluate(() => {
+    const w = window.__dwFixture!.world.wallets[0];
+    const coin = w.coins.filter((c) => c.confirmations > 0 && !c.coinjoinDenominated && c.coinjoinRounds === null && !c.reserved).sort((a, b) => b.amount - a.amount)[0];
+    Object.assign(coin, { userLocked: true, spendable: false });
+    return coin.amount;
+  });
+  await homeDash(page);
+  const said = `${(locked / 1e8).toFixed(2)} locked`;
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText(`0.20 confirming · ${said}`);
+  await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).first().tap();
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-from-core-detail")).toHaveText(`0.20 confirming · ${said}`);
+});

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { confirmPrompt, openActivity, openPhone, settle } from "./phone";
+import { openActivity, openPhone, settle } from "./phone";
+import { authorize } from "../helpers";
 
 // Details on a phone open as their own sheet: the confirm's (exact fee and total, how the fee was
 // set) and a transaction's (id, raw transaction, inputs and outputs). Opening and closing them moves
@@ -106,8 +107,7 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
 
 test("a result is its mark, its words and Done; the fees are under Details, which opens over it", async ({ page }, info) => {
   await transferReview(page, info.project.name);
-  await page.getByTestId("shielded-go").tap();
-  await confirmPrompt(page, "grant-sheet");
+  await authorize(page, page.getByTestId("shielded-go"));
   await page.locator("[data-result-success]").waitFor();
   await settle(page);
   await expect(page.getByTestId("shielded-outcome-fee-line")).toHaveCount(0);

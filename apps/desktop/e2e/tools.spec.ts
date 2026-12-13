@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize as answerGrant, fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-05: Tools ▸ Information, Console, Peers, Repair, Address Book, Sign/Verify, PSBT and Coin
@@ -44,12 +44,7 @@ async function hold(page: Page, cmd: CommandName) {
 }
 
 /** The passphrase sheet of a pending grant, answered. */
-async function authorize(page: Page, passphrase = "demo") {
-  const sheet = page.getByTestId("grant-sheet");
-  await sheet.locator("input[type=password]").fill(passphrase);
-  await sheet.locator("input[type=password]").press("Enter");
-  await expect(sheet).toHaveCount(0);
-}
+const authorize = (page: Page, passphrase = "demo") => answerGrant(page, "pending", passphrase);
 
 /** Sign's Choose, the book's `label` row chosen, and its address once the field shows it. The choice
  * reaches the field an effect later than the click, so a read right after the click could see the old
