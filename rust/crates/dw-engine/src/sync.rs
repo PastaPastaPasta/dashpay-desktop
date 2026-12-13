@@ -116,7 +116,6 @@ struct Readings {
     headers: Option<PhaseReading>,
     filter_headers: Option<PhaseReading>,
     filters: Option<PhaseReading>,
-    filters_stored: u32,
     masternodes: Option<PhaseReading>,
     /// `Blocks` has no heights; only its state matters for `caught_up`.
     blocks_state: Option<SyncState>,
@@ -143,7 +142,6 @@ impl Readings {
                 .filter_headers()
                 .ok()
                 .map(|f| PhaseReading::of(f.state(), f)),
-            filters_stored: p.filters().map_or(0, |f| f.processed()),
             filters: p.filters().ok().map(|f| PhaseReading {
                 state: f.state(),
                 current: f.committed_height(),
@@ -166,12 +164,11 @@ impl Readings {
         }
     }
 
-    fn progress_counters(&self) -> [u32; 5] {
+    fn heights(&self) -> [u32; 4] {
         [
             self.headers.map_or(0, PhaseReading::covered),
             self.filter_headers.map_or(0, PhaseReading::covered),
             self.filters.map_or(0, |r| r.current),
-            self.filters_stored,
             self.masternodes.map_or(0, |r| r.current),
         ]
     }
@@ -221,6 +218,7 @@ pub(crate) struct SyncTracker {
     /// Height `tip_time` belongs to.
     tip_time_height: Option<u32>,
     peers: BTreeMap<SocketAddr, PeerEntry>,
+    filters_verified: u32,
     last_progress: Instant,
     stall_notified: bool,
     /// Masternode and evonode counts of the synced list, with the
@@ -237,6 +235,7 @@ impl Default for SyncTracker {
             tip_time: None,
             tip_time_height: None,
             peers: BTreeMap::new(),
+            filters_verified: 0,
             last_progress: Instant::now(),
             stall_notified: false,
             masternode_counts: None,
@@ -270,6 +269,7 @@ impl SyncTracker {
             // A fresh client reports its own progress; a verdict from the
             // previous run must not make it look caught up.
             self.readings = Readings::default();
+            self.filters_verified = 0;
             self.tip_time_height = None;
         } else {
             // The heights stay: they still describe the stored chain.
@@ -281,24 +281,26 @@ impl SyncTracker {
 
     /// Applies a dash-spv progress report. Returns whether the snapshot changed.
     pub(crate) fn on_progress(&mut self, progress: &SyncProgress) -> bool {
-        self.apply(Readings::from_progress(progress))
-    }
-
-    fn apply(&mut self, new: Readings) -> bool {
-        if new == self.readings {
+        let new = Readings::from_progress(progress);
+        let verified = progress.filters().map_or(0, |f| f.processed());
+        let filters_advanced = verified > self.filters_verified;
+        self.filters_verified = verified;
+        let changed = new != self.readings;
+        if !changed && !filters_advanced {
             return false;
         }
         let advanced = new
-            .progress_counters()
+            .heights()
             .iter()
-            .zip(self.readings.progress_counters().iter())
+            .zip(self.readings.heights().iter())
             .any(|(n, o)| n > o);
-        if advanced || caught_up(&new) {
+        let was_stalled = self.stall_notified;
+        if filters_advanced || advanced || caught_up(&new) {
             self.last_progress = Instant::now();
             self.stall_notified = false;
         }
         self.readings = new;
-        true
+        changed || (was_stalled && !self.stall_notified)
     }
 
     /// Applies a peer connect/disconnect. Returns whether the snapshot changed.
@@ -760,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn storing_earlier_filters_clears_a_stall_without_advancing_the_scan() {
+    fn verified_filters_clear_stalls_without_repeating_snapshots_or_advancing_the_scan() {
         let mut t = running();
         let mut p = SyncProgress::default();
         let mut f = FiltersProgress::default();
@@ -772,9 +774,14 @@ mod tests {
         t.last_progress = Instant::now() - STALL_AFTER;
         assert!(t.check_stall());
         f.add_processed(1000);
-        p.update_filters(f);
-        t.on_progress(&p);
+        p.update_filters(f.clone());
+        assert!(t.on_progress(&p));
         assert_eq!(t.stalled_for(), None);
+        t.last_progress = Instant::now() - STALL_AFTER;
+        f.add_processed(1000);
+        p.update_filters(f);
+        assert!(!t.on_progress(&p));
+        assert!(!t.check_stall());
         assert!(!t.caught_up());
         assert_eq!(t.snapshot().phases[2].current_height, Some(99));
     }
