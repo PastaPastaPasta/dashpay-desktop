@@ -214,8 +214,12 @@ Tauri's config does not reach:
   keyboard. The page's visual viewport then says nothing, so the plugin marks
   `data-keyboard` on `<html>` while a keyboard is up, and the phone layout's
   keyboard rules (the tab bar stepping aside, the lock screen hiding its
-  logo) key on it as well as on `--keyboard-inset`. The accessory bar stays:
-  a decimal pad has no return key.
+  logo) key on it as well as on `--keyboard-inset`. The web form accessory
+  bar (⌃ ⌄ ✓) is removed (`Keyboard.swift`: the content view answers no input
+  accessory view): a keyboard, a decimal pad included, closes with a tap
+  outside the field (WebKit blurs it), a field's own return key where the page
+  handles it, or the form's action pinned on the keyboard. iOS 15's wheel for a
+  `<select>` had its Done in that bar; the phone layout uses sheets instead.
 - **Text size.** `device_info.textScale` is the Dynamic Type scale; the phone
   layout follows it up to 1.5× (`MAX_TEXT_SCALE` in `app/device.ts`), past
   which its fixed bars and sheets no longer fit.
@@ -457,7 +461,12 @@ size by itself. It is read at start.
   background) and `front` (`willEnterForeground`, before a lock screen's
   biometric prompt, or `didBecomeActive` after a cover). A share sheet, photo
   picker or the camera are the app's own views and send nothing (the page
-  gets a `blur` for the photo picker, so `blur` is not leaving). Android's
+  gets a `blur` for the photo picker, so `blur` is not leaving). The in-app
+  browser (an SFSafariViewController, `openInApp`) leaves the app active, so
+  the plugin says `browsing` while it is up (`Browsing.swift`); a return from
+  the background while it is still up sends `front` (the shell decides the time
+  away) and then `browsing` again; Done lays the switcher cover and sends
+  `front`, and the renderer lifts the cover once it drew the return. Android's
   plugin (`Presence.kt`) keeps no clock: at `onStop` it sends `browsing` for
   the in-app browser (a Custom Tab with a session), `covered` for a screen the
   app opened for a result (the share chooser, the photo picker) and `away`

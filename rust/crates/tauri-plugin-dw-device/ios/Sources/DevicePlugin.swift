@@ -641,6 +641,11 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       return
     }
     DispatchQueue.main.async {
+      // One in-app browser at a time (a double tap): the open one stays timed.
+      if self.browser != nil {
+        invoke.resolve()
+        return
+      }
       guard var root = self.window()?.rootViewController else {
         invoke.reject("no window")
         return

@@ -113,12 +113,16 @@ extension DevicePlugin {
   @objc func presenceFront() {
     // Still in the in-app browser (the second of willEnterForeground and didBecomeActive, or a
     // system surface over it): not back in the app.
-    if browser != nil && presence == "browsing" { return }
+    if browser != nil && presence == "browsing" {
+      liftCoverUnderBrowser()
+      return
+    }
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
     send("front")
     // Back to the in-app browser: the shell decided the return on `front`, the browser goes on.
     browse()
+    liftCoverUnderBrowser()
   }
 
   // MARK: Screen brightness

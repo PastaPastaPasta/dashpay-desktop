@@ -183,6 +183,13 @@ extension DevicePlugin {
     UIAccessibility.post(notification: .screenChanged, argument: nil)
   }
 
+  /// Back to the in-app browser, which hides the page itself: the switcher cover goes at once
+  /// (Done lays a fresh one before the page shows again, `coverForReturn`).
+  func liftCoverUnderBrowser() {
+    guard browser != nil, snapshotCover != nil else { return }
+    hideSnapshotCover(generation: coverGeneration)
+  }
+
   /// The in-app browser closed (Browsing.swift): the page under it waits under the cover for the
   /// shell's `front`, as a return from the background does.
   func coverForReturn() {
