@@ -1791,8 +1791,10 @@
     scrollbar-width: none;
   }
 
+  /* Each cell takes its share and gives some back when the line is full (a large text size): a long
+     caption wraps under its amount, so every balance stays on screen. */
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {

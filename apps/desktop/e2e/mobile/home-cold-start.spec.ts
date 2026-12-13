@@ -154,6 +154,8 @@ for (const textScale of ["1", "1.3"])
       if (!hold) await settle(page);
       await expect(page.getByTestId("breakdown-shielded")).toContainText("Not in the total yet");
       expect(await shieldedCaptionCut(page), scenario).toEqual({ text: "Not in the total yet", cut: false, outside: false, visible: true });
+      const strip = await page.getByTestId("hero-breakdown").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(strip.scroll, `${scenario}: every balance on screen`).toBeLessThanOrEqual(strip.client);
     }
   });
 
