@@ -158,6 +158,18 @@ test.describe("DashPay design audit", () => {
     expectGroupedRows(await groupedRows(rows));
   });
 
+  test("C-55 a contact request's page offers two answers, Accept and Ignore, side by side and equal", async ({ page }, info) => {
+    await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    await page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "heidi" }).tap();
+    const buttons = page.getByTestId("contact-pane-actions").locator("button");
+    await expect(buttons).toHaveCount(2);
+    const boxes = await buttons.evaluateAll((list) => list.map((b) => ({ id: b.dataset.testid, top: Math.round(b.getBoundingClientRect().top), width: Math.round(b.getBoundingClientRect().width) })));
+    expect(boxes.map((b) => b.id)).toEqual(["contact-accept", "contact-ignore"]);
+    expect(boxes[0].top).toBe(boxes[1].top);
+    expect(Math.abs(boxes[0].width - boxes[1].width)).toBeLessThanOrEqual(1);
+  });
+
   test("C-56 a contact's page names them in the top bar once their name has scrolled under it", async ({ page }, info) => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await tab(page, "contacts");

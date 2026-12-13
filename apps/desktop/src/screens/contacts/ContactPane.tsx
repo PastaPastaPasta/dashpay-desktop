@@ -182,6 +182,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
   const t = useT();
   const actions = useModel(pane.actions);
   const offer = paneActions(c, pane.hasKeys);
+  const compact = useCompact();
   const busy = actions.busy;
   const toast = useActionToast(pane.walletId);
   const area = useRef<HTMLDivElement>(null);
@@ -212,9 +213,12 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
             <span className="accept-label">{t("contacts.request.accept")}</span>
             <AcceptMark />
           </DashButton>
-          <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
-            {t("contacts.pane.acceptPay")}
-          </DashButton>
+          {/* A phone answers a request with two buttons; once a contact, its page offers Pay. */}
+          {!compact && (
+            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
+              {t("contacts.pane.acceptPay")}
+            </DashButton>
+          )}
           <DashButton key="ignore" variant="tintedGray" data-testid="contact-ignore" disabled={busy || accepted} onClick={() => void actions.ignore(c.contact).then(done)}>
             {actions.isRunning("ignore", c.contact) ? t("contacts.request.ignoring") : t("contacts.request.ignore")}
           </DashButton>
