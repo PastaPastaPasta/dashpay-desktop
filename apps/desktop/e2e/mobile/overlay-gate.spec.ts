@@ -122,8 +122,20 @@ async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: bo
   if (box.top < box.safeTop - 1) bad.push(`top ${box.top.toFixed(0)} < safe ${box.safeTop}`);
   const floor = o.sheet ? box.height : box.height - box.safeBottom;
   if (box.bottom > floor + 1) bad.push(`bottom ${box.bottom.toFixed(0)} > ${floor}`);
+  // A toast covers nothing the user reads or presses in the header: its logo, title and buttons.
+  if (o.toast) bad.push(...(await el.evaluate((t) => coversHeader(t), undefined, GONE).catch(() => [])));
   return bad;
 }
+
+/** In the page: what of the header's logo, title and buttons an element's box overlaps. */
+declare function coversHeader(el: Element): string[];
+const COVERS_HEADER = `window.coversHeader = (el) => {
+  const r = el.getBoundingClientRect();
+  const hit = (b) => b.width > 1 && b.height > 1 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+  return [...document.querySelectorAll('[data-testid="compact-topbar"] :is(button, a, h1, h2, img, svg, [role="img"], .compact-topbar-title)')]
+    .filter((c) => !c.closest('[aria-hidden="true"]') && getComputedStyle(c).visibility !== "hidden" && hit(c.getBoundingClientRect()))
+    .map((c) => "covers header " + (c.getAttribute("data-testid") || c.getAttribute("aria-label") || c.tagName.toLowerCase()));
+}`;
 
 const press = async (control: import("@playwright/test").Locator) => {
   await control.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined);
@@ -140,6 +152,7 @@ for (const size of SIZES)
       const failures: string[] = [];
       const checked: string[] = [];
       let reopen = async () => {
+        await page.addInitScript(COVERS_HEADER);
         await openPhone(page, screen.scenario, "light", `${size.insets}${screen.extra ?? ""}`, size.os);
         await settle(page);
         await screen.open(page);
@@ -310,6 +323,7 @@ for (const size of KEYBOARD_SIZES)
       const base = new Set<string>();
       const reopen = async () => {
         await page.setViewportSize(full);
+        await page.addInitScript(COVERS_HEADER);
         await openPhone(page, screen.scenario, "light", `${size.insets}${screen.extra ?? ""}`, size.os);
         await settle(page);
         await screen.open(page);
