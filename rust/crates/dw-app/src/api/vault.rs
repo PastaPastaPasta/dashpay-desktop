@@ -71,6 +71,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the app requires the sleep watcher's beats for every vault it opens",
     ),
     (
+        "Vault::keep_signing_window_until_locked",
+        "internal: a phone's app keeps the window until the lock for every vault it opens (shell::vault_lock::window_lasts)",
+    ),
+    (
+        "Vault::signing_window_until_locked",
+        "internal: `quick_unlock_policy` reports it as `signingWindowSecs` 0",
+    ),
+    (
         "Vault::signing_window_heartbeat",
         "internal: the process sleep watcher beats on every tick it saw no sleep in",
     ),

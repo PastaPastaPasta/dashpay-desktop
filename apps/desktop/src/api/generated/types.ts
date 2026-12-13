@@ -4057,7 +4057,8 @@ signingWindowOpen: boolean,
  */
 signingWindowRemainingDuffs: number | null,
 /**
- * How long that window lasts, in seconds.
+ * How long that window lasts after an unlock, in seconds; 0 on a phone,
+ * where it lasts until the wallet locks or the user leaves the app.
  */
 signingWindowSecs: number,
 /**
