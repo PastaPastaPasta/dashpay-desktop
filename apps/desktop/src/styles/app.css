@@ -5423,7 +5423,8 @@ select.verbatim,
   background: var(--dw-role-hero-edge);
 }
 
-.lock-column {
+/* main #2227's window lock screen; the phone keeps its own (compact-core.css on top). */
+:where(:root:not([data-layout="compact"])) .lock-column {
   z-index: var(--z-raised);
   display: flex;
   flex-direction: column;
@@ -5432,6 +5433,15 @@ select.verbatim,
   margin: auto;
   padding-block: var(--dw-space-xl) var(--dw-space-xxxl);
   overflow-wrap: anywhere;
+}
+
+:where(:root[data-layout="compact"]) .lock-column {
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 360px; /* UX-SPEC §4.4: the field is 360 wide */
 }
 
 .lock-icon {
@@ -5453,12 +5463,18 @@ select.verbatim,
   box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20), 0 0 0 var(--dw-space-s) var(--dw-c-white-alpha10);
 }
 
-.lock-title {
+:where(:root:not([data-layout="compact"])) .lock-title {
   margin-block: var(--dw-space-xxl);
   text-align: center;
   font-size: var(--dw-type-title1-size);
   font-weight: var(--dw-type-title1-weight);
   line-height: var(--dw-type-title1-line);
+}
+
+:where(:root[data-layout="compact"]) .lock-title {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
 }
 
 .lock-prompt {
@@ -5477,7 +5493,7 @@ select.verbatim,
   width: 100%;
 }
 
-.lock-field {
+:where(:root:not([data-layout="compact"])) .lock-field {
   min-width: 0;
   height: 52px;
   padding: 0 var(--dw-space-l);
@@ -5489,12 +5505,27 @@ select.verbatim,
   font-size: var(--dw-type-callout-size);
 }
 
-.lock-field:focus-visible {
+:where(:root[data-layout="compact"]) .lock-field {
+  height: 48px; /* callout line 21 + 2 × 13.5 padding, iOS field height */
+  padding: 0 var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-c-white);
+  color: var(--dw-c-black);
+  font: inherit;
+  font-size: var(--dw-type-callout-size);
+}
+
+:where(:root:not([data-layout="compact"])) .lock-field:focus-visible {
   outline-offset: -2px;
 }
 
-.lock-field::placeholder {
+:where(:root:not([data-layout="compact"])) .lock-field::placeholder {
   color: color-mix(in srgb, var(--dw-role-text-on-hero) 80%, transparent);
+}
+
+:where(:root[data-layout="compact"]) .lock-field::placeholder {
+  color: var(--dw-c-gray400);
 }
 
 .lock-form .lock-action {
