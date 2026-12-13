@@ -36,10 +36,8 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_ASSIGNMENT = re.compile(
-    r"\b(?:CC|CXX)\s*=\s*[^\n;|&]*\bccache\b",
-    re.I,
-)
+CCACHE_ASSIGNMENT = re.compile(r"\b(?:CC|CXX)\s*=", re.I)
+CCACHE_WORD = re.compile(r"\bccache\b", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
@@ -86,13 +84,29 @@ def uses_sites(doc):
 
 
 def has_ccache_command(script: str) -> bool:
-    """Find compiler-cache assignments while ignoring text inside shell quotes."""
+    """Find compiler-cache assignments while ignoring ordinary quoted text."""
     script = script.replace("\\\n", " ")
     for line in script.splitlines():
         for match in CCACHE_ASSIGNMENT.finditer(line):
-            prefix = line[:match.start()]
-            if prefix.count('"') % 2 or prefix.count("'") % 2:
+            before = line[:match.start()]
+            quote = None
+            escaped = False
+            for char in before:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif quote and char == quote:
+                    quote = None
+                elif not quote and char in "'\"":
+                    quote = char
+            tail = line[match.end():]
+            if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
                 continue
+            if quote:
+                command = before.rsplit(";", 1)[-1].strip()
+                if not re.search(r"(?:^|[ \t])(?:env|export|bash[ \t]+-c|docker[ \t]+run(?:[ \t]+[^;|&]*)?[ \t]+-e)(?:[ \t]|$)", command):
+                    continue
             return True
     return False
 
