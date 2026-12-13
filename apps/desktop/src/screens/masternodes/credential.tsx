@@ -21,7 +21,7 @@ import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
 import { DashButton } from "../../components/basics";
-import { SheetStep } from "../../components/sheet";
+import { growWithStep, lastPressedButton, SheetStep, stepLine } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
@@ -273,7 +273,11 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
 /** The PIN step: the sheet's body and actions give way to the pad, which the press that opened it
  * cannot also press (it arms first). The last digit authorises; Back, system back and Escape return
  * to the sheet, dropping what was typed. Closing the sheet is allowed while no PIN is being checked. */
-function PinStep({ c, testId }: { c: Credential; testId: string }) {
+/** What the sheet was as the step opened, read before the step is drawn into it. */
+type BeforeStep = { height: number | null; line: string; title: string };
+
+function PinStep({ c, testId, before }: { c: Credential; testId: string; before: BeforeStep }) {
+  const { height } = before;
   const t = useT();
   const armed = useArmed();
   const step = useRef<HTMLDivElement>(null);
@@ -305,11 +309,13 @@ function PinStep({ c, testId }: { c: Credential; testId: string }) {
     opener.current = active instanceof HTMLElement && panel?.contains(active) ? active : null;
     if (panel) {
       // The sheet keeps at least the height it had: the step never pulls its top edge down.
-      panel.style.minHeight = `${panel.getBoundingClientRect().height}px`;
+      if (height) panel.style.minHeight = `${height}px`;
       panel.dataset.pinStep = "";
     }
+    const stopGrowing = panel ? growWithStep(panel, height) : () => undefined;
     step.current?.focus({ preventScroll: true });
     return () => {
+      stopGrowing();
       if (!panel) return;
       panel.style.minHeight = "";
       delete panel.dataset.pinStep;
@@ -322,13 +328,16 @@ function PinStep({ c, testId }: { c: Credential; testId: string }) {
       data-testid={`${testId}-pin-step`}
       role="group"
       tabIndex={-1}
-      aria-label={t("lock.pin.enter")}
+      aria-label={[before.title, before.line].filter(Boolean).join(", ") || t("lock.pin.enter")}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
         back();
       }}
     >
+      <p className="pin-step-line" data-testid={`${testId}-pin-line`}>
+        {before.line}
+      </p>
       <div className="cred-step-pad">
         <PinPadView
           title={t("lock.pin.enter")}
@@ -362,14 +371,24 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
   useLayoutEffect(() => claimStep(self), [claimStep, self]);
   // Where the step draws: the sheet's credential place (`null`: here); unknown until the step opens.
   const [slot, setSlot] = useState<HTMLElement | null | undefined>(undefined);
+  // The sheet before the step is drawn into it: its height (the step keeps it), its title, and the
+  // line above the dots (the press that opened the step is still the last one).
+  const before = useRef<BeforeStep>({ height: null, line: "", title: "" });
   useLayoutEffect(() => {
+    const sheet = anchor.current?.closest<HTMLElement>(".sheet") ?? null;
+    if (c.stepOpen)
+      before.current = {
+        height: sheet?.getBoundingClientRect().height ?? null,
+        line: stepLine(sheet, lastPressedButton()),
+        title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "",
+      };
     setSlot(c.stepOpen ? (anchor.current?.closest(".sheet-body")?.querySelector<HTMLElement>(":scope > .sheet-credential") ?? null) : undefined);
   }, [c.stepOpen]);
   useEffect(() => {
     if (!busy && c.error) field.current?.focus();
   }, [busy, c.error]);
   if (c.pin) {
-    const step = c.stepOpen && slot !== undefined && c.ownsStep(self) ? <PinStep c={c} testId={testId} /> : null;
+    const step = c.stepOpen && slot !== undefined && c.ownsStep(self) ? <PinStep c={c} testId={testId} before={before.current} /> : null;
     return (
       <div ref={anchor} className={className ? `mg-credential ${className}` : "mg-credential"} data-pin>
         {c.pinGone ? (

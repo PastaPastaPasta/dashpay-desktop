@@ -10,7 +10,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, hostOpen, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lastPressedButton, Sheet, stepLine, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -34,9 +34,13 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   const hosts = useSheetHosts();
   const request = grants.pending;
   // Where the request began: fixed for the request.
-  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number } | null>(null);
-  if (request && began.current?.request !== request)
-    began.current = { request, host: hosts.findLast((h) => h.grants.includes(grants)) ?? null, id: (began.current?.id ?? 0) + 1 };
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number; height: number | null } | null>(null);
+  if (request && began.current?.request !== request) {
+    const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
+    // The review sheet's height before the step is drawn into it: the step keeps it.
+    const height = host?.panel.classList.contains("sheet") ? host.panel.getBoundingClientRect().height : null;
+    began.current = { request, host, id: (began.current?.id ?? 0) + 1, height };
+  }
   if (!request) began.current = null;
   const at = began.current?.host ?? null;
   // The review closed under the step (drag, Back, its own close, under another sheet): nothing waits
@@ -45,7 +49,7 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     if (at && !hostOpen(at) && request && grants.pending === request) grants.cancel();
   });
   if (!request || (at && !hosts.includes(at))) return null;
-  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} />;
+  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} height={began.current!.height} />;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
@@ -54,9 +58,13 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   );
 }
 
-function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: GrantRequest; host: SheetHost }) {
+function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; request: GrantRequest; host: SheetHost; height: number | null }) {
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
+  // Read from the review as the step is first drawn: the press that asked is still the last one.
+  const [line] = useState(() => stepLine(host.panel, lastPressedButton()));
+  // The step is named by what it authorises: the sheet's title and that line.
+  const [name] = useState(() => [host.panel.classList.contains("sheet") ? host.panel.querySelector(".sheet-title")?.textContent?.trim() : "", line].filter(Boolean).join(", "));
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -69,10 +77,16 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
     const active = document.activeElement;
     // Read once: a second run (StrictMode) would find the step itself focused.
     opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
+    // A sheet keeps its height while the step shows (a PIN pad takes the review's place, styles in
+    // app.css), and Cancel finds the review scrolled where it was.
+    const sheet = host.panel.classList.contains("sheet") ? host.panel : null;
+    const parent = host.slot.parentElement;
+    const scrolled = parent?.scrollTop ?? 0;
+    if (sheet && height) sheet.style.minHeight = `${height}px`;
+    const stopGrowing = sheet ? growWithStep(sheet, height) : () => undefined;
     host.panel.dataset.authorizing = "";
     // The review behind the step takes no press, focus or key while the step shows, nor does what
     // it adds meanwhile.
-    const parent = host.slot.parentElement;
     const covered = new Set<Element>();
     const cover = () => {
       for (const el of parent?.children ?? []) {
@@ -94,6 +108,9 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
       watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
       delete host.panel.dataset.authorizing;
+      stopGrowing();
+      if (sheet) sheet.style.minHeight = "";
+      if (parent) parent.scrollTop = scrolled;
     };
   }, [host]);
   const back = () => {
@@ -115,7 +132,7 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
       data-testid="grant-sheet"
       role="group"
       tabIndex={-1}
-      aria-label={t("tools.grant.title")}
+      aria-label={name || t("tools.grant.title")}
       onKeyDown={(e) => {
         // Tab stays in the review: the step is in its panel but, a portal of a component outside
         // it, not under its own key handling.
@@ -134,6 +151,10 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
         back();
       }}
     >
+      {/* A PIN pad's one line above its dots: a figure the review showed, or nothing (its slot is kept). */}
+      <p className="pin-step-line" data-testid="grant-sheet-line">
+        {line}
+      </p>
       <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>

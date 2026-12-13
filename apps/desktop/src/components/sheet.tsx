@@ -63,6 +63,45 @@ if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
 }
 
+/** The button of the last press, while it is still on the page. */
+export function lastPressedButton(): HTMLButtonElement | null {
+  const el = lastPress?.el.closest("button") ?? null;
+  return el?.isConnected ? el : null;
+}
+
+/** A PIN step's one line above its dots: a figure the user already saw, never new words. The press
+ * that opened it, when its label carries a figure ("Buy for 0.50 tDASH"), else the review's headline
+ * amount as the review formatted it; `""` when there is neither (the title says it). */
+export function stepLine(panel: HTMLElement | null, pressed: HTMLButtonElement | null): string {
+  const label = pressed && panel?.contains(pressed) ? (pressed.textContent ?? "").replace(/\s+/g, " ").trim() : "";
+  if (/\d/.test(label)) return label;
+  const amount = panel?.querySelector(".review-summary-amount")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return amount;
+}
+
+/** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:
+ * from `from` (its height before the step was drawn) it grows, top edge only, once per change of
+ * height, with the sheet's own easing in 200 ms, at once under reduced motion. Returns a stop. */
+export function growWithStep(panel: HTMLElement, from: number | null): () => void {
+  let last = from ?? panel.getBoundingClientRect().height;
+  const grow = () => {
+    const to = panel.getBoundingClientRect().height;
+    if (to > last + 0.5 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const easing = getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out";
+      panel.animate([{ height: `${last}px` }, { height: `${to}px` }], { duration: 200, easing });
+    }
+    last = to;
+  };
+  grow();
+  const watch = new ResizeObserver(() => {
+    // An animation's own frames are not a change of height.
+    if (panel.getAnimations().some((a) => a.playState === "running" && (a.effect as KeyframeEffect | null)?.getKeyframes().some((k) => "height" in k))) return;
+    grow();
+  });
+  watch.observe(panel);
+  return () => watch.disconnect();
+}
+
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */
 const ASKED_BY_PRESS_MS = 30_000;
 /** How soon after a press a sheet it opened is up (Finish opens its transfer and asks at once). */
