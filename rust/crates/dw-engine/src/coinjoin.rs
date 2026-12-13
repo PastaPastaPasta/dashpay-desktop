@@ -35,7 +35,7 @@
 //! promotion or demotion is tried.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
@@ -615,6 +615,8 @@ pub(crate) struct CoinJoinRuntime {
     /// Held across a settings write's store and its in-memory change, so
     /// what is stored is what is applied.
     settings_write: tokio::sync::Mutex<()>,
+    /// Invalidates pending starts even if CoinJoin is enabled again before they finish.
+    disable_epoch: AtomicU64,
     mixers: Mutex<HashMap<WalletId, Mixer>>,
     status: RwLock<HashMap<WalletId, CoinJoinStatus>>,
     /// The wallet's coin mark (`EventHub::coin_mark`) each cached status
@@ -643,6 +645,7 @@ impl CoinJoinRuntime {
         Self {
             settings: RwLock::new(settings),
             settings_write: tokio::sync::Mutex::new(()),
+            disable_epoch: AtomicU64::new(0),
             mixers: Mutex::new(HashMap::new()),
             status: RwLock::new(HashMap::new()),
             computed_at: Mutex::new(HashMap::new()),
@@ -1401,6 +1404,7 @@ impl NetworkSession {
                 .write()
                 .unwrap_or_else(|p| p.into_inner()) = settings;
             if !settings.enabled {
+                this.coinjoin.disable_epoch.fetch_add(1, Ordering::SeqCst);
                 let mixing: Vec<WalletId> = this
                     .coinjoin
                     .mixers()
@@ -1968,6 +1972,7 @@ impl NetworkSession {
 
     /// "Start CoinJoin" for a wallet (QT-044, QT-112). Idempotent.
     pub async fn start_mixing(self: &Arc<Self>, wallet_id: WalletId) -> Result<(), EngineError> {
+        let disable_epoch = self.coinjoin.disable_epoch.load(Ordering::SeqCst);
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -2011,6 +2016,9 @@ impl NetworkSession {
             let weak = Arc::downgrade(&this);
             {
                 let mut mixers = this.coinjoin.mixers();
+                if this.coinjoin.disable_epoch.load(Ordering::SeqCst) != disable_epoch {
+                    return Err(CoinJoinFailure::Disabled.into());
+                }
                 let m = mixers.entry(wallet_id).or_default();
                 // A move claimed the account since the check above.
                 if m.sweeping {
