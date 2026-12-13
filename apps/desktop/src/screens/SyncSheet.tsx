@@ -3,6 +3,7 @@
 // its ChainLock, the connected peers, and how long the sync has gone without progress.
 
 import { useEffect, useState } from "react";
+import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
@@ -12,9 +13,6 @@ import { detailDate } from "../format/tx";
 import { percentText } from "../format/sync";
 import { barSync, itemText } from "../format/syncItems";
 import { useT } from "../i18n";
-
-// dw-engine STALL_AFTER. Below it, verified filters may advance silently.
-const ENGINE_STALL_SECS = 45;
 
 /** A stall the sheet calls out: no progress for this long while not caught up. */
 export const STALL_SECS = 60;

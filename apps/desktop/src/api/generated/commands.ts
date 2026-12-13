@@ -328,6 +328,9 @@ export const SHELL_EVENT = "shell://event";
 /** Txids per `historyChanged` or `newTransactions` event. */
 export const MAX_TXIDS = 256;
 
+/** Seconds without progress before the engine reports a sync stall. */
+export const ENGINE_STALL_SECS = 45;
+
 /**
  * How the app was launched: the self-test, the forced theme, and the
  * network `openNetwork` opens by default: the window's, which
