@@ -824,6 +824,10 @@ test("Platform withdrawal keeps the reserve out of the network fee", async ({ pa
   await reconciles(review);
 });
 
+// The route's verb (the owner: "Shield, Unshield, Top Up", never "internal transfer"): the title and
+// the confirm once the route is fixed, the words History names the move with.
+const VERB = { coreToShielded: "Shield", coreToPlatform: "Top Up", shieldedToCore: "Unshield", shieldedToPlatform: "Unshield", platformToShielded: "Shield", platformToCore: "Withdraw" } as const;
+
 for (const [route, quote, go, labels] of [
   ["coreToShielded", "shielded-quote", "shielded-go", ["From", "To", "Fees, up to", "Network fee, up to", "Platform pool fee", "Total, up to"]],
   ["coreToPlatform", "platform-fund-confirm", "platform-fund-go", ["From", "To", "Fees, up to", "Network fee, up to", "Platform fee, up to", "Total, up to"]],
@@ -839,8 +843,11 @@ for (const [route, quote, go, labels] of [
       if (max) await page.getByTestId("transfer-max").click();
       else if (route !== "platformToCore") await page.getByTestId("transfer-amount").fill(route === "platformToShielded" ? "0.1" : "0.5");
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await expect(page.locator("#transfer-sheet-title")).toHaveText("Transfer");
       await page.getByTestId("transfer-continue").click();
       await expect(page.getByTestId(go)).toBeEnabled();
+      await expect(page.locator("#transfer-sheet-title")).toHaveText(VERB[route]);
+      await expect(page.getByTestId(go)).toHaveText(VERB[route]);
 
       const review = page.getByTestId(quote);
       await expect(review.locator("dt")).toHaveText([...labels]);
