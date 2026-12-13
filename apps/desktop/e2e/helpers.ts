@@ -286,7 +286,8 @@ export async function transferSourceOffered(page: Page, pool: "shielded" | "plat
   await page.getByTestId("shortcut-transfer").click();
   await page.getByTestId("transfer-body").waitFor();
   await page.getByTestId("transfer-from").click();
-  const offered = (await page.getByTestId(`transfer-picker-${pool}`).getAttribute("aria-disabled")) !== "true";
+  // A window's list disables the item; a phone's Dropdown sets aria-disabled: isEnabled reads both.
+  const offered = await page.getByTestId(`transfer-picker-${pool}`).isEnabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
   await page.getByTestId("transfer-cancel").click();
