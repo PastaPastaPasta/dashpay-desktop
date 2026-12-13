@@ -24,7 +24,8 @@ for (const theme of ["light", "dark"] as const)
       const row = page.locator(`button.tx-row[data-txid="${n.repeat(32)}"]`);
       await expect(row.locator(".tx-row-title")).toHaveText(name);
       await expect(row).toHaveAttribute("data-icon", icon);
-      await expect(row.locator(".tx-row-amount")).toHaveText(sign);
+      // A figure under the short form's step is a bound, drawn isolated: "⁦−⁠<0.0001⁩".
+      await expect(row.locator(".tx-row-amount")).toHaveText(new RegExp(`^\u2066?${sign.source.slice(1)}`));
     }
     await expect(page.locator("main")).not.toContainText(/internal transfer/i);
     for (const [n, name, icon, sign] of NAMES) {
