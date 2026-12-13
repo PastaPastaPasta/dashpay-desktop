@@ -10,7 +10,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, lastPressedButton, Sheet, stepLine, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, growWithStep, hostOpen, Sheet, stepLine, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
@@ -34,12 +34,16 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   const hosts = useSheetHosts();
   const request = grants.pending;
   // Where the request began: fixed for the request.
-  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number; height: number | null } | null>(null);
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number; before: BeforeGrant } | null>(null);
   if (request && began.current?.request !== request) {
     const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
     // The review sheet's height before the step is drawn into it: the step keeps it.
-    const height = host?.panel.classList.contains("sheet") ? host.panel.getBoundingClientRect().height : null;
-    began.current = { request, host, id: (began.current?.id ?? 0) + 1, height };
+    const sheet = host?.panel.classList.contains("sheet") ? host.panel : null;
+    // The review as the grant is asked for, read before the step is drawn into it: its height (the
+    // step keeps it), its title, and the total it authorises (a later refresh of the hidden review
+    // never changes what this request was for).
+    const before = { height: sheet?.getBoundingClientRect().height ?? null, title: sheet?.querySelector(".sheet-title")?.textContent?.trim() ?? "", line: host ? stepLine(host.panel) : "" };
+    began.current = { request, host, id: (began.current?.id ?? 0) + 1, before };
   }
   if (!request) began.current = null;
   const at = began.current?.host ?? null;
@@ -49,7 +53,7 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
     if (at && !hostOpen(at) && request && grants.pending === request) grants.cancel();
   });
   if (!request || (at && !hosts.includes(at))) return null;
-  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} height={began.current!.height} />;
+  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} before={began.current!.before} />;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
@@ -58,13 +62,15 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   );
 }
 
-function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; request: GrantRequest; host: SheetHost; height: number | null }) {
+/** A review as its grant was asked for. */
+type BeforeGrant = { height: number | null; title: string; line: string };
+
+function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; request: GrantRequest; host: SheetHost; before: BeforeGrant }) {
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
-  // Read from the review as the step is first drawn: the press that asked is still the last one.
-  const [line] = useState(() => stepLine(host.panel, lastPressedButton()));
-  // The step is named by what it authorises: the sheet's title and that line.
-  const [name] = useState(() => [host.panel.classList.contains("sheet") ? host.panel.querySelector(".sheet-title")?.textContent?.trim() : "", line].filter(Boolean).join(", "));
+  const { height, line } = before;
+  // The step is named by what it authorises: the sheet's title and its total.
+  const name = [before.title, line].filter(Boolean).join(", ");
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
   // A phone asks by itself once, for the press that asked, while its review is still open (read at
@@ -79,7 +85,8 @@ function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; r
     opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     // A sheet keeps its height while the step shows (a PIN pad takes the review's place, styles in
     // app.css), and Cancel finds the review scrolled where it was.
-    const sheet = host.panel.classList.contains("sheet") ? host.panel : null;
+    // A phone's sheet (the PIN pad's): a window's review keeps its own behaviour.
+    const sheet = host.panel.classList.contains("sheet") && document.documentElement.dataset.layout === "compact" ? host.panel : null;
     const parent = host.slot.parentElement;
     const scrolled = parent?.scrollTop ?? 0;
     if (sheet && height) sheet.style.minHeight = `${height}px`;
@@ -110,7 +117,7 @@ function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; r
       delete host.panel.dataset.authorizing;
       stopGrowing();
       if (sheet) sheet.style.minHeight = "";
-      if (parent) parent.scrollTop = scrolled;
+      if (sheet && parent) parent.scrollTop = scrolled;
     };
   }, [host]);
   const back = () => {
@@ -151,7 +158,7 @@ function GrantInPlace({ grants, request, host, height }: { grants: GrantModel; r
         back();
       }}
     >
-      {/* A PIN pad's one line above its dots: a figure the review showed, or nothing (its slot is kept). */}
+      {/* A PIN pad's one line above its dots: the review's total as it showed it, or nothing (its slot is kept). */}
       <p className="pin-step-line" data-testid="grant-sheet-line">
         {line}
       </p>

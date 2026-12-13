@@ -26,9 +26,19 @@ const CASES = [
 ];
 const SCALES = [1, 1.3];
 
-/** The confirming press: the sheet's height and its body's scroll are noted just before it. */
+/** What a press noted just before it: the sheet's place, its body's scroll, the review's total row
+ * as the review draws it (its words and its figure: "" when it has none) and its headline amount. */
+type Pressed = { id: string; height: number; top: number; scroll: number; target: string; total: string; headline: string };
+const pressedAt = (page: Page) => page.evaluate(() => (window as unknown as { __pressed: Pressed }).__pressed);
+
+/** A test's look at the review just before its confirming press. */
+const beforePress: { at: ((target: Locator) => Promise<void>) | null } = { at: null };
+
+/** The confirming press: the sheet's height and its body's scroll are noted just before it, and
+ * what its review says it takes. */
 async function press(target: Locator) {
   await expect(target).toBeVisible({ timeout: 20_000 });
+  await beforePress.at?.(target);
   await armed(target);
   await expect(target).toBeEnabled({ timeout: 20_000 });
   await target.evaluate(async (el) => {
@@ -36,8 +46,12 @@ async function press(target: Locator) {
     await Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)));
     const sheet = el.closest<HTMLElement>(".sheet");
     const body = sheet?.querySelector<HTMLElement>(".sheet-body");
+    const text = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    // The review's own total row, never a fees breakdown's sum.
+    const rows = sheet ? [...sheet.querySelectorAll(".review-summary-total")].filter((r) => !r.closest(".review-fee-sheet-parts")) : [];
+    const total = rows.length === 1 ? `${text(rows[0].querySelector(".detail-label"))} ${text(rows[0].querySelector(".detail-value"))}`.trim() : "";
     (window as unknown as { __pressed: unknown }).__pressed = sheet
-      ? { id: sheet.dataset.testid, height: Math.round(sheet.getBoundingClientRect().height), top: Math.round(sheet.getBoundingClientRect().top), scroll: Math.round(body?.scrollTop ?? 0) }
+      ? { id: sheet.dataset.testid, height: Math.round(sheet.getBoundingClientRect().height), top: Math.round(sheet.getBoundingClientRect().top), scroll: Math.round(body?.scrollTop ?? 0), target: el.dataset.testid, total, headline: text(sheet.querySelector(".review-summary-amount")) }
       : null;
   });
   await target.tap();
@@ -327,20 +341,29 @@ for (const [name, flow] of Object.entries(FLOWS)) {
         await expectWhole(page.getByTestId("grant-sheet-cancel"));
         // The height was decided before the step was drawn: the bottom edge never moved, the sheet
         // only grew upward, and the line above the dots is one line, whether or not it shows.
-        const pressed = (await page.evaluate(() => (window as unknown as { __pressed: { id: string; height: number; top: number } }).__pressed))!;
+        const pressed = (await pressedAt(page))!;
         const host = page.locator(".sheet").filter({ has: page.getByTestId(pad) });
         const now = await host.evaluate((s) => ({ id: s.dataset.testid, top: Math.round(s.getBoundingClientRect().top), height: Math.round(s.getBoundingClientRect().height) }));
         if (pressed.id === now.id) {
           expect(now.top + now.height, "the bottom edge").toBe(pressed.top + pressed.height);
           expect(now.height).toBeGreaterThanOrEqual(pressed.height);
         }
+        // Grown or not, the sheet stays clear of the status bar and the island: its top no higher
+        // than any sheet's highest, the room its scrim keeps.
+        const clear = await host.evaluate((s) => {
+          const scrim = s.parentElement!;
+          return Math.round(s.getBoundingClientRect().top - (scrim.getBoundingClientRect().top + parseFloat(getComputedStyle(scrim).paddingTop)));
+        });
+        expect(clear, "the sheet's top under the scrim's top room").toBeGreaterThanOrEqual(0);
         const line = page.getByTestId("grant-sheet-line");
         const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
         expect(Math.abs((await line.boundingBox())!.height - lh)).toBeLessThanOrEqual(1);
+        // Whole: the total's words and figure are never cut by the line's ellipsis.
+        expect(await line.evaluate((e) => e.scrollWidth - e.clientWidth), "the line is whole").toBeLessThanOrEqual(1);
       });
 
   if (flow.pad) continue;
-  test(`${name}: the step keeps the sheet's height, authorises once at the last digit, and Cancel restores the review`, async ({ page }, info) => {
+  test(`${name}: the step's line is the review's total, the step keeps the sheet's height, Cancel restores the review, and one PIN authorises once`, async ({ page }, info) => {
     test.skip(info.project.name !== "iphone-webkit", "one phone");
     test.setTimeout(120_000);
     if (flow.clock) await page.clock.setFixedTime(FIXTURE_NOW);
@@ -348,8 +371,28 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     await flow.go(page);
     await expect(page.getByTestId(`${pad}-keys`)).toBeVisible({ timeout: 20_000 });
     await settle(page);
-    const pressed = (await page.evaluate(() => (window as unknown as { __pressed: { id: string; height: number; top: number; scroll: number } }).__pressed))!;
+    let asked = await grants(page);
+    const pressed = (await pressedAt(page))!;
     const host = await page.locator(".sheet").filter({ has: page.getByTestId(pad) }).getAttribute("data-testid");
+    // The line is the hosting review's total row, its words and its figure as the review drew them;
+    // never its headline (what arrives) where the two differ; nothing where it has no total row.
+    const total = await page.getByTestId(host!).evaluate((s) => {
+      const text = (e: Element | null | undefined) => e?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      const rows = [...s.querySelectorAll(".review-summary-total")].filter((r) => !r.closest(".review-fee-sheet-parts"));
+      return rows.length === 1 ? `${text(rows[0].querySelector(".detail-label"))} ${text(rows[0].querySelector(".detail-value"))}` : "";
+    });
+    if (pressed.id === host) expect(total, "the total the press saw").toBe(pressed.total);
+    const line = page.getByTestId("grant-sheet-line");
+    await expect(line).toHaveText(total);
+    info.annotations.push({ type: "line", description: total || "(none)" });
+    if (total) {
+      expect(total).toMatch(/^(Total|You pay)\b.*\d/);
+      const figure = total.replace(/^(Total(, (about|up to))?|You pay) /, "");
+      if (pressed.id === host && pressed.headline && pressed.headline !== figure) await expect(line).not.toHaveText(pressed.headline);
+    }
+    // The step is named by its sheet's title and that line.
+    const title = await page.getByTestId(host!).locator(".sheet-title").textContent();
+    await expect(page.getByTestId("grant-sheet")).toHaveAttribute("aria-label", [title?.trim(), total].filter(Boolean).join(", ") || "Authorize");
     const place = () =>
       page.getByTestId(host!).evaluate((s) => ({ id: s.dataset.testid, height: Math.round(s.getBoundingClientRect().height), top: Math.round(s.getBoundingClientRect().top), scroll: Math.round(s.querySelector<HTMLElement>(".sheet-body")!.scrollTop) }));
     const during = await place();
@@ -370,6 +413,24 @@ for (const [name, flow] of Object.entries(FLOWS)) {
     await settle(page);
     const back = await place();
     if (pressed.id === host) expect({ height: back.height, top: back.top, scroll: back.scroll }).toEqual({ height: pressed.height, top: pressed.top, scroll: pressed.scroll });
+    // Nothing was authorised by the step left; the same press again, and one PIN gives one grant,
+    // still one once what it started has run.
+    expect(await grants(page)).toBe(asked);
+    const again = page.getByTestId(pressed.target).filter({ visible: true }).first();
+    if (await again.isVisible()) await press(again);
+    else {
+      // Cancel closed the question that asked (Unfinished's choice): the flow again from the start.
+      await openPhone(page, flow.scenario, "light", "&unlock=pin-nobio&safeTop=47&safeBottom=34");
+      await flow.go(page);
+      asked = await grants(page);
+    }
+    await expect(page.getByTestId(`${pad}-keys`)).toBeVisible({ timeout: 20_000 });
+    await enterPin(page, pad, PIN);
+    await expect.poll(() => grants(page)).toBe(asked + 1);
+    await expect(page.getByTestId(`${pad}-keys`)).toHaveCount(0, { timeout: 20_000 });
+    await settle(page);
+    await page.waitForTimeout(1_500);
+    expect(await grants(page), "one grant for one PIN").toBe(asked + 1);
   });
 }
 
@@ -383,6 +444,11 @@ test("a grant's PIN: nothing is authorised before its last digit, and one grant 
   expect(await grants(page)).toBe(asked);
   await enterPin(page, "grant-sheet-pin", PIN.slice(5));
   await expect.poll(() => grants(page)).toBe(asked + 1);
+  // Still one once the connection it started has run: a second grant arriving later fails it.
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toHaveCount(0);
+  await settle(page);
+  await page.waitForTimeout(1_500);
+  expect(await grants(page)).toBe(asked + 1);
 });
 
 test("a grant's PIN step: its box is one box empty, typing, after a wrong PIN and while it waits", async ({ page }) => {
@@ -433,4 +499,77 @@ test("a sheet grows to its PIN step with its own easing in 200 ms or less, and a
       expect(grows[0].options.easing?.replace(/\b0\./g, ".")).toBe("cubic-bezier(.2, .8, .2, 1)");
     }
   }
+});
+
+
+// The reviews with more than one fee, whose phone Fees sheet draws the fees' sum in a row like the
+// total's (`FeeParts`).
+const TWO_FEES = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "WithdrawSheet"];
+for (const name of TWO_FEES)
+  test(`${name}: with its Fees sheet opened and closed first, the step's line is the review's total, not the fees' sum`, async ({ page }, info) => {
+    test.skip(info.project.name !== "iphone-webkit", "one phone");
+    test.setTimeout(120_000);
+    let sum = "";
+    beforePress.at = async (target) => {
+      const p = target.page();
+      const toggle = p.locator(".sheet").filter({ has: target }).locator('[data-testid$="-fees-toggle"]');
+      await expect(toggle, "more than one fee").toHaveCount(1);
+      await toggle.tap();
+      const parts = p.locator(".review-fee-sheet-parts .review-summary-total");
+      await expect(parts).toBeVisible();
+      sum = (await parts.innerText()).replace(/\s+/g, " ").trim();
+      await p.locator('.sheet[data-testid$="-fees-sheet"] .sheet-close').tap();
+      await expect(parts).toHaveCount(0);
+      await settle(p);
+    };
+    try {
+      await openPhone(page, FLOWS[name].scenario, "light", "&unlock=pin-nobio");
+      await FLOWS[name].go(page);
+    } finally {
+      beforePress.at = null;
+    }
+    await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+    const pressed = (await pressedAt(page))!;
+    expect(pressed.total).toMatch(/^Total\b.*\d/);
+    expect(sum).not.toBe("");
+    await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
+    await expect(page.getByTestId("grant-sheet-line")).not.toHaveText(sum);
+  });
+
+test("a fees breakdown kept inside the review is never the step's line: the review's own total is", async ({ page }) => {
+  beforePress.at = async (target) => {
+    await target.page().locator(".sheet").filter({ has: target }).locator(".review-summary").evaluate((review) => {
+      const list = document.createElement("dl");
+      list.className = "detail-list review-summary-rows review-fee-sheet-parts";
+      list.innerHTML = '<div class="detail-row review-summary-total"><dt class="detail-label">Fees</dt><dd class="detail-value">9.99 tDASH</dd></div>';
+      review.append(list);
+    });
+  };
+  try {
+    await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+    await FLOWS.WithdrawSheet.go(page);
+  } finally {
+    beforePress.at = null;
+  }
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  const line = page.getByTestId("grant-sheet-line");
+  await expect(line).toHaveText(/^Total, up to \d/);
+  await expect(line).not.toContainText("9.99");
+});
+
+test("the step's line is what the grant was asked for: a later change to the hidden review does not reach it", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
+  await FLOWS.WithdrawSheet.go(page);
+  await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
+  const pressed = (await pressedAt(page))!;
+  const step = page.getByTestId("grant-sheet");
+  const name = await step.getAttribute("aria-label");
+  expect(name).toContain(pressed.total);
+  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
+  // The hidden review's total moves on (a refreshed quote), and the step draws again (a refusal).
+  await page.locator(".sheet").filter({ has: step }).locator(".review-summary-total .detail-value").evaluate((v) => void (v.textContent = "9.99 tDASH"));
+  await enterPin(page, "grant-sheet-pin", "000000");
+  await expect(page.getByTestId("grant-sheet-pin-status")).toHaveText(/Wrong PIN/);
+  await expect(page.getByTestId("grant-sheet-line")).toHaveText(pressed.total);
+  await expect(step).toHaveAttribute("aria-label", name!);
 });

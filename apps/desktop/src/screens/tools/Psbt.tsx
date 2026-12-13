@@ -149,11 +149,11 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             </p>
           )}
           {compact ? (
-            // A phone: the one step the PSBT is at (Broadcast once it can go, else Sign), then Copy and
-            // Share as text actions (audit C-52).
+            // A phone: the one step the PSBT is at (Broadcast once it is fully signed, else Sign), then
+            // Copy and Share, or Save where there are files, as a pair (audit C-52).
             <div className="tool-actions ph-footer psbt-footer">
-              {model.canBroadcast ? (
-                <DashButton variant="filledBlue" size="large" data-testid="psbt-broadcast" onClick={() => void model.broadcast()}>
+              {model.analysis?.status === "complete" ? (
+                <DashButton variant="filledBlue" size="large" data-testid="psbt-broadcast" disabled={!model.canBroadcast} onClick={() => void model.broadcast()}>
                   {step === "broadcasting" ? t("tools.psbt.broadcasting") : t("tools.psbt.broadcastButton")}
                 </DashButton>
               ) : (
@@ -165,10 +165,16 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
                 <DashButton variant="tintedGray" size="large" data-testid="psbt-copy" disabled={busy || !model.psbt} data-copied={copied || undefined} onClick={() => void copy(model.psbt!).then((ok) => ok && model.copied())}>
                   {copied ? <CopiedLabel /> : t("tools.psbt.copyToClipboard")}
                 </DashButton>
-                {share && (
-                  <DashButton variant="tintedGray" size="large" data-testid="psbt-share" disabled={busy || !model.psbt} onClick={() => void device.share({ text: model.psbt! })}>
-                    {t("tools.psbt.share")}
+                {fileManager ? (
+                  <DashButton variant="tintedGray" size="large" data-testid="psbt-save" disabled={busy || !model.psbt} onClick={() => void model.save()}>
+                    {t("tools.psbt.save")}
                   </DashButton>
+                ) : (
+                  share && (
+                    <DashButton variant="tintedGray" size="large" data-testid="psbt-share" disabled={busy || !model.psbt} onClick={() => void device.share({ text: model.psbt! })}>
+                      {t("tools.psbt.share")}
+                    </DashButton>
+                  )
                 )}
               </div>
             </div>

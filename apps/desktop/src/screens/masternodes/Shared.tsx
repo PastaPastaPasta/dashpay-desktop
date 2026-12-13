@@ -1363,7 +1363,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
     }
   };
   return (
-    <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => !busy && onDone(null)}>
+    <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => (!busy || (credential.stepOpen && !credential.answering)) && onDone(null)}>
       <div className="mg-sheet-body form-stack mg-step">
         <p data-testid={`sh-${action}-text`}>{text}</p>
         {funding && (
