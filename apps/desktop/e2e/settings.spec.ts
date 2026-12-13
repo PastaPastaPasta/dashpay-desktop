@@ -233,6 +233,9 @@ test.describe("Security", () => {
 
   test("the spending limit says what it counts and what 0 does, behind its ⓘ", async ({ page }) => {
     await settings(page, "security");
+    const label = await page.locator('label[for$="-spend-limit"]').boundingBox();
+    const tip = await page.getByTestId("settings-spend-limit-info").boundingBox();
+    expect(tip!.x - (label!.x + label!.width)).toBeLessThan(12);
     await page.getByTestId("settings-spend-limit-info").click();
     await expect(page.getByTestId("settings-spend-limit-info-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.");
   });
