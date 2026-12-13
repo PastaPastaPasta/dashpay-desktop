@@ -3201,7 +3201,12 @@ background?: string, foreground?: string, mode?: PasteMode,
  * After a paste, empty the clipboard unless something was copied since (a
  * recovery phrase): the web view refuses its own clear without a tap in the page.
  */
-clear?: boolean, };
+clear?: boolean,
+/**
+ * The button's corner radius in points: the system one takes the same
+ * shape (a capsule from half its height).
+ */
+radius?: number, };
 
 /**
  * How a merchant takes Dash.

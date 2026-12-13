@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssHex } from "./PasteButton";
+import { cssHex, paintedUnder } from "./PasteButton";
 
 describe("cssHex", () => {
   it("reads a computed colour as #rrggbb, with alpha when not opaque", () => {
@@ -11,5 +11,30 @@ describe("cssHex", () => {
     expect(cssHex("rgba(0, 0, 0, 0)")).toBeUndefined();
     expect(cssHex("transparent")).toBeUndefined();
     expect(cssHex("color(display-p3 1 0 0)")).toBeUndefined();
+  });
+});
+
+describe("cssHex for a color-mix()", () => {
+  it("reads WebKit's color(srgb …) as hex", () => {
+    expect(cssHex("color(srgb 1 1 1 / 0.18)")).toBe("#ffffff2e");
+    expect(cssHex("color(srgb 0 0.5 1)")).toBe("#0080ff");
+    expect(cssHex("color(srgb 1 1 1 / 0)")).toBeUndefined();
+  });
+});
+
+describe("paintedUnder", () => {
+  type Node = { parentElement: Node | null; bg: string };
+  const chain = (...bgs: string[]) => bgs.reduceRight<Node | null>((parent, bg) => ({ parentElement: parent, bg }), null);
+  const read = (n: Node) => n.bg;
+  it("takes the field's colour under a see-through button, not the system's blue", () => {
+    expect(paintedUnder(chain("rgba(0, 0, 0, 0)", "transparent", "rgb(255, 255, 255)", "rgb(0, 0, 0)"), read)).toBe("#ffffff");
+  });
+  it("lays a tinted button over what is under it, as one opaque colour", () => {
+    expect(paintedUnder(chain("color(srgb 1 1 1 / 0.5)", "rgb(0, 0, 0)"), read)).toBe("#808080");
+    expect(paintedUnder(chain("rgba(0, 141, 228, 0.1)", "transparent", "rgb(255, 255, 255)"), read)).toBe("#e6f4fc");
+  });
+  it("keeps a see-through colour when nothing under it is opaque, and nothing when nothing paints", () => {
+    expect(paintedUnder(chain("rgba(255, 255, 255, 0.5)", "transparent"), read)).toBe("#ffffff80");
+    expect(paintedUnder(chain("transparent", "rgba(0, 0, 0, 0)"), read)).toBeUndefined();
   });
 });

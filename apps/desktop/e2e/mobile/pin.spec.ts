@@ -653,6 +653,33 @@ test.describe("credential prompts", () => {
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
   });
 
+  test("a phone never offers to copy the recovery words", async ({ page }) => {
+    const words = (id: string) => page.getByTestId(id).locator(".phrase-word").first();
+    // Onboarding: the new wallet's phrase.
+    await openPhone(page, "no-wallet", "light", "&phoneLock=passcode");
+    await page.getByTestId("onboarding-create").tap();
+    await enterPin(page, "onboarding-pin", PIN);
+    await enterPin(page, "onboarding-pin", PIN);
+    await backUpNow(page);
+    await page.getByTestId("onboarding-showPhrase").tap();
+    await expect(words("onboarding-phrase-words")).toBeVisible();
+    await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
+    await expect(page.getByTestId("phrase-copy-confirm")).toHaveCount(0);
+    // Back up your wallet, from Home.
+    await openPhone(page, "empty-activity", "light", "&backup=pending");
+    await page.getByTestId("home-phrase-backup-action").tap();
+    await enterPin(page, "recovery-passphrase-pin", PIN);
+    await expect(words("recovery-words")).toBeVisible();
+    await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
+    // Security ▸ Recovery phrase, once backed up.
+    await openPhone(page);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-security-recovery-phrase").tap();
+    await enterPin(page, "recovery-passphrase-pin", PIN);
+    await expect(words("recovery-words")).toBeVisible();
+    await expect(page.getByTestId("phrase-copy")).toHaveCount(0);
+  });
+
   test("the recovery phrase takes the PIN itself, never Face ID", async ({ page }) => {
     await openPhone(page);
     await fromMore(page, "settings-security");
