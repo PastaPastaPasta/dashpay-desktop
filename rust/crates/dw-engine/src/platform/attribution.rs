@@ -474,7 +474,7 @@ pub(crate) fn activity(
                     direction: side.direction,
                     amount,
                     height,
-                    timestamp: block_time(entry).or(entry.first_seen),
+                    timestamp: crate::history::timestamp_of(entry),
                     source: PaymentSource::Core,
                     reference: txid.to_string(),
                     core_txid: Some(txid.to_string()),
@@ -510,7 +510,7 @@ pub(crate) fn activity(
                 amount: p.expected_duffs,
                 height: seen.and_then(|(_, e)| e.context.block_info().map(|b| b.height())),
                 timestamp: seen
-                    .and_then(|(_, e)| block_time(e).or(e.first_seen))
+                    .and_then(|(_, e)| crate::history::timestamp_of(e))
                     .or(Some(p.since)),
                 source: p.source,
                 reference: p.reference.clone(),

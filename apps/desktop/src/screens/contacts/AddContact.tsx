@@ -38,7 +38,7 @@ import {
   type Listed,
   watchClaim,
 } from "../../contacts/add";
-import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, type ContactsOwner } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, NETWORK_LIMIT, NETWORK_LIMIT_MAX, networkPrefix, relationTitle, type ContactsOwner } from "../../contacts/model";
 import { useEligibility, useMyUserLink, useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -391,7 +391,10 @@ function SearchTab({
   const typed = networkPrefix(text);
   const debounced = useDebounced(typed, NETWORK_DEBOUNCE_MS);
   const prefix = typed === debounced ? debounced : null;
-  const search = useNetworkSearch(ctx.walletId, identity, prefix);
+  const compact = useCompact();
+  const [more, setMore] = useState({ prefix, limit: NETWORK_LIMIT });
+  const limit = more.prefix === prefix ? more.limit : NETWORK_LIMIT;
+  const search = useNetworkSearch(ctx.walletId, identity, prefix, limit);
   const results = (): ReactNode => {
     if (typed === null) return null;
     if (prefix === null || search.isPending || (search.isError && search.isFetching))
@@ -437,6 +440,13 @@ function SearchTab({
             />
           );
         })}
+        {compact && (search.isPlaceholderData || (search.data.length >= limit && limit < NETWORK_LIMIT_MAX)) && (
+          <li className="add-contact-more">
+            <DashButton variant="tintedBlue" size="small" data-testid="add-contact-more" disabled={search.isFetching} onClick={() => setMore({ prefix, limit: limit + NETWORK_LIMIT })}>
+              {search.isFetching ? t("contacts.activity.loadingMore") : t("contacts.activity.more")}
+            </DashButton>
+          </li>
+        )}
       </ul>
     );
   };

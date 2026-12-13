@@ -274,3 +274,85 @@ test.describe("My Profile", () => {
     expect((await tokens.boundingBox())!.height).toBeLessThan(120);
   });
 });
+
+test.describe("panel fixes (wave 7)", () => {
+  test("Add a contact lists every username the network returns, all on the page, and Show more asks for the next ones", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    const base = IDENTITY.mallory.slice(0, -2);
+    const alphabet = "abcdefghijkmnopqrstuvwxyz";
+    await page.evaluate(
+      ({ base, alphabet }) => {
+        for (let i = 0; i < 15; i++)
+          window.__dwFixture!.world.dashpay!.directory.push({ identity: `${base}${alphabet[i]}${alphabet[i + 1]}`, username: `zed-${String(i).padStart(2, "0")}`, displayName: null, avatarUrl: null, relation: "stranger", unverified: false });
+      },
+      { base, alphabet },
+    );
+    await tab(page, "contacts");
+    await page.getByTestId("contacts-add").tap();
+    await page.getByTestId("add-contact-search").locator("input").fill("zed");
+    const hits = page.getByTestId("add-contact-hit");
+    await expect(hits).toHaveCount(12);
+    // No box of its own that scrolls inside: the page holds every row.
+    const list = page.getByRole("list", { name: "Usernames" });
+    const clipped = await list.evaluate((ul) => {
+      const boxes: string[] = [];
+      for (let e: HTMLElement | null = ul.parentElement; e && !e.matches("main, .pushed-pane"); e = e.parentElement)
+        if (e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== "visible") boxes.push(e.className);
+      return boxes;
+    });
+    expect(clipped).toEqual([]);
+    await hits.last().scrollIntoViewIfNeeded();
+    await expect(hits.last()).toBeInViewport();
+    await expect(hits.first()).toHaveText(/zed-00/);
+    await page.getByTestId("add-contact-more").tap();
+    await expect(hits).toHaveCount(15);
+    await expect(page.getByTestId("add-contact-more")).toHaveCount(0);
+    await noOverflow(page);
+  });
+
+  for (const scale of ["1", "1.3"])
+    test(`a contact payment's direction badge stays on its avatar, clear of the title and the time (text ${scale})`, async ({ page }) => {
+      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+      const rows = page.locator(".tx-row:has(.tx-row-direction)");
+      await expect(rows.first()).toBeVisible();
+      const gaps = await rows.evaluateAll((els) =>
+        els.map((row) => {
+          const badge = row.querySelector(".tx-row-direction")!.getBoundingClientRect();
+          const text = row.querySelector(".tx-row-text")!.getBoundingClientRect();
+          const avatar = row.querySelector(".contact-avatar")!.getBoundingClientRect();
+          return { clear: text.left - badge.right, onAvatar: badge.left >= avatar.left && badge.right <= avatar.right + 2 && badge.bottom <= avatar.bottom + 2 };
+        }),
+      );
+      expect(gaps.length).toBeGreaterThan(0);
+      for (const g of gaps) {
+        expect(g.clear).toBeGreaterThanOrEqual(0);
+        expect(g.onAvatar).toBe(true);
+      }
+    });
+
+  test("a contact's page: the event leads and the time is the secondary line, as on Home", async ({ page }) => {
+    await openContact(page, "Bob Builder");
+    const row = page.getByTestId("contact-activity-row").first();
+    const style = (sel: string) => row.locator(sel).evaluate((e) => { const c = getComputedStyle(e); return { size: parseFloat(c.fontSize), weight: Number(c.fontWeight), color: c.color }; });
+    const [title, time] = [await style(".tx-row-title"), await style(".tx-row-time")];
+    expect(title.size).toBeGreaterThanOrEqual(time.size);
+    expect(title.weight).toBeGreaterThan(time.weight);
+    expect(time.color).not.toBe(title.color);
+  });
+
+  test("a note on a contact payment never takes the contact's place: the contact stays the title, the note sits under it with the time", async ({ page }) => {
+    await openPhone(page, "dashpay-registered");
+    const row = page.locator("button.tx-row:has(.tx-row-direction)").first();
+    const title = (await row.locator(".tx-row-title").innerText()).trim();
+    const txid = await row.getAttribute("data-txid");
+    await row.tap();
+    await page.getByTestId("tx-label-input").fill("Lunch test");
+    await page.getByTestId("tx-label-input").blur();
+    await page.getByTestId("tx-label-input").press("Escape");
+    await expect(page.getByTestId("tx-detail")).toHaveCount(0);
+    const same = page.locator(`button.tx-row[data-txid="${txid}"]`).first();
+    await expect(same.locator(".tx-row-title")).toHaveText(title);
+    await expect(same.locator(".tx-row-note")).toHaveText("Lunch test");
+    await expect(same.locator(".tx-row-time")).toBeVisible();
+  });
+});
