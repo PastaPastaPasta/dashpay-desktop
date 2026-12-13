@@ -706,8 +706,9 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-fee-row")).toContainText("+5%");
-  await expect(page.getByTestId("gift-summary")).toContainText("26.25");
-  await expect(page.getByTestId("gift-summary")).toContainText("EUR");
+  await expect(page.getByTestId("gift-summary")).toContainText("€26.25");
+  // The currency once, as the locale writes it: "€26.25", never "€26.25 EUR".
+  await expect(page.getByTestId("gift-summary")).not.toContainText("EUR");
   await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
 
   await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
@@ -731,7 +732,8 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
 
   // Unified My gift cards tab displays the EUR order cleanly.
   await openMyCards(page);
-  await expect(page.getByTestId("gift-order-br-order-1")).toContainText("EUR");
+  await expect(page.getByTestId("gift-order-br-order-1")).toContainText("€25.00");
+  await expect(page.getByTestId("gift-order-br-order-1")).not.toContainText("EUR");
 });
 
 test("a Bitrefill order whose payment request contradicts its quote says so and offers a new price", async ({ page }) => {
