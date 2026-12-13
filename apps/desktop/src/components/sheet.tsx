@@ -240,6 +240,20 @@ export function dropSelectionIn(panel: Node, selection: Selection | null) {
   if (panel.contains(selection.anchorNode) || panel.contains(selection.focusNode)) selection.removeAllRanges();
 }
 
+/** Focus that left `panel` for nothing (a focused button went disabled while its action runs, or
+ * the element was removed) comes back to the panel itself on the next frame, so Escape and Tab still
+ * reach the sheet. Not when another sheet covers this one (`covered`), when focus went somewhere,
+ * or when the window itself lost focus (its active element stays). */
+export function keepFocusIn(e: Pick<FocusEvent, "relatedTarget" | "target">, panel: HTMLElement | null, covered: () => boolean, frame: (run: () => void) => void = requestAnimationFrame) {
+  const from = e.target as Element | null;
+  if (e.relatedTarget !== null || !panel || !from || from.closest('[aria-modal="true"]') !== panel) return;
+  frame(() => {
+    const at = panel.ownerDocument.activeElement;
+    if (!panel.isConnected || covered() || panel.closest("[inert]") || (at && at !== panel.ownerDocument.body)) return;
+    panel.focus({ preventScroll: true });
+  });
+}
+
 /** How many frames a closed sheet keeps trying to give focus back while it is lost. */
 const RETURN_FOCUS_FRAMES = 30;
 
@@ -418,6 +432,7 @@ export function Sheet({
         data-testid={testId}
         onKeyDown={onKeyDown}
         onFocus={(e) => focusMoved(e.target, panel.current, placed)}
+        onBlur={(e) => keepFocusIn(e, panel.current, () => inert || covered)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
           {/* A phone centres the title between two equal sides. */}

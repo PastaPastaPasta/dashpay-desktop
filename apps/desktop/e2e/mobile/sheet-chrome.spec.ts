@@ -383,3 +383,21 @@ test("D-16: with nothing to show, the filters' bright button is Done, not a reco
   await page.getByTestId("tx-filter-done").tap();
   await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
 });
+
+test("a focused control that goes disabled leaves focus on its own sheet, never a covered one; Escape closes the top sheet", async ({ page }) => {
+  await openPhone(page);
+  await openDetail(page);
+  await page.getByTestId("tx-detail-technical").tap();
+  const top = page.getByTestId("tx-detail-technical-sheet");
+  await top.waitFor();
+  await settle(page);
+  const button = top.locator(".copy-button").first();
+  await button.focus();
+  await expect(button).toBeFocused();
+  await button.evaluate((el) => ((el as HTMLButtonElement).disabled = true));
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName)).toBe("tx-detail-technical-sheet");
+  // A hardware keyboard's Escape closes the sheet on top, and only it.
+  await page.keyboard.press("Escape");
+  await expect(top).toHaveCount(0);
+  await expect(page.getByTestId("tx-detail")).toBeVisible();
+});
