@@ -439,6 +439,11 @@ pub(crate) struct WalletState {
     /// and `accounts`, read with them from the manager. An event's
     /// snapshot keeps the last one until the manager is read again.
     pub excluded: crate::withhold::Excluded,
+    /// A block at or below the processed height came again: key-wallet may
+    /// hold coins a spender it pruned spends
+    /// (`crate::withhold::spent_in_block`), so no event's snapshot is
+    /// applied until the balances are read again.
+    pub reread_due: bool,
 }
 
 impl WalletState {
@@ -2682,6 +2687,7 @@ impl SessionHub {
             }
             if let Some(excluded) = excluded {
                 state.excluded = excluded;
+                state.reread_due = false;
             }
             before != state.balances()
         };
@@ -3558,11 +3564,7 @@ impl SessionHub {
                 account_balances,
                 ..
             } => {
-                // At or below the height the wallet processed: a scan delivers
-                // the block again, and key-wallet may credit coins a spender
-                // it pruned spends (`crate::withhold::spent_in_block`). The
-                // balances are read again with them kept out.
-                let again = (self.wallet_state(&id)).is_some_and(|s| *height <= s.processed_height);
+                self.update_wallet_state(id, |s| s.reread_due |= *height <= s.processed_height);
                 let mut new = Vec::new();
                 let tip = self.tracker().network_tip();
                 let at_tip = self.scanned_to_tip(&id);
@@ -3591,13 +3593,7 @@ impl SessionHub {
                     self.pump.mark_history(id, Some(&changed));
                 }
                 self.mark_young(id);
-                let reread = self.balance_reread.get().filter(|_| again);
-                if let Some(reread) = reread {
-                    reread(id);
-                }
-                if (reread.is_none() && self.update_balance(id, balance, account_balances))
-                    || flipped
-                {
+                if self.update_balance(id, balance, account_balances) || flipped {
                     self.pump.mark_balances(id);
                 }
                 // In this block: inserted, or confirmed now. A matured
@@ -5285,5 +5281,83 @@ mod tests {
         hub.update_wallet_state(W, |s| s.take_core(r));
         assert_eq!(target(), 900);
         assert!(!hub.wallet_state(&W).unwrap().replaying_at(900));
+    }
+
+    /// A block at or below the processed height came again (a cold start's
+    /// scan): neither its snapshot nor a later event's is applied until the
+    /// balances are read again, which may find coins a pruned spender spent.
+    #[test]
+    fn a_block_delivered_again_holds_every_snapshot_until_a_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        let rereads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&rereads);
+        hub.attach_balance_reread(Box::new(move |_| {
+            counted.fetch_add(1, SeqCst);
+        }));
+        hub.update_wallet_state(W, |s| {
+            s.processed_height = 503;
+            s.balance = WalletCoreBalance::new(2 * COIN, 0, 0, 0);
+        });
+        let block = |height, confirmed| WalletEvent::BlockProcessed {
+            locked_outpoints: Vec::new(),
+            wallet_id: W.0,
+            height,
+            chain_lock: None,
+            inserted: Vec::new(),
+            updated: Vec::new(),
+            matured: Vec::new(),
+            balance: WalletCoreBalance::new(confirmed, 0, 0, 0),
+            account_balances: BTreeMap::new(),
+            addresses_derived: Vec::new(),
+        };
+        let shown = || hub.wallet_state(&W).unwrap().balances();
+        hub.apply_wallet_event(&block(501, 4 * COIN));
+        assert_eq!(shown().confirmed, 2 * COIN);
+        assert_eq!(rereads.load(SeqCst), 1);
+        hub.apply_wallet_event(&WalletEvent::TransactionDetected {
+            locked_outpoints: Vec::new(),
+            wallet_id: W.0,
+            record: Box::new(seen(&tx(1), TransactionContext::Mempool)),
+            balance: WalletCoreBalance::new(4 * COIN, COIN, 0, 0),
+            account_balances: BTreeMap::new(),
+            addresses_derived: Vec::new(),
+        });
+        assert_eq!((shown().confirmed, shown().unconfirmed), (2 * COIN, 0));
+        assert_eq!(rereads.load(SeqCst), 2);
+        hub.write_balances(
+            W,
+            &WalletCoreBalance::new(2 * COIN, COIN, 0, 0),
+            &BTreeMap::new(),
+            Some(crate::withhold::Excluded::default()),
+            Some(crate::restore_gate::RestoreHeld::default()),
+        );
+        assert!(!hub.wallet_state(&W).unwrap().reread_due);
+        hub.apply_wallet_event(&block(504, 3 * COIN));
+        assert_eq!(shown().confirmed, 3 * COIN);
+        assert_eq!(rereads.load(SeqCst), 2);
+    }
+
+    /// Coins a transaction in a block spends leave the displayed balance and
+    /// their account's share of the CoinJoin figure.
+    #[test]
+    fn coins_spent_in_a_block_leave_the_balance_and_their_account() {
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        let coinjoin = AccountType::CoinJoin { index: 0 };
+        hub.update_wallet_state(W, |s| {
+            s.balance = WalletCoreBalance::new(5 * COIN, 0, 0, 0);
+            (s.accounts).insert(coinjoin, WalletCoreBalance::new(2 * COIN, 0, 0, 0));
+            s.excluded.spent_in_block.insert(
+                OutPoint::new(Txid::from_byte_array([3; 32]), 0),
+                (coinjoin, WalletCoreBalance::new(COIN, 0, 0, 0)),
+            );
+        });
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(
+            (b.confirmed, b.total, b.coinjoin),
+            (4 * COIN, 4 * COIN, COIN)
+        );
     }
 }

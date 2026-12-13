@@ -231,3 +231,45 @@ fn own_self_sends_finalized_then_scanned_again_count_once() {
     seen.extend(mined_watching(&engine, &session, id, BIRTH + 3, sent));
     assert_never_above(&seen, held);
 }
+
+/// A block ChainLocked before it was scanned spends a coin of a block the
+/// scan reaches only after a restart, as a rescan for addresses derived
+/// since (a CoinJoin round another device of the wallet mixed) reaches it:
+/// key-wallet recorded the spend with its ChainLock and kept no record.
+#[test]
+fn a_spend_chainlocked_before_its_funding_was_scanned_counts_once() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let owner = fresh_address(&engine, &session, id);
+    let to = fresh_address(&engine, &session, id);
+    let paid = funding(7, std::slice::from_ref(&owner), COIN);
+    let fee = 226;
+    let spend = signed_by_wallet_each(
+        &engine,
+        &session,
+        id,
+        std::slice::from_ref(&owner),
+        spend_of(
+            OutPoint::new(paid.txid(), 0),
+            vec![(to.script_pubkey(), COIN - fee)],
+        ),
+    );
+    let block = block_with(vec![spend]);
+    let hash = block.block_hash();
+    super::deliver(&engine, &session, id, move |wm| {
+        Box::pin(async move {
+            wm.apply_chain_lock(dashcore::ChainLock {
+                block_height: BIRTH + 3,
+                block_hash: hash,
+                signature: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+            });
+            let wallets = BTreeSet::from([id.0]);
+            wm.process_block_for_wallets(&block, hash, BIRTH + 3, &wallets)
+                .await;
+            wm.update_wallet_synced_height(&id.0, BIRTH + 3);
+        })
+    });
+    assert_eq!(dash(&balances(&session, id)), COIN - fee);
+    let session = reopen(&engine, session);
+    let seen = mined_watching(&engine, &session, id, FUNDED_AT, vec![paid]);
+    assert_never_above(&seen, COIN - fee);
+}

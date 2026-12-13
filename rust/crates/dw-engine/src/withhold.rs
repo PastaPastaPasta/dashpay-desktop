@@ -450,6 +450,7 @@ impl SessionHub {
             s.excluded.total() > 0
                 || s.excluded.unproven_trust > 0
                 || !s.excluded.spent_in_block.is_empty()
+                || s.reread_due
         });
         excluded
             || (self.history).read_wallet(id, |h| {
@@ -892,7 +893,7 @@ fn defeated_outputs(
 }
 
 /// The coins of `core`, but those `excluded` keeps out already, that a
-/// transaction of the history in a block, not abandoned, spends, each with
+/// transaction of the history in a block spends, each with
 /// its account and share. A scan below the wallet's checkpoint after a
 /// restart delivers a block again: key-wallet credits the coins its outputs
 /// paid when the spender's record went at its ChainLock (the spent marks a
@@ -903,23 +904,25 @@ fn spent_in_block(
     h: &WalletHistory,
     excluded: &BTreeMap<OutPoint, (AccountType, WalletCoreBalance, ExclusionReason)>,
 ) -> BTreeMap<OutPoint, (AccountType, WalletCoreBalance)> {
-    let spent: HashSet<OutPoint> = (h.txs.values())
-        .filter(|e| e.context.block_info().is_some() && !e.is_abandoned())
-        .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
-        .collect();
-    if spent.is_empty() {
-        return BTreeMap::new();
-    }
     let height = core.last_processed_height();
-    let mut out = BTreeMap::new();
+    let mut held: HashMap<OutPoint, (AccountType, WalletCoreBalance)> = HashMap::new();
     for account in core.accounts.all_funding_accounts() {
         let t = account.managed_account_type().to_account_type();
-        for u in (account.utxos.values())
-            .filter(|u| spent.contains(&u.outpoint) && !excluded.contains_key(&u.outpoint))
-        {
+        for u in (account.utxos.values()).filter(|u| !excluded.contains_key(&u.outpoint)) {
             let share = share_of(u, height);
             if share.total() > 0 {
-                out.insert(u.outpoint, (t, share));
+                held.insert(u.outpoint, (t, share));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for e in (h.txs.values()).filter(|e| e.context.block_info().is_some()) {
+        if held.is_empty() {
+            break;
+        }
+        for i in &e.tx.input {
+            if let Some(coin) = held.remove(&i.previous_output) {
+                out.insert(i.previous_output, coin);
             }
         }
     }
