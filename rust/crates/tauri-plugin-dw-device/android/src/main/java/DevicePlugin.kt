@@ -268,7 +268,25 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     ret.put("camera", activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
     // The web view does not follow the system font size by itself: the renderer scales its type.
     ret.put("textScale", activity.resources.configuration.fontScale.toDouble())
+    biometricKind()?.let { ret.put("biometricKind", it) }
     invoke.resolve(ret)
+  }
+
+  /**
+   * What the phone's biometric reads, from its hardware: "fingerprint" or "face" where it has only
+   * that one; nothing (the renderer names it generically) where it has both, iris, or none, since
+   * Android does not say which one a strong-biometric prompt will offer.
+   */
+  private fun biometricKind(): String? {
+    val pm = activity.packageManager
+    val fingerprint = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+    val face = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm.hasSystemFeature(PackageManager.FEATURE_FACE)
+    val iris = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm.hasSystemFeature(PackageManager.FEATURE_IRIS)
+    return when {
+      fingerprint && !face && !iris -> "fingerprint"
+      face && !fingerprint && !iris -> "face"
+      else -> null
+    }
   }
 
   @Command
