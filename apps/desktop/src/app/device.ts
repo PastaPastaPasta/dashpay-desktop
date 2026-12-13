@@ -231,11 +231,12 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.capabilities.screenBright ? { screenBright: (on: boolean) => cmd.deviceSetScreenBright(on).then(() => undefined) } : {}),
     ...(info.capabilities.locate ? { locate: () => cmd.deviceLocate() } : {}),
     ...(info.capabilities.appSettings ? { openAppSettings: () => cmd.deviceOpenAppSettings().then(() => undefined) } : {}),
-    ...(info.capabilities.pasteButton
+    ...(info.capabilities.pasteButton ? { pasteButton: (place: PastePlace | null) => cmd.devicePasteButton(place) } : {}),
+    // A phone's plugin reads the clipboard: iOS where its system button could not be shown (before
+    // iOS 16), and Android, whose web view refuses `navigator.clipboard`.
+    ...(info.mobile && (info.capabilities.pasteButton || info.capabilities.pasteText)
       ? {
-          pasteButton: (place: PastePlace | null) => cmd.devicePasteButton(place),
           pasteHint: () => cmd.devicePasteHint().then((h) => h.hasText),
-          // The read that asks first: where the system button could not be shown (before iOS 16).
           pasteText: () => cmd.devicePasteText().then((text) => text ?? ""),
         }
       : {}),
