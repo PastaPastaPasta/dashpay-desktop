@@ -142,7 +142,8 @@ export class BackupModel extends Model {
     this.changed();
     try {
       this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      if (this.done.shared !== false) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      const shared = this.done.shared;
+      if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }

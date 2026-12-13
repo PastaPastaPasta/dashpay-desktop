@@ -463,7 +463,7 @@ pub const RESET_TRIES: usize = 3;
 /// Right PINs this process saw whose reset failed every try: the slot and the record that attempt
 /// counted. Every later read of that slot's record under [`RECORDS`] tries the reset again while
 /// the record is still the one that attempt counted ([`settle_owed_reset`]): one counted since is
-/// never reset.
+/// never reset. Memory only: a process that ends before that read loses it.
 static OWED_RESETS: std::sync::Mutex<Vec<(String, AttemptRecord)>> =
     std::sync::Mutex::new(Vec::new());
 

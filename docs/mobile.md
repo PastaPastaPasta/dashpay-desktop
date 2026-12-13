@@ -427,9 +427,14 @@ A Dash Core export (plaintext private keys) is written straight into that
 publishes it there (its staging file is recorded and deleted at the next start
 if left), dw-app reads it into memory and deletes it, and the plugin writes the
 sheet's copy into the same directory, which goes as above. Its report and a
-backup's say whether the sheet sent the file out (`shared`); one that sent
-nothing leaves no export, and a backup it did not send completes no backup
-reminder (the file stays in the app's backups).
+backup's carry what the sheet can tell (`shared`): on iOS whether an activity
+completed (`true`/`false`); on Android nothing certain (`null`: the chooser
+reports only a picked target, may hear of one late, and never whether the
+target kept the file); `false` on both when the sheet could not be shown. An
+export the sheet surely did not send goes back to its choice and leaves no
+copy; one it may have sent shows the line to keep any copy safe. Only a backup
+surely sent (`true`) completes the backup reminder on a phone (the file stays
+in the app's backups either way).
 
 ### Deep links and shortcuts
 

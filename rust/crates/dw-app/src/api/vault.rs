@@ -27,7 +27,8 @@ use zeroize::Zeroizing;
 use crate::dto::platform::LockOutcome;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, Slot, SlotKind,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinMark, Slot,
+    SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
@@ -815,6 +816,13 @@ async fn pin_secret(
                 if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
                     tracing::warn!(error = %f, "the PIN's biometric item was not removed");
                 }
+                // A "Set a PIN" on a device-lock wallet stopped before its commit: the wallet is
+                // a destroyed PIN wallet, and the device lock it replaced goes.
+                match state.device.unmark_destroyed_from_device(session.data_dir(), &slot).await {
+                    Ok(true) => forget_device(state, session, &[SlotKind::Device]).await,
+                    Ok(false) => {}
+                    Err(f) => tracing::warn!(error = %f, "a destroyed PIN's slot stays marked"),
+                }
                 // Home's last figures were behind that PIN too.
                 if let Err(f) = session.clear_home_pools().await {
                     tracing::warn!(error = %f, "Home's last figures were not removed");
@@ -904,6 +912,20 @@ async fn check_opens(session: &Arc<NetworkSession>, passphrase: Zeroizing<Vec<u8
 /// What a PIN wallet never keeps, left by a conversion that stopped before
 /// it removed them: the device slot it came from, and slot B with its key.
 /// The caller holds `state.device.changes()`.
+/// The PIN's secret opened the vault (the PIN, or its biometric item): a
+/// conversion's mark on `pin` goes, and only once it went do a PIN wallet's
+/// leftovers ([`forget_pin_leftovers`]). Not while an earlier vault write may
+/// have finished; the next unlock tries again.
+async fn pin_opened(state: &AppState, session: &Arc<NetworkSession>, pin: &Slot) {
+    if state.device.settled(session).is_err() {
+        return;
+    }
+    match state.device.mark_superseding(session.data_dir(), SlotKind::Pin, pin, false).await {
+        Ok(_) => forget_pin_leftovers(state, session).await,
+        Err(e) => tracing::warn!(error = %e, "the PIN slot stays marked, and its leftovers stay"),
+    }
+}
+
 async fn forget_pin_leftovers(state: &AppState, session: &Arc<NetworkSession>) {
     if session.vault().status().quick_unlock_enrolled {
         biometric_off(state, session).await;
@@ -2252,7 +2274,11 @@ commands! {
         if is_pin_wallet(&state, &session).await? {
             let _changes = state.device.changes().await;
             let (passphrase, slot) = pin_biometric_passphrase(&state, &session, prompt).await?;
-            return unlock_with_secret(&state, &session, passphrase, slot, mixing_only).await;
+            let status = unlock_with_secret(&state, &session, passphrase, slot, mixing_only).await?;
+            if let Ok(Some(pin)) = pin_slot(&state, &session).await {
+                pin_opened(&state, &session, &pin).await;
+            }
+            return Ok(status);
         }
         let vault = session.vault();
         let slot = state
@@ -2324,7 +2350,7 @@ commands! {
         }
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
-        let label = state.device.create_pin(&dir, None, None, &secret, &pin, false).await?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Unmarked).await?;
         drop(pin);
         let passphrase = secret.passphrase();
         drop(secret);
@@ -2364,8 +2390,8 @@ commands! {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let (passphrase, slot) = pin_passphrase(&state, &session, pin).await?;
-        let status = unlock_with_secret(&state, &session, passphrase, slot, mixing_only).await?;
-        forget_pin_leftovers(&state, &session).await;
+        let status = unlock_with_secret(&state, &session, passphrase, slot.clone(), mixing_only).await?;
+        pin_opened(&state, &session, &slot).await;
         Ok(status)
     }
 
@@ -2410,7 +2436,7 @@ commands! {
         check_opens(&session, secret.passphrase()).await?;
         let dir = session.data_dir().to_owned();
         let vault_id = slot.vault_id.clone();
-        let label = state.device.create_pin(&dir, Some(slot), None, &secret, &pin, false).await?;
+        let label = state.device.create_pin(&dir, Some(slot), None, &secret, &pin, PinMark::Unmarked).await?;
         drop((pin, secret));
         state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
         device_unlock_status_of(&state, &session).await
@@ -2485,7 +2511,7 @@ commands! {
         check_opens(&session, old.clone()).await?;
         let dir = session.data_dir().to_owned();
         let secret = DeviceSecret::generate()?;
-        let label = state.device.create_pin(&dir, None, None, &secret, &pin, true).await?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Superseding).await?;
         drop(pin);
         let status = match session.change_passphrase(old, secret.passphrase()).await {
             Ok(status) => status,
@@ -2513,7 +2539,8 @@ commands! {
     /// its secret, which is then sealed under `newPin`; the device slot
     /// goes. The vault does not change. The PIN slot is written marked, so
     /// one stopped before its seal leaves a device-protected wallet; a commit
-    /// that fails keeps the device slot, which the PIN's first unlock removes.
+    /// that fails keeps the device slot until an unlock with the PIN's secret
+    /// clears the mark.
     #[facade("NetworkSession::vault_op", "Vault::check_passphrase_change")]
     fn device_to_pin(state, new_pin: String, prompt: DevicePrompt) -> DeviceUnlockStatus {
         let pin = Zeroizing::new(new_pin);
@@ -2530,7 +2557,7 @@ commands! {
             return Err(stale_device_slot(&state, &session, &slot, e).await);
         }
         let dir = session.data_dir().to_owned();
-        let label = state.device.create_pin(&dir, None, None, &secret, &pin, true).await?;
+        let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::FromDevice).await?;
         drop((pin, secret));
         if state.device.commit(&dir, SlotKind::Pin, label, slot.vault_id.clone()).await {
             forget_device(&state, &session, &[SlotKind::Device]).await;
@@ -2564,7 +2591,7 @@ commands! {
         let secret = DeviceSecret::generate()?;
         let label = match state
             .device
-            .create_pin(&dir, previous, before.as_deref(), &secret, &pin, false)
+            .create_pin(&dir, previous, before.as_deref(), &secret, &pin, PinMark::Unmarked)
             .await
         {
             Ok(label) => label,

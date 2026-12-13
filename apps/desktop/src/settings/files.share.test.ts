@@ -1,18 +1,33 @@
-// A phone's share sheet decides whether a backup or a Core export went anywhere (`shared`): one
-// that sent nothing out neither completes the backup reminder nor shows the export done; a
-// computer (`null`) is as before.
+// A phone's share sheet says whether a backup or a Core export went anywhere (`shared`), when it
+// can tell: one that sent nothing neither completes the backup reminder nor shows the export done;
+// one that can't tell (`null` on a phone: Android's chooser) keeps the reminder and shows the
+// export with its cautious line; a computer (`null`) is as before.
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend } from "../api/tauri";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A } from "../fixture/scenarios";
-import { BackupModel, ExportModel } from "./files";
+import { BackupModel, ExportModel, FilesText } from "./files";
 
 const completed = vi.hoisted(() => [] as string[]);
 vi.mock("../app/backupReminder", () => ({ completeBackupReminder: (walletId: string) => void completed.push(walletId) }));
 
 const AT = new Date(2026, 9, 6, 9, 5);
+const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
+
+/** Runs `body` as an Android phone. */
+async function onAndroid(body: () => Promise<void>) {
+  const desktop = device.info;
+  installDeviceBridge({ info: webDeviceInfo(ANDROID, "") });
+  try {
+    expect(device.info.mobile).toBe(true);
+    await body();
+  } finally {
+    installDeviceBridge({ info: desktop });
+  }
+}
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -40,6 +55,16 @@ describe("a backup handed to the share sheet", () => {
     expect(model.done?.shared).toBe(outcome);
     expect(completed).toEqual(expected);
   });
+
+  it("a phone that can't tell keeps the reminder (Android's chooser)", async () => {
+    fixture.world.settings.shareOutcome = null;
+    await onAndroid(async () => {
+      const model = new BackupModel(b, () => AT);
+      await model.backup(A, "Main", null, null);
+      expect(model.done?.shared).toBeNull();
+      expect(completed).toEqual([]);
+    });
+  });
 });
 
 describe("a Core export handed to the share sheet", () => {
@@ -50,6 +75,17 @@ describe("a Core export handed to the share sheet", () => {
     await model.export("dumpWallet", PASS);
     expect(model.step).toBe("done");
     expect(model.done?.shared).toBe(outcome);
+  });
+
+  it("a phone that can't tell shows it done, with the line to keep any copy safe", async () => {
+    fixture.world.settings.shareOutcome = null;
+    await onAndroid(async () => {
+      const model = new ExportModel(b, () => AT, A, "Main");
+      await model.load();
+      await model.export("dumpWallet", PASS);
+      expect(model.step).toBe("done");
+      expect(FilesText.exported(model.done!.keyCount, model.done!.path)).toContain("Keep any copy you made safe");
+    });
   });
 
   it("sent nowhere (cancelled, or the sheet never showed): back to the choice, no error", async () => {

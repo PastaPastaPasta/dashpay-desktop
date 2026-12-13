@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::device_unlock::fake::{FakeStore, Outcome};
 use crate::device_unlock::{
-    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason,
+    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark,
 };
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
@@ -1228,11 +1228,14 @@ fn set_a_pin_on_a_device_wallet_stopped_before_its_commit_opens_with_the_pin() {
             .read(&slot, serde_json::from_value(prompt()).unwrap()),
     )
     .unwrap();
-    tauri::async_runtime::block_on(
-        state
-            .device
-            .create_pin(&dir, None, None, &secret, PIN, true),
-    )
+    tauri::async_runtime::block_on(state.device.create_pin(
+        &dir,
+        None,
+        None,
+        &secret,
+        PIN,
+        PinMark::FromDevice,
+    ))
     .unwrap();
     drop((secret, session));
     demo.ok("lock", json!({}));
@@ -1249,6 +1252,131 @@ fn set_a_pin_on_a_device_wallet_stopped_before_its_commit_opens_with_the_pin() {
     assert_eq!(index.get("superseding"), None, "{index}");
     demo.ok("lock", json!({}));
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A device-lock wallet whose "Set a PIN" sealed its PIN and then failed to commit it: a directory
+/// in the way of the index's next write (`pin-unlock.json.tmp`), made right after the seal. The
+/// wallet, its dir and the blocker (still in place), its id and phrase.
+fn set_a_pin_whose_commit_failed(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+) -> (Demo, std::path::PathBuf, std::path::PathBuf, String, String) {
+    let demo = phone(store, clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let dir = session_dir(&demo);
+    let blocker = dir.join("pin-unlock.json.tmp");
+    let made = blocker.clone();
+    // The record, then the seal: the index's next write fails after both.
+    *store.after_bound_write.lock().unwrap() =
+        Some((2, Box::new(move || std::fs::create_dir(&made).unwrap())));
+    let status = demo.ok(
+        "device_to_pin",
+        json!({ "newPin": PIN, "prompt": prompt() }),
+    );
+    assert_eq!(status["pin"], true, "{status}");
+    assert!(blocker.is_dir());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(
+        (&index["superseding"], &index["fromDevice"]),
+        (&json!(true), &json!(true)),
+        "{index}"
+    );
+    (
+        demo,
+        dir,
+        blocker,
+        created["walletId"].as_str().unwrap().to_owned(),
+        created["mnemonic"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// A commit that fails keeps the device slot; a PIN unlock whose clear of the mark fails keeps it
+/// too; the PIN unlock that clears the mark removes it.
+#[test]
+fn the_device_slot_goes_only_once_the_pin_slot_is_unmarked() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    assert!(dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    assert!(dir.join("device-unlock.json").exists());
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    assert!(!dir.join("device-unlock.json").exists());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(
+        (index.get("superseding"), index.get("fromDevice")),
+        (None, None),
+        "{index}"
+    );
+}
+
+/// Ten wrong PINs on a backed-up wallet whose "Set a PIN" never committed: a destroyed PIN wallet
+/// (restore with the phrase), never the device lock the PIN replaced.
+#[test]
+fn a_set_a_pin_never_committed_and_then_destroyed_reads_as_a_destroyed_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(&store, &clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong",
+            "attempt {n}"
+        );
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+}
+
+/// The PIN's biometric item opening the vault clears the mark and removes the device slot, as the
+/// PIN does.
+#[test]
+fn a_pin_biometric_unlock_ends_an_unfinished_set_a_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    let status = demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+    assert!(dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        demo.ok(
+            "unlock_with_biometrics",
+            json!({ "mixingOnly": false, "prompt": prompt() })
+        )["state"],
+        "unlocked"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(index.get("superseding"), None, "{index}");
 }
 
 #[test]
@@ -1903,7 +2031,7 @@ fn set_a_pin_cut_short_leaves_a_passphrase_wallet() {
             None,
             &secret,
             PIN,
-            true,
+            PinMark::Superseding,
         ))
         .unwrap();
         if !seal_written {

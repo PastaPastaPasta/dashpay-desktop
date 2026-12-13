@@ -37,8 +37,9 @@ pub struct BackupSummary {
     pub size_bytes: u64,
     /// Written by the automatic rotation rather than on request.
     pub automatic: bool,
-    /// On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
-    /// could not be shown; the file stays in the app's backups); `null` elsewhere and in lists.
+    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+    /// completed or not; `false` too when the sheet could not be shown); the file stays in the
+    /// app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
     pub shared: Option<bool>,
 }
 
@@ -331,8 +332,9 @@ pub struct CoreExportReport {
     pub format: CoreExportFormatName,
     pub key_count: u32,
     pub warnings: Vec<CoreExportWarningName>,
-    /// On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
-    /// could not be shown); the file is gone from the app either way. `null` elsewhere.
+    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+    /// completed or not; `false` too when the sheet could not be shown); the app keeps no copy
+    /// past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
     pub shared: Option<bool>,
 }
 
@@ -479,7 +481,7 @@ commands! {
         let mut summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
         #[cfg(mobile)]
         {
-            summary.shared = Some(share_written(&state, Path::new(&summary.path), false).await);
+            summary.shared = share_written(&state, Path::new(&summary.path), false).await;
         }
         Ok(summary)
     }
@@ -686,7 +688,7 @@ commands! {
             .into();
         #[cfg(mobile)]
         {
-            report.shared = Some(share_written(&state, &dest, true).await);
+            report.shared = share_written(&state, &dest, true).await;
         }
         Ok(report)
     }
@@ -709,12 +711,12 @@ async fn share_destination(file_name: &str) -> Result<PathBuf, AppError> {
 
 /// On a phone the backup directory is inside the app, out of the user's
 /// reach: a file written there is also handed to the share sheet, so the
-/// user keeps a copy where they choose. Whether it went out. `remove`: the
+/// user keeps a copy where they choose. Whether it went out ([`shared_of`]). `remove`: the
 /// file goes as soon as it is read, before the sheet shows (a Core export);
 /// only the sheet's own copy in `cache/share/` is left, which goes once the
 /// sheet closed and at every launch.
 #[cfg(mobile)]
-async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool) -> bool {
+async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool) -> Option<bool> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -733,31 +735,44 @@ async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool
     .await;
     let Ok(Ok(data)) = data else {
         eprintln!("dw-app: the written file could not be read to share");
-        return false;
+        return Some(false);
     };
-    went_out(crate::api::device::share_file(state, &name, &data).await)
+    shared_of(
+        crate::api::device::share_file(state, &name, &data).await,
+        !cfg!(target_os = "android"),
+    )
 }
 
-/// Whether a share went out: `false` when the user cancelled it or the sheet could not be shown.
+/// What a share sheet's answer says of the file. `certain`: the platform's "shared" and
+/// "cancelled" are the file's (iOS: an activity completed or not). Android's chooser reports only
+/// that a target was picked, and may hear of one too late, so neither answer is the file's there:
+/// `None`. A sheet that could not be shown sent nothing anywhere.
 #[cfg(any(mobile, test))]
-fn went_out(outcome: Result<bool, AppError>) -> bool {
-    outcome.unwrap_or_else(|e| {
-        eprintln!("dw-app: share of the written file: {}", e.code_str());
-        false
-    })
+fn shared_of(outcome: Result<bool, AppError>, certain: bool) -> Option<bool> {
+    match outcome {
+        Ok(sent) => certain.then_some(sent),
+        Err(e) => {
+            eprintln!("dw-app: share of the written file: {}", e.code_str());
+            Some(false)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A phone's share sheet reports its outcome as the file's: sent, cancelled, or never
-    /// shown.
+    /// A share sheet's answer as the file's: sent or not where the platform can tell (iOS),
+    /// unknown where it cannot (Android's chooser), and not sent when the sheet never showed.
     #[test]
-    fn only_a_share_that_went_out_counts() {
-        assert!(went_out(Ok(true)));
-        assert!(!went_out(Ok(false)));
-        assert!(!went_out(Err(AppError::app(AppCode::Device, "no sheet"))));
+    fn a_share_counts_only_as_far_as_the_platform_can_tell() {
+        let no_sheet = || Err(AppError::app(AppCode::Device, "no sheet"));
+        assert_eq!(shared_of(Ok(true), true), Some(true));
+        assert_eq!(shared_of(Ok(false), true), Some(false));
+        assert_eq!(shared_of(no_sheet(), true), Some(false));
+        assert_eq!(shared_of(Ok(true), false), None);
+        assert_eq!(shared_of(Ok(false), false), None);
+        assert_eq!(shared_of(no_sheet(), false), Some(false));
     }
 
     #[test]
