@@ -245,7 +245,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.os === "android" || info.os === "ios"
       ? { uncover: () => cmd.deviceUncover().then(() => undefined), pageLoaded: () => cmd.devicePageLoaded().then(() => undefined) }
       : {}),
-    ...(info.os === "android" ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) } : {}),
+    ...(info.os === "android" || info.os === "ios" ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) } : {}),
   };
 }
 

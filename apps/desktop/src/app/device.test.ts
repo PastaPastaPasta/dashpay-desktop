@@ -156,7 +156,7 @@ describe("nativeBridge", () => {
   });
   it("copies a secret through Android's plugin, which marks it sensitive and clears it; elsewhere the web view writes it", async () => {
     expect(typeof nativeBridge(fromNative({ os: "android", mobile: true, capabilities }, {})).copySecret).toBe("function");
-    expect(nativeBridge(fromNative({ os: "ios", mobile: true, capabilities }, {})).copySecret).toBeUndefined();
+    expect(typeof nativeBridge(fromNative({ os: "ios", mobile: true, capabilities }, {})).copySecret).toBe("function");
     expect(nativeBridge(fromNative({ os: "linux", mobile: false, capabilities }, {})).copySecret).toBeUndefined();
     const before = device.info;
     const writeText = vi.fn(async (_text: string) => {});
