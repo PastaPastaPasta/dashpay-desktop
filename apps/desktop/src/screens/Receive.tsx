@@ -14,7 +14,7 @@ import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
 import { PoolIcon } from "../components/ReceivePoolIcon";
 import { device } from "../app/device";
-import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
+import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, RowIcon, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
 import { useCompact } from "../app/layout";
 import { AmountInput } from "../components/AmountInput";
@@ -36,6 +36,7 @@ import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
 import { WalletTokens } from "./dashpay/TokensCard";
+import { parseDisplayUnitAmount } from "./pay/externalAmount";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
 
@@ -224,7 +225,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       {shown && (!current.isError || fresh) && (compact ? (
         <>
           <AddressCopy address={shown.address} testId="receive-copy-address" addressTestId="receive-address" />
-          {paid.length === 0 && <p className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</p>}
+          <StatusSlot>{paid.length === 0 && <span className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</span>}</StatusSlot>
           <div className="receive-primary">
             <ShareButton
               testId="receive-share"
@@ -262,8 +263,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     </>,
     /** A phone's row under the card: another address, for a payer who should not see the last one. */
     rows: shown && (!current.isError || fresh) ? (
-      <button type="button" className="fold-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
-        <span className="fold-row-text">
+      <button type="button" className="fold-row ph-item ph-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
+        <RowIcon name="sync" />
+        <span className="fold-row-text ph-item-title ph-stack">
           <span className="fold-row-title">{t("receive.dash.newAddress")}</span>
         </span>
       </button>
@@ -300,10 +302,17 @@ function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: N
   );
 }
 
+/** A phone's line under the address, held on every kind and state so Share never moves: Dash's
+ * "waiting" until a payment comes, else empty. */
+function StatusSlot({ children }: { children?: ReactNode }) {
+  return <p className="receive-status" data-testid="receive-status">{children}</p>;
+}
+
 /** The address as a phone shows it: one line and a copy icon, the whole of it a button. */
 function AddressCopy({ address, testId, addressTestId }: { address: string; testId: string; addressTestId: string }) {
   const t = useT();
-  const { copied, copy } = useCopy();
+  // The check and the live line say it in place: no toast over the rows under it (D-17).
+  const { copied, copy } = useCopy(undefined, false, true);
   return (
     <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
       <span className="receive-address-text">
@@ -386,6 +395,7 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       {!address.isError && address.data && (compact ? (
         <>
           <AddressCopy address={address.data.address} testId="platform-receive-copy" addressTestId="platform-receive-address" />
+          <StatusSlot />
           <div className="receive-primary">
             <ShareButton
               testId="platform-receive-share"
@@ -441,12 +451,14 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     enabled: checked !== "",
     staleTime: Infinity,
   });
-  // While a typed amount is still being read, its other currency keeps the last one read (never a
-  // flash of zero between keys).
+  // While a typed amount is still being read, its other currency is worked out from the keys (never
+  // a flash of zero, B-07); the request itself takes the engine's reading.
+  const reading = amt !== "" && !(checked === amt && !parsed.isPending);
+  const typed = reading ? parseDisplayUnitAmount(amt, shown.unit) : null;
   const lastDuffs = useRef<number | null | undefined>(undefined);
   if (amt === "") lastDuffs.current = undefined;
-  else if (checked === amt && !parsed.isPending) lastDuffs.current = parsed.data;
-  const readDuffs = amt === "" ? undefined : checked === amt && !parsed.isPending ? parsed.data : lastDuffs.current;
+  else if (!reading) lastDuffs.current = parsed.data;
+  const readDuffs = amt === "" ? undefined : !reading ? parsed.data : typed?.kind === "ok" ? typed.duffs : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
   const amountError =
@@ -456,7 +468,10 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
   // request from a fiat field holding text.
   const fiatLeftEmpty = fiat.active && fiat.value.trim() !== "" && amt === "";
   const waitingUsername = pool !== "shielded" && allowed === undefined;
-  const ready = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty && checked === amt && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
+  const free = available && !waitingUsername && !busy && !fiat.error && !fiatLeftEmpty;
+  const ready = free && !reading && (amt === "" || (typeof parsed.data === "number" && parsed.data > 0));
+  // Create stays as it was while a well-formed amount is read: no grey flash between keys (B-07).
+  const tappable = ready || (free && typed?.kind === "ok");
 
   const clear = () => {
     setLabel("");
@@ -466,11 +481,14 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     setProblem(null);
   };
   const create = async () => {
-    if (!ready) return;
+    if (!tappable) return;
     setBusy(true);
     setProblem(null);
     try {
-      const amount = amt === "" ? null : parsed.data || null;
+      // Tapped while the amount was being read: the engine reads the same text now.
+      const duffs = ready ? parsed.data : await client.fetchQuery({ queryKey: ["parseAmount", shown.unit, amt], queryFn: () => b.parseAmount(amt, shown.unit), staleTime: Infinity });
+      if (amt !== "" && !(typeof duffs === "number" && duffs > 0)) return;
+      const amount = amt === "" ? null : duffs || null;
       const named = pool !== "shielded" && (includeUsername ?? allowed === true);
       const r = await b.createReceiveRequest(walletId, amount, label.trim() || null, message.trim() || null, named, pool);
       void client.invalidateQueries({ queryKey: keys.receiveAll(walletId) });
@@ -592,7 +610,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             {t("receive.request.clear")}
           </DashButton>
         )}
-        <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
+        <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "medium"} data-testid="request-create" disabled={!tappable} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
       </div>
@@ -623,20 +641,6 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
           </p>
         )}
         <AddressCopy address={request.address} testId="request-copy-address" addressTestId="request-address-text" />
-        <div className="request-share receive-primary">
-          <ShareButton
-            testId="request-share"
-            title={title}
-            text={request.uri}
-            primary
-            label={t("receive.sheet.share")}
-            fallback={
-              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
-                {t("receive.sheet.copyLink")}
-              </CopyDashButton>
-            }
-          />
-        </div>
       </CompactOnly>
       <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       <dl className="detail-list card-l1" data-testid="request-facts">
@@ -673,18 +677,33 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
             {removing.problem}
           </p>
         )}
-        <DashButton
-          variant="plainRed"
-          className="request-remove"
-          data-testid={`request-remove-${read.id}`}
-          onClick={() => void removing.remove(read).then((ok) => {
-            if (!ok) return;
-            device.haptic("success");
-            onClose();
-          })}
-        >
-          {t("receive.sheet.remove")}
-        </DashButton>
+        {/* Share, Remove under it: the shared footer of a primary and its secondary (B-39). */}
+        <div className="ph-footer request-actions">
+          <ShareButton
+            testId="request-share"
+            title={title}
+            text={request.uri}
+            primary
+            label={t("receive.sheet.share")}
+            fallback={
+              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
+                {t("receive.sheet.copyLink")}
+              </CopyDashButton>
+            }
+          />
+          <DashButton
+            variant="plainRed"
+            className="request-remove"
+            data-testid={`request-remove-${read.id}`}
+            onClick={() => void removing.remove(read).then((ok) => {
+              if (!ok) return;
+              device.haptic("success");
+              onClose();
+            })}
+          >
+            {t("receive.sheet.remove")}
+          </DashButton>
+        </div>
       </CompactOnly>
     </Sheet>
   );
@@ -721,7 +740,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
   const rows = requests.data ?? [];
   return (
     <section className="requests" aria-labelledby="requests-title" data-testid="requests">
-      <h2 id="requests-title" className="history-title">
+      <h2 id="requests-title" className="history-title ph-group-title">
         {t("receive.list.title")}
       </h2>
       {requests.isError ? (
@@ -745,12 +764,12 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
               <li key={r.id}>
                 <button type="button" className="request-row" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
                   <span className="request-row-text">
-                    <span className="request-row-title">{r.label ? <bdi>{r.label}</bdi> : day(r)}</span>
+                    {/* Named by its label or note, the day under it (B-78); a bare request by its day. */}
+                    <span className="request-row-title">{r.label || r.message ? <bdi>{r.label || r.message}</bdi> : day(r)}</span>
                     {(r.label || r.message) && (
                       <span className="request-row-note">
-                        {r.label && day(r)}
-                        {r.label && r.message && " · "}
-                        {r.message && <bdi>{r.message}</bdi>}
+                        {day(r)}
+                        {r.label && r.message && <> · <bdi>{r.message}</bdi></>}
                       </span>
                     )}
                   </span>
@@ -881,6 +900,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
       // A phone draws the Shielded address as Dash's: whole, a tap copies it, Share under it.
       <>
         <AddressCopy address={shieldedAddress} testId="shielded-receive-copy" addressTestId="shielded-receive-address-text" />
+        <StatusSlot />
         <div className="receive-primary">
           <ShareButton
             testId="shielded-receive-share"
@@ -909,8 +929,8 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
-          <InsetGroup className="receive-rows" testId="receive-rows">
-          <FoldOnPhone title={t("receive.request.phoneTitle")} testId="request-fold" disabled={!content.ready}>
+          <InsetGroup className="ph-group receive-rows" testId="receive-rows">
+          <FoldOnPhone title={t("receive.request.phoneTitle")} icon="request" testId="request-fold" disabled={!content.ready}>
             {(close) => (
               <RequestForm
                 walletId={walletId}

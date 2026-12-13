@@ -12,20 +12,22 @@ import { copyWithToast } from "./toast";
 export const COPIED_MS = 1500;
 
 /** `copied` is true for `COPIED_MS` after `copy(text)` worked; a second copy restarts it. */
-export function useCopy(ms: number = COPIED_MS, secret = false): { copied: boolean; copy: (text: string) => Promise<boolean> } {
+/** `saidInPlace`: the control shows "copied" itself (and says it to a screen reader), so no toast
+ * covers what is under it; a failure still toasts. */
+export function useCopy(ms: number = COPIED_MS, secret = false, saidInPlace = false): { copied: boolean; copy: (text: string) => Promise<boolean> } {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const copy = useCallback(
     async (text: string) => {
-      const ok = await copyWithToast(text, secret);
+      const ok = await copyWithToast(text, secret, saidInPlace);
       device.haptic(ok ? "success" : "error");
       window.clearTimeout(timer.current);
       setCopied(ok);
       if (ok) timer.current = window.setTimeout(() => setCopied(false), ms);
       return ok;
     },
-    [ms, secret],
+    [ms, secret, saidInPlace],
   );
   return { copied, copy };
 }

@@ -1274,17 +1274,28 @@
    are rows under it. */
 [data-layout="compact"] .page-receive {
   --receive-qr-side: min(70vw, 276px);
-  --receive-glyph-new: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 0 0-14.9-3.9M4 4v3.6h3.6M4 13a8 8 0 0 0 14.9 3.9M20 20v-3.6h-3.6'/%3E%3C/svg%3E");
-  --receive-glyph-amount: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='6' height='6' rx='1.2'/%3E%3Crect x='14' y='4' width='6' height='6' rx='1.2'/%3E%3Crect x='4' y='14' width='6' height='6' rx='1.2'/%3E%3Cpath d='M14 14h2.5v2.5M20 14v.01M14 20h.01M17.5 17.5H20V20h-2.5z'/%3E%3C/svg%3E");
   padding-bottom: calc(var(--dw-space-xxl) + var(--safe-bottom));
 }
 
+/* The kind switch spans the card under it, as Spend & buy's does: 36 high, a tap's height to press
+   (B-71). */
 [data-layout="compact"] .page-receive .receive-selector {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  width: min(100%, 300px);
-  margin: 0 auto var(--dw-space-l);
+  width: 100%;
+  margin: calc((var(--compact-tap) - 36px) / 2) 0 var(--dw-space-l);
+}
+
+[data-layout="compact"] .page-receive .receive-selector > .segment {
+  position: relative;
+  min-height: 36px;
+}
+
+[data-layout="compact"] .page-receive .receive-selector > .segment::after {
+  content: "";
+  position: absolute;
+  inset: calc((36px - var(--compact-tap)) / 2) 0;
 }
 
 [data-layout="compact"] .page-receive .receive-columns {
@@ -1311,7 +1322,7 @@
   white-space: nowrap;
 }
 
-[data-layout="compact"] .page-receive .receive-card[aria-labelledby="receive-address-title"] > :is(.receive-username, .receive-address-copy, .withdraw-to, .receive-watching, .receive-primary, .shielded-receive-scan, .form-problem, .field-hint) {
+[data-layout="compact"] .page-receive .receive-card[aria-labelledby="receive-address-title"] > :is(.receive-username, .receive-address-copy, .withdraw-to, .receive-status, .receive-primary, .shielded-receive-scan, .form-problem, .field-hint) {
   order: 2;
 }
 
@@ -1449,7 +1460,8 @@
   line-height: var(--dw-type-headline-line);
 }
 
-/* The address: one line and a copy icon, the whole of it the copy button. */
+/* The address: one line and a copy icon, the whole of it the copy button. The text is centred on
+   the code above it: the start pads as much as the icon and its gap take at the end (B-20). */
 [data-layout="compact"] .receive-address-copy {
   display: flex;
   align-items: center;
@@ -1457,12 +1469,19 @@
   gap: var(--dw-space-xs);
   min-height: var(--compact-tap);
   padding: var(--dw-space-xs) var(--dw-space-s);
+  padding-inline-start: calc(var(--dw-space-s) + 20px + var(--dw-space-xs));
   border: 0;
   border-radius: var(--dw-radius-standard);
   background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
   transition: background-color 150ms var(--compact-ease);
+}
+
+/* In the card, the line reaches into the card's padding: the room the icon's twin takes at the start
+   comes from there, not from the address (a testnet address stays whole on a 390 pt phone). */
+[data-layout="compact"] .page-receive .receive-card > .receive-address-copy {
+  margin-inline: calc(-1 * var(--dw-space-m));
 }
 
 [data-layout="compact"] .receive-address-copy[data-pressed] {
@@ -1472,6 +1491,11 @@
 [data-layout="compact"] .receive-address-text {
   flex: 1;
   min-width: 0;
+}
+
+/* A line elided to whole characters is a little narrower than its box: centred in it, not at its start. */
+[data-layout="compact"] .receive-address-text > .address-line {
+  margin-inline: auto;
 }
 
 [data-layout="compact"] .receive-address-copy .receive-copy-glyph {
@@ -1497,6 +1521,15 @@
 [data-layout="compact"] .receive-copy-glyph {
   width: 16px;
   height: 16px;
+}
+
+/* The line under the address, held on every kind and state: Share stays where it is when a payment
+   comes or the kind changes (B-01, B-02). */
+[data-layout="compact"] .receive-status {
+  display: flex;
+  justify-content: center;
+  min-height: var(--dw-type-footnote-line);
+  margin: 0;
 }
 
 /* Live, while nothing has come: a soft pulse beside the words. */
@@ -1578,7 +1611,7 @@
 
 /* Shielded on a phone: the address is the AddressCopy row above; the rest (the first scan's progress)
    stays under Share. */
-[data-layout="compact"] .page-receive .receive-shielded-rest:empty {
+[data-layout="compact"] .page-receive .receive-shielded-rest:not(:has(> :not(.withdraw-to))) {
   display: none;
 }
 
@@ -1600,56 +1633,24 @@
   text-align: center;
 }
 
-/* The rows under the card, one inset group: Request an amount, then New address, each with its glyph. */
+/* The rows under the card, one grouped list (compact-list.css): Request an amount, then New address on
+   Dash. The column keeps two rows' room on every kind, so a kind with one row moves nothing under it
+   (B-02). */
 [data-layout="compact"] .page-receive .receive-request {
   display: flex;
   flex-direction: column;
   gap: 0;
+  min-height: calc(2 * max(var(--ph-row-min), var(--dw-type-body-line) + 2 * var(--ph-row-pad-block)));
 }
 
-[data-layout="compact"] .page-receive .receive-rows {
-  --inset-group-indent: calc(var(--dw-space-l) + 36px + var(--dw-space-m));
-}
-
-[data-layout="compact"] .page-receive .receive-rows > .fold-row {
-  position: relative;
-  min-height: 64px;
-  padding-inline-start: var(--inset-group-indent);
+/* The group's own hairline (ph-item) replaces InsetGroup's. */
+[data-layout="compact"] .page-receive .receive-rows > * + * {
+  background-image: none;
 }
 
 /* Another kind's address takes no request: the group goes with its only row. */
 [data-layout="compact"] .page-receive .receive-rows:has(> .fold-row:disabled:only-child) {
   display: none;
-}
-
-[data-layout="compact"] .page-receive .receive-rows > .fold-row::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: var(--dw-space-l);
-  top: 50%;
-  width: 36px;
-  height: 36px;
-  margin-top: -18px;
-  border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-accent-tint);
-}
-
-[data-layout="compact"] .page-receive .receive-rows > .fold-row > .fold-row-text::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: calc(var(--dw-space-l) + 8px);
-  top: 50%;
-  width: 20px;
-  height: 20px;
-  margin-top: -10px;
-  background: var(--dw-role-accent);
-  -webkit-mask: var(--receive-glyph-amount) center / contain no-repeat;
-  mask: var(--receive-glyph-amount) center / contain no-repeat;
-}
-
-[data-layout="compact"] .page-receive .receive-rows > .is-new-address > .fold-row-text::before {
-  -webkit-mask-image: var(--receive-glyph-new);
-  mask-image: var(--receive-glyph-new);
 }
 
 [data-layout="compact"] .fold-sheet .request-form {
@@ -1677,6 +1678,12 @@
   flex-direction: column-reverse;
 }
 
+/* The Note row on the white sheet: a tinted group, as a field is, not a white card with a halo (B-79). */
+[data-layout="compact"] .fold-sheet .request-form .inset-group {
+  background: var(--dw-role-field-fill);
+  box-shadow: none;
+}
+
 [data-layout="compact"] .fold-sheet .request-form .card-actions .dash-button {
   width: 100%;
   min-height: 50px;
@@ -1701,8 +1708,39 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .request-share {
-  margin-block: var(--dw-space-l);
+/* One rhythm down the request (B-39): code, 16, amount, 8, address, 24, Share, 8, Remove. The address
+   button's own slack (a tap's height around one line) counts toward the gaps either side of it. */
+[data-layout="compact"] .sheet[data-testid="request-sheet"] {
+  --request-address-slack: calc((var(--compact-tap) - var(--dw-type-body-line)) / 2);
+}
+
+[data-layout="compact"] .sheet[data-testid="request-sheet"] .sheet-body {
+  gap: 0;
+}
+
+[data-layout="compact"] .sheet[data-testid="request-sheet"] .request-ask {
+  margin-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .sheet[data-testid="request-sheet"] .receive-address-copy {
+  margin-top: calc(var(--dw-space-s) - var(--request-address-slack));
+}
+
+[data-layout="compact"] .sheet[data-testid="request-sheet"] :is(.detail-list, .dash-button-tintedBlue[data-testid="receive-verify"]) {
+  margin-top: var(--dw-space-l);
+}
+
+[data-layout="compact"] .sheet[data-testid="request-sheet"] .form-problem {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .sheet .request-actions.ph-footer {
+  margin-top: calc(var(--dw-space-xxl) - var(--request-address-slack));
+}
+
+[data-layout="compact"] .request-actions .dash-button {
+  gap: var(--dw-space-s);
+  font-size: var(--dw-type-body-size);
 }
 
 [data-layout="compact"] [data-testid="request-facts"] :is([data-testid="request-uri"], [data-testid="request-amount-value"], [data-testid="request-address"]) {
@@ -1714,16 +1752,10 @@
   display: none;
 }
 
-/* The requests: one inset list, a row each that opens the request (its code, Share, Remove). */
+/* The requests: one inset list under the shared group title (ph-group-title, B-78), a row each that
+   opens the request (its code, Share, Remove). */
 [data-layout="compact"] .requests > .history-title {
   margin: 0 0 var(--dw-space-s);
-  padding-inline: var(--dw-space-xxs);
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  font-weight: var(--dw-type-subhead-medium-weight);
-  line-height: var(--dw-type-footnote-line);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 [data-layout="compact"] .request-rows {
@@ -1809,11 +1841,6 @@
   height: 16px;
 }
 
-[data-layout="compact"] .request-remove {
-  align-self: center;
-  min-height: var(--compact-tap);
-  margin-top: var(--dw-space-s);
-}
 
 /* No requests yet: a drawing and one line saying what they are for. */
 [data-layout="compact"] .requests > .empty-state-art {
