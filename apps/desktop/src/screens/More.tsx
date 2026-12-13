@@ -24,6 +24,7 @@ import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { Avatar } from "./contacts/Avatar";
 import { FailedLink, fullBuild, LinkOpener, SupportSheet, versionWithCommit } from "./settings/About";
+import { SearchField } from "../components/SearchField";
 
 export interface MoreProps {
   wallet: WalletSummary | undefined;
@@ -109,9 +110,9 @@ const TOOLS_ICONS: Record<ToolsTab, VectorName> = {
   coinSelection: "coins",
 };
 
-const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron" />;
+const Chevron = () => <VectorIcon name="chevronRight" size={18} className="more-row-chevron ph-item-chevron" />;
 
-const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external" />;
+const External = () => <VectorIcon name="external" size={18} className="more-row-chevron more-row-external ph-item-chevron" />;
 
 function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
   return (
@@ -124,14 +125,14 @@ function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
 function MoreRow({ row }: { row: Row }) {
   return (
     <li>
-      <button type="button" className="more-row" data-testid={`more-${row.id}`} onClick={row.run}>
+      <button type="button" className="more-row ph-item ph-row" data-testid={`more-${row.id}`} onClick={row.run}>
         <RowIcon row={row} />
-        <span className="more-row-text">
+        <span className="more-row-text ph-item-title ph-stack">
           <span className="more-row-title">{row.title}</span>
-          {row.hint && <span className="more-row-hint">{row.hint}</span>}
+          {row.hint && <span className="more-row-hint ph-item-note">{row.hint}</span>}
         </span>
         {row.value && (
-          <span className="more-row-value">
+          <span className="more-row-value ph-item-value">
             <bdi>{row.value}</bdi>
           </span>
         )}
@@ -354,20 +355,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
               <h1 className="top-intro-title">{t("shell.mobile.more.title")}</h1>
             </header>
             <div className="more-search">
-              <VectorIcon name="search" size={18} className="more-search-icon" />
-              <input
-                type="search"
-                className="more-search-field"
-                data-testid="more-search"
-                placeholder={t("shell.mobile.more.search")}
-                aria-label={t("shell.mobile.more.searchLabel")}
-                enterKeyHint="search"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+              <SearchField testId="more-search" label={t("shell.mobile.more.searchLabel")} placeholder={t("shell.mobile.more.search")} value={query} onChange={setQuery} />
             </div>
             {q ? (
               matches.length > 0 ? (
