@@ -1802,6 +1802,45 @@ fn a_name_chosen_during_its_fetch_still_shows() {
     assert_eq!(guard(&fake.asked).len(), 2);
 }
 
+/// A name chosen for a contact whose fetch is queued but has not read the
+/// chosen names yet: that fetch asks for it, and the contact is fetched once.
+#[test]
+fn a_name_chosen_before_its_queued_fetch_reads_is_fetched_once() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| {
+        m.apply_established_contact(established_contact(BOB, 1_000, 2_000));
+        m.apply_established_contact(established_contact(CAROL, 1_000, 2_000));
+    });
+    let names = &f.s.platform.contacts.names;
+    let fake = Arc::new(FakeNames {
+        names: BTreeMap::from([(id(BOB), vec!["bob"]), (id(CAROL), vec!["carol"])]),
+        more: BTreeMap::from([(id(BOB), vec!["bob-two"]), (id(CAROL), vec!["carol-two"])]),
+        hold: Some(tokio::sync::Semaphore::new(0)),
+        ..Default::default()
+    });
+    *guard(&names.source) = Some(Arc::clone(&fake) as Arc<dyn NameSource>);
+    f.page();
+    wait_for("the first fetch", Duration::from_secs(10), || {
+        guard(&fake.asked).len() == 1
+    });
+    let (queued, chosen) = if guard(&fake.asked)[0] == id(BOB) {
+        (id(CAROL), "carol-two")
+    } else {
+        (id(BOB), "bob-two")
+    };
+    assert!(names.in_flight(&queued));
+    names.choose(f.wallet, queued, chosen.into());
+    (fake.hold.as_ref().unwrap()).add_permits(8);
+    wait_for("both answers", Duration::from_secs(10), || {
+        !names.in_flight(&id(BOB)) && !names.in_flight(&id(CAROL))
+    });
+    assert_eq!(names.shown(&f.wallet, &queued).as_deref(), Some(chosen));
+    f.page();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(guard(&fake.asked).len(), 2);
+}
+
 /// A chosen name that could not be looked up: the page still lands, and
 /// the names are asked again soon, as after a failed fetch.
 #[test]
