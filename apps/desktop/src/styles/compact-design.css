@@ -1811,9 +1811,13 @@
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
-/* Except a balance never read on this install: it says the total leaves it out. */
-[data-layout="compact"] .page-overview .hero-breakdown .breakdown-cell[data-syncing][data-uncounted] .breakdown-subtitle {
-  display: block;
+/* Room for the balance rows still to come: the band keeps their height and shows nothing there. */
+[data-layout="compact"] .page-overview .hero-band .hero-room {
+  visibility: hidden;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
+  margin-top: 0;
 }
 
 [data-layout="compact"] .breakdown-sync {
@@ -1910,6 +1914,11 @@
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):only-child {
     border-radius: var(--ph-radius-card);
+  }
+
+  /* Folded, the strip is one line whatever it holds: its room is that line until the strip is there. */
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown:not(.hero-room) + .hero-room {
+    display: none;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):not(:first-child)::before {

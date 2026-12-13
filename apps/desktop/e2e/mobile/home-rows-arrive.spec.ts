@@ -1,0 +1,88 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openPhone, settle } from "./phone";
+
+// While a wallet syncs, a balance with no figure has no row: no spinner, no "…", no placeholder.
+// With only Dash read, the total stands alone. Each row appears when its figure is first read, in
+// room the band kept from the start, so the action card, the DashPay card and History never move.
+// (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
+
+/** Where the parts under the band are, and what the band shows. */
+function look(page: Page) {
+  return page.evaluate(() => {
+    const top = (sel: string) => Math.round(document.querySelector(sel)?.getBoundingClientRect().top ?? -1);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => c.dataset.testid);
+    const digits = (t: string | null | undefined) => (t ?? "").replace(/[^\d.]/g, "");
+    return {
+      card: top('[data-testid="shortcut-card"]'),
+      dashpay: top('[data-testid="home-dashpay-card"], .page-overview .page-column > :first-child'),
+      history: top('[data-testid="history-header"]'),
+      amount: top('[data-testid="hero-amount"]'),
+      rows,
+      shown: [...document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-amount')].map((a) => digits(a.textContent)),
+      total: digits(document.querySelector('[data-testid="hero-amount"]')?.textContent),
+      placeholders: document.querySelectorAll('[data-testid="hero"] .breakdown-amount [aria-hidden="true"]').length,
+    };
+  });
+}
+
+const steps = (d: string) => Math.round(Number(d) * 100);
+
+for (const size of [
+  { name: "390", width: 390, height: 844 },
+  { name: "SE", width: 375, height: 667 },
+])
+  test(`${size.name}: syncing with no row → the first row read → every row, and nothing under the band moves`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=shielded_status&hold=platform_addresses");
+    await page.getByTestId("hero-amount").waitFor();
+    await settle(page);
+    const none = await look(page);
+    expect(none.rows).toEqual([]);
+    expect(none.placeholders).toBe(0);
+    await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+    await expect(page.getByTestId("hero")).not.toContainText("…");
+
+    await page.evaluate(() => window.__dwFixture!.release("platform_addresses"));
+    await expect(page.getByTestId("breakdown-platform")).toBeVisible();
+    await settle(page);
+    const first = await look(page);
+    expect(first.rows).toEqual(["breakdown-core", "breakdown-platform"]);
+    expect(first.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(first.total));
+
+    await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+    await expect(page.getByTestId("breakdown-shielded")).toBeVisible();
+    await settle(page);
+    const all = await look(page);
+    expect(all.rows).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    expect(all.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(all.total));
+
+    for (const part of ["card", "dashpay", "history", "amount"] as const) {
+      expect(first[part], `${part}: first row`).toBe(none[part]);
+      expect(all[part], `${part}: every row`).toBe(none[part]);
+    }
+  });
+
+test("a wallet catching up shows its total as not final, never a bare figure, and no row without a figure", async ({ page }) => {
+  await openPhone(page, "catching-up-nothing-yet", "light", "&hold=shielded_status&hold=platform_addresses");
+  const hero = page.getByTestId("hero-amount");
+  await hero.waitFor();
+  await settle(page);
+  await expect(hero).toHaveAttribute("data-provisional", "true");
+  await expect(hero).toContainText("syncing");
+  await expect(page.getByTestId("hero-sync")).toBeVisible();
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+});
+
+test("kept figures from an earlier session still show at a cold start, as not final, before their balances read", async ({ page }) => {
+  await openPhone(page, "funded");
+  await settle(page);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    localStorage.setItem(`dw-fixture.home-pools:${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`, JSON.stringify({ shielded: 125_000_000, platform: 40_000_000 }));
+  });
+  await openPhone(page, "funded", "light", "&hold=shielded_status&hold=platform_addresses");
+  await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+  await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
+  await expect(page.getByTestId("breakdown-shielded")).toHaveAttribute("data-provisional", "true");
+  await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
+});

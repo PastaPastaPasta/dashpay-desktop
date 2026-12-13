@@ -29,7 +29,7 @@ import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, POOL_ROWS, rowFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -77,7 +77,7 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, uncounted = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; uncounted?: boolean; provisional?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -100,7 +100,6 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       }}
       data-dismissed={dismissed || undefined}
       data-syncing={syncing || undefined}
-      data-uncounted={uncounted || undefined}
       data-provisional={provisional || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
@@ -246,7 +245,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
   // the balance says it is syncing, for as long as that lasts.
-  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform);
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp);
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -262,11 +261,15 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) || transferTo.platform || arriving.platform > 0,
       }
     : {};
-  const rows = home
+  const listed = home
     ? breakdownRows(home.pools, busy, discreet).filter(
         (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
       )
     : [];
+  // A phone shows no row for a balance with no figure yet; the band keeps room for the rows still to
+  // come, so one arriving moves nothing.
+  const rows = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
+  const awaited = home && shown.phone ? poolsAwaitingFigure(home.pools).length : 0;
   // A phone's rows hold the whole total, each with what is on its way to it (its caption names it),
   // shown rounded half up so that they add up to the total shown. A window's rows show each balance
   // whole, as its sheet does.
@@ -283,6 +286,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
+  const room = useRoomRows(home && balances && !single ? rows.length : 0, awaited);
+  const roomLeft = home && balances ? room - (single ? 0 : rows.length) : 0;
   const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
@@ -311,7 +316,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     const uncounted = balance !== null && (reading === "loading" || reading === "failed");
     const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
     if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
-    if (uncounted) subtitle = tr("home.hero.notCounted");
     const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
     const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
@@ -421,7 +425,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
-                  uncounted={uncounted}
                   provisional={reread && !uncounted}
                   fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
@@ -430,6 +433,20 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
               </Fragment>
             );
           })}
+        </div>
+      )}
+      {roomLeft > 0 && (
+        <div className="hero-breakdown hero-room" data-testid="hero-room" aria-hidden="true">
+          {Array.from({ length: roomLeft }, (_, i) => (
+            <div key={i} className="breakdown-cell">
+              <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
+              <span className="breakdown-title">{"\u00a0"}</span>
+              <span className="breakdown-amounts">
+                <span className="breakdown-amount">{"\u00a0"}</span>
+              </span>
+              <span className="breakdown-subtitle">{"\u00a0"}</span>
+            </div>
+          ))}
         </div>
       )}
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
@@ -460,6 +477,22 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
   if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
   return platformSubtitle(platformHold.activity.data, platformHold.block);
+}
+
+/** The rows of room Home's band keeps (`roomRows`): it grows as balances come to await a figure and
+ * never shrinks while Home is on screen; shown again (a tab away and back), it fits the rows anew. */
+function useRoomRows(shown: number, awaited: number): number {
+  const kept = useRef(0);
+  const [, refit] = useState(0);
+  useLayoutEffect(
+    () => () => {
+      kept.current = 0;
+      refit((n) => n + 1);
+    },
+    [],
+  );
+  kept.current = roomRows(shown, awaited, kept.current);
+  return kept.current;
 }
 
 /** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
