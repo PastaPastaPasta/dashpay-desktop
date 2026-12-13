@@ -3,14 +3,16 @@
 // as it was before leaving never shows again. The shell decides Auto-Lock before it says `front`
 // (dw-app shell/mobile.rs), so the lock status read then is the one to draw: locked, the cover goes
 // once the wallet gate has closed (the wallet's views are gone, the lock screen is up); otherwise
-// at once.
+// at once. A gate a lock closed while away (not a lost event queue's provisional close, which a
+// read begun before the return could still reopen) lifts it without that read.
 
 import { useEffect } from "react";
 import type { Backend } from "../api/backend";
-import { subscribeWalletGate, walletGateClosed } from "../api/lockGate";
+import { lockUnconfirmed, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { device } from "./device";
 
-type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
+/** `unconfirmed`: the gate is closed only provisionally, for a lost event queue (`lockUnconfirmed`). */
+type Gate = { closed(): boolean; subscribe(listener: () => void): () => void; unconfirmed?(): boolean };
 /** Where the shell can see a return (the root's `data-dw-return`): "away" until this page hears
  * `front`, "pending" while it draws it, no mark once drawn. Each shell lifts its cover by itself
  * only for a page that heard that return's `front`. `data-dw-return-watch` says a watcher runs, so
@@ -69,7 +71,7 @@ export function watchReturnCover(
     mark("pending");
     // The wallet gate already closed while the app was away (a lock decided then): the frame holds
     // the lock screen and nothing of the wallet, so no status read stands between it and the lift.
-    if (gate.closed()) {
+    if (gate.closed() && !gate.unconfirmed?.()) {
       lockFirst = true;
       check();
       return;
@@ -117,7 +119,7 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     root.dwReturnWatch = "on";
     const stop = watchReturnCover(
       backend,
-      { closed: walletGateClosed, subscribe: subscribeWalletGate },
+      { closed: walletGateClosed, subscribe: subscribeWalletGate, unconfirmed: lockUnconfirmed },
       (current) =>
         afterCommit(() => {
           if (current()) device.uncover();

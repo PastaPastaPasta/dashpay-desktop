@@ -124,6 +124,21 @@ describe("watchReturnCover", () => {
     expect(asked).toBe(0);
   });
 
+  it("reads the lock status first when the gate is closed only provisionally (a lost event queue)", () => {
+    let asked = 0;
+    let listener: (event: ShellEvent) => void = () => {};
+    const uncover = vi.fn();
+    watchReturnCover(
+      { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, new Promise<LockStatus>(() => {})) },
+      { closed: () => true, subscribe: () => () => {}, unconfirmed: () => true },
+      uncover,
+      () => {},
+    );
+    listener(front);
+    expect(asked).toBe(1);
+    expect(uncover).not.toHaveBeenCalled();
+  });
+
   it("uncovers a return to an unlocked wallet at once", async () => {
     const t = setup("unlocked");
     t.send(front);
