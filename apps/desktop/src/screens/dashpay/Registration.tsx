@@ -373,7 +373,7 @@ function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: Re
   const text = useRef<HTMLParagraphElement>(null);
   useFocusFallback(wiz, () => text.current?.closest<HTMLElement>('[role="dialog"]'));
   return (
-    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" onClose={() => wiz.dismissWedge()}>
+    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" grants={wiz.grants} onClose={() => wiz.dismissWedge()}>
       <p className="sheet-text" ref={text}>{REG_COPY.wedge.text}</p>
       <ErrorLine wiz={wiz} inputs={inputs} />
       <div className="sheet-actions">

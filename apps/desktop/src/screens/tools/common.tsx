@@ -2,7 +2,7 @@
 // a card with a title, a "not yet" row naming its owning task (ROADMAP §0), and the wallet a tab
 // needs.
 
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
@@ -10,7 +10,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { AUTOFOCUS, FOCUSABLE, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, hostOpen, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
@@ -35,22 +35,19 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   useModel(grants);
   const hosts = useSheetHosts();
   const request = grants.pending;
-  // Where the request began, and whether its press is the one that asks: fixed for the request.
-  const began = useRef<{ request: GrantRequest; host: SheetHost | null; asks: boolean; id: number } | null>(null);
-  if (request && began.current?.request !== request) {
-    const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
-    began.current = { request, host, asks: host !== null && device.info.mobile && takePress(host), id: (began.current?.id ?? 0) + 1 };
-  }
+  // Where the request began: fixed for the request.
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number } | null>(null);
+  if (request && began.current?.request !== request)
+    began.current = { request, host: hosts.findLast((h) => h.grants.includes(grants)) ?? null, id: (began.current?.id ?? 0) + 1 };
   if (!request) began.current = null;
   const at = began.current?.host ?? null;
-  const gone = at !== null && !hosts.includes(at);
-  // The review closed under the step (drag, Back, its own close): nothing waits for the answer. A
-  // layout effect, so it runs before a prompt's own effect could ask.
+  // The review closed under the step (drag, Back, its own close, under another sheet): nothing waits
+  // for the answer. A layout effect, so it runs before a prompt's own effect could ask.
   useLayoutEffect(() => {
-    if (gone && request && grants.pending === request) grants.cancel();
+    if (at && !hostOpen(at) && request && grants.pending === request) grants.cancel();
   });
-  if (!request || gone) return null;
-  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} asks={began.current!.asks} />;
+  if (!request || (at && !hosts.includes(at))) return null;
+  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} />;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
@@ -59,24 +56,42 @@ export function GrantSheet({ grants }: { grants: GrantModel }) {
   );
 }
 
-function GrantInPlace({ grants, request, host, asks }: { grants: GrantModel; request: GrantRequest; host: SheetHost; asks: boolean }) {
+function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: GrantRequest; host: SheetHost }) {
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
   const opener = useRef<HTMLElement | null>(null);
+  // A phone asks by itself once, for the press that asked, while its review is still open (read at
+  // commit: a review closing in this commit is already gone).
+  const [asks, setAsks] = useState(false);
+  useLayoutEffect(() => {
+    if (device.info.mobile && hostOpen(host) && takePress(host)) setAsks(true);
+  }, [host]);
   useLayoutEffect(() => {
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     host.panel.dataset.authorizing = "";
-    // The review behind the step takes no press, focus or key while the step shows.
-    const covered = [...(host.slot.parentElement?.children ?? [])].filter((el) => el !== host.slot && !el.hasAttribute("inert"));
-    for (const el of covered) el.setAttribute("inert", "");
+    // The review behind the step takes no press, focus or key while the step shows, nor does what
+    // it adds meanwhile.
+    const parent = host.slot.parentElement;
+    const covered = new Set<Element>();
+    const cover = () => {
+      for (const el of parent?.children ?? []) {
+        if (el === host.slot || covered.has(el) || el.hasAttribute("inert")) continue;
+        el.setAttribute("inert", "");
+        covered.add(el);
+      }
+    };
+    cover();
+    const watch = new MutationObserver(cover);
+    if (parent) watch.observe(parent, { childList: true });
     // A keyboard's focus goes to the step; a phone's to the step itself (it is announced), never to
     // a secret field by itself.
     const el = step.current;
     if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
     else el?.focus({ preventScroll: true });
     return () => {
+      watch.disconnect();
       for (const el of covered) el.removeAttribute("inert");
       delete host.panel.dataset.authorizing;
     };
@@ -102,8 +117,9 @@ function GrantInPlace({ grants, request, host, asks }: { grants: GrantModel; req
       tabIndex={-1}
       aria-label={t("tools.grant.title")}
       onKeyDown={(e) => {
-        // A sheet keeps Tab in itself; on a page Tab stays in the step's review.
-        if (e.key === "Tab" && page) {
+        // Tab stays in the review: the step is in its panel but, a portal of a component outside
+        // it, not under its own key handling.
+        if (e.key === "Tab") {
           const items = [...host.panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
           const at = items.indexOf(document.activeElement as HTMLElement);
           if (at === (e.shiftKey ? 0 : items.length - 1)) {

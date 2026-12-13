@@ -218,9 +218,10 @@ describe("dropSelectionIn (issue 1635)", () => {
 });
 
 describe("takePress", () => {
-  const inside = {} as Element;
-  const outside = {} as Element;
-  const host = (openedAt: number): SheetHost => ({ panel: { contains: (el: Element) => el === inside } as HTMLElement, slot: {} as HTMLElement, openedAt, grants: [] });
+  const inside = { closest: () => null } as unknown as Element;
+  const inStep = { closest: () => ({}) } as unknown as Element;
+  const outside = { closest: () => null } as unknown as Element;
+  const host = (openedAt: number): SheetHost => ({ panel: { contains: (el: Element) => el === inside || el === inStep } as HTMLElement, slot: {} as HTMLElement, openedAt, grants: [] });
   const at = (ms: number) => vi.spyOn(performance, "now").mockReturnValue(ms);
   afterEach(() => vi.restoreAllMocks());
 
@@ -238,6 +239,12 @@ describe("takePress", () => {
     expect(takePress(host(1_000))).toBe(false);
     expect(takePress(host(20_000))).toBe(false);
     expect(takePress(host(9_400))).toBe(true);
+  });
+
+  it("takes no press in the credential step itself (a PIN key, its Cancel)", () => {
+    at(10_000);
+    notePress(inStep, 9_000);
+    expect(takePress(host(1_000))).toBe(false);
   });
 
   it("takes no press from long ago", () => {

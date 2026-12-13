@@ -22,6 +22,8 @@ export interface PinEntry {
   /** Refused and no key pressed since: the dots leave the saying to the status line. */
   quiet: boolean;
   busy: boolean;
+  /** The drawn pad, when `PinPadView` draws it: a covered pad takes no key. */
+  root: { current: HTMLDivElement | null };
   press(digit: string): void;
   remove(): void;
   /** Shakes the dots and clears them (a refusal the submit did not return). */
@@ -31,6 +33,16 @@ export interface PinEntry {
 }
 
 /** The entry behind a pad: `active` takes a hardware keyboard's digits (one pad at a time). */
+/** Whether `pad` is under something: in inert content, or in a sheet another sheet is open over. */
+function covered(pad: HTMLElement | null): boolean {
+  if (!pad) return false;
+  if (pad.closest("[inert]")) return true;
+  const own = pad.closest('[aria-modal="true"]');
+  if (!own) return false;
+  const open = pad.ownerDocument.querySelectorAll('[aria-modal="true"]');
+  return open[open.length - 1] !== own;
+}
+
 export function usePinEntry({
   onComplete,
   disabled = false,
@@ -70,6 +82,7 @@ export function usePinEntry({
   const input = useRef(onInput);
   input.current = onInput;
   const held = useRef(false);
+  const root = useRef<HTMLDivElement | null>(null);
   const blocked = disabled || busy;
 
   const reset = useCallback(() => {
@@ -140,6 +153,7 @@ export function usePinEntry({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (covered(root.current)) return;
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === "Backspace") remove();
       else return;
@@ -156,7 +170,7 @@ export function usePinEntry({
     setCount(0);
   }, [disabled]);
 
-  return { count, shake, refused, quiet, busy, press, remove, refuse, reset };
+  return { count, shake, refused, quiet, busy, root, press, remove, refuse, reset };
 }
 
 /** The dots; a screen reader hears how many are entered, never which digits. Right after a refusal
@@ -278,7 +292,7 @@ export function PinPadView({
   waitSecs?: number | null;
 }) {
   return (
-    <div className="pin-pad" data-testid={testId}>
+    <div ref={entry.root} className="pin-pad" data-testid={testId}>
       {title !== undefined && <h2 className="pin-title">{title}</h2>}
       <PinDots entry={entry} testId={testId} />
       <PinStatus testId={`${testId}-status`} status={status} attemptsLeft={attemptsLeft} waitSecs={waitSecs} wrong={verifying && entry.refused} />

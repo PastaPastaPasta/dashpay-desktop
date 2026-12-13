@@ -45,20 +45,17 @@ function hold(by: number) {
   for (const w of watchers) w();
 }
 
-/** The last press (a tap, a click, Enter or Space on a control), when, and whether a grant's
- * automatic prompt has taken it. A tap does not focus a button on iOS, so focus cannot tell. */
+/** The last press (a click, a tap, Enter or Space on a button: not a scroll's start), when, and
+ * whether a grant's automatic prompt has taken it. A tap does not focus a button on iOS, so focus
+ * cannot tell. */
 let lastPress: { el: Element; at: number; taken: boolean } | null = null;
 /** Records a press on `el`. */
 export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false };
 }
 if (typeof document !== "undefined") {
-  const pressed = (e: Event) => {
-    if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
-    if (e.target instanceof Element) notePress(e.target);
-  };
-  document.addEventListener("pointerdown", pressed, true);
-  document.addEventListener("keydown", pressed, true);
+  // Before React's own handler: the press is known when the action it starts asks.
+  document.addEventListener("click", (e) => e.target instanceof Element && notePress(e.target), true);
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */
@@ -107,13 +104,20 @@ export function useSheetHosts(): readonly SheetHost[] {
   );
 }
 
-/** Whether the press that asked for a grant in `host` is still untaken: a press in it, or the press
- * that just opened it. Taking it is once per press, so one tap asks at most one prompt by itself. */
+/** Whether `host` is still open. */
+export function hostOpen(host: SheetHost): boolean {
+  return hosts.includes(host);
+}
+
+/** Whether the press that asked for a grant in `host` is still untaken: a press in its
+ * review (not in a credential step), or the press that just opened it. Taking it is once per
+ * press, so one tap asks at most one prompt by itself. */
 export function takePress(host: SheetHost): boolean {
   const p = lastPress;
   if (!p || p.taken || performance.now() - p.at >= ASKED_BY_PRESS_MS) return false;
   const opened = host.openedAt >= p.at && host.openedAt - p.at < OPENED_BY_PRESS_MS;
-  if (!host.panel.contains(p.el) && !opened) return false;
+  const inReview = host.panel.contains(p.el) && !p.el.closest(".sheet-credential");
+  if (!inReview && !opened) return false;
   p.taken = true;
   return true;
 }

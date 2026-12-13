@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openTransfer, type TransferRoute } from "../helpers";
-import { fromMore, openPhone, tab } from "./phone";
+import { fromMore, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // One rule for every outgoing movement: the review's own Confirm is the authorisation. Where a
@@ -114,4 +114,34 @@ test("a registration: Pay asks Face ID at once on its own page, and cancelled le
   await expect(page.getByTestId("registration-pay")).toBeHidden();
   await enterPin(page, "grant-sheet-pin", PIN);
   await expect(page.getByTestId("registration-stepper")).toBeVisible({ timeout: 15_000 });
+});
+
+test("closing the withdraw sheet during its step ends the request and asks nothing more", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "&prompt=cancel");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-withdraw").tap();
+  await page.getByTestId("withdraw-next").tap();
+  await expect(page.getByTestId("withdraw-quote")).toBeVisible();
+  await page.getByTestId("withdraw-go").tap();
+  await expect(page.getByTestId("withdraw-sheet").getByTestId("grant-sheet-pin-keys")).toBeVisible();
+  const asked = await prompts(page);
+  await page.getByTestId("withdraw-sheet").getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByTestId("withdraw-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
+  expect(await prompts(page)).toBe(asked);
+});
+
+test("a grant asked after its question closed keeps a sheet of its own, which does not ask by itself", async ({ page }) => {
+  await openPhone(page, "recovery-one", "light", "&prompt=hold");
+  await page.getByTestId("breakdown-shielded").tap();
+  await settle(page);
+  await page.getByTestId("balance-info-sheet").getByTestId("unfinished-finish").tap();
+  const before = await prompts(page);
+  await page.getByTestId("restore-to-self").tap();
+  // The balance's sheet does not host the recovery's step: the request is a sheet of its own.
+  await expect(page.getByRole("dialog", { name: "Authorize" }).getByTestId("grant-sheet-biometric")).toBeVisible();
+  await expect(page.getByTestId("balance-info-sheet").getByTestId("grant-sheet")).toHaveCount(0);
+  expect(await prompts(page)).toBe(before);
 });

@@ -389,7 +389,7 @@ export function PendingTransfersSheet({ model, walletId, network, onClose }: { m
     mainnet,
   );
   return (
-    <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" onClose={onClose}>
+    <Sheet title={C.sheet.title} width="medium" testId="unfinished-sheet" grants={model.grants} onClose={onClose}>
       {review && <RestoreDestination locks={review} model={model} format={fmt.duffs} close={() => setReview(null)} />}
       {copy.intros.map((l) => (
         <p key={l.kind} className="sheet-text" data-testid="unfinished-intro-recover">
@@ -502,7 +502,7 @@ function RecoverConfirmSheet({ model, format }: { model: RecoveryModel; format: 
   const ask = model.asking;
   if (!ask) return null;
   return (
-    <Sheet title={C.recoverConfirm.title} width="small" testId="recover-confirm" onClose={() => model.cancelRecover()}>
+    <Sheet title={C.recoverConfirm.title} width="small" testId="recover-confirm" grants={model.grants} onClose={() => model.cancelRecover()}>
       <p className="sheet-text" data-testid="recover-confirm-text">
         {C.recoverConfirm.body(format(creditsToDuffs(ask.credits)))}
       </p>
