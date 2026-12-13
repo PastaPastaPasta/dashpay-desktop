@@ -207,7 +207,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
       val item = board?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
       val text = item?.text?.toString()
-        ?: item?.uri?.takeIf { it.scheme != "content" && it.scheme != "file" }?.toString()
+        ?: item?.uri?.takeIf { it.scheme !in setOf("content", "file", "android.resource") }?.toString()
       invoke.resolve(if (text.isNullOrEmpty()) JSObject() else JSObject().put("text", text))
     }
   }
