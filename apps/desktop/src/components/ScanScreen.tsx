@@ -246,13 +246,7 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
         </p>
         <div className="scan-actions">
           {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
-            <PasteButton className="scan-action" data-testid={`${testId}-paste`} disabled={busy} mode="iconAndLabel" onText={paste}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="6" y="4.5" width="12" height="16" rx="2" />
-                <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
-              </svg>
-              {t("components.scanner.paste")}
-            </PasteButton>
+            <PasteButton className="scan-action is-paste" data-testid={`${testId}-paste`} disabled={busy} label={t("components.scanner.paste")} onText={paste} />
           )}
           <button type="button" className="scan-action" data-testid={`${testId}-image`} disabled={busy} onClick={() => file.current?.click()}>
             <svg viewBox="0 0 24 24" aria-hidden="true">

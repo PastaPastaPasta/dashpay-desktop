@@ -2246,3 +2246,44 @@
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
+
+/* Paste on a phone is the glyph alone, a 44 pt (48 dp) square: the system Paste button lies over it in its icon
+   form, which takes its colours and corner radius. */
+[data-layout="compact"] .paste-word {
+  display: none;
+}
+
+[data-layout="compact"] button.paste-button {
+  min-width: var(--compact-tap);
+  min-height: var(--compact-tap);
+  padding: 0;
+}
+
+[data-layout="compact"][data-os="android"] button.paste-button,
+[data-layout="compact"][data-os="android"] .pay-recipient-tool {
+  min-width: 48px;
+  min-height: 48px;
+}
+
+[data-layout="compact"] .paste-glyph {
+  width: 22px;
+  height: 22px;
+}
+
+[data-layout="compact"] .pay-recipient-tool.paste-button {
+  width: var(--compact-tap);
+  background: var(--dw-role-accent-tint);
+}
+
+[data-layout="compact"] .pay-recipient-tools:has(> .paste-button) {
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .scan-actions:has(> .is-paste) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+[data-layout="compact"] .scan-action.is-paste {
+  width: 50px;
+  min-height: 50px;
+}

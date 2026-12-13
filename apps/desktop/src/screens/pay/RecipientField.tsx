@@ -368,9 +368,7 @@ export function RecipientField({
             <CompactOnly>
               <span className="pay-recipient-tools">
                 {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
-                  <PasteButton className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} onMouseDown={(e) => e.preventDefault()} onText={pasteIn}>
-                    {t("components.scanner.paste")}
-                  </PasteButton>
+                  <PasteButton className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} label={t("components.scanner.paste")} onMouseDown={(e) => e.preventDefault()} onText={pasteIn} />
                 )}
                 <button type="button" className="pay-recipient-tool is-scan" data-testid="pay-scan-open" aria-label={t("components.scanner.title")} disabled={disabled || scanner.busy} onClick={() => { close(); scanner.dismiss(); setScanning(true); }}>
                   <CameraIcon />

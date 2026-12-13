@@ -1,16 +1,18 @@
 // Paste beside a field. On iOS 16+ the system's own Paste button (UIPasteControl) lies exactly over this
 // one: one tap pastes with no "Allow Paste" prompt, and the text comes back as the shell event `pasted`.
 // Elsewhere, and where the system button can't show, this button reads the clipboard itself.
+// Both are the clipboard glyph alone: in its icon form the system button takes this one's colours and corner
+// radius, while its word forms draw a fixed square tint. A window, with no system button, adds the word.
 import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { useBackend } from "../api/queries";
-import type { PasteMode, PastePlace } from "../api/generated/types";
+import type { PastePlace } from "../api/generated/types";
 import { device } from "../app/device";
 
-type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type"> & {
+type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "onPaste" | "type" | "children"> & {
   /** The clipboard's text, trimmed: `""` when it held none, `null` when it could not be read. */
   onText(text: string | null): void;
-  /** What the system button shows: its word, its icon, or both. */
-  mode?: PasteMode;
+  /** Its name ("Paste"): read out, and shown beside the glyph in a window. */
+  label: string;
   /** The system button empties the clipboard after its paste (a recovery phrase): the web view
    * refuses `writeText` without a tap in the page. */
   clearAfter?: boolean;
@@ -92,7 +94,7 @@ export function tappableBox(el: HTMLButtonElement): Pick<PastePlace, "x" | "y" |
   return { x: r.left - left, y: r.top - top, width: r.width, height: r.height };
 }
 
-export function PasteButton({ onText, mode = "label", clearAfter, disabled, children, ...rest }: Props) {
+export function PasteButton({ onText, label, clearAfter, disabled, className, ...rest }: Props) {
   const ref = useRef<HTMLButtonElement>(null);
   const b = useBackend();
   const latest = useRef(onText);
@@ -152,7 +154,7 @@ export function PasteButton({ onText, mode = "label", clearAfter, disabled, chil
         return;
       }
       const style = getComputedStyle(el!);
-      const at: PastePlace = { ...box, background: paintedUnder<Element>(el, (e) => getComputedStyle(e).backgroundColor), foreground: cssHex(style.color), radius: parseFloat(style.borderTopLeftRadius) || 0, mode, ...(clearAfter ? { clear: true } : {}) };
+      const at: PastePlace = { ...box, background: paintedUnder<Element>(el, (e) => getComputedStyle(e).backgroundColor), foreground: cssHex(style.color), radius: parseFloat(style.borderTopLeftRadius) || 0, mode: "icon", ...(clearAfter ? { clear: true } : {}) };
       const key = JSON.stringify(at);
       if (owner === me && key === placed) return;
       owner = me;
@@ -212,11 +214,17 @@ export function PasteButton({ onText, mode = "label", clearAfter, disabled, chil
         if (placed !== "") void device.placePaste(null);
       }
     };
-  }, [system, mode, clearAfter, off, b]);
+  }, [system, clearAfter, off, b]);
 
   return (
-    <button {...rest} ref={ref} type="button" disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
-      {children}
+    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} title={label} disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
+      <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="6" y="4.5" width="12" height="16" rx="2" />
+        <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />
+      </svg>
+      <span className="paste-word" aria-hidden="true">
+        {label}
+      </span>
     </button>
   );
 }

@@ -11955,3 +11955,22 @@ html:not([data-layout="compact"]) .compact-only {
   margin: 0;
   color: var(--dw-role-text-secondary);
 }
+
+/* Paste: the clipboard glyph, and in a window its word beside it. */
+.paste-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xxs);
+}
+
+.paste-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

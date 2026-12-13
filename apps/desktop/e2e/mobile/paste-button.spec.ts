@@ -65,7 +65,7 @@ test("the scanner's Paste takes the system button over, and gives it back on clo
   await over(page, "pay-paste");
   await page.getByTestId("pay-scan-open").tap();
   await over(page, "pay-scanner-paste");
-  expect((await last(page))!.mode).toBe("iconAndLabel");
+  expect((await last(page))!.mode).toBe("icon");
   await shell(page, { kind: "pasted", text: "hello there" });
   await expect(page.getByTestId("pay-scanner-status")).toHaveAttribute("role", "alert");
   await page.goBack();
@@ -110,4 +110,38 @@ test("the recovery phrase's system Paste asks the shell to clear the clipboard a
   await page.getByTestId("onboarding-restore").tap();
   await over(page, "restore-paste");
   expect((await last(page))!.clear).toBe(true);
+});
+
+/** Paste is the clipboard glyph alone, named "Paste", in a square at least `min` px each way. */
+async function iconOnly(page: Page, testId: string, min: number) {
+  const button = page.getByTestId(testId);
+  await expect(button).toHaveAccessibleName("Paste");
+  await expect(button.locator(".paste-glyph")).toBeVisible();
+  await expect(button.locator(".paste-word")).toBeHidden();
+  const box = (await button.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(min);
+  expect(box.height).toBeGreaterThanOrEqual(min);
+}
+
+test("every system Paste is the icon form over a glyph-only button of 44 pt", async ({ page }) => {
+  await openSend(page);
+  await over(page, "pay-paste");
+  expect((await last(page))!.mode).toBe("icon");
+  await iconOnly(page, "pay-paste", 44);
+  await page.getByTestId("pay-scan-open").tap();
+  await over(page, "pay-scanner-paste");
+  await iconOnly(page, "pay-scanner-paste", 44);
+  await openPhone(page, "no-wallet", "light", "&pasteButton=1");
+  await page.getByTestId("onboarding-restore").tap();
+  await over(page, "restore-paste");
+  expect((await last(page))!.mode).toBe("icon");
+  await iconOnly(page, "restore-paste", 44);
+});
+
+test("on Android, Paste is the same glyph in a 48 dp square", async ({ page }) => {
+  await openPhone(page, "funded", "light", "", "android");
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await iconOnly(page, "pay-paste", 48);
+  await expect(page.getByTestId("pay-scan-open")).toHaveCSS("min-height", "48px");
 });

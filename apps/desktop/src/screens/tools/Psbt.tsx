@@ -96,9 +96,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           />
           <div className="tool-actions">
             {!fileManager && (pasteText || pasteButton) && (
-              <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="psbt-paste-button" disabled={busy} onText={paste}>
-                {t("tools.psbt.paste")}
-              </PasteButton>
+              <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="psbt-paste-button" disabled={busy} label={t("tools.psbt.paste")} onText={paste} />
             )}
             <DashButton type="submit" variant="tintedBlue" size="small" data-testid="psbt-load-text" disabled={busy || pasted.trim() === ""}>
               {t("tools.psbt.loadButton")}

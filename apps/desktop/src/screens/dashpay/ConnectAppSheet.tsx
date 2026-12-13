@@ -103,9 +103,7 @@ export function ConnectAppSheet({
                 void model.imageFile(file);
               }}
             />
-            <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="connect-app-paste" disabled={model.busy} onText={(text) => void paste(text)}>
-              {t("dashpay.connect.entry.paste")}
-            </PasteButton>
+            <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="connect-app-paste" disabled={model.busy} label={t("dashpay.connect.entry.paste")} onText={(text) => void paste(text)} />
           </div>
         </div>
         {model.problem && (
