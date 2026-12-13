@@ -986,8 +986,8 @@ fn the_facade_attributes_payments_both_ways() {
     );
     assert_eq!(
         page.items[0].timestamp,
-        Some(2_000),
-        "block time, not first seen"
+        Some(500),
+        "the history's time: first seen, before its block"
     );
     assert_eq!(page.next_cursor, None);
     let carol =
