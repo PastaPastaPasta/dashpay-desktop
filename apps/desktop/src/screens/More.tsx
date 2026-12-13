@@ -32,7 +32,7 @@ export interface MoreProps {
   joined: boolean;
   explore: boolean;
   walletConnect: boolean;
-  masternodes: { shown: boolean; badge: number; voting?: boolean };
+  masternodes: { shown: boolean; badge: number; voting?: boolean; own?: boolean };
   canLock: boolean;
   onLock: () => void;
   /** Unlocked for mixing only: More offers the full unlock the status bar offers on a desktop. */
@@ -253,11 +253,14 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
   ];
 
   const swap: Row = { id: "swap", title: t("routes.swap"), about: t("shell.mobile.more.hints.swap"), icon: ICONS.swap, tone: "blue", run: () => navigate("swap") };
+  const masternodesRow: Row = { id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray", badge: masternodes.badge, run: () => navigate("masternodes") };
   const coinJoin: Row = { id: "coinJoin", title: t("routes.coinJoin"), about: t("shell.mobile.more.hints.coinJoin"), icon: ICONS.coinJoin, tone: "deep", run: () => navigate("coinJoin") };
   const everyday: Row[] = [
     ...(explore ? [{ id: "explore", title: t("routes.explore"), about: t("shell.mobile.more.hints.explore"), icon: ICONS.explore, tone: "orange" as const, run: () => navigate("explore") }] : []),
     ...(mainnet ? [swap] : []),
     coinJoin,
+    // A wallet with its own masternode or voting key finds Masternodes and voting at the top, not under Advanced.
+    ...(masternodes.own ? [masternodesRow] : []),
     { id: "settings-security", title: t("settings.tabs.security"), about: t("shell.mobile.more.hints.security"), ...SETTINGS_ICONS.security, run: () => navigate("settings", { settingsTab: "security" }) },
     { id: "settings", title: t("routes.settings"), about: t("shell.mobile.more.hints.settings"), icon: ICONS.settings, tone: "gray", section: true, run: open("settings") },
     { id: "help", title: t("shell.mobile.more.help"), about: t("shell.mobile.more.hints.help"), icon: ICONS.help, tone: "green", section: true, run: open("help") },
@@ -277,9 +280,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
     ...(canLock ? [{ id: "lock", title: t("shell.mobile.more.lock"), icon: ICONS.lock, tone: "gray" as const, kind: "action" as const, run: onLock }] : []),
   ];
   const expert: Row[] = [
-    ...(masternodes.shown
-      ? [{ id: "masternodes", title: t("shell.mobile.more.masternodes"), about: t("shell.mobile.more.hints.masternodes"), icon: ICONS.masternodes, tone: "gray" as const, badge: masternodes.badge, run: () => navigate("masternodes") }]
-      : []),
+    ...(masternodes.shown && !masternodes.own ? [masternodesRow] : []),
     { id: "tools", title: t("routes.tools"), about: t("shell.mobile.more.hints.tools"), icon: ICONS.tools, tone: "gray", section: true, run: open("tools") },
     ...(walletConnect ? [{ id: "walletConnect", title: t("routes.walletConnect"), about: t("shell.mobile.more.hints.walletConnect"), icon: ICONS.walletConnect, run: () => navigate("walletConnect") }] : []),
   ];
@@ -336,7 +337,7 @@ export function MorePage({ wallet, chip, joined, explore, walletConnect, mastern
       )
     : [];
 
-  const advancedRow: Row = { id: "advanced", title: t("shell.mobile.more.advanced"), about: t("shell.mobile.more.hints.advancedGroup"), icon: "sliders", tone: "gray", section: true, badge: masternodes.shown ? masternodes.badge : 0, run: open("advanced") };
+  const advancedRow: Row = { id: "advanced", title: t("shell.mobile.more.advanced"), about: t("shell.mobile.more.hints.advancedGroup"), icon: "sliders", tone: "gray", section: true, badge: masternodes.shown && !masternodes.own ? masternodes.badge : 0, run: open("advanced") };
 
   return (
     <main className="page page-more" data-testid="page-more" data-section={section ?? undefined}>

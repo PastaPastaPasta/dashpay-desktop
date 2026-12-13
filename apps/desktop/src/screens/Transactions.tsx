@@ -39,7 +39,7 @@ const CATEGORIES: { id: string; title: string; categories: TxCategoryName[] }[] 
   { id: "all", title: "All", categories: [] },
   { id: "sent", title: "Sent", categories: ["sent", "internalTransfer"] },
   { id: "received", title: "Received", categories: ["received"] },
-  { id: "mixing", title: "Mixing", categories: ["coinJoin"] },
+  { id: "mixing", title: "CoinJoin", categories: ["coinJoin"] },
   { id: "rewards", title: "Rewards", categories: ["reward"] },
 ];
 

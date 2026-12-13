@@ -47,7 +47,8 @@ import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
-import { useCoreGapText } from "../../payments/coreGap";
+import { useCoreGap } from "../../payments/coreGap";
+import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -394,12 +395,18 @@ export function Pay({
   const live = liveSources(network.kind);
   // Lower than Home's Dash figure: what of it the Dash wallet's figure here leaves out, said under it.
   const coreRowFigure = coreRowDuffs(advanced.coins === "selected", available, corePool);
-  // While the mixer is idle a normal payment spends CoinJoin's coins too: its figure (`maxSpendable`) holds
-  // them, so they are not part of the difference; said once that figure is read, not from the stand-in.
+  // While the mixer is idle a normal payment also spends CoinJoin's denominations (its `maxSpendable` holds them):
+  // the difference is said once that figure is read, not from the stand-in.
   const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
-  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure, idleMixer && plainSpendable !== undefined);
+  const coreGapParts = useCoreGap(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure);
+  // On a phone what is in CoinJoin is said apart, beside the action that frees it; the rest under the figure.
+  const coinjoinPart = compact ? (coreGapParts?.find((p) => p.kind === "coinjoin")?.text ?? null) : null;
+  const captionParts = coreGapParts?.filter((p) => coinjoinPart === null || p.kind !== "coinjoin") ?? [];
+  const coreGapWords = captionParts.length ? captionParts.map((p) => p.text).join(t("home.core.separator")) : null;
+  // Send to an address mounts Home's Transfer sheet, which carries the flows' sheets; a contact's payment does not.
+  const freeCoinJoin = useCoinJoinFree(walletId, network, { sheetsMounted: contact === null });
   const rows = fromRows({
-    coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
@@ -865,7 +872,7 @@ export function Pay({
             ))}
             {!external && (
               <section className="pay-section">
-                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} />
+                <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
               </section>
             )}
             {amountUnderFrom && amountFields}
@@ -1052,6 +1059,8 @@ export function Pay({
       {contact === null && <RouteLines walletId={walletId} network={network} />}
       {contact === null && <RouteSheet walletId={walletId} network={network} />}
       {contact === null && <TransferSheet walletId={walletId} network={network} />}
+      {/* A contact payment mounts no Transfer sheet: the CoinJoin flows Return to wallet starts are mounted here, outside the form. */}
+      {compact && freeCoinJoin.sheets}
       {routeConfirm && (
         <RouteConfirmSheet
           quote={routeConfirm}

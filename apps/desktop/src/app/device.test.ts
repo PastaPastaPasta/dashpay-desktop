@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { device, documentTitle, fixtureSafeAreas, fromNative, layoutTextScale, MAX_TEXT_SCALE, nativeBridge, phoneViewport, setTextScale, webDeviceInfo } from "./device";
+import { device, documentTitle, fixtureSafeAreas, fromNative, installDeviceBridge, layoutTextScale, MAX_TEXT_SCALE, nativeBridge, phoneViewport, setTextScale, webDeviceInfo } from "./device";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
@@ -153,6 +153,29 @@ describe("nativeBridge", () => {
     const computer = nativeBridge(fromNative({ os: "linux", mobile: false, capabilities }, webView));
     expect(computer.pasteText).toBeUndefined();
     expect(computer.pasteHint).toBeUndefined();
+  });
+  it("copies a secret through Android's plugin, which marks it sensitive and clears it; elsewhere the web view writes it", async () => {
+    expect(typeof nativeBridge(fromNative({ os: "android", mobile: true, capabilities }, {})).copySecret).toBe("function");
+    expect(nativeBridge(fromNative({ os: "ios", mobile: true, capabilities }, {})).copySecret).toBeUndefined();
+    expect(nativeBridge(fromNative({ os: "linux", mobile: false, capabilities }, {})).copySecret).toBeUndefined();
+    const before = device.info;
+    const writeText = vi.fn(async (_text: string) => {});
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      const copySecret = vi.fn(async () => {});
+      installDeviceBridge({ info: webDeviceInfo("", "?device=android"), copySecret });
+      await device.copySecret("operator-key");
+      expect(copySecret).toHaveBeenCalledWith("operator-key");
+      expect(writeText).not.toHaveBeenCalled();
+      installDeviceBridge({ info: webDeviceInfo("", "") });
+      await device.copySecret("operator-key");
+      expect(writeText).toHaveBeenCalledWith("operator-key");
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      installDeviceBridge({ info: before });
+    }
   });
 });
 

@@ -67,6 +67,12 @@ export interface FromInputs {
   shieldedSpendsOff?: boolean;
   /** What of Home's Dash figure `coreDuffs` leaves out, in words (format/spendable.ts `coreGapText`). */
   coreGap?: string | null;
+  /** What is in CoinJoin ("2.22 in CoinJoin"), said apart from `coreGap` on a phone, beside its action. */
+  coreGapCoinJoin?: string | null;
+  /** The source chosen now: Mixed stays listed while it is the choice, even with nothing to spend. */
+  chosen?: PaySource;
+  /** The compact layout: there Mixed is listed only while it can send something. */
+  compact?: boolean;
 }
 
 export interface FromRow {
@@ -80,6 +86,8 @@ export interface FromRow {
    * with a reason holds Review and says it. */
   reason: string | null;
   detail?: string;
+  /** What is in CoinJoin ("2.22 in CoinJoin"): the row offers the action that frees it beside it. */
+  freeable?: string;
   /** The Transfer move that comes first when this source pays the recipient through another balance. */
   next?: ReturnType<typeof nextMove>;
 }
@@ -109,6 +117,13 @@ function mixedUnsendable(duffs: number, available: number | undefined, failed = 
   if (available === undefined) return failed ? t("pay.contact.from.mixedUnread") : null;
   return held > 0 ? t("pay.contact.from.mixedHeld") : t("pay.contact.from.mixedBusy");
 }
+
+/** Whether Mixed is a row. A phone lists it only while it can send something, its read failed (it says why), its
+ * balance waits on that read, or it is the choice: never as "Mixed 0.00", nor as coins held after mixing that it
+ * cannot send (those are in CoinJoin, said beside their action under the Dash wallet). A window lists it always. */
+const mixedListed = (i: FromInputs): boolean =>
+  i.mixedDuffs !== undefined &&
+  (!i.compact || i.chosen === "mixed" || !!i.mixedFailed || (i.mixedAvailable ?? 0) > 0 || (i.mixedAvailable === undefined && i.mixedDuffs > 0));
 
 /** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
@@ -141,8 +156,8 @@ export function fromRows(i: FromInputs): FromRow[] {
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap }), next: coreRoute.next },
-    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap }), ...(i.coreGapCoinJoin && { freeable: i.coreGapCoinJoin }), next: coreRoute.next },
+    ...(mixedListed(i) ? [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }] : []),
     pool("shielded", i.shielded),
     pool("platform", i.platform),
   ];
