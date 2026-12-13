@@ -203,7 +203,7 @@ function VoteForm({
         <span className="mg-sheet-footer-note" data-testid="vote-selection">
           {selectionNote(picked)}
         </span>
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="tintedGray" size="medium" data-testid="vote-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
@@ -296,7 +296,7 @@ function VoteResult({ casts, nodes, outcome, names, onDone }: VoteDone & { names
       </ul>
       <footer className="mg-sheet-footer">
         <span />
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="filledBlue" size="medium" data-testid="vote-done" data-autofocus onClick={onDone}>
             {t("masternodes.governance.vote.done")}
           </DashButton>

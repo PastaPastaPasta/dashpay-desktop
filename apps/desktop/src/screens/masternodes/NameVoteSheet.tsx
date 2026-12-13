@@ -255,7 +255,7 @@ function NameVoteForm({
         <span className="mg-sheet-footer-note" data-testid="name-vote-selection">
           {selectionNote(picked)}
         </span>
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="tintedGray" size="medium" data-testid="name-vote-cancel" disabled={busy} onClick={onCancel}>
             {t("masternodes.names.sheet.cancel")}
           </DashButton>
@@ -344,7 +344,7 @@ function NameVoteResult({
       </span>
       <footer className="mg-sheet-footer">
         <span />
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           {view.unconfirmed && (
             <DashButton variant="tintedGray" size="medium" data-testid="name-vote-check" aria-disabled={checking || undefined} onClick={() => void check()}>
               {checking ? t("masternodes.names.result.checking") : t("masternodes.names.result.checkAgain")}

@@ -26,7 +26,10 @@ for (const scale of [1, 1.3])
         await page.getByTestId(`masternodes-tabs-${id}`).tap();
         await expect(page.getByTestId(`masternodes-tabs-${id}`)).toHaveAttribute("aria-selected", "true");
         await settle(page);
-        boxes.push({ id, ...(await boxOf(tabs)) });
+        // In the page's own coordinates: a page left scrolled is not the control moving.
+        const b = await boxOf(tabs);
+        const scrolled = await page.evaluate(() => Math.round(document.querySelector(".app-page:not([hidden]) > main")?.scrollTop ?? 0));
+        boxes.push({ id, ...b, y: b.y + scrolled });
       }
       for (const { id, ...b } of boxes) expect(b, id).toEqual((({ id: _, ...first }) => first)(boxes[0]));
     });

@@ -599,7 +599,7 @@ export function CreateProposalSheet({
           <span className="mg-sheet-footer-note">
             <span className="mg-step-of">{t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}</span>
           </span>
-          <span className="mg-actions">
+          <span className="mg-actions ph-footer is-pair">
             {step > 1 ? (
               <DashButton
                 variant="tintedGray"
