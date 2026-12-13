@@ -841,13 +841,15 @@ jobs:
     runs-on: macos-26
     needs: decide
     if: ${{ needs.decide.outputs.mobile == 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 150
+    # The release build of the phone library alone took 79 minutes on this runner.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: ci/github/release-version.sh
-      # docs/mobile.md: the project is built with Xcode 27. The newest Xcode 27 on the image, else the image's default.
+      # docs/mobile.md tests Xcode 27, which the macos-26 image does not have yet (26.0 to 26.6): the newest Xcode 27
+      # once it has one, else the image's default.
       - name: Xcode
         run: |
           ls -d /Applications/Xcode*.app

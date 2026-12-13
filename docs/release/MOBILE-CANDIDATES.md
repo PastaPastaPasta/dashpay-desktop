@@ -62,7 +62,7 @@ Android build choices:
 | Gradle distribution | 9.9.2, `distributionSha256Sum` written into this checkout's `gradle-wrapper.properties` before the wrapper runs. |
 | Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
 | Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). Every `Package.resolved` the build writes must pin it to `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9; `SWIFT_PINS` in `ios-release-build.sh`). |
-| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. `ios` picks the newest Xcode 27 on `macos-26` (`docs/mobile.md` tests 27.0) and otherwise falls back to the image's default with a warning. |
+| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. `docs/mobile.md` tests Xcode 27.0, but the `macos-26` image has Xcode 26.0 to 26.6 (December 2026), so `ios` builds with the image's default, Xcode 26.6 with the iOS 26.5 SDK, and warns. It switches to the newest Xcode 27 once the image has one. |
 | Rust, protoc, Tenderdash sources, npm packages | As for the desktop: `rust-toolchain.toml`, `pinned-sources`, `pnpm install --frozen-lockfile`. |
 
 **After a Gradle dependency changes** (a new AGP, Kotlin, AndroidX version, or a Tauri plugin bump that changes its
