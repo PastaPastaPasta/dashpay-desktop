@@ -1803,8 +1803,13 @@
   white-space: nowrap;
 }
 
-/* It ends clear of the swap button, which sits half into this row. */
-[data-layout="compact"] .transfer-end:has(> .transfer-from-gap) {
+/* It ends clear of the swap button, which sits half into this row. The sheet grows upward, so another source
+   moves nothing by leaving the line out. */
+[data-layout="compact"] .transfer-end:not([data-pool="core"]) > .transfer-from-gap.is-empty {
+  display: none;
+}
+
+[data-layout="compact"] .transfer-end[data-pool="core"]:has(> .transfer-from-gap) {
   padding-block-end: calc(var(--dw-space-s) + 18px);
 }
 
