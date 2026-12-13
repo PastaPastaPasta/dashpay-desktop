@@ -78,10 +78,9 @@ export function Onboarding({
   useEffect(() => {
     if (step === "done" || step === "welcome") setRestoreText("");
   }, [step]);
-  // On a phone only the steps that show or take a secret keep the screen out of captures and the
-  // app switcher (D15, D27), each waiting for that before it shows (`SecretStep`); a computer's
-  // window is kept out of captures for the whole flow, from Welcome.
-  const whole = !device.info.mobile;
+  // The steps that show or take a recovery phrase keep the screen out of captures, each waiting for
+  // that before it shows (`SecretStep`, D15, D27); on a phone so do a passphrase's steps, and the
+  // app switcher is covered. A window's other steps can be captured (#2258).
   // System back (compact layout) steps back through the flow, or closes Add Wallet at Welcome;
   // the pages under the flow never take it.
   useBackSuspended(true);
@@ -136,14 +135,8 @@ export function Onboarding({
           <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />
         </header>
         <main className="onboarding-body" ref={body} data-testid={`onboarding-${step}`}>
-          <SecretSteps.Provider value={{ onCancel, focus: focusStep, whole }}>
-            {whole ? (
-              <ProtectedStep>
-                <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
-              </ProtectedStep>
-            ) : (
-              <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
-            )}
+          <SecretSteps.Provider value={{ onCancel, focus: focusStep }}>
+            <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
           </SecretSteps.Provider>
         </main>
       </div>
@@ -151,17 +144,16 @@ export function Onboarding({
   );
 }
 
-/** The flow's Cancel and its focus, for a step that waits for the screen protection; `whole` when
- * the whole flow already waits for it. */
-const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void; whole: boolean }>({ onCancel: null, focus: () => undefined, whole: false });
+/** The flow's Cancel and its focus, for a step that waits for the screen protection. */
+const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void }>({ onCancel: null, focus: () => undefined });
 
 /** A step that shows or takes a secret (a recovery phrase, its check, a restore, a passphrase):
- * shown only once the window is kept out of screen captures and the app switcher (D15, D27), and
- * that protection lasts until a frame after it is gone (`useSecretScreen`). `when` false: no
- * secret here, shown as it is. */
-function SecretStep({ when = true, children }: { when?: boolean; children: ReactNode }) {
-  const { whole } = useContext(SecretSteps);
-  return when && !whole ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
+ * shown only once the screen is kept out of captures and the app switcher (D15, D27), and that
+ * protection lasts until a frame after it is gone (`useSecretScreen`). A window protects only the
+ * recovery phrase's steps (`phrase`, #2258); a phone protects every one. `when` false: no secret
+ * here, shown as it is. */
+function SecretStep({ when = true, phrase = false, children }: { when?: boolean; phrase?: boolean; children: ReactNode }) {
+  return when && (phrase || device.info.mobile) ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
 }
 
 function ProtectedStep({ children }: { children: ReactNode }) {
@@ -287,19 +279,19 @@ function Step({
       return <BackupOffer model={model} />;
     case "showPhrase":
       return (
-        <SecretStep>
+        <SecretStep phrase>
           <ShowPhrase model={model} />
         </SecretStep>
       );
     case "verifyPhrase":
       return (
-        <SecretStep>
+        <SecretStep phrase>
           <VerifyPhrase model={model} />
         </SecretStep>
       );
     case "restorePhrase":
       return (
-        <SecretStep>
+        <SecretStep phrase>
           <Title>{t("onboarding.restore.title")}</Title>
           <PhraseInput
             testId="restore"

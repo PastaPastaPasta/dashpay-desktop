@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { LockStatus, UiSettings, WalletLoadStatus, WalletSummary } from "../src/api/generated/types";
 import { APP, CHAIN, driverGone, DWCLI, env, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
+import { wrongPassphrase } from "./copy.ts";
 
 const REGTEST = resolve(env("DW_REGTEST_SH"));
 const P2P = env("DW_REGTEST_P2P");
@@ -186,7 +187,7 @@ async function main() {
     await enter("settings-change-new", NEW_PASSPHRASE);
     await enter("settings-change-repeat", NEW_PASSPHRASE);
     await wd.press(tid("settings-change-submit"));
-    await waitText(tid("settings-change-error"), /incorrect.*7 attempts remaining/, "a wrong current passphrase counted");
+    await waitText(tid("settings-change-error"), wrongPassphrase(7), "a wrong current passphrase counted");
     await enter("settings-change-current", PASSPHRASE);
     await enter("settings-change-new", NEW_PASSPHRASE);
     await enter("settings-change-repeat", NEW_PASSPHRASE);
@@ -196,7 +197,7 @@ async function main() {
     await wd.press(tid("settings-payment-auth"));
     await enter("settings-payment-auth-passphrase-field", PASSPHRASE);
     await wd.press(tid("settings-payment-auth-passphrase-submit"));
-    await waitText(tid("settings-payment-auth-passphrase-error"), /incorrect/, "the old passphrase refused");
+    await waitText(tid("settings-payment-auth-passphrase-error"), wrongPassphrase(), "the old passphrase refused");
     await enter("settings-payment-auth-passphrase-field", NEW_PASSPHRASE);
     await wd.press(tid("settings-payment-auth-passphrase-submit"));
     await wd.waitGone(tid("settings-payment-auth-sheet"), "the payment authentication sheet");

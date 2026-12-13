@@ -296,7 +296,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null, extras: [] }
-          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
+          : world.giftCardLongCode
+            ? { name: order.name, code: "6006491234567890123456789012345678", pin: "84210975316420", claimHost: null, barcode: null, extras: [] }
+            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
