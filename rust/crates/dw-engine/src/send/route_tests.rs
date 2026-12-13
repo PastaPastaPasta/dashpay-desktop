@@ -1837,7 +1837,7 @@ fn a_payment_whose_payout_expires_in_no_block_reads_as_not_paid_and_never_pays_a
     let view = f.view(&record.id, Step1Evidence::Unknown);
     assert_eq!(view.state, sent);
     assert!(
-        view.record.arrived && !view.record.unpaid,
+        !view.record.arrived && !view.record.unpaid,
         "{:?}",
         view.record
     );
@@ -1893,6 +1893,176 @@ fn headers_past_the_window_say_nothing_of_a_payout_until_their_blocks_are_proces
     assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
     f.dismiss(&record.id).unwrap();
     assert!(f.route_records().is_empty());
+}
+
+/// A hand-off that lets a route read start once the payment is marked sent,
+/// then is refused for want of a peer: the mark and its binding go again.
+struct PolledThenRefused {
+    session: std::sync::Weak<NetworkSession>,
+    wallet: WalletId,
+    poll: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl crate::send::TestBroadcaster for PolledThenRefused {
+    fn before_entry(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(async {})
+    }
+
+    fn broadcast(
+        &self,
+        _tx: &Transaction,
+        _first: bool,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>,
+                > + Send,
+        >,
+    > {
+        let (session, wallet) = (self.session.upgrade().unwrap(), self.wallet);
+        *self.poll.lock().unwrap() = Some(tokio::spawn(async move {
+            let _ = session.route_views(wallet, &HashMap::new()).await;
+        }));
+        Box::pin(async move {
+            // The read gets as far as the route lock this hand-off holds.
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            Err(platform_wallet::PlatformWalletError::TransactionBroadcast(
+                "no peers connected".into(),
+            ))
+        })
+    }
+}
+
+#[test]
+fn a_read_during_a_hand_off_that_is_refused_notes_nothing_of_the_payout() {
+    let f = fixture(false);
+    let record = f.moving_route();
+    let (tx, key) = payout(&record.own_address, 26, EXPECTED, 1);
+    f.quorum_verified(key);
+    f.relayed(&tx);
+    let draft = f
+        .engine
+        .block_on(f.session.route_draft(f.wallet, &record.id))
+        .unwrap();
+    let polled = Arc::new(PolledThenRefused {
+        session: Arc::downgrade(&f.session),
+        wallet: f.wallet,
+        poll: std::sync::Mutex::new(None),
+    });
+    *draft.broadcaster.lock().unwrap() = Some(Arc::clone(&polled) as _);
+    let grant = f.spend_grant(AMOUNT + FEE_ROOM);
+    let refused =
+        f.engine.block_on(
+            f.session
+                .route_send(f.wallet, &record.id, Arc::clone(&draft), grant),
+        );
+    assert!(
+        matches!(refused, Err(EngineError::Send(SendFailure::NoPeers))),
+        "{refused:?}"
+    );
+    let poll = polled.poll.lock().unwrap().take().unwrap();
+    f.engine.block_on(poll).unwrap();
+    drop((draft, polled));
+    // The binding went with the refusal, and the read that saw it left no
+    // fact behind: the payout is still a coin in no block.
+    assert_eq!(f.bound(&record.id), None);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Ready);
+    assert!(!view.record.arrived, "{:?}", view.record);
+    // So after a restart, with no quorum verified yet, the route waits.
+    let f = f.reopen();
+    assert_eq!(
+        f.state(&record.id, Step1Evidence::Unknown),
+        RouteState::Moving
+    );
+}
+
+#[test]
+fn a_payment_a_chainlock_finalized_is_paid_before_the_history_hears_of_its_block() {
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(27, 1);
+    // Key-wallet processes the block that mined both, a ChainLock finalizes
+    // it (key-wallet keeps the txids alone) and the scan moves past the
+    // payout's window, all before the history hears of any of it.
+    let block = crate::mempool_sync_tests::block_with(vec![payout.clone(), paid.clone()]);
+    let (manager, hash, id) = (f.session.manager().unwrap(), block.block_hash(), f.wallet);
+    let (parent, child) = (payout.txid(), paid.txid());
+    let finalized_only = f.engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        (wm.process_block_for_wallets(
+            &block,
+            hash,
+            REQUESTED + 2,
+            &std::collections::BTreeSet::from([id.0]),
+        ))
+        .await;
+        wm.apply_chain_lock(dashcore::ChainLock {
+            block_height: REQUESTED + 2,
+            block_hash: hash,
+            signature: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+        });
+        wm.update_wallet_synced_height(&id.0, REQUESTED + 60);
+        let accounts = (wm.get_wallet_info(&id.0).unwrap().core_wallet.accounts).all_accounts();
+        [parent, child].iter().all(|t| {
+            accounts.iter().any(|a| a.transaction_is_finalized(t))
+                && accounts.iter().all(|a| !a.transactions().contains_key(t))
+        })
+    });
+    assert!(finalized_only, "key-wallet keeps the txids alone");
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(
+        view.state,
+        RouteState::Sent {
+            txid: paid.txid().to_string()
+        }
+    );
+    assert!(!view.record.unpaid);
+    // Final: its dismiss forgets it.
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_dismiss_that_is_the_first_to_see_the_payment_can_never_confirm_keeps_the_route() {
+    let f = fixture(false);
+    let (record, _, _) = f.paid_before_a_block(28, 1);
+    // The route still said sent when the user pressed Done.
+    tip_at(&f, REQUESTED + 48, vec![]);
+    f.dismiss(&record.id).unwrap();
+    let shown = f.shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].state, RouteState::Cancelled { moved: true });
+    assert!(shown[0].record.unpaid && !shown[0].record.left);
+    // Told now, the user dismisses it for good.
+    f.dismiss(&record.id).unwrap();
+    assert!(f.route_records().is_empty());
+}
+
+#[test]
+fn a_rollback_that_puts_the_payout_back_in_its_window_takes_the_not_paid_note_back() {
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let f = fixture(false);
+    let (record, payout, paid) = f.paid_before_a_block(29, 1);
+    tip_at(&f, REQUESTED + 48, vec![]);
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, RouteState::Cancelled { moved: true });
+    assert!(view.record.unpaid);
+    crate::mempool_sync_tests::deliver(&f.engine, &f.session, f.wallet, |wm| {
+        Box::pin(async move {
+            wm.truncate_above(REQUESTED + 40).unwrap();
+        })
+    });
+    let sent = RouteState::Sent {
+        txid: paid.txid().to_string(),
+    };
+    let view = f.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.state, sent);
+    assert!(!view.record.unpaid);
+    // The other branch mines both.
+    tip_at(&f, REQUESTED + 41, vec![payout, paid]);
+    assert_eq!(f.state(&record.id, Step1Evidence::Unknown), sent);
 }
 
 #[test]

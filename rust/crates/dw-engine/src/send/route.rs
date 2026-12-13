@@ -51,8 +51,8 @@
 //!   payout in no block is never noted: its signature is checked at every
 //!   read, so a restart or a quorum SPV no longer verifies takes the route
 //!   back to Moving until the block;
-//! - step 2 spent the funds (they had arrived), and step 2 can never
-//!   confirm, at the first read that sees either;
+//! - step 2 can never confirm, at the first read that sees it (taken back
+//!   if the wallet later sees that it can);
 //! - step 1 moved nothing, at the first read where its source says the move
 //!   failed for good, and when a new route starts beside a route that reads
 //!   as not moved: funds that reach the old route's address later never
@@ -400,8 +400,11 @@ const FRESH_TIP_SECS: u64 = 30 * 60;
 enum Step2 {
     /// In a block or InstantSend-locked: the recipient is paid.
     Final,
-    /// In no block yet, or not in the wallet's history.
+    /// Held by the wallet in no block yet, and nothing it spends is past a
+    /// window: it can still confirm.
     Pending,
+    /// The wallet holds no copy of it: nothing is known either way.
+    Unread,
     /// It spends a payout of Platform's that no block can mine any more:
     /// the payout's window ended in no block, so Platform signs the
     /// withdrawal again under another txid and this payment never confirms.
@@ -576,14 +579,19 @@ fn noted_fact(
     step2: Option<Step2>,
 ) -> Option<RouteRecord> {
     if let Some(step2) = step2 {
-        // Step 2 spent the funds: they had arrived, and the sources need
-        // not be asked about step 1 again. One that can never confirm is
-        // noted and shown, whether or not the route was dismissed; a block
-        // that mines the payment after all takes the note back.
-        let unpaid = (record.unpaid && step2 != Step2::Final) || step2 == Step2::Dead;
+        // A step 2 that can never confirm is noted and shown, whether or
+        // not the route was dismissed. The note goes when the wallet sees
+        // that it can confirm after all: in a block, or its payout back
+        // within its window after a rollback. Nothing else is noted of a
+        // bound route: a binding can still be taken back, when the first
+        // hand-off is refused.
+        let unpaid = match step2 {
+            Step2::Dead => true,
+            Step2::Final | Step2::Pending => false,
+            Step2::Unread => record.unpaid,
+        };
         let left = record.left && !unpaid;
         let noted = RouteRecord {
-            arrived: true,
             unpaid,
             left,
             ..record.clone()
@@ -850,12 +858,12 @@ impl NetworkSession {
             false => evidence,
         };
         let in_flight = IN_FLIGHT.lock().unwrap().contains(&record.id);
-        // A payment seen in a block outranks an earlier note that it could
-        // never confirm.
+        // A payment seen in a block, or able to confirm again, outranks an
+        // earlier note that it could never confirm.
         let unpaid = match step2 {
-            Some(Step2::Final) | None => false,
+            Some(Step2::Final | Step2::Pending) | None => false,
             Some(Step2::Dead) => true,
-            Some(Step2::Pending) => record.unpaid,
+            Some(Step2::Unread) => record.unpaid,
         };
         let state = derive(&record, evidence, in_flight, arrived, bound, unpaid);
         let known = step1_known(&record, evidence, in_flight, arrived);
@@ -887,11 +895,10 @@ impl NetworkSession {
         Ok((view, step2))
     }
 
-    /// Where the transaction bound to a route stands in the wallet. Anything
-    /// unread is pending.
+    /// Where the transaction bound to a route stands in the wallet.
     async fn route_step2(self: &Arc<Self>, wallet: WalletId, txid: &str) -> Step2 {
         let Ok(txid) = txid.parse::<Txid>() else {
-            return Step2::Pending;
+            return Step2::Unread;
         };
         let this = Arc::clone(self);
         let read = self
@@ -908,7 +915,7 @@ impl NetworkSession {
             .await;
         read.unwrap_or_else(|e| {
             tracing::debug!(%txid, error = %e, "a two-step payment's step 2 could not be read");
-            Step2::Pending
+            Step2::Unread
         })
     }
 
@@ -930,35 +937,43 @@ impl NetworkSession {
         use dashcore::blockdata::transaction::special_transaction::TransactionType;
         use key_wallet::transaction_checking::TransactionContext;
         let processed = core.metadata.synced_height;
-        let locked =
+        let accounts = core.accounts.all_accounts();
+        let instant =
             |context: &TransactionContext| matches!(context, TransactionContext::InstantSend(_));
-        // The transaction, whether it is in a block, and whether it is locked.
+        // The transaction when the wallet holds a copy, whether it is in a
+        // block, and whether it is locked. Key-wallet keeps the txid alone
+        // of a transaction a ChainLock finalized, and the history hears of
+        // a block after key-wallet does: any one of them saying so decides.
         let known = |txid: &Txid| {
-            let records: Vec<_> = (core.accounts.all_accounts().into_iter())
+            let records: Vec<_> = (accounts.iter())
                 .filter_map(|a| a.transactions().get(txid).cloned())
                 .collect();
             let entry = (self.hub.history).read_wallet(&wallet, |h| {
                 h.txs.get(txid).map(|e| {
                     let mined = e.context.block_info().is_some();
-                    (e.tx.clone(), mined, e.instant_locked || locked(&e.context))
+                    (e.tx.clone(), mined, e.instant_locked || instant(&e.context))
                 })
             });
-            let mined = records.iter().any(|r| r.context.block_info().is_some())
+            let mined = accounts.iter().any(|a| a.transaction_is_finalized(txid))
+                || records.iter().any(|r| r.context.block_info().is_some())
                 || entry.as_ref().is_some_and(|e| e.1);
-            let locked =
-                records.iter().any(|r| locked(&r.context)) || entry.as_ref().is_some_and(|e| e.2);
-            let tx = (entry.map(|e| e.0))
-                .or_else(|| records.into_iter().next().map(|r| r.transaction))?;
-            Some((tx, mined, locked))
+            let locked = core.instant_send_locks().contains(txid)
+                || records.iter().any(|r| instant(&r.context))
+                || entry.as_ref().is_some_and(|e| e.2);
+            let tx =
+                (entry.map(|e| e.0)).or_else(|| records.into_iter().next().map(|r| r.transaction));
+            (tx, mined, locked)
         };
-        let Some((tx, mined, locked)) = known(&txid) else {
-            return Step2::Pending;
-        };
+        let (tx, mined, locked) = known(&txid);
         if mined || locked {
             return Step2::Final;
         }
+        let Some(tx) = tx else {
+            return Step2::Unread;
+        };
         let dead = tx.input.iter().any(|input| {
-            known(&input.previous_output.txid).is_some_and(|(parent, mined, _)| {
+            let (parent, mined, _) = known(&input.previous_output.txid);
+            parent.is_some_and(|parent| {
                 parent.tx_type() == TransactionType::AssetUnlock
                     && !mined
                     && !crate::tx_actions::unlock_minable(&parent, mined, processed)
@@ -1220,7 +1235,8 @@ impl NetworkSession {
 
     /// Forgets a route that ended (sent, not moved or cancelled). A sent
     /// route whose payment is in no block yet is kept out of the views
-    /// instead ([`RouteRecord::left`]) until the payment is final.
+    /// instead ([`RouteRecord::left`]) until the payment is final, and one
+    /// this very read finds can never confirm is kept and shown.
     pub async fn route_dismiss(
         self: &Arc<Self>,
         wallet: WalletId,
@@ -1229,9 +1245,16 @@ impl NetworkSession {
     ) -> Result<(), EngineError> {
         let _write = ROUTE_LOCK.lock().await;
         let record = self.route_record(wallet, id).await?;
+        let told_unpaid = record.unpaid;
         let (view, step2) = (self.route_view_step2(wallet, record, evidence, true)).await?;
         if view.state.open() {
             return Err(refused(view.state.reason()));
+        }
+        // This read is the first to see that the payment can never confirm:
+        // the user dismissed a route that said sent, and is shown this one.
+        if view.record.unpaid && !told_unpaid {
+            self.route_auto.forget(&(wallet, id.to_owned()));
+            return Ok(());
         }
         // A payment in no block yet is not forgotten: the route goes out of
         // sight, and comes back if its payment can never confirm.
@@ -1808,52 +1831,31 @@ mod tests {
     #[test]
     fn a_read_notes_what_step2_shows_and_brings_back_a_dismissed_route_never_paid() {
         let sent = RouteState::Sent { txid: "t".into() };
+        let unpaid = RouteState::Cancelled { moved: true };
+        let note = |r: &RouteRecord, s: &RouteState, step2| {
+            noted_fact(r, s, Step1Evidence::Unknown, false, Some(step2))
+        };
         let r = RouteRecord {
             left: true,
             ..record(SENT, false)
         };
-        // Step 2 spent the funds: they had arrived. A dismissed route stays
-        // dismissed while its payment is in no block, and once it is final.
-        for step2 in [Step2::Pending, Step2::Final] {
-            let noted = noted_fact(&r, &sent, Step1Evidence::Unknown, false, Some(step2)).unwrap();
-            assert!(noted.arrived && noted.left && !noted.unpaid, "{step2:?}");
-            assert_eq!(
-                noted_fact(&noted, &sent, Step1Evidence::Unknown, false, Some(step2)),
-                None
-            );
+        // Nothing is noted of a payment that can still confirm, final or
+        // unread: a binding the first hand-off takes back leaves no trace.
+        for step2 in [Step2::Pending, Step2::Final, Step2::Unread] {
+            assert_eq!(note(&r, &sent, step2), None, "{step2:?}");
         }
         // One that can never confirm is noted, and shows again.
-        let unpaid = RouteState::Cancelled { moved: true };
-        let noted = noted_fact(
-            &r,
-            &unpaid,
-            Step1Evidence::Unknown,
-            false,
-            Some(Step2::Dead),
-        )
-        .unwrap();
-        assert!(noted.arrived && noted.unpaid && !noted.left);
-        // The note stays once the transactions are out of sight.
-        assert_eq!(
-            noted_fact(
-                &noted,
-                &unpaid,
-                Step1Evidence::Unknown,
-                false,
-                Some(Step2::Pending)
-            ),
-            None
-        );
-        // A block mined the payment after all: the note goes.
-        let paid = noted_fact(
-            &noted,
-            &sent,
-            Step1Evidence::Unknown,
-            false,
-            Some(Step2::Final),
-        )
-        .unwrap();
-        assert!(paid.arrived && !paid.unpaid && !paid.left);
+        let noted = note(&r, &unpaid, Step2::Dead).unwrap();
+        assert!(noted.unpaid && !noted.left && !noted.arrived);
+        assert_eq!(note(&noted, &unpaid, Step2::Dead), None);
+        // The note stays while the wallet holds no copy of the payment.
+        assert_eq!(note(&noted, &unpaid, Step2::Unread), None);
+        // A block mined the payment after all, or a rollback put its payout
+        // back within its window: the note goes.
+        for step2 in [Step2::Final, Step2::Pending] {
+            let paid = note(&noted, &sent, step2).unwrap();
+            assert!(!paid.unpaid && !paid.left, "{step2:?}");
+        }
     }
 
     #[test]

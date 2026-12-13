@@ -284,7 +284,7 @@ fn payment(to: &Address) -> Transaction {
     }
 }
 
-fn block_with(txs: Vec<Transaction>) -> Block {
+pub(crate) fn block_with(txs: Vec<Transaction>) -> Block {
     let mut block = Block {
         header: dashcore::blockdata::block::Header {
             version: dashcore::blockdata::block::Version::from_consensus(1),
