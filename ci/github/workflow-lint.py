@@ -228,7 +228,7 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: setup-go caches by default; set `cache: false`")
         elif action == "astral-sh/setup-uv":
             uv_cache = str(with_.get("enable-cache", "true")).strip().lower()
-            if uv_cache != "false" and not (uv_cache == "auto" and release_only(doc)):
+            if uv_cache != "false":
                 errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
