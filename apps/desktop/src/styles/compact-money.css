@@ -1736,8 +1736,10 @@
   border-top: 1px solid var(--dw-role-separator);
 }
 
-[data-layout="compact"] .transfer-end:hover:not(:disabled) {
-  background: transparent;
+@media (hover: hover) {
+  [data-layout="compact"] .transfer-end:hover:not(:disabled) {
+    background: transparent;
+  }
 }
 
 [data-layout="compact"] .transfer-end:active:not(:disabled) {
@@ -1760,8 +1762,10 @@
   color: var(--dw-role-text-link);
 }
 
-[data-layout="compact"] .transfer-swap:hover:not(:disabled) {
-  background: var(--dw-role-card);
+@media (hover: hover) {
+  [data-layout="compact"] .transfer-swap:hover:not(:disabled) {
+    background: var(--dw-role-card);
+  }
 }
 
 [data-layout="compact"] .transfer-swap:active:not(:disabled) {

@@ -300,8 +300,10 @@ select.verbatim,
   white-space: nowrap;
 }
 
-.identity-chip:hover {
-  background: var(--dw-role-accent-tint-strong);
+@media (hover: hover) {
+  .identity-chip:hover {
+    background: var(--dw-role-accent-tint-strong);
+  }
 }
 
 .identity-chip-avatar {
@@ -412,10 +414,16 @@ select.verbatim,
   flex-shrink: 0;
 }
 
-.wallet-menu-item:hover,
 .wallet-menu-item:focus-visible {
   background: var(--dw-role-accent-tint);
   outline: none;
+}
+
+@media (hover: hover) {
+  .wallet-menu-item:hover {
+    background: var(--dw-role-accent-tint);
+    outline: none;
+  }
 }
 
 .wallet-menu-item:focus-visible {
@@ -507,15 +515,23 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-:where(:root[data-layout="compact"]) .toolbar-button:hover:not(:disabled) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  :where(:root[data-layout="compact"]) .toolbar-button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 :where(:root:not([data-layout="compact"])) .toolbar-button[aria-pressed="true"],
-:where(:root:not([data-layout="compact"])) .toolbar-button[aria-expanded="true"],
-:where(:root:not([data-layout="compact"])) .toolbar-button:hover:not(:disabled) {
+:where(:root:not([data-layout="compact"])) .toolbar-button[aria-expanded="true"] {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .toolbar-button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
 .toolbar-button:disabled {
@@ -769,10 +785,16 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.sidebar-toggle:hover,
 .sidebar-toggle:focus-visible {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .sidebar-toggle:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .sidebar-toggle:dir(rtl) svg {
@@ -817,13 +839,15 @@ select.verbatim,
   color: var(--dw-role-accent);
 }
 
-:where(:root:not([data-layout="compact"])) .sidebar-item:hover:not(.is-current) {
-  background: var(--dw-role-canvas);
-  color: var(--dw-role-text-primary);
-}
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .sidebar-item:hover:not(.is-current) {
+    background: var(--dw-role-canvas);
+    color: var(--dw-role-text-primary);
+  }
 
-:where(:root[data-layout="compact"]) .sidebar-item:hover:not(.is-current) {
-  background: var(--dw-role-accent-tint);
+  :where(:root[data-layout="compact"]) .sidebar-item:hover:not(.is-current) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 :where(:root:not([data-layout="compact"])) .sidebar-item.is-current {
@@ -934,9 +958,11 @@ select.verbatim,
   font: inherit;
 }
 
-.status-sync-trigger:hover {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  .status-sync-trigger:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
 /* ------------------------------------------------------------------ pages */
@@ -1596,8 +1622,10 @@ select.verbatim,
 
 /* The network search's rows while it runs: a result row's box, with nothing to press. The button's
    room is kept by its hidden label, so a narrow list wraps as the result will. */
-.contact-row-skeleton > .contact-row:hover {
-  background: transparent;
+@media (hover: hover) {
+  .contact-row-skeleton > .contact-row:hover {
+    background: transparent;
+  }
 }
 
 .contact-row-skeleton > .contact-row-actions {
@@ -1883,8 +1911,10 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.dash-button:hover:not(:disabled):not([aria-disabled="true"]) {
-  filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
+@media (hover: hover) {
+  .dash-button:hover:not(:disabled):not([aria-disabled="true"]) {
+    filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
+  }
 }
 
 /* An action bar (components/ActionBar.tsx) around a control that sits in its parent's own flow in a
@@ -2500,10 +2530,16 @@ select.verbatim,
   display: block;
 }
 
-:where(:root:not([data-layout="compact"])) .breakdown-cell[data-dismissed] .breakdown-tooltip,
-:where(:root:not([data-layout="compact"])) .hero-breakdown:has(.breakdown-cell:hover .breakdown-tooltip) .breakdown-cell:not(:hover) .breakdown-tooltip {
+:where(:root:not([data-layout="compact"])) .breakdown-cell[data-dismissed] .breakdown-tooltip {
   visibility: hidden;
   transition-delay: 0s;
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .hero-breakdown:has(.breakdown-cell:hover .breakdown-tooltip) .breakdown-cell:not(:hover) .breakdown-tooltip {
+    visibility: hidden;
+    transition-delay: 0s;
+  }
 }
 
 .breakdown-amount {
@@ -2625,8 +2661,10 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
-:where(:root[data-layout="compact"]) .shortcut-item:hover:not([aria-disabled="true"]) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  :where(:root[data-layout="compact"]) .shortcut-item:hover:not([aria-disabled="true"]) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 :where(:root[data-layout="compact"]) .shortcut-item[aria-disabled="true"] {
@@ -2637,8 +2675,10 @@ select.verbatim,
   opacity: 0.5;
 }
 
-:where(:root:not([data-layout="compact"])) .shortcut-item:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .shortcut-item:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 :where(:root:not([data-layout="compact"])) .shortcut-send {
@@ -2646,8 +2686,10 @@ select.verbatim,
   color: var(--dw-role-text-on-hero);
 }
 
-:where(:root:not([data-layout="compact"])) .shortcut-send:hover {
-  background: var(--dw-role-hero);
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .shortcut-send:hover {
+    background: var(--dw-role-hero);
+  }
 }
 
 .shortcut-icon {
@@ -2871,8 +2913,10 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
-.tx-row:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .tx-row:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 /* Keep info chips on the card's opaque backing so row hover or fade transitions never double the tint. */
@@ -3335,8 +3379,10 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.sheet-close:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .sheet-close:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .sheet-body {
@@ -3459,9 +3505,14 @@ select.verbatim,
   text-underline-offset: 0.15em;
 }
 
-.tx-detail-explorer:hover:not(:disabled),
 .tx-detail-explorer:focus-visible {
   text-decoration: underline;
+}
+
+@media (hover: hover) {
+  .tx-detail-explorer:hover:not(:disabled) {
+    text-decoration: underline;
+  }
 }
 
 .tx-detail-explorer:disabled {
@@ -3544,10 +3595,16 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.copy-button:hover,
 .copy-button:focus-visible {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .copy-button:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .copy-icon,
@@ -4275,8 +4332,10 @@ select.verbatim,
   background: linear-gradient(var(--dw-c-button-tinted-blue-background), var(--dw-c-button-tinted-blue-background)), var(--dw-role-card);
 }
 
-.pay-amount-main .amount-entry .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+@media (hover: hover) {
+  .pay-amount-main .amount-entry .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+  }
 }
 
 /* Under a field: what it says, and a small control of its own on the same line (form.tsx `aside`). */
@@ -4370,8 +4429,10 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover), border-color var(--dw-motion-hover);
 }
 
-.pay-from-row:hover:not(:has(input:checked)) {
-  background: var(--dw-role-field-fill);
+@media (hover: hover) {
+  .pay-from-row:hover:not(:has(input:checked)) {
+    background: var(--dw-role-field-fill);
+  }
 }
 
 .pay-from-row:has(input:checked) {
@@ -4659,12 +4720,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
-:where(:root:not([data-layout="compact"])) .pay-frequent-chip:hover {
-  background: var(--dw-role-accent-tint);
-}
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .pay-frequent-chip:hover {
+    background: var(--dw-role-accent-tint);
+  }
 
-:where(:root[data-layout="compact"]) .pay-frequent-chip:hover {
-  background: var(--dw-role-field-fill);
+  :where(:root[data-layout="compact"]) .pay-frequent-chip:hover {
+    background: var(--dw-role-field-fill);
+  }
 }
 
 .pay-frequent-name {
@@ -5153,8 +5216,10 @@ select.verbatim,
   white-space: nowrap;
 }
 
-.table-open:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .table-open:hover {
+    text-decoration: underline;
+  }
 }
 
 /* ------------------------------------------------------------------ detail notes and actions (QT-105) */
@@ -5714,9 +5779,11 @@ select.verbatim,
   line-height: var(--dw-type-subhead-line);
 }
 
-.phrase-suggestion:hover,
-.verify-chip:hover:not(:disabled) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .phrase-suggestion:hover,
+  .verify-chip:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .verify-chip:disabled {
@@ -5825,8 +5892,10 @@ select.verbatim,
   border-bottom: 0;
 }
 
-.choice-row:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .choice-row:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .settings-card {
@@ -6608,9 +6677,14 @@ select.verbatim,
   text-align: start;
 }
 
-.row-menu-items button:hover:not(:disabled),
 .row-menu-items button:focus-visible {
   background: var(--dw-role-accent-tint);
+}
+
+@media (hover: hover) {
+  .row-menu-items button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .row-menu-items button:disabled {
@@ -6841,9 +6915,14 @@ select.verbatim,
   text-align: start;
 }
 
-button.bell-row-open:hover,
 button.bell-row-open:focus-visible {
   background: var(--dw-role-accent-tint);
+}
+
+@media (hover: hover) {
+  button.bell-row-open:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .bell-row-text {
@@ -7119,8 +7198,10 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.dashpay-card-note:hover {
-  background: var(--dw-role-accent-tint-strong);
+@media (hover: hover) {
+  .dashpay-card-note:hover {
+    background: var(--dw-role-accent-tint-strong);
+  }
 }
 
 .dashpay-card-action {
@@ -7669,8 +7750,10 @@ button.bell-row-open:focus-visible {
   transition: background-color var(--dw-motion-hover);
 }
 
-.welcome-step:hover:not(:disabled) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .welcome-step:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .welcome-step:disabled {
@@ -7900,8 +7983,10 @@ button.bell-row-open:focus-visible {
   transition: background-color var(--dw-motion-hover);
 }
 
-.card-head:has(.card-transfer:hover) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .card-head:has(.card-transfer:hover) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .card-transfer {
@@ -8478,8 +8563,10 @@ details[open]:not(.row-menu) > summary::before,
   text-align: start;
 }
 
-.coinjoin-card-open:hover {
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  .coinjoin-card-open:hover {
+    color: var(--dw-role-text-link);
+  }
 }
 
 .coinjoin-spinner {
@@ -8864,10 +8951,16 @@ details[open]:not(.row-menu) > summary::before,
   cursor: help;
 }
 
-.info-tip-trigger:hover,
 .info-tip-trigger:focus-visible {
   border-color: var(--dw-role-text-secondary);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .info-tip-trigger:hover {
+    border-color: var(--dw-role-text-secondary);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .info-tip-bubble {
@@ -10280,21 +10373,34 @@ details[open]:not(.row-menu) > summary::before,
   text-align: start;
 }
 
-.mg-menu button:hover,
 .mg-menu button:focus-visible {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
   outline: none;
 }
 
+@media (hover: hover) {
+  .mg-menu button:hover {
+    background: var(--dw-role-accent);
+    color: var(--dw-role-text-on-hero);
+    outline: none;
+  }
+}
+
 .mg-menu button[aria-disabled="true"] {
   color: var(--dw-role-text-secondary);
 }
 
-.mg-menu button[aria-disabled="true"]:hover,
 .mg-menu button[aria-disabled="true"]:focus-visible {
   background: none;
   color: var(--dw-role-text-secondary);
+}
+
+@media (hover: hover) {
+  .mg-menu button[aria-disabled="true"]:hover {
+    background: none;
+    color: var(--dw-role-text-secondary);
+  }
 }
 
 .mg-menu button[aria-disabled="true"]:focus-visible {
@@ -10910,9 +11016,11 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-:where(:root:not([data-layout="compact"])) .receive-selector button:enabled:hover {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .receive-selector button:enabled:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
 :where(:root:not([data-layout="compact"])) .receive-selector button[aria-pressed="true"]:enabled {
@@ -11628,9 +11736,11 @@ button.hero-amount {
   transition: background-color var(--dw-motion-hover);
 }
 
-.breakdown-cell:hover:not([aria-disabled="true"]),
-button.hero-amount:hover:not(:disabled) {
-  background: var(--dw-c-white-alpha15);
+@media (hover: hover) {
+  .breakdown-cell:hover:not([aria-disabled="true"]),
+  button.hero-amount:hover:not(:disabled) {
+    background: var(--dw-c-white-alpha15);
+  }
 }
 
 /* Shared DashButton variants (filledBlue uses the existing 4% brightness darken on .dash-button;
@@ -11645,21 +11755,23 @@ button.hero-amount:hover:not(:disabled) {
   transition: filter var(--dw-motion-hover);
 }
 
-.dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
-.dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-accent-tint);
-}
+@media (hover: hover) {
+  .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
+  .dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-accent-tint);
+  }
 
-.dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-neutral-tint);
-}
+  .dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-neutral-tint);
+  }
 
-.dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-danger-tint);
-}
+  .dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-danger-tint);
+  }
 
-.dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-c-white-alpha20);
+  .dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-c-white-alpha20);
+  }
 }
 
 /* Shared hover states for tabs, segments, filter chips, pickers, rows, cards, disclosures and links. */
@@ -11680,40 +11792,42 @@ button.hero-amount:hover:not(:disabled) {
   transition: background-color var(--dw-motion-hover), color var(--dw-motion-hover);
 }
 
-.tab:hover:not(:disabled):not([aria-selected="true"]),
-.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
-.transfer-end:hover:not(:disabled),
-.dropdown-option:hover:not([aria-disabled="true"]),
-.transfer-swap:hover:not(:disabled),
-.currency-row:hover:not(:disabled),
-.topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
-.coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
-.tx-table tbody tr:hover {
-  background: var(--dw-role-accent-tint);
-}
+@media (hover: hover) {
+  .tab:hover:not(:disabled):not([aria-selected="true"]),
+  .segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
+  .transfer-end:hover:not(:disabled),
+  .dropdown-option:hover:not([aria-disabled="true"]),
+  .transfer-swap:hover:not(:disabled),
+  .currency-row:hover:not(:disabled),
+  .topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+  .coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+  .tx-table tbody tr:hover {
+    background: var(--dw-role-accent-tint);
+  }
 
-.marketplace-card:hover:not(:disabled) {
-  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
-}
+  .marketplace-card:hover:not(:disabled) {
+    background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+  }
 
-.filter-chip:hover:not(:disabled):not(.is-selected) {
-  background: var(--dw-role-neutral-tint);
-}
+  .filter-chip:hover:not(:disabled):not(.is-selected) {
+    background: var(--dw-role-neutral-tint);
+  }
 
-.filter-chip.is-selected:hover:not(:disabled) {
-  filter: brightness(0.96);
-}
+  .filter-chip.is-selected:hover:not(:disabled) {
+    filter: brightness(0.96);
+  }
 
-.sort-button:hover:not(:disabled),
-.sort-header:hover:not(:disabled),
-.disclosure-toggle:hover:not(:disabled),
-details > summary:hover,
-a[href]:hover {
-  color: var(--dw-role-text-link);
-}
+  .sort-button:hover:not(:disabled),
+  .sort-header:hover:not(:disabled),
+  .disclosure-toggle:hover:not(:disabled),
+  details > summary:hover,
+  a[href]:hover {
+    color: var(--dw-role-text-link);
+  }
 
-a[href]:hover {
-  text-decoration: underline;
+  a[href]:hover {
+    text-decoration: underline;
+  }
 }
 
 /* Scan with Camera: the preview keeps one size while the camera starts, runs or refuses, so nothing

@@ -410,6 +410,27 @@ for (const size of [
       }
     });
 
+test("touch: a row a finger left (after a tap, a scroll or a pinch) does not stay highlighted", async ({ page }) => {
+  expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(true);
+  await openPhone(page, "fiat");
+  await settle(page);
+  const look = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => new Promise<string>((done) => requestAnimationFrame(() => void Promise.all(el.getAnimations().map((a) => a.finished)).then(() => done(getComputedStyle(el).backgroundColor)))));
+  for (const selector of [".page-overview .tx-row", ".page-overview .shortcut-item", ".page-overview .breakdown-cell"]) {
+    const before = await look(selector);
+    await page.locator(selector).first().hover();
+    expect(await look(selector), selector).toBe(before);
+    await page.mouse.move(0, 0);
+  }
+  await openActivity(page);
+  const before = await look(".tx-row");
+  await page.locator(".tx-row").first().hover();
+  expect(await look(".tx-row"), "Activity .tx-row").toBe(before);
+});
+
 test("a phone app has one scale: no double-tap or pinch zoom", async ({ page }) => {
   await openPhone(page, "funded");
   const meta = await page.locator('meta[name="viewport"]').getAttribute("content");
