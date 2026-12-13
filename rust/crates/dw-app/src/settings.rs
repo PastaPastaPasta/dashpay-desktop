@@ -251,16 +251,19 @@ pub fn read(root: &Path) -> UiSettings {
     }
 }
 
-/// The file's settings. A `language` of the wrong type reads as `null`
-/// (follow the system) and a `masternodesItem` of the wrong type as On,
-/// rather than failing the whole file: the other settings, auto-lock among
-/// them, stay as saved. The fields are split as raw text, so a value of any
-/// shape or depth in either is set aside unparsed. IPC writes deserialize
-/// `UiSettings` directly and stay strict.
+/// Isolate malformed language, masternode display and filter preferences
+/// so the rest of the file, including auto-lock, survives. IPC writes
+/// deserialize `UiSettings` directly and stay strict.
 fn from_file(text: &str) -> serde_json::Result<UiSettings> {
     let Ok(mut fields) = serde_json::from_str::<BTreeMap<String, &RawValue>>(text) else {
         return serde_json::from_str(text);
     };
+    if fields
+        .get("retainBlockFilters")
+        .is_some_and(|raw| !matches!(raw.get(), "true" | "false"))
+    {
+        fields.remove("retainBlockFilters");
+    }
     let language = fields
         .remove("language")
         .and_then(|raw| serde_json::from_str::<Option<String>>(raw.get()).ok())
@@ -295,6 +298,17 @@ mod tests {
 
     fn root() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn malformed_filter_preference_keeps_auto_lock_on_disk_and_fails_over_ipc() {
+        let dir = root();
+        let text = r#"{"autoLockSecs":300,"retainBlockFilters":"true"}"#;
+        std::fs::write(path(dir.path()), text).unwrap();
+        let saved = read(dir.path());
+        assert_eq!(saved.auto_lock_secs, Some(300));
+        assert!(!saved.retain_block_filters);
+        assert!(serde_json::from_str::<UiSettings>(text).is_err());
     }
 
     #[test]

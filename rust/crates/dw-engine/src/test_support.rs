@@ -13,6 +13,15 @@ use dpp::prelude::Identifier;
 
 use crate::{EngineError, NetworkSession};
 
+/// The block filter policy a new SPV client would share with this session.
+pub fn retains_block_filters(session: &NetworkSession) -> bool {
+    session
+        .spv_config()
+        .unwrap()
+        .retain_filters
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The credits read's request (an identity balance, MG-03 §6) with no
 /// masternode list: whether it succeeded.
 pub async fn fetch_identity_balance(
