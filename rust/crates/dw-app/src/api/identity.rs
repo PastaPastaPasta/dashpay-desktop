@@ -423,6 +423,12 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.add_token(token).await?.into())
     }
 
+    /// Drops an add of a token still checking: the add sheet was left.
+    #[facade("DashPay::cancel_add_token")]
+    fn token_add_cancel(state, wallet_id: String, token: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.cancel_add_token(token).await?)
+    }
+
     /// Removes a token the user added.
     #[facade("DashPay::remove_token")]
     fn token_remove(state, wallet_id: String, token: String) -> () {

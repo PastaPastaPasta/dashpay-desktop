@@ -86,14 +86,14 @@ describe("fixture tokens", () => {
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
   });
 
-  it("drops a slow add whose token is removed while it checks, and adds one left to finish", async () => {
+  it("drops a slow add cancelled while it checks, and adds one left to finish", async () => {
     vi.useFakeTimers();
     install("dashpay-tokens-slow");
     const left = codeOf(cmd.tokenAdd(W, TOKEN.unnamed));
     await vi.advanceTimersByTimeAsync(1_000);
-    await cmd.tokenRemove(W, TOKEN.unnamed);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await cmd.tokenAddCancel(W, TOKEN.unnamed);
     expect(await left).toBe("platform.cancelled");
+    await vi.advanceTimersByTimeAsync(10_000);
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
 
     const kept = cmd.tokenAdd(W, TOKEN.unnamed);

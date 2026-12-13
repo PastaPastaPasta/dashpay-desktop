@@ -116,13 +116,13 @@ export function useAddToken(walletId: string) {
   });
 }
 
-/** Leaves an add still checking: removing its token makes the engine drop the add before it writes
- * (tokens.rs `remove_token`), so an answer after the sheet closed adds nothing. */
+/** Leaves an add still checking: the engine drops it before it writes (tokens.rs `cancel_add_token`),
+ * so an answer after the sheet closed adds nothing, and a token listed before stays. */
 export function useLeaveAdd(walletId: string) {
   const b = useBackend();
   const client = useQueryClient();
   return (token: string) =>
-    void b.tokenRemove(walletId, token.trim()).then(
+    void b.tokenAddCancel(walletId, token.trim()).then(
       () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
       () => undefined,
     );

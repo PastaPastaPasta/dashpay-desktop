@@ -2,7 +2,7 @@
 // a token's sheet with its details and transfers, and the sheet that adds a token by its ID.
 // Read-only: nothing here signs. The view model is dashpay/tokens.ts.
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
@@ -209,10 +209,15 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   const add = useAddToken(walletId);
   const leaveAdd = useLeaveAdd(walletId);
   const checking = useRef<string | null>(null);
-  const close = () => {
-    if (checking.current !== null) leaveAdd(checking.current);
-    onClose();
-  };
+  const leave = useRef(leaveAdd);
+  leave.current = leaveAdd;
+  // However the sheet goes (Cancel, close, a lock, another page), an add still checking adds nothing.
+  useEffect(
+    () => () => {
+      if (checking.current !== null) leave.current(checking.current);
+    },
+    [],
+  );
   const problem = addProblem(text, rows);
   const ready = text.trim() !== "" && problem === null && !add.isPending;
   const submit = (e: FormEvent) => {
@@ -231,7 +236,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   };
   const shown = problem ?? (add.isError ? addErrorText(add.error) : null);
   return (
-    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" onClose={close}>
+    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" onClose={onClose}>
       <form className="tokens-add-form" onSubmit={submit}>
         <label className="form-field">
           {t("tokens.addSheet.label")}
@@ -256,7 +261,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
           {shown}
         </p>
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" onClick={close}>
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" onClick={onClose}>
             {t("tokens.addSheet.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" size="large" type="submit" data-testid="token-add-submit" disabled={!ready}>

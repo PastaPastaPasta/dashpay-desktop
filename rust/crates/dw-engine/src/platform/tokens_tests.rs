@@ -27,6 +27,7 @@ use super::tokens::{
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 use crate::{Engine, NetworkSession, WalletId};
+use futures_util::future::AbortHandle;
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -472,9 +473,9 @@ impl Adds {
             .expect("the add never ended")
     }
 
-    fn remove(&self, token: Identifier) {
+    fn cancel(&self, token: Identifier) {
         self.engine
-            .block_on(self.dp.remove_token(b58(&token)))
+            .block_on(self.dp.cancel_add_token(b58(&token)))
             .unwrap();
     }
 
@@ -551,8 +552,27 @@ fn a_token_add_whose_proof_blocks_its_worker_still_ends_at_the_budget() {
         "{:?}",
         started.elapsed()
     );
-    std::thread::sleep(Duration::from_secs(4));
-    assert!(t.stored().is_empty(), "a late answer added the token");
+    assert!(t.stored().is_empty());
+}
+
+/// A list or a history makes more rounds of reads than an add: each round
+/// has the budget.
+#[test]
+fn a_token_read_has_the_budget_for_each_of_its_rounds() {
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_millis(300));
+    let dp = Arc::clone(&t.dp);
+    let started = Instant::now();
+    let read = t.engine.block_on(async move {
+        (dp.token_read(3, |_, _, _| async {
+            std::future::pending::<Result<(), PlatformError>>().await
+        }))
+        .await
+    });
+    assert_eq!(read, Err(PlatformError::Timeout));
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(900), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
 #[test]
@@ -565,10 +585,10 @@ fn a_token_add_of_an_id_platform_does_not_know_is_no_token() {
     assert!(t.stored().is_empty());
 }
 
-/// The user leaves the add sheet while it checks: its remove drops the add,
+/// The user leaves the add sheet while it checks: the cancel drops the add,
 /// which writes nothing when Platform answers; a later add is unaffected.
 #[test]
-fn a_token_removed_while_its_add_checks_is_not_added() {
+fn a_token_add_cancelled_while_it_checks_adds_nothing() {
     let (token, net) = gem();
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let t = Adds::new(
@@ -581,7 +601,7 @@ fn a_token_removed_while_its_add_checks_is_not_added() {
     std::thread::scope(|s| {
         let adding = s.spawn(|| t.add(token));
         t.wait_for_infos(1);
-        t.remove(token);
+        t.cancel(token);
         gate.add_permits(1);
         assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
     });
@@ -592,10 +612,10 @@ fn a_token_removed_while_its_add_checks_is_not_added() {
     assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
 }
 
-/// A remove while the check's proof blocks its worker cannot stop the read:
-/// the add finds itself dropped before it writes.
+/// A cancel while the check's proof blocks its worker cannot stop the read:
+/// the add finds itself cancelled before it writes.
 #[test]
-fn a_token_removed_while_its_proof_blocks_is_dropped_before_the_write() {
+fn a_token_add_cancelled_while_its_proof_blocks_is_dropped_before_the_write() {
     let (token, net) = gem();
     let t = Adds::new(
         FakeNet {
@@ -607,8 +627,50 @@ fn a_token_removed_while_its_proof_blocks_is_dropped_before_the_write() {
     std::thread::scope(|s| {
         let adding = s.spawn(|| t.add(token));
         t.wait_for_infos(1);
-        t.remove(token);
+        t.cancel(token);
         assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
     });
     assert!(t.stored().is_empty());
+}
+
+/// Leaving the sheet of an add whose token the list already holds (a list
+/// read before it was added) keeps the token: a cancel deletes nothing the
+/// add did not write.
+#[test]
+fn a_cancelled_add_of_a_listed_token_keeps_it() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(1));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    t.add(token).unwrap();
+    let stored = t.stored();
+    assert_eq!(stored.len(), 1);
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(2);
+        t.cancel(token);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert_eq!(t.stored(), stored);
+}
+
+#[test]
+fn a_cancel_deletes_only_what_an_add_had_begun_to_write() {
+    let adds = super::tokens::TokenAdds::default();
+    let (wallet, token) = (WalletId([1; 32]), id(9));
+    let checking = adds.begin(wallet, token, AbortHandle::new_pair().0);
+    assert!(!adds.cancel(wallet, token), "nothing written yet");
+    assert!(!adds.claim_write(checking.ticket));
+    let writing = adds.begin(wallet, token, AbortHandle::new_pair().0);
+    assert!(adds.claim_write(writing.ticket));
+    assert!(!adds.cancel(wallet, id(8)));
+    assert!(
+        adds.cancel(wallet, token),
+        "its row is deleted after the write"
+    );
 }

@@ -218,6 +218,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.token_balances",
     "DashPay.token_history",
     "DashPay.add_token",
+    "DashPay.cancel_add_token",
     "DashPay.remove_token",
 ];
 
@@ -1647,6 +1648,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.token_balances(s()).await.map(drop),
             dp.token_history(id58(), s()).await.map(drop),
             dp.add_token(s()).await.map(drop),
+            dp.cancel_add_token(s()).await,
             dp.remove_token(s()).await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");

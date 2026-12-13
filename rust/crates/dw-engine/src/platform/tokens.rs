@@ -13,9 +13,10 @@
 //!   is `None`, never a guess; a proved absence is 0.
 //! - **History.** A token keeps transfer documents only when its
 //!   configuration says so; without them the history is `kept: false`.
-//! - **Bounded.** Every read ends within [`TOKEN_READ_BUDGET`]: past it the
-//!   read is aborted and the call is `platform.timeout`. An add that ends so,
-//!   or whose token is removed while it checks, writes nothing.
+//! - **Bounded.** Every read ends within [`TOKEN_READ_BUDGET`] for each
+//!   round of reads it makes: past it the read is aborted and the call is
+//!   `platform.timeout`. An add that ends so, or that is cancelled while it
+//!   checks ([`DashPay::cancel_add_token`]), adds nothing.
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
@@ -133,16 +134,18 @@ pub struct TokenHistory {
 /// The most token configurations read at once.
 const RESOLVE_AT_ONCE: usize = 8;
 
-/// How long a token read may wait for Platform. A check is two proved reads
-/// in turn (the token's contract and position, then its configuration),
-/// each well under a second on a good connection and a few seconds on a
-/// slow phone one; the SDK gives each attempt 10 s before it asks another
-/// node, so this leaves room for one failed attempt besides. A list of 50
-/// tokens reads 8 at once. The same as a contact's names fetch.
+/// How long one round of token reads may wait for Platform. A round is a
+/// token's check, two proved reads in turn (its contract and position, then
+/// its configuration), each well under a second on a good connection and a
+/// few seconds on a slow phone one; the SDK gives each attempt 10 s before
+/// it asks another node, so this leaves room for one failed attempt besides.
+/// The same as a contact's names fetch. An add is one round, a history two
+/// (the check, then the transfers), a list one per [`RESOLVE_AT_ONCE`]
+/// tokens and one for the balances.
 pub(crate) const TOKEN_READ_BUDGET: Duration = Duration::from_secs(30);
 
-/// The token adds checking now, so a remove of the token drops an add
-/// still checking before it writes ([`DashPay::remove_token`]).
+/// The token adds checking now, so [`DashPay::cancel_add_token`] drops an
+/// add before it writes.
 #[derive(Default)]
 pub(crate) struct TokenAdds {
     checking: Mutex<Checking>,
@@ -157,32 +160,60 @@ pub(crate) struct TokenAdds {
 #[derive(Default)]
 struct Checking {
     last_ticket: u64,
-    /// By ticket: the wallet, the token and the abort of its read.
-    adds: HashMap<u64, (WalletId, Identifier, AbortHandle)>,
+    adds: HashMap<u64, Checked>,
+}
+
+struct Checked {
+    wallet: WalletId,
+    token: Identifier,
+    abort: AbortHandle,
+    /// Its check passed and it holds the wallet lifecycle to write.
+    writing: bool,
 }
 
 impl TokenAdds {
-    fn begin(&self, wallet: WalletId, token: Identifier, abort: AbortHandle) -> Adding<'_> {
+    pub(super) fn begin(
+        &self,
+        wallet: WalletId,
+        token: Identifier,
+        abort: AbortHandle,
+    ) -> Adding<'_> {
         let mut checking = guard(&self.checking);
         checking.last_ticket += 1;
         let ticket = checking.last_ticket;
-        checking.adds.insert(ticket, (wallet, token, abort));
+        checking.adds.insert(
+            ticket,
+            Checked {
+                wallet,
+                token,
+                abort,
+                writing: false,
+            },
+        );
         Adding { adds: self, ticket }
     }
 
-    fn checking(&self, ticket: u64) -> bool {
-        guard(&self.checking).adds.contains_key(&ticket)
+    /// Whether the add may write: it was not cancelled. From here a cancel
+    /// deletes what it writes.
+    pub(super) fn claim_write(&self, ticket: u64) -> bool {
+        (guard(&self.checking).adds.get_mut(&ticket))
+            .map(|add| add.writing = true)
+            .is_some()
     }
 
-    /// Drops every add of `token` to `wallet` still checking.
-    fn cancel(&self, wallet: WalletId, token: Identifier) {
-        guard(&self.checking).adds.retain(|_, (w, t, abort)| {
-            let keep = (*w, *t) != (wallet, token);
+    /// Drops every add of `token` to `wallet` still in flight; whether one
+    /// of them was writing.
+    pub(super) fn cancel(&self, wallet: WalletId, token: Identifier) -> bool {
+        let mut writing = false;
+        guard(&self.checking).adds.retain(|_, add| {
+            let keep = (add.wallet, add.token) != (wallet, token);
             if !keep {
-                abort.abort();
+                add.abort.abort();
+                writing |= add.writing;
             }
             keep
         });
+        writing
     }
 
     fn budget(&self) -> Duration {
@@ -195,9 +226,9 @@ impl TokenAdds {
 }
 
 /// One add on [`TokenAdds`], until it ends.
-struct Adding<'a> {
+pub(super) struct Adding<'a> {
     adds: &'a TokenAdds,
-    ticket: u64,
+    pub(super) ticket: u64,
 }
 
 impl Drop for Adding<'_> {
@@ -212,7 +243,7 @@ enum Write {
     Done,
     /// A new row past [`MAX_ADDED_TOKENS`].
     Full,
-    /// The add it writes for was dropped while it checked.
+    /// The add it writes for was cancelled.
     Dropped,
 }
 
@@ -433,7 +464,13 @@ impl DashPay {
     ) -> Result<Vec<TokenBalance>, PlatformError> {
         let id = parse_identity(&identity)?;
         let wallet_id = self.wallet_id;
-        self.token_read(move |session, manager, wallet| async move {
+        let listed = self
+            .token_read(1, move |session, _, _| async move {
+                Ok(token_list(&session, wallet_id).await?.len())
+            })
+            .await?;
+        let rounds = listed.div_ceil(RESOLVE_AT_ONCE) + 1;
+        self.token_read(rounds, move |session, manager, wallet| async move {
             wallet_identity(&wallet, id).await?;
             let list = token_list(&session, wallet_id).await?;
             #[cfg(test)]
@@ -455,7 +492,7 @@ impl DashPay {
         let id = parse_identity(&identity)?;
         let token = parse_token(&token)?;
         let wallet_id = self.wallet_id;
-        self.token_read(move |session, manager, wallet| async move {
+        self.token_read(2, move |session, manager, wallet| async move {
             wallet_identity(&wallet, id).await?;
             let list = token_list(&session, wallet_id).await?;
             let (_, source) = *list.iter().find(|(t, _)| *t == token).ok_or_else(|| {
@@ -476,8 +513,8 @@ impl DashPay {
     /// the token as its contract configures it. A token already on the list
     /// is returned as it is; past [`MAX_ADDED_TOKENS`] `invalid_argument`.
     /// Platform's answer is waited for up to [`TOKEN_READ_BUDGET`]
-    /// (`platform.timeout`); a [`Self::remove_token`] of the token meanwhile
-    /// drops the add (`platform.cancelled`). Either way nothing is written.
+    /// (`platform.timeout`); a [`Self::cancel_add_token`] meanwhile drops
+    /// the add (`platform.cancelled`). Either way it adds nothing.
     pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError> {
         let token = parse_token(&token)?;
         let wallet_id = self.wallet_id;
@@ -485,6 +522,7 @@ impl DashPay {
         let adding = (self.session.platform.token_adds).begin(wallet_id, token, abort.clone());
         let (info, listed) = self
             .abortable_read(
+                1,
                 (abort, registration),
                 move |session, manager, _| async move {
                     #[cfg(test)]
@@ -505,12 +543,22 @@ impl DashPay {
         }
     }
 
-    /// Removes a token the user added, and drops an add of it still
-    /// checking ([`Self::add_token`]); a shortlisted token cannot be removed
-    /// (`invalid_argument`), one not on the list is a no-op.
+    /// Drops an [`Self::add_token`] of `token` still in flight: the user
+    /// left it. It adds nothing (`platform.cancelled`); a row it was writing
+    /// as this came is deleted once written. The list stays as it was before
+    /// the add; without such an add, a no-op.
+    pub async fn cancel_add_token(&self, token: String) -> Result<(), PlatformError> {
+        let token = parse_token(&token)?;
+        if (self.session.platform.token_adds).cancel(self.wallet_id, token) {
+            self.write_added(token, None, None).await?;
+        }
+        Ok(())
+    }
+
+    /// Removes a token the user added; a shortlisted token cannot be
+    /// removed (`invalid_argument`), one not on the list is a no-op.
     pub async fn remove_token(&self, token: String) -> Result<(), PlatformError> {
         let token = parse_token(&token)?;
-        (self.session.platform.token_adds).cancel(self.wallet_id, token);
         let network = self.session.vault.network();
         if watch_list(default_tokens(network), &[])
             .iter()
@@ -524,20 +572,27 @@ impl DashPay {
     }
 
     /// [`Self::abortable_read`] for a read nothing else aborts.
-    async fn token_read<T, F, Fut>(&self, body: F) -> Result<T, PlatformError>
+    pub(super) async fn token_read<T, F, Fut>(
+        &self,
+        rounds: usize,
+        body: F,
+    ) -> Result<T, PlatformError>
     where
         T: Send + 'static,
         F: FnOnce(Arc<NetworkSession>, Arc<Manager>, Arc<PlatformWallet>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
-        self.abortable_read(AbortHandle::new_pair(), body).await
+        self.abortable_read(rounds, AbortHandle::new_pair(), body)
+            .await
     }
 
     /// [`Self::on_wallet`] aborted, `platform.timeout`, once the session's
-    /// token budget passes: it waits on the task that runs `body`, so a read
-    /// whose proof blocks its worker (a quorum wait) still ends on time.
+    /// token budget for `rounds` passes: it waits on the task that runs
+    /// `body`, so a read whose proof blocks its worker (a quorum wait) still
+    /// ends on time.
     async fn abortable_read<T, F, Fut>(
         &self,
+        rounds: usize,
         (abort, registration): (AbortHandle, AbortRegistration),
         body: F,
     ) -> Result<T, PlatformError>
@@ -550,7 +605,7 @@ impl DashPay {
             Abortable::new(body(session, manager, wallet), registration)
                 .map(|ended| ended.unwrap_or(Err(PlatformError::Cancelled)))
         });
-        let budget = self.session.platform.token_adds.budget();
+        let budget = self.session.platform.token_adds.budget() * rounds as u32;
         tokio::time::timeout(budget, read)
             .await
             .unwrap_or_else(|_| {
@@ -563,7 +618,7 @@ impl DashPay {
     /// the engine runtime, under the session and the wallet lifecycle, so
     /// a dropped call cannot land a write after the wallet is removed. A
     /// new row past [`MAX_ADDED_TOKENS`] is not written, nor one for an add
-    /// (`ticket`) dropped meanwhile: a remove that drops it first takes the
+    /// (`ticket`) cancelled meanwhile; a cancel after the claim takes the
     /// lifecycle after this write, so it deletes the row.
     async fn write_added(
         &self,
@@ -580,7 +635,7 @@ impl DashPay {
                 let _op = session.enter().await?;
                 let _lifecycle = session.wallet_lifecycle.hold().await;
                 session.require_wallet(&wallet)?;
-                if ticket.is_some_and(|t| !session.platform.token_adds.checking(t)) {
+                if ticket.is_some_and(|t| !session.platform.token_adds.claim_write(t)) {
                     return Ok(Write::Dropped);
                 }
                 let scope = wallet.to_string();

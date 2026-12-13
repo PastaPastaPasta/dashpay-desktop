@@ -51,8 +51,8 @@ export interface TokenWorld {
   failBalances?: boolean;
   failHistory?: boolean;
   /** How long Platform takes to answer an add's check, in ms; `null` never. Past
-   * `TOKEN_READ_BUDGET_MS` the add fails with `platform.timeout`; a remove of the token while it
-   * checks drops it, and it adds nothing (tokens.rs `remove_token`). Unset: at once. */
+   * `TOKEN_READ_BUDGET_MS` the add fails with `platform.timeout`; a cancel while it checks drops it
+   * at once (`platform.cancelled`), and it adds nothing (tokens.rs `cancel_add_token`). Unset: at once. */
   checkMs?: number | null;
 }
 
@@ -150,7 +150,7 @@ export function tokenHandlers(d: Deps): Handlers {
     return token.trim();
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
-  const checking = new Set<{ walletId: string; id: string; dropped: boolean }>();
+  const checking = new Set<{ walletId: string; id: string; drop: () => void }>();
   const added = (world: World, walletId: string, id: string): TokenInfo => {
     const t = tokens(world);
     if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
@@ -197,14 +197,11 @@ export function tokenHandlers(d: Deps): Handlers {
       const wait = tokens(world).checkMs;
       if (wait === undefined) return added(world, walletId, id);
       const answers = wait !== null && wait < TOKEN_READ_BUDGET_MS;
-      const add = { walletId, id, dropped: false };
-      checking.add(add);
-      return new Promise<TokenInfo>((resolve, reject) =>
-        setTimeout(
+      return new Promise<TokenInfo>((resolve, reject) => {
+        const timer = setTimeout(
           () => {
             checking.delete(add);
             if (!answers) reject(d.fail("platform.timeout", "fixture: Platform did not answer the token's check"));
-            else if (add.dropped) reject(d.fail("platform.cancelled", "fixture: the token was removed while its add checked"));
             else {
               try {
                 resolve(added(world, walletId, id));
@@ -214,13 +211,31 @@ export function tokenHandlers(d: Deps): Handlers {
             }
           },
           answers ? wait : TOKEN_READ_BUDGET_MS,
-        ),
-      ) as unknown as TokenInfo;
+        );
+        const add = {
+          walletId,
+          id,
+          drop: () => {
+            clearTimeout(timer);
+            reject(d.fail("platform.cancelled", "fixture: the add was cancelled while it checked"));
+          },
+        };
+        checking.add(add);
+      }) as unknown as TokenInfo;
+    },
+    token_add_cancel: ({ walletId, token }, { world }) => {
+      d.wallet(world, walletId);
+      const id = tokenArg(token);
+      for (const add of checking)
+        if (add.walletId === walletId && add.id === id) {
+          checking.delete(add);
+          add.drop();
+        }
+      return null;
     },
     token_remove: ({ walletId, token }, { world }) => {
       d.wallet(world, walletId);
       const id = tokenArg(token);
-      for (const add of checking) if (add.walletId === walletId && add.id === id) add.dropped = true;
       const t = tokens(world);
       if (t.defaults.includes(id)) throw d.fail("invalid_argument", "a default token cannot be removed");
       t.added[walletId] = (t.added[walletId] ?? []).filter((x) => x !== id);
