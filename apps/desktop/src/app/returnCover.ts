@@ -67,6 +67,13 @@ export function watchReturnCover(
       return;
     }
     mark("pending");
+    // The wallet gate already closed while the app was away (a lock decided then): the frame holds
+    // the lock screen and nothing of the wallet, so no status read stands between it and the lift.
+    if (gate.closed()) {
+      lockFirst = true;
+      check();
+      return;
+    }
     const read = (wait: number): void =>
       void backend.lockStatus().then(
         (status) => {
