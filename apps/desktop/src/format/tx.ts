@@ -10,7 +10,6 @@ export const TxTitle = {
   received: "Received",
   sent: "Sent",
   sentToYourself: "Sent to yourself",
-  internalTransfer: "Internal transfer",
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
   get mixing() {
     return t("components.history.coinjoin");
@@ -19,15 +18,16 @@ export const TxTitle = {
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  /** A lock whose purpose the engine has not said yet: Dash moved to the wallet's Platform side. */
-  assetLock: "Moved to Platform",
-  shield: "Added to Shielded",
-  platformTopUp: "Moved to Platform",
+  /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
+  shield: "Shield",
+  /** Shielded out to the wallet's Dash or Platform balance. */
+  unshield: "Unshield",
+  /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
+  topUp: "Top Up",
+  /** Platform out to Dash: any asset unlock, including one whose origin the wallet can't tell. */
+  withdraw: "Withdraw",
   identityRegistration: "Identity created",
-  identityTopUp: "Identity balance top-up",
   invitation: "Invitation",
-  fromPlatform: "From Platform",
-  fromShielded: "From Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -68,9 +68,9 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
     case "masternodeUpdate":
       return TxTitle.providerTransaction;
     case "assetLock":
-      return TxTitle.assetLock;
+      return TxTitle.topUp;
     case "platformTransfer":
-      return TxTitle.internalTransfer;
+      return TxTitle.withdraw;
     default:
       return MIXING.includes(type) ? TxTitle.mixing : amount >= 0 ? TxTitle.received : TxTitle.sent;
   }
@@ -87,17 +87,16 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
     case "shieldPayment":
       return t("pay.route.sentToShielded");
     case "platformTopUp":
-      return TxTitle.platformTopUp;
+    case "identityTopUp":
+      return TxTitle.topUp;
     case "identityRegistration":
       return TxTitle.identityRegistration;
-    case "identityTopUp":
-      return TxTitle.identityTopUp;
     case "invitation":
       return TxTitle.invitation;
     case "fromPlatform":
-      return TxTitle.fromPlatform;
+      return TxTitle.withdraw;
     case "fromShielded":
-      return TxTitle.fromShielded;
+      return TxTitle.unshield;
     default:
       return null;
   }

@@ -8,13 +8,13 @@ import { authorize } from "../helpers";
 const NO_CARD = /unfinished|locked to add|not applied/i;
 
 test.describe("a transfer on its way is pending", () => {
-  test("Shielded's row says pending, history titles it To Shielded, and Home has no card", async ({ page }) => {
+  test("Shielded's row says pending, history titles it Shield, and Home has no card", async ({ page }) => {
     await openPhone(page, "home-pending-shield");
     await expect(page.getByTestId("breakdown-shielded")).toContainText(/1(\.0+)? .*pending|pending/);
     await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText(/^1(\.0+)? ?\S* pending$/);
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(NO_CARD);
-    const row = page.locator(".tx-row", { hasText: "To Shielded" }).first();
+    const row = page.locator(".tx-row").filter({ has: page.getByText("Shield", { exact: true }) }).first();
     await expect(row).toBeVisible();
     await expect(row).toContainText("Pending");
     await expect(page.locator("main")).not.toContainText(/^Sent$/m);
@@ -24,7 +24,7 @@ test.describe("a transfer on its way is pending", () => {
     await openPhone(page, "home-pending-fund");
     await expect(page.getByTestId("breakdown-platform").locator(".breakdown-subtitle")).toHaveText(/pending$/);
     await expect(page.getByTestId("transfer-attention")).toHaveCount(0);
-    await expect(page.locator(".tx-row", { hasText: "To Platform" }).first()).toContainText("Pending");
+    await expect(page.locator(".tx-row", { hasText: "Top Up" }).first()).toContainText("Pending");
   });
 
   test("the wallet finishes it by itself once the lock is proved: no button, no prompt, no shift", async ({ page }) => {

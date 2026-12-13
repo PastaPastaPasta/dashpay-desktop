@@ -34,16 +34,16 @@ export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shi
 export const SourceRowText = {
   platformIncoming: "Received on Platform",
   platformOutgoing: "Sent from Platform",
-  moveToCore: "Moved to Dash wallet",
+  moveToCore: TxTitle.withdraw,
   platformSend: "Sent to a Platform address",
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: "Identity balance top-up",
+  toIdentity: TxTitle.topUp,
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
-  fromCore: "Moved from Dash wallet",
+  fromCore: TxTitle.topUp,
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
-  fromShielded: "From Shielded",
+  fromShielded: TxTitle.unshield,
   /** A move of the Platform addresses' credits into this wallet's own Shielded balance. */
-  toShielded: "Moved to Shielded",
+  toShielded: TxTitle.shield,
   /** The value left on a transfer to Shielded that Platform refused, recovered to the Platform balance. */
   recovered: "Recovered from an unfinished transfer",
   /** What Platform returned to this wallet's Platform address when it could not create the
@@ -55,16 +55,14 @@ export const SourceRowText = {
   mayLand: "May still go through",
   /** A Shielded spend a scan found whose cost (its fee) it cannot know: never a "0.00". */
   amountUnknown: "Amount not known",
-  shieldedAdd: "Added to Shielded",
-  shieldedToPlatform: "Moved to Platform",
+  shieldedAdd: TxTitle.shield,
+  shieldedToPlatform: TxTitle.unshield,
   shieldedSentToPlatform: "Sent to Platform",
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
   /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
   shieldedChange: "Shielded change",
-  /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
-  unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
   contactPayment: "Paid from Platform",
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
@@ -242,7 +240,7 @@ export function sourceRowTitle(row: TxRow): string {
     case "unshield":
       return row.category === "platform" ? SourceRowText.shieldedToPlatform : SourceRowText.shieldedSentToPlatform;
     case "withdrawal":
-      return row.category === "platform" ? SourceRowText.moveToCore : SourceRowText.shieldedSent;
+      return row.category === "platform" ? TxTitle.unshield : SourceRowText.shieldedSent;
     case "received":
       return SourceRowText.shieldedReceived;
     case "sent":
@@ -456,7 +454,7 @@ export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActiv
   if (shields.size === 0 && unlocks.size === 0) return rows;
   return rows.map((r) => {
     if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
-    if (r.txType === "platformTransfer" && r.amount > 0 && !r.label && unlocks.has(r.txid)) return { ...r, label: SourceRowText.unshield };
+    if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;
   });
 }
@@ -493,7 +491,7 @@ export function decorateActivityRow(
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
-  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.purpose?.kind === "fromShielded") {
     return { tag: SOURCE_TAG.shielded };
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {

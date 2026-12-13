@@ -951,7 +951,7 @@ test.describe("Move to Dash wallet", () => {
     await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
-    await expect(page.getByText("Moved to Dash wallet")).toBeVisible();
+    await expect(page.getByText("Withdraw", { exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -1125,7 +1125,7 @@ test.describe("Shielded", () => {
     );
     await shot(page, "light-shielded-add-quote");
     await authorize(page, page.getByTestId("shielded-go"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     // 1.25 plus the lock less the pool's fee, DASH.
     await expect.poll(() => shielded(page, `(s) => s.balance`)).toBe("125090000000");
@@ -1148,7 +1148,7 @@ test.describe("Shielded", () => {
     await page.evaluate(() => window.__dwFixture!.emit({ kind: "eventsOverflowed" }));
     await page.getByTestId("breakdown-shielded").click();
     await authorize(page, page.getByTestId("pending-finish"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     await expect(caption).not.toHaveText(/pending/);
   });
@@ -1220,7 +1220,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
-    await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Moved to Dash wallet");
+    await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Unshield");
     await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Shielded");
   });
 
@@ -1315,7 +1315,7 @@ test.describe("Shielded", () => {
     const rows = page.locator('[data-txid^="shielded:"]');
     await expect(rows).toHaveCount(3);
     await expect(page.locator('[data-txid^="shielded:received:"]')).toContainText("Received in Shielded");
-    await expect(page.locator('[data-txid^="shielded:shieldFromCore:"]')).toContainText("Added to Shielded");
+    await expect(page.locator('[data-txid^="shielded:shieldFromCore:"]')).toContainText("Shield");
     await expect(page.locator('button[data-txid^="shielded:"]')).toHaveCount(3);
   });
 });

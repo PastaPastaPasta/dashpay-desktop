@@ -405,8 +405,8 @@ export const onboarding = {
       /** The "Can be recovered" chip on mainnet. */
       testNetworksOnly: "Test networks only",
       done: {
-        appliedPlatformAddress: "Added to your Platform address",
-        appliedShielded: "Added to Shielded",
+        appliedPlatformAddress: "Topped Up",
+        appliedShielded: "Shielded",
         /** "Check again" names the row's `checkAgain` button: keep the two the same. */
         checking: "This transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.",
         proofWaiting: "Waiting for the network to confirm",

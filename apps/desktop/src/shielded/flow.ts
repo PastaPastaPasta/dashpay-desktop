@@ -173,6 +173,12 @@ export const SHIELDED_COPY = {
     get go() {
       return t("transfer.shielded.confirm.go");
     },
+    /** The confirm button names the move when it is the wallet's own: Shield or Unshield. */
+    goFor(request: ShieldedRequest | null): string {
+      if (request?.kind === "add") return t("transfer.shielded.confirm.shield");
+      if (request?.kind === "toPlatform" || (request?.kind === "out" && !request.to)) return t("transfer.shielded.confirm.unshield");
+      return t("transfer.shielded.confirm.go");
+    },
   },
   running: {
     get title() {
@@ -239,7 +245,7 @@ export const SHIELDED_COPY = {
     },
     toPlatform: {
       get title() {
-        return t("transfer.outcome.movedToPlatform");
+        return t("transfer.shielded.done.toPlatform.title");
       },
       text: (addr: string) => t("transfer.shielded.done.toPlatform.text", { addr }),
     },

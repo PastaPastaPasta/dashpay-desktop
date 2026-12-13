@@ -335,13 +335,31 @@ function matches(r: TxRow, f: Filter, needle: string | null): boolean {
       r.txid.includes(needle) ||
       !!r.address?.toLowerCase().includes(needle) ||
       !!r.label?.toLowerCase().includes(needle) ||
-      (r.purpose?.kind === "usernameRegistration"
-        ? r.purpose.username.toLowerCase().includes(needle)
-        : r.purpose?.kind === "shield"
-          ? "added to shielded".includes(needle)
-          : r.purpose?.kind === "shieldPayment" && "sent to shielded".includes(needle))
+      (r.purpose?.kind === "usernameRegistration" && r.purpose.username.toLowerCase().includes(needle)) ||
+      shownNames(r).some((name) => name.includes(needle))
     );
   return true;
+}
+
+/** Rust `shown_names`: the lowercase names a row's title shows for its move. */
+function shownNames(r: TxRow): string[] {
+  switch (r.purpose?.kind) {
+    case "shield":
+      return ["shield", "shielded"];
+    case "fromShielded":
+      return ["unshield", "shielded"];
+    case "shieldPayment":
+      return ["sent to shielded"];
+    case "platformTopUp":
+    case "identityTopUp":
+      return ["top up"];
+    case "fromPlatform":
+      return ["withdraw"];
+    case undefined:
+      return r.txType === "assetLock" ? ["top up"] : r.txType === "platformTransfer" ? ["withdraw"] : [];
+    default:
+      return [];
+  }
 }
 
 /** Rust `str` order (UTF-8 bytes, i.e. code points), not JS UTF-16 code-unit order. */
