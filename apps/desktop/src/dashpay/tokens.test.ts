@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
+import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
@@ -14,14 +14,16 @@ const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
   pluralName: "Gems",
   decimals: 8,
   keepsTransferHistory: true,
+  hasShieldedPool: false,
+  transferable: true,
   source: "default",
   ...over,
 });
 const row = (balance: string | null, over: Partial<TokenInfo> = {}): TokenBalance => {
   const token = info(over);
-  return { tokenId: token.tokenId, source: token.source, token, unreadable: null, balance };
+  return { tokenId: token.tokenId, source: token.source, token, unreadable: null, shieldedBalance: null, shieldedReserved: "0", balance };
 };
-const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, unreadable: "notFound", balance: null });
+const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, unreadable: "notFound", shieldedBalance: null, shieldedReserved: "0", balance: null });
 
 describe("formatTokenAmount", () => {
   it("places the point by the decimals and drops trailing fractional zeros", () => {
@@ -90,5 +92,16 @@ describe("the add sheet", () => {
     expect(addErrorText({ code: "invalid_argument", message: "Platform has no token with this id", data: null })).toBe("Dash Platform has no token with this ID.");
     expect(addErrorText({ code: "invalid_argument", message: "at most 50 tokens may be added", data: null })).toBe(`You can add up to ${MAX_ADDED_TOKENS} tokens.`);
     expect(addErrorText({ code: "platform.unavailable", message: "x", data: null })).toMatch(/Try again/);
+  });
+});
+
+describe("tokenUnits", () => {
+  it("keeps the smallest unit and the largest u64 exact", () => {
+    expect(tokenUnits("0.00000001", 8)).toBe("1");
+    expect(tokenUnits("0012.34", 4)).toBe("123400");
+    expect(tokenUnits("18446744073709551615", 0)).toBe("18446744073709551615");
+  });
+  it("never rounds or accepts ambiguous amounts", () => {
+    for (const input of ["1,000", "0", "-1", "1e3", "0.001", "18446744073709551616"]) expect(tokenUnits(input, 2)).toBeNull();
   });
 });

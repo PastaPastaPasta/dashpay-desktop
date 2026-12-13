@@ -386,6 +386,24 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn refresh_later(&self);
     fn sync_state(&self) -> SyncState;
     fn prover_ready(&self) -> bool;
+    fn token_fee(
+        &self,
+        _payment: &TokenPayment,
+    ) -> impl Future<Output = Result<u64, ShieldedError>> + Send {
+        async { Err(PlatformError::Unavailable.into()) }
+    }
+    fn transfer_token(
+        &self,
+        _permit: &CallPermit,
+        _to: &OrchardAddress,
+        _payment: &TokenPayment,
+    ) -> impl Future<Output = Result<(), SpendError>> + Send {
+        async {
+            Err(SpendError::Lease(LeaseError::Vault(
+                "token transfers unavailable",
+            )))
+        }
+    }
     fn transfer(
         &self,
         permit: &CallPermit,
@@ -1373,8 +1391,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         Kind::Withdrawal => ShieldedActivityKind::Withdrawal,
         Kind::IdentityCreate { .. } => ShieldedActivityKind::IdentityCreate,
         Kind::IdentityTopUp { .. } => ShieldedActivityKind::IdentityTopUp,
-        // The wallet makes none of these spends; each pays from the pool, so
-        // it shows as an own spend.
+        // Only the fee of a token transfer is denominated in credits.
         Kind::ShieldedSpend
         | Kind::TokenPurchase
         | Kind::TokenShieldedTransfer
@@ -1433,9 +1450,17 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
 
 // MARK: spends
 
+pub(crate) struct TokenPayment {
+    pub(super) token: dpp::prelude::Identifier,
+    pub(super) contract: dpp::prelude::Identifier,
+    pub(super) position: u16,
+    pub(super) amount: u64,
+}
+
 /// Where a spend goes.
 pub(super) enum To {
     Shielded(OrchardAddress, String),
+    Token(OrchardAddress, TokenPayment),
     Core(Address),
     Platform(PlatformAddress),
 }
@@ -1911,6 +1936,7 @@ async fn mark_unrecorded(
 /// shielded address, a withdrawal to Core, or an unshield to Platform.
 pub(super) enum Quoting<'a> {
     Send(&'a str),
+    Token(&'a TokenPayment),
     Withdraw,
     Unshield,
 }
@@ -1939,6 +1965,7 @@ async fn spend(
 ) -> Result<Spent, ShieldedError> {
     let quoting = match to {
         To::Shielded(_, text) => Quoting::Send(text),
+        To::Token(_, payment) => Quoting::Token(payment),
         To::Core(_) => Quoting::Withdraw,
         To::Platform(_) => Quoting::Unshield,
     };
@@ -1980,6 +2007,7 @@ pub(super) async fn arm<'s>(
     // confirmed is `platform.grant_exceeded`, nothing signed (Opus r1 m1).
     let quote = match quoting {
         Quoting::Send(text) => send_quote(lib, text, credits).await?,
+        Quoting::Token(payment) => token_plan(lib, payment).await?,
         Quoting::Withdraw => unshield_plan(lib, credits).await?,
         Quoting::Unshield => unshield_to_platform_plan(lib, credits).await?,
     };
@@ -2007,6 +2035,7 @@ pub(super) async fn send_armed(
 ) -> Result<Spent, ShieldedError> {
     let operation = match to {
         To::Shielded(..) => "transfer",
+        To::Token(..) => "token_transfer",
         To::Core(_) => "withdraw",
         To::Platform(_) => "unshield",
     };
@@ -2038,6 +2067,7 @@ pub(super) async fn send_armed(
         move_progress::advance(MoveStage::ShieldedProof);
         match to {
             To::Shielded(address, _) => lib.transfer(&permit, address, quote.credits, memo).await,
+            To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
             To::Core(address) => lib.withdraw(&permit, address, quote.credits).await,
             To::Platform(address) => lib.unshield(&permit, address, quote.credits).await,
         }
@@ -2051,6 +2081,23 @@ pub(super) async fn send_armed(
         .pump
         .mark_platform(wallet, [PlatformChange::Shielded]);
     match sent {
+        Ok(()) if matches!(to, To::Token(..)) => {
+            let unresolved = lib
+                .unresolved()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .find(|u| !before.contains(&u.activity_id));
+            drop(hold);
+            lib.refresh_later();
+            Ok(Spent {
+                balance: after,
+                state: ShieldedSpendState::Pending,
+                unresolved,
+                pending_reason: None,
+                record,
+            })
+        }
         Ok(()) => {
             drop(hold);
             // The change note is the library's once a pass finds it.
@@ -2224,6 +2271,42 @@ async fn spend_pending(
     Ok(!lib.reservations().await?.is_empty()
         || !lib.unresolved().await?.is_empty()
         || journal_pending(session, wallet, account).await?)
+}
+
+async fn token_plan(
+    lib: &impl ShieldedLib,
+    payment: &TokenPayment,
+) -> Result<ShieldedSpendQuote, ShieldedError> {
+    unhooked(lib).await?;
+    priced_gate(lib).await?;
+    ready_ledger(lib).await?;
+    let fee = lib.token_fee(payment).await?;
+    Ok(spend_quote(0, fee, None))
+}
+
+pub(super) async fn token_quote(
+    lib: &impl ShieldedLib,
+    payment: &TokenPayment,
+    to: &str,
+) -> Result<ShieldedSpendQuote, ShieldedError> {
+    shielded_address(lib.network(), to)?;
+    token_plan(lib, payment).await
+}
+
+pub(super) async fn send_token(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    payment: TokenPayment,
+    to: &str,
+    grant: &str,
+) -> Result<(), ShieldedError> {
+    let to = To::Token(shielded_address(lib.network(), to)?, payment);
+    let lock = wallet_lock(session, wallet);
+    let _spending = lock.lock().await;
+    confirm_unrecorded(session, wallet, false).await?;
+    spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
+    Ok(())
 }
 
 pub(crate) async fn send(
@@ -3148,6 +3231,46 @@ pub(crate) struct PwShielded {
 }
 
 impl PwShielded {
+    pub(super) async fn token_pools(
+        &self,
+        watches: impl Iterator<Item = (dpp::prelude::Identifier, dpp::prelude::Identifier, u16)> + Send,
+    ) -> Result<Vec<platform_wallet::wallet::shielded::ShieldedTokenPoolBalance>, ShieldedError>
+    {
+        if !self.bind().await?.is_bound() {
+            return Err(ShieldedError::not_synced(Wait::Account));
+        }
+        let wallet = self.pw.wallet_id.0;
+        let pools = self
+            .coordinator
+            .token_pool_balances(wallet)
+            .await
+            .map_err(spend_error)?;
+        let mut added = false;
+        for (id, contract, position) in watches {
+            if !pools.iter().any(|p| p.watch.token_id == id) {
+                added |= self
+                    .coordinator
+                    .watch_token_pool(wallet, contract, position)
+                    .await
+                    .is_ok();
+            }
+        }
+        if added {
+            self.refresh_later();
+        }
+        Ok(pools)
+    }
+
+    pub(super) async fn forget_token_pool(
+        &self,
+        token: dpp::prelude::Identifier,
+    ) -> Result<(), ShieldedError> {
+        self.coordinator
+            .unwatch_token_pool(self.pw.wallet_id.0, token)
+            .await
+            .map_err(spend_error)
+    }
+
     pub(super) async fn select_tip_account(
         &mut self,
         identity: &str,
@@ -4413,7 +4536,14 @@ impl EngineDispatch {
             ));
         }
         let kind = match payload.kind {
-            ShieldedDispatchKind::Transfer => ArtifactKind::Transfer,
+            ShieldedDispatchKind::TokenShieldedTransfer
+                if payload.account_index != SHIELDED_ACCOUNT =>
+            {
+                return Err(refused("only the main account can transfer tokens"));
+            }
+            ShieldedDispatchKind::TokenShieldedTransfer | ShieldedDispatchKind::Transfer => {
+                ArtifactKind::Transfer
+            }
             ShieldedDispatchKind::Unshield => ArtifactKind::Unshield,
             ShieldedDispatchKind::Withdraw => ArtifactKind::Withdraw,
             ShieldedDispatchKind::IdentityTopUp { .. } => ArtifactKind::IdentityTopUp,
@@ -5223,6 +5353,64 @@ impl ShieldedLib for PwShielded {
 
     fn prover_ready(&self) -> bool {
         CachedOrchardProver::new().is_ready()
+    }
+
+    async fn token_fee(&self, payment: &TokenPayment) -> Result<u64, ShieldedError> {
+        use platform_wallet::wallet::shielded::{
+            TokenPoolSpendKind, operations::token_pool_spend_preview_for,
+        };
+        let pools = self
+            .coordinator
+            .token_pool_balances(self.pw.wallet_id.0)
+            .await
+            .map_err(spend_error)?;
+        let pool = pools
+            .iter()
+            .find(|p| {
+                p.account_index == SHIELDED_ACCOUNT
+                    && p.watch.token_id == payment.token
+                    && super::tokens::scanned(p)
+            })
+            .ok_or_else(|| ShieldedError::not_synced(Wait::Tree))?;
+        if payment.amount > pool.balance {
+            return Err(invalid("insufficient shielded token balance").into());
+        }
+        token_pool_spend_preview_for(
+            &self.pw.sdk,
+            self.coordinator.store(),
+            self.subwallet(),
+            payment.token,
+            TokenPoolSpendKind::ShieldedTransfer,
+            payment.amount,
+        )
+        .await
+        .map(|preview| preview.fee)
+        .map_err(spend_error)
+    }
+
+    async fn transfer_token(
+        &self,
+        permit: &CallPermit,
+        to: &OrchardAddress,
+        payment: &TokenPayment,
+    ) -> Result<(), SpendError> {
+        self.require_main_account()?;
+        let keys = permit.shielded_keys()?;
+        self.pw
+            .wallet
+            .shielded_token_transfer_with_keyset(
+                &self.coordinator,
+                &keys,
+                SHIELDED_ACCOUNT,
+                &payment.contract,
+                payment.position,
+                to,
+                payment.amount,
+                &CachedOrchardProver::new(),
+            )
+            .await
+            .map(drop)
+            .map_err(|e| SpendError::Library(Box::new(e)))
     }
 
     /// The account's key set is derived in the vault from the wallet's seed
@@ -6324,6 +6512,8 @@ fn dispatched_history_candidate(artifact: &dw_appdb::dispatch::ShieldedArtifact)
 pub(super) struct DispatchActivity {
     pub(super) amount: u64,
     pub(super) fee: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    token: Option<Vec<u8>>,
 }
 
 pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
@@ -6339,6 +6529,9 @@ async fn record_dispatch_activity(
     let details = DispatchActivity {
         amount: entry.amount,
         fee: entry.fee,
+        token: (entry.kind == Kind::TokenShieldedTransfer)
+            .then_some(entry.counterparty)
+            .flatten(),
     };
     let value = serde_json::to_string(&details).map_err(|e| e.to_string())?;
     let key = dispatch_activity_key(st_hash);
@@ -6443,6 +6636,10 @@ fn keep_dispatched_row<S: ShieldedStore>(
         None => Kind::ShieldedSpend,
     };
     if let Some(details) = details {
+        if let Some(token) = details.token {
+            row.kind = Kind::TokenShieldedTransfer;
+            row.counterparty = Some(token);
+        }
         row.amount = details.amount;
         row.fee = details.fee;
         if let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
@@ -7610,6 +7807,15 @@ async fn pool_is_idle(
     for &wallet in &wallets {
         // A failed last pass is tried again whatever the count says: the
         // status reports it until a pass succeeds.
+        if !coordinator
+            .token_pool_balances(wallet)
+            .await
+            .ok()?
+            .is_empty()
+        {
+            // The credit tree count says nothing about a watched token pool.
+            return None;
+        }
         if session.hub.shielded_pass_failed(WalletId(wallet)) {
             return None;
         }

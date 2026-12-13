@@ -4850,7 +4850,7 @@ unreadable: TokenUnreadableName | null,
  * Proved, in the token's smallest unit; `null` when the token is
  * unreadable or Platform gave no proved answer.
  */
-balance: string | null, };
+balance: string | null, shieldedBalance: string | null, shieldedReserved: string, };
 
 export type TokenDirectionName = "received" | "sent";
 
@@ -4864,7 +4864,7 @@ export type TokenInfo = { tokenId: string, contractId: string, position: number,
 /**
  * The contract's English singular name; empty when it has none.
  */
-name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, source: TokenSourceName, };
+name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, hasShieldedPool: boolean, transferable: boolean, source: TokenSourceName, };
 
 export type TokenSourceName = "default" | "added";
 
@@ -4873,6 +4873,16 @@ export type TokenTransfer = { id: string, direction: TokenDirectionName,
  * The recipient of a send, the sender of a receipt.
  */
 counterparty: string, amount: string, createdAtMs: number | null, publicNote: string | null, };
+
+export type TokenTransferOutcome = {
+/**
+ * The proved transfer document id, empty when execution has not been proved.
+ */
+id: string, tokenId: string, amount: string, source: TokenTransferSource, recipient: string, state: TokenTransferState, };
+
+export type TokenTransferSource = "identity" | "shielded";
+
+export type TokenTransferState = "done" | "pending";
 
 /**
  * Why a listed token could not be read.

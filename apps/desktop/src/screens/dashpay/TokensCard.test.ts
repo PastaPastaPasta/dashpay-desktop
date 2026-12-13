@@ -25,11 +25,13 @@ const info = (tokenId: string, over: Partial<TokenInfo> = {}): TokenInfo => ({
   pluralName: "Gems",
   decimals: 8,
   keepsTransferHistory: true,
+  hasShieldedPool: false,
+  transferable: true,
   source: "default",
   ...over,
 });
 
-const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ tokenId: token.tokenId, source: token.source, token, unreadable: null, balance });
+const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ tokenId: token.tokenId, source: token.source, token, unreadable: null, shieldedBalance: null, shieldedReserved: "0", balance });
 
 const render = (current: Read, discreet = false) => {
   read.current = current;
@@ -55,7 +57,7 @@ describe("Tokens card", () => {
     const html = render(ok([]));
     expect(html).toContain('data-testid="tokens-empty"');
     expect(html).toContain("No tokens on the list yet");
-    expect(html).toContain("can&#x27;t list every token an identity holds");
+    expect(html).toContain("Add tokens by ID");
     expect(html).not.toMatch(/data-testid="tokens-add"[^>]*disabled/);
   });
 
@@ -65,7 +67,7 @@ describe("Tokens card", () => {
         bal(info("G"), "1250000000000"),
         bal(info("L", { name: "Loyalty point", decimals: 2, source: "added" }), "4250"),
         bal(info("T", { name: "Ticket", decimals: 0 }), null),
-        { tokenId: "X", source: "added", token: null, unreadable: "notFound", balance: null },
+        { tokenId: "X", source: "added", token: null, unreadable: "notFound", shieldedBalance: null, shieldedReserved: "0", balance: null },
       ]),
     );
     expect(html.match(/data-testid="tokens-row"/g)).toHaveLength(4);
@@ -74,7 +76,7 @@ describe("Tokens card", () => {
     expect(html).toMatch(/12,500|12\.500|12 500/);
     expect(html).toMatch(/42[.,]5/);
     expect(html.match(/identity-badge">Added</g)).toHaveLength(2);
-    expect(html).toMatch(/data-unproved="true"[^>]*><bdi dir="ltr">Not checked/);
+    expect(html).toMatch(/data-unproved="true"[^>]*>Not checked/);
     expect(html.replace(/<[^>]*>/g, " ")).not.toMatch(/credit/i);
   });
 

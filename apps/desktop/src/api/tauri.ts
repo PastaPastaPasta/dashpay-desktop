@@ -359,6 +359,8 @@ export class IpcBackend implements Backend {
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;
   tokenRemove = cmd.tokenRemove;
+  shieldedTokenQuote = cmd.shieldedTokenQuote;
+  tokenTransfer = cmd.tokenTransfer;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;
   frequentContacts = cmd.frequentContacts;

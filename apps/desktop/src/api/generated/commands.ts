@@ -276,6 +276,8 @@ import type {
   TokenBalance,
   TokenHistory,
   TokenInfo,
+  TokenTransferOutcome,
+  TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
   TopUpOutcome,
@@ -2157,7 +2159,7 @@ export function marketplaceNameHistory(walletId: string, name: string): Promise<
  * Each token on the wallet's list (this build's shortlist for the
  * network, then the user's) with `identity`'s proved balance.
  */
-export function tokenBalances(walletId: string, identity: string): Promise<Array<TokenBalance>> {
+export function tokenBalances(walletId: string, identity: string | null): Promise<Array<TokenBalance>> {
   return invoke<Array<TokenBalance>>("token_balances", { walletId, identity });
 }
 
@@ -2181,6 +2183,17 @@ export function tokenAdd(walletId: string, token: string): Promise<TokenInfo> {
 export function tokenRemove(walletId: string, token: string): Promise<null> {
   return invoke<null>("token_remove", { walletId, token });
 }
+
+/**
+ * Sends a listed token. A pending payment must not be retried automatically.
+ */
+export function tokenTransfer(walletId: string, identity: string | null, token: string, amount: string, recipient: string, source: TokenTransferSource, note: string | null, grant: string): Promise<TokenTransferOutcome> {
+  return invoke<TokenTransferOutcome>("token_transfer", { walletId, identity, token, amount, recipient, source, note, grant });
+}
+export function shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote> {
+  return invoke<ShieldedSpendQuote>("shielded_token_quote", { walletId, token, amount, recipient });
+}
+
 
 /**
  * List a DPNS name for sale at `price` credits (decimal string).
@@ -4980,10 +4993,12 @@ export type CommandArgs = {
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
-  token_balances: { walletId: string; identity: string };
+  token_balances: { walletId: string; identity: string | null };
   token_history: { walletId: string; identity: string; token: string };
   token_add: { walletId: string; token: string };
   token_remove: { walletId: string; token: string };
+  shielded_token_quote: { walletId: string; token: string; amount: string; recipient: string };
+  token_transfer: { walletId: string; identity: string | null; token: string; amount: string; recipient: string; source: TokenTransferSource; note: string | null; grant: string };
   marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
@@ -5533,6 +5548,8 @@ export type CommandResults = {
   token_history: TokenHistory;
   token_add: TokenInfo;
   token_remove: null;
+  token_transfer: TokenTransferOutcome;
+  shielded_token_quote: ShieldedSpendQuote;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
@@ -6084,6 +6101,8 @@ export const COMMANDS: Record<CommandName, string> = {
   token_history: "identity",
   token_add: "identity",
   token_remove: "identity",
+  token_transfer: "identity",
+  shielded_token_quote: "token",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",
   marketplace_purchase: "identity",

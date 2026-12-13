@@ -93,6 +93,7 @@ pub enum FlowKind {
     /// `PlatformOp` grant's `max_credits` for the purchase price or the
     /// document-transition processing fee.
     MarketplaceTrade,
+    TokenTransfer,
     /// One App Connect login under an `AppConnect` grant: the MASTER-signed
     /// IdentityUpdate adding the app's keys, then the response document,
     /// each under its own call permit. Its signers are `PlatformIdentity`

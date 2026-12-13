@@ -21,10 +21,10 @@ grep -o 'source = "git+[^"]*"' rust/Cargo.lock | sort -u   # incl. transitive
 
 | Dependency | Pin | Closest upstream | Fork-only work | Drop plan |
 |---|---|---|---|---|
-| 8 crates from a fork of `dashpay/platform` | `PastaPastaPasta/platform` rev `22720f205a` | `v5.1.1` merged into `v5.2-dev@646273dd29`, plus desktop integration topics | 83 non-merge commits (108 with merges) past current `v5.2-dev`; 2 topics have no upstream PR | Merge the open upstream PRs in §1, file the 2 unfiled topics, then repin to an upstream revision (own funds-path PR, checks per #1030) |
+| 8 crates from a fork of `dashpay/platform` | `PastaPastaPasta/platform` rev `1360dfe68d` | `v5.1.1` merged into `v5.2-dev@646273dd29`, plus desktop integration topics | 84 non-merge commits (109 with merges) past current `v5.2-dev`; 2 topics have no upstream PR | Merge the open upstream PRs in §1, file the 2 unfiled topics, then repin to an upstream revision (own funds-path PR, checks per #1030) |
 | 5 crates from a fork of `dashpay/rust-dashcore` (+ repeats in 3 crates) | `PastaPastaPasta/rust-dashcore` rev `ee262c0697` | `dev@385d0d05e6` (2026-12-02) plus 18 commits; lockfile version `0.47.0` | 16 commits tied to upstream PRs #1509–#1523 plus opt-in filter retention (§2) | #1509 has merged upstream; the rest wait on their PRs/stacks. Next pin bump moves to a `dev` revision containing them (own funds-path PR) |
 | `grovedb-commitment-tree` (dev-dependency) | `dashpay/grovedb` tag `v7.0.0` | The tag is the current upstream release; platform pins the same tag | None — not a fork | Follow platform's grovedb pin; use crates.io if grovedb publishes 7.x there (§3) |
-| `tools/drive-disconnect-fee-probe` | fork platform rev `22720f205a` | Same as the app pin | None of its own | Live manual tool with a CI pin check (§4) |
+| `tools/drive-disconnect-fee-probe` | fork platform rev `1360dfe68d` | Same as the app pin | None of its own | Live manual tool with a CI pin check (§4) |
 | `tools/trust-spike/pin` and `tools/trust-spike/dev` | upstream platform `bc41f1bc23`, upstream rust-dashcore `40268cc040` and `c19973abb0` | All three are plain upstream commits | None — no forks | Frozen research probes; keep for reproducibility, delete only with the research report (§5) |
 | 5 transitive git sources in `rust/Cargo.lock` | via the platform and rust-dashcore pins | Upstream `dashpay/*` repos | None of ours | They follow the two fork pins; nothing to drop here directly (§6) |
 
@@ -43,7 +43,7 @@ repin, not before.
 ### Where it is pinned
 
 All eight lines are in `rust/Cargo.toml` (`[workspace.dependencies]`), at rev
-`22720f205a467dfd8d843566b7b4c105f9d819a7` of
+`1360dfe68db1602f973f50d4ac241267c7cee2c1` of
 `https://github.com/PastaPastaPasta/platform`:
 
 | Crate | Line |
@@ -64,15 +64,17 @@ dashcore type.
 
 ### Closest upstream, and how far behind
 
-The rev is `feat/desktop-retain-filters`, two rust-dashcore pin updates on top of
-`fix/desktop-pin-shielded-receipts` at `5c86e7d5fc`, three commits past the
+The rev is `feat/desktop-token-dispatch`. It adds the Shielded token journal
+hook and vault keyset entry point to `feat/desktop-retain-filters` at
+`22720f205a`, two rust-dashcore pin updates on top of
+`fix/desktop-pin-shielded-receipts` at `5c86e7d5fc`, four commits past the
 desktop integration pin `f91a62bdb2` from `integration/dashwallet-desktop-9`:
 `v5.2-dev` at `646273dd29` (2026-11-26) with the
 `v5.1.1` release merged in, plus the desktop wallet topics below.
-`git describe` at the rev gives `v5.1.1-160-g22720f205a`. The latest upstream
+`git describe` at the rev gives `v5.1.1-161-g1360dfe68d`. The latest upstream
 release is `v5.1.1` (2026-11-27), and it is an ancestor, so the pin is not
-behind any release. Against `v5.2-dev@2778e5bb79` it is 108 commits
-ahead (83 non-merge) and 287 behind (upstream has moved on since
+behind any release. Against `v5.2-dev@2778e5bb79` it is 109 commits
+ahead (84 non-merge) and 287 behind (upstream has moved on since
 2026-11-26). None of the eight crates is on crates.io in this form
 (`dash-sdk` and `platform-wallet` do not exist there; the crates.io `dpp` and
 `drive` are unrelated crates), so a registry version is not an option today.
@@ -103,7 +105,7 @@ one topic; appendix A lists every fork-only commit. "Upstream" is
 | Store key-wallet's dismissals and restore them on load | `8d6fef56dc` | Open PR [#6302](https://github.com/dashpay/platform/pull/6302), based on `integration/dashwallet-desktop-6` rather than `v5.2-dev` | Rebase #6302 onto `v5.2-dev` (after rust-dashcore #1522, §2) and merge it |
 | Expose each shielded pass's anchor evidence; judge heightless held spends on the pass's tree bounds | `a8f434b83a`, `7afb1971c0` | **Not filed.** No upstream PR (searched 2026-12-07); the branch exists only as `feat/platform-wallet-shielded-pass-evidence` in the integration merges | File an upstream PR or record why it stays desktop-only |
 | Keep a coin a block spent from coming back (block-spend capture through truncations) | 9 commits, `df00fefcb0`…`2519b5c6aa` (appendix A) | **Not filed.** The integration merge subject itself says "unfiled"; no upstream PR matches (searched 2026-12-07) | File an upstream PR or record why it stays desktop-only |
-| Integration-only commits: rust-dashcore pin bumps to the fork head, migration renumbers (V024/V025/V026), build and test fix-ups against the assembled tree, the locked dependency graph, and the pins for ChildIndex compatibility and filter retention | `c2bce5e157`, `2084f6f769`, `d810560213`, `5e23589756`, `c064ecf0dc`, `0545bcc9c2`, `9d9e6dbcbb`, `8dbae38ea9`, `482b057011`, `81e0161f40`, `b36e448137`, `2754352923`, `7f0a1b0c37`, `45917cead2`, `f91a62bdb2`, `37bdcbe91f`, `22720f205a` | Nothing to file: they exist only to assemble the topics above | They die with the integration branch at the next repin; the migration numbers must be reconciled with whatever upstream ships |
+| Integration-only commits: rust-dashcore pin bumps to the fork head, migration renumbers (V024/V025/V026), build and test fix-ups against the assembled tree, the locked dependency graph, and the pins for ChildIndex compatibility and filter retention | `c2bce5e157`, `2084f6f769`, `d810560213`, `5e23589756`, `c064ecf0dc`, `0545bcc9c2`, `9d9e6dbcbb`, `8dbae38ea9`, `482b057011`, `81e0161f40`, `b36e448137`, `2754352923`, `7f0a1b0c37`, `45917cead2`, `f91a62bdb2`, `37bdcbe91f`, `1360dfe68d` | Nothing to file: they exist only to assemble the topics above | They die with the integration branch at the next repin; the migration numbers must be reconciled with whatever upstream ships |
 
 The "just before ChildIndex" pin is deliberate: upstream `v5.2-dev` has since
 taken rust-dashcore's `ChildIndex` refactor (#1328 there), which the desktop
@@ -237,7 +239,7 @@ publishing 7.x crates.
 ## 4. `tools/drive-disconnect-fee-probe`
 
 Standalone crate (its own empty `[workspace]`), pinning `drive` and `dpp`
-from the platform fork at `22720f205a467dfd8d843566b7b4c105f9d819a7`
+from the platform fork at `1360dfe68db1602f973f50d4ac241267c7cee2c1`
 (`tools/drive-disconnect-fee-probe/Cargo.toml`). The standalone probe manually
 meters the Disconnect fee bound. Copy its printed charges into dw-engine's
 `disconnect_fee_bound_covers_drives_metered_disable_charge` test after a
@@ -285,8 +287,8 @@ The `grovedb` tag (§3) also supplies 15 further locked crates
 
 Candidates considered for immediate removal, and why each stays:
 
-- **Platform fork rev `22720f205a`** — not an ancestor of any upstream
-  branch or tag; 83 non-merge commits are fork-only. Moving it is a
+- **Platform fork rev `1360dfe68d`** — not an ancestor of any upstream
+  branch or tag; 84 non-merge commits are fork-only. Moving it is a
   funds-path repin (§1 plan), not a tidy-up.
 - **rust-dashcore fork rev `ee262c0697`** — same: 18 fork-only commits,
   and it must stay identical to the platform fork's pin. That #1509 merged
@@ -316,11 +318,15 @@ upstream" where that is the truth.
 
 ## Appendix A: platform fork commits past `v5.2-dev`
 
-The 83 non-merge commits in `v5.2-dev..22720f205a` (current upstream
+The 84 non-merge commits in `v5.2-dev..1360dfe68d` (current upstream
 `v5.2-dev`, 2026-12-12), grouped by the §1 topics. Merge commits and the
 upstream commits the integration branch merged in (`v5.1.0`, `v5.1.1`,
 `v5.2-dev@646273dd29`) are not listed. Subjects are upstream-style one-liners
 and state each commit's reason.
+
+Shielded token sends using the Desktop vault and dispatch journal:
+
+- `1360dfe68d` feat(platform-wallet): dispatch shielded token transfers with vault-held keys
 
 Export `AssetLockBuildAmount` (#5784, open):
 
@@ -452,7 +458,7 @@ Integration-only (nothing to file; they assemble the topics above):
 - `45917cead2` build: lock the desktop integration dependency graph
 - `f91a62bdb2` build: pin the wallet integration just before ChildIndex
 - `37bdcbe91f` build: pin desktop SPV with opt-in filter retention
-- `22720f205a` build: pin SPV with out-of-order filter verification progress
+- `1360dfe68d` build: pin SPV with out-of-order filter verification progress
 
 Shielded receipt reconstruction (#6886):
 - `5c86e7d5fc` fix(platform-wallet): keep shielded receipts separate from sends in the same scan

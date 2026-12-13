@@ -8,6 +8,7 @@ import { useId, type ReactNode } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useUi, type Route } from "../app/ui";
 import { useT } from "../i18n";
+import { WalletTokens } from "./dashpay/TokensCard";
 import { Pay } from "./pay/Pay";
 import { PaymentRequestPay } from "./pay/PaymentRequestPay";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
@@ -131,7 +132,7 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
   const coins = useUi((s) => s.payCoins);
   const request = useUi((s) => s.payRequest);
   return (
-    <Page route="pay">
+    <Page route="pay" actions={!request && !coins && <WalletTokens walletId={walletId} network={network} />}>
       <UpgradeReplayNotice walletId={walletId} />
       {request ? (
         <PaymentRequestPay key={`${network.dirName}:${walletId}:${links}`} link={request} opened={links} walletId={walletId} network={network} />

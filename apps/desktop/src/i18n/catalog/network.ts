@@ -54,6 +54,7 @@ export const network = {
     shieldDrain: "moving mixed coins to Shielded",
     contactPayFromBalance: "contact payment",
     marketplaceTrade: "username marketplace trade",
+    tokenTransfer: "token transfer",
     appConnect: "app sign-in",
     appDisconnect: "disconnecting an app",
   },

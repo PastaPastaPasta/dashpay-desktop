@@ -21,6 +21,7 @@ import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { useLookupPending, useReceived } from "../payments/received";
 import { receivedText } from "./notifications/Received";
 import { shortAddress } from "../format/tx";
+import { WalletTokens } from "./dashpay/TokensCard";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
 
@@ -549,7 +550,13 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
     </>,
     after: <>
       {shieldedContent.after}
-      {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+      {shieldedContent.ready && (
+        <>
+          <div className="receive-note field-hint">{shieldedContent.text}</div>
+          <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
+          <WalletTokens walletId={walletId} network={network} receive />
+        </>
+      )}
     </>,
   };
   return (

@@ -1,5 +1,5 @@
-// Platform tokens of the wallet's identities (read-only): the wallet's token list with each
-// token's proved balance, a token's transfers, and adding or removing a token by its ID. Amounts
+// Platform tokens of the wallet's identities: the wallet's token list with each
+// token's proved balance, transfers, and first-class sends. Amounts
 // arrive as decimal strings in the token's smallest unit; they are placed and grouped as text and
 // BigInt, never as floating point.
 
@@ -19,6 +19,15 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Whether `text` (trimmed) can be a token ID: base58, the length of a 32-byte identifier. */
 export function isTokenId(text: string): boolean {
   return BASE58.test(text.trim());
+}
+
+export function tokenUnits(text: string, decimals: number): string | null {
+  const trimmed = text.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+  const [whole, fraction = ""] = trimmed.split(".");
+  if (fraction.length > decimals) return null;
+  const units = BigInt(whole + fraction.padEnd(decimals, "0"));
+  return units > 0n && units < 1n << 64n ? String(units) : null;
 }
 
 function separators(locale: string | undefined): { group: string; decimal: string } {
@@ -82,25 +91,26 @@ export function addErrorText(e: unknown): string {
 
 export const tokenKeys = {
   all: (walletId: string) => ["tokens", walletId] as const,
-  balances: (walletId: string, identity: string) => ["tokens", walletId, "balances", identity] as const,
-  history: (walletId: string, identity: string, token: string) => ["tokens", walletId, "history", identity, token] as const,
+  balances: (walletId: string, identity: string | null) => ["tokens", walletId, "balances", identity] as const,
+  history: (walletId: string, identity: string | null, token: string) => ["tokens", walletId, "history", identity, token] as const,
 };
 
-export function useTokenBalances(walletId: string, identity: string) {
+export function useTokenBalances(walletId: string, identity: string | null) {
   const b = useBackend();
   return useQuery({
     queryKey: tokenKeys.balances(walletId, identity),
     queryFn: () => b.tokenBalances(walletId, identity),
     staleTime: STALE_MS,
+    refetchInterval: STALE_MS,
   });
 }
 
-export function useTokenHistory(walletId: string, identity: string, token: string | null) {
+export function useTokenHistory(walletId: string, identity: string | null, token: string | null) {
   const b = useBackend();
   return useQuery({
     queryKey: tokenKeys.history(walletId, identity, token ?? ""),
-    queryFn: () => b.tokenHistory(walletId, identity, token!),
-    enabled: token !== null,
+    queryFn: () => b.tokenHistory(walletId, identity!, token!),
+    enabled: identity !== null && token !== null,
     staleTime: STALE_MS,
   });
 }

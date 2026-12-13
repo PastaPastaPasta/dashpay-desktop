@@ -10,10 +10,12 @@ import { installFixture } from "./index";
 import { FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
 import { TOKEN } from "./tokens";
 
+const grant = async (maxCredits = "300000000") => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, { kind: "passphrase", passphrase: "demo" })).id;
 const ME = IDENTITY.alice;
 const codeOf = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string }) => e.code);
 const install = (scenario: ScenarioName) => {
   vi.stubGlobal("window", globalThis);
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   installFixture({ scenario });
 };
 
@@ -41,7 +43,7 @@ describe("fixture tokens", () => {
 
   it("keeps a token Platform has no record of as an unreadable row, and fails a read Platform does not answer", async () => {
     install("dashpay-tokens-unreadable");
-    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gone)).toEqual({ tokenId: TOKEN.gone, source: "added", token: null, unreadable: "notFound", balance: null });
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gone)).toEqual({ tokenId: TOKEN.gone, source: "added", token: null, unreadable: "notFound", balance: null, shieldedBalance: null, shieldedReserved: "0" });
     expect(await codeOf(cmd.tokenHistory(W, ME, TOKEN.gone))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.gone);
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.gone);
@@ -51,7 +53,7 @@ describe("fixture tokens", () => {
 
   it("keeps a token whose proof does not verify as an unverified row, and refuses to add it", async () => {
     install("dashpay-tokens-unverified");
-    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.forged)).toEqual({ tokenId: TOKEN.forged, source: "added", token: null, unreadable: "unverified", balance: null });
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.forged)).toEqual({ tokenId: TOKEN.forged, source: "added", token: null, unreadable: "unverified", balance: null, shieldedBalance: null, shieldedReserved: "0" });
     await cmd.tokenRemove(W, TOKEN.forged);
     expect(await codeOf(cmd.tokenAdd(W, TOKEN.forged))).toBe("platform.proof_invalid");
   });
@@ -74,5 +76,32 @@ describe("fixture tokens", () => {
     expect(await codeOf(cmd.tokenRemove(W, TOKEN.gem))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.unnamed);
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+  });
+
+  it("sends identity and shielded tokens, updates the balance, and records history", async () => {
+    install("dashpay-tokens");
+    const first = await cmd.tokenTransfer(W, ME, TOKEN.gem, "25000000000", IDENTITY.bob, "identity", "Dinner", await grant());
+    expect(first).toMatchObject({ tokenId: TOKEN.gem, amount: "25000000000", source: "identity", recipient: IDENTITY.bob, state: "done" });
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gem)?.balance).toBe("1225000000000");
+    expect((await cmd.tokenHistory(W, ME, TOKEN.gem)).transfers[0]).toMatchObject({ direction: "sent", counterparty: IDENTITY.bob, amount: "25000000000", publicNote: "Dinner" });
+    const to = "tdash1z" + "q".repeat(76);
+    const q = await cmd.shieldedTokenQuote(W, TOKEN.gem, "10000000000", to);
+    const send = (id: string) => cmd.tokenTransfer(W, null, TOKEN.gem, "10000000000", to, "shielded", null, id);
+    expect(await codeOf(send(await grant("1")))).toBe("platform.grant_exceeded");
+    const id = await grant(q.grant.maxCredits);
+    expect(await send(id)).toMatchObject({ state: "pending", source: "shielded" });
+    expect(await codeOf(send(id))).toBe("platform.grant_invalid");
+    expect((await cmd.tokenBalances(W, null))[0]).toMatchObject({ balance: null, shieldedBalance: "66525000000", shieldedReserved: "10000000000" });
+    expect((await cmd.tokenBalances(W, ME))[0].balance).toBe("1225000000000");
+    expect((await cmd.tokenHistory(W, ME, TOKEN.gem)).transfers).toHaveLength(4);
+    expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "66525000001", to))).toBe("invalid_argument");
+    expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", IDENTITY.bob))).toBe("shielded.invalid_address");
+  });
+
+  it("refuses unreadable, invalid, and overdrawn token sends", async () => {
+    install("dashpay-tokens");
+    expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "0", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
+    expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "99999999999999", IDENTITY.bob, "identity", null, "grant"))).toBe("platform.insufficient_credits");
+    expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gone, "1", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
   });
 });
