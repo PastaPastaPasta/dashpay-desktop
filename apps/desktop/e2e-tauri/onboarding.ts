@@ -252,10 +252,11 @@ async function main() {
 
     // ---- its balance arrives through SPV from dashd (GL)
     await wd.waitFor(tid("hero"), "the Overview of the restored wallet");
-    const restoredName = await wd.script<string>(
-      `const s = document.querySelector('[data-testid="toolbar-wallet-picker"]'); return s ? s.selectedOptions[0].textContent : ""`,
-    );
-    const createdName = (await texts(`${tid("toolbar-wallet-picker")} option`)).find((n) => n !== restoredName);
+    // The toolbar's wallet switcher is a menu button naming the open wallet by id.
+    const openId = await wd.script<string>(`return document.querySelector(arguments[0])?.dataset.walletId ?? ""`, [tid("toolbar-wallet-picker")]);
+    const listed = await wallets();
+    const restoredName = listed.find((w) => w.walletId === openId)?.name;
+    const createdName = listed.find((w) => w.walletId !== openId)?.name;
     if (!restoredName || !createdName) throw new Error("the toolbar does not offer both wallets");
     const balance = await poll(SYNC_TIMEOUT_MS, `the restored balance (${AMOUNT} DASH) through SPV`, async () => {
       const shown = await wd.script<string>(`return document.querySelector('[data-testid="hero-amount"] .amount')?.title || ""`);
