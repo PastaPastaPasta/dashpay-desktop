@@ -108,9 +108,7 @@ impl NetworkSession {
         if self.vault.epoch() != epoch || self.gate.is_closed() {
             return Err(VaultError::Locked.into());
         }
-        if operation.cancelled() {
-            return Err(HardwareError::Cancelled.into());
-        }
+        operation.check_active()?;
         Ok(result?)
     }
 
@@ -200,6 +198,7 @@ impl NetworkSession {
                 .check_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             dw_hw::validate_message(&message)?;
             let (address, path) = this.hardware_address(id, address).await?;
+            operation.check_active()?;
             this.vault
                 .redeem_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             let signature = this
@@ -301,6 +300,7 @@ impl NetworkSession {
             dw_hw::validate_payment(&key, &psbt, &owned.paths, change.clone())?;
             let outflow = owned.outflow(&psbt).ok_or(PsbtFailure::FeeUnknown)?;
             this.hardware_coins(id, &psbt).await?;
+            operation.check_active()?;
             let max_duffs = this
                 .vault
                 .redeem_grant(&grant_id, GrantKind::Spend, Some(&id.0))?
@@ -310,16 +310,17 @@ impl NetworkSession {
                 return Err(PsbtFailure::GrantExceeded { max_duffs }.into());
             }
             let signed = this
-                .hardware_request(epoch, operation, move |interaction| {
+                .hardware_request(epoch, Arc::clone(&operation), move |interaction| {
                     sign(&key, psbt, &owned.paths, change, interaction)
                 })
                 .await?;
             let tx = dw_psbt::extract(&signed).map_err(PsbtFailure::from)?;
             super::check_final_fee(&signed, &tx)?;
             this.hardware_coins(id, &signed).await?;
-            if this.vault.epoch() != epoch {
+            if this.vault.epoch() != epoch || this.gate.is_closed() {
                 return Err(VaultError::Locked.into());
             }
+            operation.check_active()?;
             Ok(signed)
         })
         .await

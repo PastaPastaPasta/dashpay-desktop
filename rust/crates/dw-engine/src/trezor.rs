@@ -81,6 +81,13 @@ impl Operation {
         self.cancelled.load(Ordering::Acquire)
     }
 
+    pub(crate) fn check_active(&self) -> Result<(), Error> {
+        if self.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        Ok(())
+    }
+
     pub(crate) fn ask(
         &self,
         kind: Prompt,
@@ -91,9 +98,7 @@ impl Operation {
         let id = hex::encode(rand::random::<[u8; 16]>());
         {
             let mut slot = self.pending.lock().unwrap();
-            if self.cancelled() {
-                return Err(Error::Cancelled);
-            }
+            self.check_active()?;
             if slot.is_some() {
                 return Err(Error::Busy);
             }

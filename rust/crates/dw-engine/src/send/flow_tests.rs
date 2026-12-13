@@ -7917,6 +7917,74 @@ fn signed_trezor_payment(
 }
 
 #[test]
+fn trezor_cancel_during_preflight_leaves_the_spend_grant_unused() {
+    let f = trezor_fixture();
+    let id = f.wallet;
+    let payment = psbt_spending(&f.credit_with_prev(110, COIN), &[(FOREIGN, COIN - 1_000)]);
+    let grant = f.spend_grant(COIN);
+    let fence = f.engine.block_on(f.session.coin_fence(id)).unwrap();
+    let session = Arc::clone(&f.session);
+    let token = grant.clone();
+    let task = f.session.rt.spawn(async move {
+        session
+            .sign_device_payment(id, payment, token, "payment".into(), |_, _, _, _, _| {
+                panic!("cancelled before signing")
+            })
+            .await
+    });
+    eventually("preflight waits for the coin fence", || {
+        f.session.coin_fences.waiting(id) == 1
+    });
+    assert!(f.session.trezor_cancel("payment"));
+    drop(fence);
+    assert!(matches!(
+        f.engine.block_on(task).unwrap(),
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+    f.session
+        .vault()
+        .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&id.0))
+        .unwrap();
+}
+
+#[test]
+fn trezor_cancel_during_the_final_coin_check_discards_the_signature() {
+    let (f, payment, signed) = signed_trezor_payment(1_000);
+    let id = f.wallet;
+    let grant = f.spend_grant(COIN);
+    let session = Arc::clone(&f.session);
+    let (send, receive) = std::sync::mpsc::channel();
+    let task = f.session.rt.spawn(async move {
+        let signer = Arc::clone(&session);
+        session
+            .sign_device_payment(
+                id,
+                payment,
+                grant,
+                "payment".into(),
+                move |_, _, _, _, _| {
+                    send.send(signer.coin_fences.try_acquire(id).unwrap())
+                        .unwrap();
+                    Ok(signed)
+                },
+            )
+            .await
+    });
+    let fence = receive.recv_timeout(Duration::from_secs(10)).unwrap();
+    eventually("final check waits for the coin fence", || {
+        f.session.coin_fences.waiting(id) == 1
+    });
+    let cancelled = f.session.trezor_cancel("payment");
+    drop(fence);
+    let result = f.engine.block_on(task).unwrap();
+    assert!(cancelled);
+    assert!(matches!(
+        result,
+        Err(EngineError::Hardware(crate::HardwareError::Cancelled))
+    ));
+}
+
+#[test]
 fn trezor_signing_discards_a_payment_completed_after_cancellation() {
     let (fixture, payment, signed) = signed_trezor_payment(1_000);
     let session = Arc::clone(&fixture.session);

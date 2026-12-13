@@ -99,6 +99,7 @@ const LIMIT: usize = 64 * 1024;
 pub(crate) struct Wire<LinkType> {
     link: LinkType,
     deadline: Instant,
+    cancel_followup: Option<u32>,
     pub buttons: usize,
 }
 
@@ -107,6 +108,7 @@ impl<LinkType: Link> Wire<LinkType> {
         Self {
             link,
             deadline: Instant::now() + Duration::from_secs(15 * 60),
+            cancel_followup: None,
             buttons: 0,
         }
     }
@@ -179,7 +181,10 @@ impl<LinkType: Link> Wire<LinkType> {
     }
 
     fn reply(&mut self, after_pin: bool) -> Result<(u16, Vec<u8>)> {
-        let (kind, bytes) = self.read(after_pin)?;
+        Self::decode_reply(self.read(after_pin)?)
+    }
+
+    fn decode_reply((kind, bytes): (u16, Vec<u8>)) -> Result<(u16, Vec<u8>)> {
         if kind == 3 {
             let failure = proto::Failure::decode(&bytes[..]).map_err(|_| Error::Protocol)?;
             return Err(match failure.code {
@@ -276,7 +281,16 @@ impl<LinkType: Link> Wire<LinkType> {
         if self.write(20, proto::Empty {}).is_ok() {
             loop {
                 match self.read(false) {
-                    Ok((2 | 3, _)) => break,
+                    Ok((2, _)) => break,
+                    Ok((3, bytes)) => {
+                        // Model One can abort the PIN countdown or process Cancel just after it.
+                        self.cancel_followup = match proto::Failure::decode(&bytes[..]) {
+                            Ok(proto::Failure { code: Some(6) }) => Some(7), // PinCancelled, PinInvalid
+                            Ok(proto::Failure { code: Some(7) }) => Some(4), // PinInvalid, ActionCancelled
+                            _ => None,
+                        };
+                        break;
+                    }
                     Ok(_) | Err(Error::Protocol) => continue,
                     Err(_) => break,
                 }
@@ -287,7 +301,14 @@ impl<LinkType: Link> Wire<LinkType> {
     pub fn end_session(&mut self) -> Result<()> {
         self.begin_cleanup();
         self.write(83, proto::Empty {})?;
-        match self.reply(false)? {
+        let mut reply = self.read(false)?;
+        if let Some(code) = self.cancel_followup.take()
+            && reply.0 == 3
+            && proto::Failure::decode(&reply.1[..]).is_ok_and(|failure| failure.code == Some(code))
+        {
+            reply = self.read(false)?;
+        }
+        match Self::decode_reply(reply)? {
             (2, _) => Ok(()),
             _ => Err(Error::Protocol),
         }
@@ -640,10 +661,30 @@ mod tests {
     }
 
     #[test]
+    fn pin_cancellation_drains_an_optional_countdown_failure_before_session_end() {
+        for failures in [&[6][..], &[6, 7], &[7, 4]] {
+            let mut wire = Wire::new(Loopback::default());
+            for &code in failures {
+                wire.write(3, proto::Failure { code: Some(code) }).unwrap();
+            }
+            wire.write(2, proto::Empty {}).unwrap();
+            wire.write(17, proto::Empty {}).unwrap();
+            wire.cancel();
+            wire.end_session().unwrap();
+            let _: proto::Empty = wire.call(0, proto::Empty {}, 17).unwrap();
+            for kind in [20, 83, 0] {
+                assert_eq!(wire.read(false).unwrap(), (kind, vec![]));
+            }
+            assert!(wire.link.0.is_empty());
+        }
+    }
+
+    #[test]
     fn end_session_preserves_device_failure_codes() {
         for (code, expected) in [
             (4, Error::Cancelled),
             (6, Error::Cancelled),
+            (7, Error::WrongPin),
             (1, Error::Refused),
         ] {
             let mut wire = Wire::new(Loopback::default());
