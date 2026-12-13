@@ -681,23 +681,34 @@ search permission). The iOS sandbox lets an app look names up through
 `/private` but not open it to read, so the walk failed at its first step. A
 simulator app runs on the Mac's file system, where `/private` opens.
 
-**The fix.** On iOS (the simulator too) a path in an app container is walked
-from the container's own directory (`…/Containers/Data/Application/<UUID>`,
-and the `Shared/AppGroup` and `Data/PluginKitPlugin` forms, found in the path),
-which the kernel reaches by lookup alone. Above it every app runs as the same
+**The fix.** On iOS (the simulator too) a path in the app's data container is
+walked from the container's own directory (`…/Containers/Data/Application/<UUID>`,
+found in the path), which the kernel reaches by lookup alone. App group
+(`Containers/Shared/AppGroup`, which is also where the Files app keeps "On My
+iPhone") and extension containers are not matched: the app has neither. Above it every app runs as the same
 user (`mobile`) and the sandbox, not uid or mode, keeps other apps out, so
 nothing there is checked. Inside it the walk and `insecure_ancestor` keep every
 rule they have elsewhere (0700 and 0600 on what they create, no mode change at
 or below a symlink in the app's part, none below a directory others can write,
 the container itself checked as `/` is), and a symlink or `..` that leads out
-of the container is refused. On a device the container must be below
-`/private/var/mobile` (or `/var/mobile`); the simulator's are under the Mac
-user's `Library/Developer/CoreSimulator`, and trusted there as well. `/var` and
-`/private/var` are both accepted for a symlink's absolute target. The tests
-reproduce the sandbox on any Mac or Linux host with a directory of mode 0311
-above a container-shaped tree. Darwin's `O_SEARCH` was not used: rustix has no
-constant for it on Apple targets, and what the iOS sandbox does with it on
-`/private` can only be learned on a device.
+of the container, or a container directory that is itself a symlink, is
+refused. On a device the container must be below `/private/var/mobile` (or
+`/var/mobile`); in the simulator, directly below a simulated device's `data`
+(`…/CoreSimulator/Devices/<UUID>/data/Containers/…`, or an Xcode test clone's
+`…/XCTestDevices/<UUID>/data/…`). A path that matches neither is walked from
+`/`, as before. `/var` and `/private/var` are both accepted for a symlink's
+absolute target. The tests put a directory of mode 0311 above a
+container-shaped tree: on macOS the walk from `/` fails there as on the phone,
+and the walk from the container succeeds; on Linux `O_PATH` passes 0311 either
+way, so there a regression is caught only by the check that nothing above the
+container is opened. Darwin's `O_SEARCH` was not used: rustix has no constant
+for it on Apple targets, and what the iOS sandbox does with it on `/private`
+can only be learned on a device. Off iOS the walk is the old one; only the
+order of errors changed when two things fail at once (`walk` and
+`insecure_ancestor` now check the path before they look at `/`).
+
+**Not yet run on a phone.** Only the simulator and the macOS and Linux tests
+have run it; item 3 of the release checklist below is the proof.
 
 What else touches paths on a device (checked by reading, not on a phone):
 
@@ -730,6 +741,8 @@ What else touches paths on a device (checked by reading, not on a phone):
 | What | Where to look | Wrong looks like |
 | --- | --- | --- |
 | Data folder | `dw-app: startup …` lines, then the first unlock and network open | A panic `Failed to setup app` with `cannot create …` or `Operation not permitted`; `leads outside the app's container`; the error code `storage_not_private` |
+| Owner and mode of the container and `Library` | The first network open after a create | `storage_not_private` naming the container or `Library`: on a phone their real owner and mode are unknown, and one that is group-writable, or owned by neither `mobile` nor root, is refused at launch |
+| An iPhone build on an Apple-silicon Mac ("Designed for iPad") | Launch it from the Mac's App Store install | Untested: its container is `~/Library/Containers/<id>/Data/…`, which is not matched, so it walks from `/` as macOS does. Opt out of Mac availability in App Store Connect until it is checked |
 | Keychain items with the real team id | Create a PIN wallet, turn on Face ID, unlock with each; MOBILE-UNLOCK.md "What a simulator cannot prove" | `errSecMissingEntitlement` (-34018), `vault.os_store_unavailable`, `keyLost` right after a create |
 | Face ID | The first unlock prompt shows the `NSFaceIDUsageDescription` text | A crash on the first prompt; `LAError` -6 (not available) with Face ID enrolled |
 | A new face invalidates `.biometryCurrentSet` items | Re-enroll Face ID, then unlock | The old biometric unlock still opens the wallet |
