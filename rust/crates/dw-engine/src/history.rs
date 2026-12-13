@@ -3840,19 +3840,29 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
             || r.label
                 .as_deref()
                 .is_some_and(|l| l.to_lowercase().contains(text))
-            || r.purpose.as_ref().is_some_and(|p| match p {
-                TxPurpose::UsernameRegistration { username } => {
-                    username.to_lowercase().contains(text)
-                }
-                TxPurpose::Shield => "added to shielded".contains(text),
-                TxPurpose::ShieldPayment { .. } => "sent to shielded".contains(text),
-                _ => false,
-            });
+            || matches!(&r.purpose, Some(TxPurpose::UsernameRegistration { username })
+                if username.to_lowercase().contains(text))
+            || shown_names(r).iter().any(|name| name.contains(text));
         if !hit {
             return false;
         }
     }
     true
+}
+
+/// The lowercase names a record's title shows for its move, as the
+/// renderer names it: Shield, Unshield, Top Up, Withdraw. An asset lock or
+/// unlock with no purpose is still a move to or from Platform.
+fn shown_names(r: &TxRecord) -> &'static [&'static str] {
+    match (&r.purpose, r.tx_type) {
+        (Some(TxPurpose::Shield), _) => &["shield", "shielded"],
+        (Some(TxPurpose::FromShielded), _) => &["unshield", "shielded"],
+        (Some(TxPurpose::ShieldPayment { .. }), _) => &["sent to shielded"],
+        (Some(TxPurpose::PlatformTopUp | TxPurpose::IdentityTopUp { .. }), _)
+        | (None, TxType::AssetLock) => &["top up"],
+        (Some(TxPurpose::FromPlatform), _) | (None, TxType::PlatformTransfer) => &["withdraw"],
+        _ => &[],
+    }
 }
 
 /// Total order of one sort: primary key, then spend depth (time sorts
@@ -5323,9 +5333,55 @@ mod tests {
         assert!(records.iter().all(|r| r.purpose == Some(TxPurpose::Shield)));
         let r = &records[0];
         let filter = HistoryFilter::default();
-        assert!(matches(r, &filter, Some("added to shielded")));
+        assert!(matches(r, &filter, Some("shield")));
         assert!(matches(r, &filter, Some("shielded")));
+        assert!(!matches(r, &filter, Some("unshield")));
         assert!(!matches(r, &filter, Some("unrelated")));
+    }
+
+    /// Search finds a move by the name its row shows: Unshield and
+    /// Withdraw for unlocks, Top Up for locks, the unnamed unlock of a
+    /// restored wallet included.
+    #[test]
+    fn search_finds_moves_by_their_shown_names() {
+        let mut f = Fixture::new();
+        let to = hash_addr(2);
+        let unlock = f.add(unlock_paying(&to, 5_000, 1, 1_800_000_060));
+        let view = f.view(10);
+        let record = |purpose: Option<TxPurpose>| {
+            let (mut records, ..) =
+                records_of(&unlock, &f.history[&unlock], &view, &Labels::default());
+            assert_eq!(records[0].tx_type, TxType::PlatformTransfer);
+            records[0].purpose = purpose;
+            records.swap_remove(0)
+        };
+        let filter = HistoryFilter::default();
+        let restored = record(None);
+        assert!(matches(&restored, &filter, Some("withdraw")));
+        assert!(!matches(&restored, &filter, Some("unshield")));
+        let unshield = record(Some(TxPurpose::FromShielded));
+        assert!(matches(&unshield, &filter, Some("unshield")));
+        assert!(matches(&unshield, &filter, Some("shielded")));
+        assert!(!matches(&unshield, &filter, Some("withdraw")));
+        assert!(matches(
+            &record(Some(TxPurpose::FromPlatform)),
+            &filter,
+            Some("withdraw")
+        ));
+        let top_up = record(Some(TxPurpose::IdentityTopUp {
+            identity_index: Some(0),
+        }));
+        assert!(matches(&top_up, &filter, Some("top up")));
+        assert!(matches(
+            &record(Some(TxPurpose::PlatformTopUp)),
+            &filter,
+            Some("top")
+        ));
+        assert!(!matches(
+            &record(Some(TxPurpose::Invitation)),
+            &filter,
+            Some("top up")
+        ));
     }
 
     #[test]
