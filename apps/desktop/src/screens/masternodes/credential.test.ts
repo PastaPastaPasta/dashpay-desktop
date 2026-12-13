@@ -167,17 +167,31 @@ describe("useCredential", () => {
       expect(revoked).toEqual(["g-late"]);
     });
 
-    it("a second press while the first one runs gets nothing, and the first one goes on", async () => {
+    it("a second press while the first one runs does nothing: it never settles, and the first one goes on", async () => {
       const run = await start();
       let second: unknown = "pending";
       await act(async () => {
-        second = await seen!.authorize(purpose);
+        void seen!.authorize(purpose).then((r) => (second = r), (e) => (second = e));
       });
-      expect(second).toBeNull();
       expect(seen?.stepOpen).toBe(true);
       authorizeAnswers.push(granted("g-1"));
       await answer(typed("123456").answer);
       expect(run.result()).toEqual({ id: "g-1" });
+      expect(authorizes()).toBe(1);
+      await act(async () => new Promise((r) => setTimeout(r, 0)));
+      expect(second).toBe("pending");
+    });
+
+    it("left while a refused PIN is checked: the step does not open again, and the press ends with nothing", async () => {
+      const run = await start();
+      let refuse: () => void = () => {};
+      authorizeAnswers.push(() => new Promise((_, reject) => (refuse = () => reject({ code: "app.pin_wrong", message: "Wrong PIN" }))));
+      await answer(typed("000000").answer);
+      expect(seen?.answering).toBe(true);
+      await answer(null);
+      await act(async () => refuse());
+      expect(run.result()).toBeNull();
+      expect(seen?.stepOpen).toBe(false);
       expect(authorizes()).toBe(1);
     });
   });

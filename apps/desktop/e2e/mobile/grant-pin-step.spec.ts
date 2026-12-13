@@ -358,6 +358,8 @@ for (const [name, flow] of Object.entries(FLOWS)) {
         const line = page.getByTestId("grant-sheet-line");
         const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
         expect(Math.abs((await line.boundingBox())!.height - lh)).toBeLessThanOrEqual(1);
+        // Whole: the total's words and figure are never cut by the line's ellipsis.
+        expect(await line.evaluate((e) => e.scrollWidth - e.clientWidth), "the line is whole").toBeLessThanOrEqual(1);
       });
 
   if (flow.pad) continue;
