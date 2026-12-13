@@ -741,7 +741,7 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
       </div>
       {address.data ? (
         <DetailRow label={t("lock.quickReceive.address")} testId="quick-receive-address">
-          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} truncate={!compact} line />
+          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} truncate={!compact && !device.info.mobile} line />
         </DetailRow>
       ) : address.isError ? (
         <p role="alert">{t("lock.quickReceive.failed")}</p>
