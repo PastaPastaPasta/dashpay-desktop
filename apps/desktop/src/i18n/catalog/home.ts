@@ -40,6 +40,8 @@ export const home = {
     exact: "Exact balance: {amount}",
     /** A phone's balance sheet: the first line, every balance together. */
     total: "Total",
+    /** A phone's balance sheet's title: it lists every balance. */
+    balances: "Balances",
     mixing: { title: "Mixing balance" },
     mixed: { title: "Mixed balance" },
     core: { title: "Dash" },
