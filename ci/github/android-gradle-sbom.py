@@ -58,11 +58,12 @@ def main() -> int:
     meta = ET.parse(project / "gradle" / "verification-metadata.xml").getroot()
     for comp in meta.iterfind(".//v:components/v:component", ns):
         key = (comp.get("group"), comp.get("name"), comp.get("version"))
-        for art in comp.iterfind("v:artifact", ns):
-            if art.get("name", "").endswith((".aar", ".jar")):
-                sha = art.find("v:sha256", ns)
-                if sha is not None:
-                    pins.setdefault(key, []).append({"alg": "SHA-256", "content": sha.get("value")})
+        # The module's code (.aar/.jar); a platform (BOM) has only its .pom.
+        arts = {art.get("name", ""): art.find("v:sha256", ns) for art in comp.iterfind("v:artifact", ns)}
+        code = [n for n in arts if n.endswith((".aar", ".jar"))] or [n for n in arts if n.endswith(".pom")]
+        for n in sorted(code):
+            if arts[n] is not None:
+                pins.setdefault(key, []).append({"alg": "SHA-256", "content": arts[n].get("value")})
     components = []
     for group, name, ver in sorted(modules):
         purl = f"pkg:maven/{group}/{name}@{ver}"
