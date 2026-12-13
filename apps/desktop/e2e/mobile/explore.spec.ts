@@ -126,7 +126,7 @@ for (const theme of THEMES) {
     await page.getByTestId("explore-scope-all").tap();
     const corner = page.locator('[data-testid="explore-merchant-row"][data-gift-key="corner roast coffee"]');
     await expect(corner).toContainText("Gift card");
-    await expect(corner).toContainText("Save 6.5%");
+    await expect(corner).toContainText("Up to 6.5% off");
     await shot(page, theme, "11-stores-all", p);
     await corner.tap();
     await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();

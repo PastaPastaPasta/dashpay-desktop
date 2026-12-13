@@ -128,7 +128,7 @@ for (const theme of THEMES) {
     // Both providers appear in one unified merchant grid without duplicate Hudson Market.
     await expect(giftRow(page, "hudson market")).toHaveCount(1);
     await expect(giftRow(page, "corner roast coffee")).toBeVisible();
-    await expect(giftRow(page, "hudson market")).toContainText("Save 5%");
+    await expect(giftRow(page, "hudson market")).toContainText("Up to 5% off");
 
     // Selecting merged merchant shows both Fixed and Custom amount modes.
     await openGift(page, "hudson market");
@@ -213,9 +213,9 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-merchant-providers")).toContainText("Sold by CTX");
 
     const offers = page.getByTestId("gift-provider-offers");
-    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("Save 5%");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("5% off");
     await expect(offers.getByTestId("gift-offer-ctx")).toContainText("From $5.00 to $250.00");
-    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("Save 3.5%");
+    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("3.5% off");
     await expect(offers.getByTestId("gift-offer-piggy")).toContainText("$25.00, $50.00, $100.00");
     await expect(offers.getByRole("radio", { name: /CTX/ })).toBeChecked();
 

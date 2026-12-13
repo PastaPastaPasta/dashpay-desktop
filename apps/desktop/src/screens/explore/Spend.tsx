@@ -5,7 +5,7 @@
 // card starts from the merchant; My gift cards sits beside the filters.
 
 import { useDeferredValue, useMemo, useState } from "react";
-import type { ExploreSort, MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
 import { DashButton } from "../../components/basics";
@@ -237,7 +237,6 @@ export function SpendTab({
                   selected={split && r.key === selected}
                   onOpen={() => open(r)}
                   distance={distance(r.directory?.nearest?.distanceKm)}
-                  sort={filters.sort}
                 />
               ))}
             </ul>
@@ -255,7 +254,6 @@ export function SpendTab({
               selected={split && r.key === selected}
               onOpen={() => open(r)}
               distance={distance(r.directory?.nearest?.distanceKm)}
-              sort={filters.sort}
             />
           ))}
         </ul>
@@ -320,9 +318,8 @@ export function SpendTab({
   );
 }
 
-function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, sort }: {
+function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: {
   net: string;
-  sort: ExploreSort;
   row: StoreRow;
   wallet: WalletSummary;
   catalog: ReturnType<typeof useGiftCatalog>;
@@ -344,7 +341,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance, so
         <span className="explore-row-text">
           <span className="explore-row-title">{row.name}</span>
           <span className="explore-row-sub">{line}</span>
-          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row, sort)} />
+          <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
         </span>
         <span className="explore-row-end">
           {distance && <span className="explore-row-distance">{distance}</span>}

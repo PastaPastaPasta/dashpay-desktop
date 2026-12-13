@@ -43,3 +43,18 @@ test("a place whose provider says its suite twice reads it once", async ({ page 
   await expect(places).toContainText("1600 Market St Ste 2036");
   await expect(places).not.toContainText("Ste 2036 Ste 2036");
 });
+
+test("a store's saving reads the same in the list and on its page: the providers' live figure, in one phrase", async ({ page }) => {
+  // Hudson Market's directory figure (9.5%) is stale; CTX sells its cards at up to 5% off, which is what can be bought.
+  await stores(page);
+  await page.locator(".explore-scope").getByText("Online", { exact: true }).tap();
+  const row = page.getByTestId("explore-merchant-row").filter({ hasText: "Hudson Market" });
+  await expect(row).toContainText("Up to 5% off");
+  await expect(row).not.toContainText("9.5");
+  await row.tap();
+  const page2 = page.getByTestId("gift-purchase-pane").or(page.getByTestId("explore-detail"));
+  await expect(page2.first()).toBeVisible();
+  const said = page.getByTestId("gift-detail-discount").or(page.getByTestId("explore-detail").locator(".explore-badge.is-discount"));
+  await expect(said.first()).toHaveText("Up to 5% off");
+  await expect(page.getByText(/\bSave\b \d/)).toHaveCount(0);
+});

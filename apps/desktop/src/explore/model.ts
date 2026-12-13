@@ -36,11 +36,6 @@ export function radiusSteps(unit: DistanceUnit): { km: number; shown: number }[]
 
 const DEFAULT_RADIUS_STEP = 2;
 
-/** A discount in hundredths of a percent as a short percentage: 280 → "2.8%". */
-export function discountText(bps: number, locale?: string): string {
-  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(bps / 10_000);
-}
-
 export interface SpendFilters {
   payment: PaymentFilter;
   sort: ExploreSort;

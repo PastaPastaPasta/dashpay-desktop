@@ -47,7 +47,7 @@ for (const theme of THEMES) {
     const rows = page.getByTestId("explore-merchant-row");
     await expect(rows.first()).toContainText("Ironside Hardware");
     await expect(rows.first()).toContainText("Gift card");
-    await expect(rows.first()).toContainText("Save 2.8%");
+    await expect(rows.first()).toContainText("Up to 2.8% off");
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Ironside Hardware");
     await rows.filter({ hasText: "Taqueria Sol" }).click();
     await expect(page.getByTestId("explore-detail-name")).toHaveText("Taqueria Sol");
@@ -97,7 +97,7 @@ test("one list: a provider's merchant joins Stores, a directory merchant gets th
   const corner = rows.filter({ hasText: "Corner Roast Coffee" });
   await expect(corner).toHaveCount(1);
   await expect(corner).toContainText("Online");
-  await expect(corner).toContainText("Save 6.5%");
+  await expect(corner).toContainText("Up to 6.5% off");
   // Hudson Market is in the directory and in CTX's and Bitrefill's lists: one row.
   await expect(rows.filter({ hasText: "Hudson Market" })).toHaveCount(1);
   await page.getByTestId("explore-search").fill("corner");

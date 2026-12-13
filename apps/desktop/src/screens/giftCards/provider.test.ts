@@ -123,8 +123,8 @@ describe("gift card provider offers", () => {
       catalogs, offers: [], selected: catalogs[0].provider, cents: null, currency: "USD", onSelect: () => undefined,
     }));
     const shown = text(html);
-    expect(shown).toContain("Save 5%");
-    expect(shown).toContain("Save 3.5%");
+    expect(shown).toContain("5% off");
+    expect(shown).toContain("3.5% off");
     expect(shown).toContain("From $5.00 to $250.00");
     expect(shown).toContain("$10.00, $25.00, $50.00");
   });
@@ -136,7 +136,7 @@ describe("gift card provider offers", () => {
       catalogs, offers: [], selected: "ctx", cents: null, currency: "USD", onSelect: () => undefined,
     }));
     expect(text(html)).toContain("Up to 5% off");
-    expect(text(html)).toContain("Save 3.5%");
+    expect(text(html)).toContain("3.5% off");
   });
 
   it("allows a $100 CTX quote while another provider is still loading", () => {

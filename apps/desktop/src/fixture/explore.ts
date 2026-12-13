@@ -64,7 +64,8 @@ const BRANDS: Brand[] = [
     name: "Hudson Market",
     payment: "giftCard",
     online: true,
-    discountBps: 450,
+    // The directory's figure is stale (as a real one can be): CTX's live offer is 5%, which the app says.
+    discountBps: 950,
     logo: true,
     website: "hudsonmarket.example",
     providers: [
