@@ -732,7 +732,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
   const compact = useCompact();
   // A phone's default is an app PIN, with its biometric offered next (briefs/pin-unlock.md); a
-  // passphrase is under Advanced. A computer chooses a passphrase, as before.
+  // passphrase is the quiet link under its keys. A computer chooses a passphrase, as before.
   const unlock = useDeviceUnlock();
   const phone = unlock !== null && unlock.reason !== "notSupported";
   // Until this build makes PIN wallets (the native lane's commands), the phone's lock stands in.
@@ -1142,7 +1142,7 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
         ) : (
           <>
             {/* A phone's chosen radio already says "The beginning": only what it costs follows. */}
-            {(birthHeight || !compact) && (
+            {(birthHeight || !compact || model.scanStart !== "genesis") && (
               <p className="form-hint" data-testid="restore-scan-start">
                 {birthHeight ? t("onboarding.options.startsAt", { height: birthHeight }) : t("onboarding.options.startsAtFirst")}
               </p>

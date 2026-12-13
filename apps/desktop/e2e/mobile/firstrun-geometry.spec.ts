@@ -66,6 +66,17 @@ test.describe("A-42: one PIN pad wherever a PIN is typed", () => {
     expect(sheet.bottom - sheet.top).toBeLessThanOrEqual(4 * Math.min(52, 0.058 * vh) + 12 + 0.5);
   });
 
+  test("on an SE a sheet's pad is no taller than the flat keys it replaced", async ({ page }, info) => {
+    await page.setViewportSize(SE);
+    await openPhone(page, "funded", "light", "", osOf(info));
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-change-pin").tap();
+    await page.getByTestId("settings-pin-keys").waitFor();
+    await settle(page);
+    const sheet = await expectOnePad(page, "settings-pin");
+    expect(sheet.bottom - sheet.top).toBeLessThanOrEqual(4 * Math.min(52, 0.058 * SE.height) + 12 + 0.5);
+  });
+
   test("the payment review's pad is the same pad", async ({ page }, info) => {
     await openPhone(page, "fiat", "light", "&unlock=pin-nobio", osOf(info));
     await page.getByTestId("tab-money").tap();
@@ -178,7 +189,7 @@ test.describe("A-43, A-62: the phrase and its check", () => {
     if (await yes.isVisible()) await yes.tap();
     await page.getByTestId("onboarding-backup-now").tap();
     await page.getByTestId("onboarding-showPhrase").waitFor();
-    await expect(page.locator(".onboarding-text").first()).toHaveText("Write these words down in order.");
+    await expect(page.locator(".onboarding-text").first()).toHaveText("Write these words down, in order, and keep them safe.");
     await expect(page.locator(".check-row").filter({ has: page.getByTestId("onboarding-written-down") })).toHaveText("I've saved my phrase somewhere safe");
     await page.getByTestId("onboarding-written-down").check();
     await page.getByTestId("onboarding-phrase-continue").tap();
@@ -241,6 +252,9 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
     }
     await expect(page.getByTestId("restore-scan-start")).toHaveCount(0);
     await expect(page.getByTestId("restore-first-block-slow")).toHaveText("This can take a long time. A watch-only copy of this wallet can't send until it finishes.");
+    // A block height not yet given: the line says where the scan starts.
+    await page.getByTestId("restore-scan-height").check();
+    await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
   });
 });
 

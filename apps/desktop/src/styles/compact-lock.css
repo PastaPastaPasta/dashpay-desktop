@@ -182,6 +182,7 @@
   --pin-press-fill: var(--lock-shine);
   --pin-press-ink: var(--dw-role-hero-edge);
   --pin-key-off: 0.64;
+  --pin-icon-off: 0.64;
 }
 
 [data-layout="compact"] .phone-lock .lock-tile:active,

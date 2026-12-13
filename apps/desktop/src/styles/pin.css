@@ -103,7 +103,8 @@
    --pin-ink        the digits and glyphs
    --pin-key-fill   the key's disc
    --pin-key-ring   the disc's hairline, at the lock's ornament strength (--lock-ornament, compact-lock.css)
-   --pin-press-fill / --pin-press-ink   a pressed key: the disc filled, the digit in the surface's colour */
+   --pin-press-fill / --pin-press-ink   a pressed key: the disc filled, the digit in the surface's colour
+   --pin-key-off / --pin-icon-off       a disabled digit's and glyph's (Delete with nothing to delete) opacity */
 .pin-keys {
   --pin-key: clamp(48px, 8.4svh, 76px);
   --pin-gap-x: var(--dw-space-xxl);
@@ -114,6 +115,7 @@
   --pin-press-fill: var(--dw-role-accent);
   --pin-press-ink: var(--dw-role-text-on-hero);
   --pin-key-off: 0.4;
+  --pin-icon-off: 0.25;
   display: grid;
   grid-template-columns: repeat(3, var(--pin-key));
   grid-auto-rows: var(--pin-key);
@@ -172,7 +174,7 @@
 }
 
 .pin-key-icon:disabled {
-  opacity: 0.25;
+  opacity: var(--pin-icon-off);
 }
 
 .pin-glyph {
@@ -341,7 +343,7 @@ html .lock-screen[data-unlock="pin"] {
 }
 
 .sheet .pin-keys {
-  --pin-key: clamp(36px, 5.4svh, 48px);
+  --pin-key: clamp(32px, calc(5.8svh - 3px), 48px);
   --pin-gap-x: var(--dw-space-xl);
   --pin-gap-y: var(--dw-space-s);
 }

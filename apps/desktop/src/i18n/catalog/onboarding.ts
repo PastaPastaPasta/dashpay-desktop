@@ -166,7 +166,7 @@ export const onboarding = {
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
-    "title@mobile": "Add an extra word",
+    "title@mobile": "Advanced: add an extra word",
     text: "Only if you know you need one. It is not the passphrase that unlocks the wallet.",
     "text@mobile": "Only if you know you need one.",
     warning: "If you lose this passphrase, you lose your funds: your recovery phrase alone won't restore this wallet.",
@@ -244,7 +244,6 @@ export const onboarding = {
     title: "Recovery phrase",
     warning: "Keep these words secret.",
     writeDown: "Write these words down, in order, and keep them safe.",
-    "writeDown@mobile": "Write these words down in order.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",

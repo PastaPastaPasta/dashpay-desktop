@@ -968,7 +968,7 @@
 }
 
 /* First run's titles and lines break evenly: no word left alone on a line. */
-[data-layout="compact"] :is(.onboarding-title, .onboarding-text, .onboarding-note) {
+[data-layout="compact"] :is(.onboarding-title, .onboarding-text, .onboarding-note, .onboarding-body .check-row) {
   text-wrap: balance;
 }
 
