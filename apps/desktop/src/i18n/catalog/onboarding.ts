@@ -240,7 +240,7 @@ export const onboarding = {
   recovery: {
     title: "Recovery phrase",
     warning: "Keep these words secret.",
-    writeDown: "Write these words down, in order, and keep them safe.",
+    writeDown: "Write these words down, in order, and keep them safe. Anyone with them can take your Dash.",
     noPhrase: "No wallet on this network has a recovery phrase in DashPay Desktop.",
     checking: "Checking…",
     whichWallet: "Which wallet's recovery phrase do you want to see?",
