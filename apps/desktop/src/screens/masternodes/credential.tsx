@@ -55,9 +55,9 @@ export interface Credential {
   waitSecs: number;
   /** The PIN's attempts left from the first wrong one, before the last one destroys it (the phone's). */
   attemptsLeft: number | null;
-  /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again), Back from
-   * the PIN step, or while an earlier call is still running (one press, one grant). Throws what is
-   * not the vault's credential refusal. */
+  /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again) or Back from
+   * the PIN step. Throws what is not the vault's credential refusal. A call made while an earlier one
+   * runs never settles (one press, one grant). */
   authorize: (purpose: GrantPurposeSpec) => Promise<AuthGrant | null>;
   /** A `CredentialField` that can draw the PIN step: the first one mounted draws it. */
   claimStep: (field: StepField) => () => void;
@@ -119,7 +119,7 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
   const fields = useRef<StepField[]>([]);
   const before = useRef<BeforeStep>(NOTHING_BEFORE);
   const stepBefore = useCallback(() => before.current, []);
-  // One `authorize` at a time: a second press before the first one's answer gets nothing.
+  // One `authorize` at a time: a second press before the first one's answer does nothing.
   const running = useRef(false);
   const claimStep = useCallback((field: StepField) => {
     fields.current = [...fields.current, field];
@@ -261,12 +261,20 @@ export function useCredential(walletId: string, ask: string, windowAmount: numbe
         }
         verdict?.(!typed);
         verdict = null;
+        // Left while it was checked: no step again on a sheet that is held or gone.
+        if (left.current) return null;
       }
     }
   };
 
-  const authorize = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
-    if (running.current) return null;
+  const authorize = (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
+    // A second press while the first one runs does nothing: its call never settles, so it neither
+    // authorises nor ends the first press's hold on its sheet.
+    if (running.current) return new Promise<never>(() => undefined);
+    return authorizeOnce(purpose);
+  };
+
+  const authorizeOnce = async (purpose: GrantPurposeSpec): Promise<AuthGrant | null> => {
     running.current = true;
     try {
       return await (pin ? authorizeWithPin(purpose) : authorizeWithPassphrase(purpose));
