@@ -1406,6 +1406,11 @@
   grid-row: 1;
 }
 
+/* An input with no amount: its reference has the line to itself, its copy at the row's end. */
+[data-layout="compact"] [data-testid="tx-detail"] .io-row:not(:has(> :nth-child(3))) > .io-ref {
+  grid-column: 1 / -1;
+}
+
 [data-layout="compact"] [data-testid="tx-detail"] .io-row > :nth-child(3) {
   grid-column: 2;
   grid-row: 1;
