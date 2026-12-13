@@ -196,3 +196,64 @@ test.describe("register a masternode", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe("create a proposal", () => {
+  async function toReview(page: Page) {
+    const errors = await openMasternodes(page, "governance");
+    await page.getByTestId("governance-create").click();
+    await page.getByTestId("create-name").fill("desktop-translations");
+    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+    await page.getByTestId("create-continue").click();
+    await page.getByTestId("create-amount").fill("10");
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-review")).toBeVisible();
+    await expect(page.getByTestId("create-review-total")).toBeVisible();
+    await page.getByTestId("create-passphrase").fill("demo");
+    return errors;
+  }
+
+  test("Pay's re-read (read): closable, Back works, a left read asks for no grant; no answer is one line", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "governance_preview_proposal");
+    await page.getByTestId("create-pay").click();
+    await expect.poll(() => asked(page, "governance_preview_proposal")).toBeGreaterThan(1);
+    await expect(close(page, "create-sheet")).toBeEnabled();
+    await expect(page.getByTestId("create-back")).toBeEnabled();
+    await close(page, "create-sheet").click();
+    await expect(page.getByTestId("create-sheet")).toHaveCount(0);
+    await release(page, "governance_preview_proposal");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "governance_create_proposal")).toBe(0);
+
+    await toReviewAgain(page);
+    await timesOut(page, "governance_preview_proposal");
+    await page.getByTestId("create-pay").click();
+    await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toBeVisible();
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  async function toReviewAgain(page: Page) {
+    await page.getByTestId("governance-create").click();
+    await page.getByTestId("create-name").fill("desktop-translations");
+    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+    await page.getByTestId("create-continue").click();
+    await page.getByTestId("create-amount").fill("10");
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-review-total")).toBeVisible();
+    await page.getByTestId("create-passphrase").fill("demo");
+  }
+
+  test("paying the fee (write): once the grant is asked for, the sheet is held until it is paid", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "governance_create_proposal");
+    await page.getByTestId("create-pay").click();
+    await expect.poll(() => asked(page, "governance_create_proposal")).toBe(1);
+    await expect(close(page, "create-sheet")).toBeDisabled();
+    await expect(page.getByTestId("create-back")).toBeDisabled();
+    await release(page, "governance_create_proposal");
+    await expect(page.getByTestId("create-sheet")).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+});

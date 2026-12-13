@@ -102,6 +102,10 @@ export function CreateProposalSheet({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Pay's re-read of the figures, before the grant is asked for: the sheet may be left (or Back
+  // pressed), and the press then stops at the read's end.
+  const [rereading, setRereading] = useState(false);
+  const stopped = useRef(false);
   /** The preview the review shows, for the draft it was read for: the first one, then only Pay's
    *  own re-read moves it, never a background one (an engine event re-reads every query), so what
    *  the user confirms is what they saw (D33). A draft that changes on the review (its first
@@ -163,7 +167,7 @@ export function CreateProposalSheet({
   useEffect(() => {
     // Read once per failed preview, [Pay]'s re-read included.
     if (step !== 3 || !preview.isError) return;
-    if (!refuseFields(preview.error)) setGeneral(governanceErrorText(preview.error) ?? failureText(preview.error, shown.chain, shown.amountUnit));
+    if (!refuseFields(preview.error)) setGeneral(isAppError(preview.error) && preview.error.code === "platform.timeout" ? t("common.tookTooLong") : governanceErrorText(preview.error) ?? failureText(preview.error, shown.chain, shown.amountUnit));
   }, [preview.isError, preview.error]);
 
   const next = async () => {
@@ -246,9 +250,12 @@ export function CreateProposalSheet({
     const departed = () => !mounted.current || walletGateClosed() || lockGeneration() !== gen;
     setBusy(true);
     setGeneral(null);
+    stopped.current = false;
+    setRereading(true);
     try {
       const r = await preview.refetch();
-      if (departed()) return;
+      if (mounted.current) setRereading(false);
+      if (stopped.current || departed()) return;
       if (r.isError || !r.data) return; // the preview's effect says why
       if (shownKey.current !== draftKey) return; // the draft moved on (D33): its own review
       if (!sameFee(r.data, confirmed)) {
@@ -289,7 +296,10 @@ export function CreateProposalSheet({
     } catch (e) {
       if (mounted.current) credential.setError(governanceErrorText(e) ?? failureText(e, shown.chain, shown.amountUnit));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setRereading(false);
+        setBusy(false);
+      }
     }
   };
 
@@ -527,7 +537,7 @@ export function CreateProposalSheet({
 
   const current = STEPS.find((s) => s.n === step)!;
   return (
-    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy} focusKey={String(step)} onClose={onClose}>
+    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={onClose}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
@@ -561,8 +571,9 @@ export function CreateProposalSheet({
                 variant="tintedGray"
                 size="medium"
                 data-testid="create-back"
-                disabled={busy || (after !== null && !refused)}
+                disabled={(busy && !rereading) || (after !== null && !refused)}
                 onClick={() => {
+                  stopped.current = true;
                   // A refusal paid nothing: the user may go back and rename, and Pay comes back.
                   if (refused) setAfter(null);
                   setStep((s) => (s - 1) as Step);
