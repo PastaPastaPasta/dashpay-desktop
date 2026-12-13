@@ -121,7 +121,7 @@ test("C-08, C-61: More's, Contacts' and Add contact's search fields look the sam
   const more = await look(page.getByTestId("more-search"));
   await tab(page, "contacts");
   expect(await look(page.getByTestId("contacts-search"))).toEqual(more);
-  await page.getByTestId("contacts-search").locator("input").fill("a");
+  await page.getByTestId("contacts-search").fill("a");
   await expect(page.getByTestId("contacts-search-clear")).toBeVisible();
   expect(more.h).toBe(44);
 });
