@@ -134,11 +134,13 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, the amount and 
     const body = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
     const amount = document.querySelector('[data-testid="transfer-sheet"] .ph-amount-row')!.getBoundingClientRect();
     const go = document.querySelector('[data-testid="transfer-continue"]')!.getBoundingClientRect();
-    return { amount: amount.top >= body.top - 0.5 && amount.bottom <= go.top + 0.5, go: go.bottom <= body.bottom + 0.5 };
+    const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
+    return { amount: amount.top >= body.top - 0.5 && amount.bottom <= go.top + 0.5, fee: fee.bottom <= go.top + 0.5, go: go.bottom <= body.bottom + 0.5 };
   });
   // The rows hold their lines (no shift while typing), so at this size the fields scroll under a pinned
-  // Continue: the whole amount row (its value line too) is scrolled above it; From is a swipe up.
-  expect(seen).toEqual({ amount: true, go: true });
+  // Continue: the whole amount row (its value line too) and the fee line under it are scrolled above it; From
+  // is a swipe up.
+  expect(seen).toEqual({ amount: true, fee: true, go: true });
   // The caption has its own line in From's row, which holds it at any text size: never tucked away.
   await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
   await expect(page.getByTestId("transfer-from-gap")).toBeVisible();

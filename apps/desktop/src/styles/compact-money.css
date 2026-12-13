@@ -1855,13 +1855,9 @@
   min-block-size: var(--dw-type-footnote-line);
 }
 
-/* The two ends are one height, the taller's, held at three lines (name, balance, From's caption) from
+/* The two ends are one height, held at three lines (name, balance, From's caption) from
    the first frame, so neither the caption nor an amount moves anything; each end's words are centred
    on its row (the owner: "the uncentered 'to'"), and the swap sits on the line between them (D-12). */
-[data-layout="compact"] .transfer-ends {
-  grid-auto-rows: 1fr;
-}
-
 [data-layout="compact"] .transfer-ends .transfer-end {
   container-type: inline-size;
   min-height: calc(var(--dw-type-body-line) + 2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
@@ -1918,9 +1914,9 @@
 /* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
    only read out, so the two figures never disagree unexplained. It ends clear of the swap. */
 [data-layout="compact"] .transfer-end > .transfer-from-gap {
-  /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em at the start and 24 px at
-     the end; the swap is 36 px on the row's centre, with 4 px clear. */
-  max-inline-size: calc(50cqi + 3.25 * var(--dw-type-body-size) - 34px);
+  /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em of the row's type (subhead)
+     at the start and 24 px at the end; the swap is 36 px on the row's centre, with 4 px clear. */
+  max-inline-size: calc(50cqi + 3.25 * var(--dw-type-subhead-size) - 34px);
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   line-height: var(--dw-type-footnote-line);
@@ -1934,7 +1930,7 @@
 }
 
 /* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03). */
-[data-layout="compact"] .topup-form .transfer-fee {
+[data-layout="compact"] .topup-form .transfer-fee.ph-slot {
   --ph-slot-lines: 2;
   margin: 0;
 }
@@ -1954,8 +1950,14 @@
   margin-top: 0;
   padding-block: var(--dw-space-s) 0;
   background: var(--ph-sheet-surface, var(--dw-role-canvas));
-  /* Sticky stops at the scroller's padding: the sheet's surface carries on under it, so nothing shows through. */
-  box-shadow: 0 calc(2 * var(--dw-space-xl)) 0 var(--ph-sheet-surface, var(--dw-role-canvas));
+  /* Sticky stops at the scroller's padding: the sheet's surface carries on under it, over that whole padding,
+     so nothing shows through. */
+  box-shadow: 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) 0 calc((var(--dw-space-l) + var(--safe-bottom)) / 2) var(--ph-sheet-surface, var(--dw-role-canvas));
+}
+
+/* Revealed, the amount row brings the fee line under it (the only drawn reason Continue waits) above Continue. */
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form .ph-amount-row {
+  scroll-margin-block-end: calc(var(--dw-space-m) + 2 * var(--dw-type-footnote-line));
 }
 
 /* What the keypad's field is scrolled to stays above the pinned action row: the body's own foot, the row's

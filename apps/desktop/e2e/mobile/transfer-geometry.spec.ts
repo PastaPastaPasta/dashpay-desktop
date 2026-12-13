@@ -54,7 +54,10 @@ async function expectEndsCentred(page: Page) {
       return { row: { top: r.top, bottom: r.bottom }, label: box(label)!, top: Math.min(...words.map((w) => w.top)), bottom: Math.max(...words.map((w) => w.bottom)) };
     };
     const swap = box(document.querySelector(".transfer-swap"))!;
-    return { from: end("from"), to: end("to"), swap: { top: swap.top, bottom: swap.bottom } };
+    const caption = box(document.querySelector('[data-testid="transfer-from-gap"]:not(.is-empty)'));
+    // How far From's caption keeps from the swap across the row (negative: under it); null when they share no line.
+    const clear = caption && caption.height > 0 && caption.bottom > swap.top && caption.top < swap.bottom ? Math.max(caption.left - swap.right, swap.left - caption.right) : null;
+    return { from: end("from"), to: end("to"), swap: { top: swap.top, bottom: swap.bottom }, clear };
   });
   for (const id of ["from", "to"] as const) {
     const e = m[id];
@@ -64,6 +67,7 @@ async function expectEndsCentred(page: Page) {
   }
   expect(Math.abs(m.from.row.bottom - m.from.row.top - (m.to.row.bottom - m.to.row.top)), "From and To one height").toBeLessThanOrEqual(0.5);
   expect(Math.abs((m.swap.top + m.swap.bottom) / 2 - m.from.row.bottom), "the swap on the line between them").toBeLessThanOrEqual(0.5);
+  if (m.clear !== null) expect(m.clear, "From's caption clear of the swap").toBeGreaterThanOrEqual(3.5);
 }
 
 async function walk(page: Page) {
@@ -76,6 +80,9 @@ async function walk(page: Page) {
     async () => (await clear(page), await key(page, "99")),
   ]) {
     await step();
+    // Measured with the fee (or why it cannot go) in its slot, not before its quote arrives.
+    await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+    await settle(page);
     expectSameParts(empty, await parts(page));
     await expectEndsCentred(page);
   }

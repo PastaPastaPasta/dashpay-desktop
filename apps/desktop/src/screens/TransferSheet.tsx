@@ -234,7 +234,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
               <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
             </span>
           )}
-          {/* The Dash wallet's difference from Home's figure, here too: where From has no room for it, a tap away. */}
+          {/* The Dash wallet's difference from Home's figure, here too, beside the choice it explains. */}
           {compact && end === "from" && p === "core" && (pools.coreGapText || pools.coreGapCoinJoin) && (
             <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
               {[pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator"))}

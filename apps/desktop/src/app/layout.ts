@@ -159,12 +159,17 @@ function revealFocus(doc: Document) {
   if (layoutClass() !== "compact") return;
   const el = doc.activeElement;
   if (!(el instanceof HTMLElement) || !el.matches("input, textarea, select, [contenteditable]")) return;
-  // The app's own keypad's field, with its amount row, sits where its sheet put it: scrolled only when hidden (past
-  // what is pinned over the scroller's foot, its scroll-padding), so the fields above it stay; measured once the
-  // sheet has taken the inset.
-  if (el.getAttribute("inputmode") === "none") {
-    requestAnimationFrame(() => (el.closest(".ph-amount-row") ?? el).scrollIntoView({ block: "nearest", behavior: "auto" }));
-  } else el.scrollIntoView({ block: "center", behavior: "auto" });
+  // An amount row on the app's keypad sits where its sheet put it: scrolled only when hidden (past what is pinned
+  // over the scroller's foot, its scroll-padding), so the fields above it stay; measured once the sheet has taken
+  // the inset.
+  const row = el.getAttribute("inputmode") === "none" ? el.closest(".ph-amount-row") : null;
+  if (!row) {
+    el.scrollIntoView({ block: "center", behavior: "auto" });
+    return;
+  }
+  doc.defaultView?.requestAnimationFrame(() => {
+    if (doc.activeElement === el) row.scrollIntoView({ block: "nearest", behavior: "auto" });
+  });
 }
 
 /** On a phone a search field takes addresses, ids and usernames: unless the field says otherwise, the
