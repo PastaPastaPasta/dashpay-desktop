@@ -5,6 +5,9 @@ desktop binary, the Android app's `libdw_app.so` and the iOS app's static
 library. The renderer (`apps/desktop`) and the engine (`dw-engine`, linked
 in-process) are the same on all of them.
 
+Release candidates also publish a signed APK and an unsigned IPA for testers:
+[`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md).
+
 ## Android
 
 ### Build
