@@ -149,8 +149,10 @@ export function RecipientField({
   // A phone lists a recent contact once, not again under My contacts (B-32); a window's picker keeps
   // its full list under the recent ones.
   const listedRecent = new Set(phone ? recent.map((c) => c.contact) : []);
+  // A reason the listed row would have said (a payment that cannot be sent now) goes with the one row.
+  const reasonOf = new Map(options.flatMap((o) => (o.kind === "contact" && o.payee.reason ? [[o.payee.contact, o.payee.reason] as const] : [])));
   const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
-    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
+    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: (phone && reasonOf.get(c.contact)) || null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
     ...options.filter((o) => !(o.kind === "contact" && listedRecent.has(o.payee.contact))).map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;

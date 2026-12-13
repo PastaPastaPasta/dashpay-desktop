@@ -111,7 +111,9 @@ test("the address copies on a tap and says so in place", async ({ page }) => {
   const gap = async () => (await share.boundingBox())!.y - (await button.boundingBox())!.y;
   const before = { height: (await button.boundingBox())!.height, gap: await gap() };
   await button.tap();
-  await expect(button).toContainText("Copied");
+  // Said in place: the check on the line, and the live line beside it for a screen reader.
+  await expect(button.getByTestId("copied")).toBeVisible();
+  await expect(page.getByTestId("receive-copy-address-status")).toHaveText("Copied");
   expect(await page.evaluate(() => (window as unknown as { __clip: string }).__clip)).toBe(shown);
   // The answer replaces the hint: nothing under it moves.
   expect({ height: (await button.boundingBox())!.height, gap: await gap() }).toEqual(before);
