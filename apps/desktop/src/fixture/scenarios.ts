@@ -250,6 +250,8 @@ export interface World {
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
+  giftCardLongCode?: boolean;
   /** CardsRelay's read of every unpaid order: refunded with this refund (giftCards.ts); unset: as bought. */
   cardsrelayRefund?: CardsRelayRefund;
 }
