@@ -17,6 +17,9 @@ export type GroupedRow = {
   first: boolean;
   /** The chevron's end from the card's end edge. */
   chevron: number | null;
+  /** The chevron is drawn mirrored (it points left). */
+  chevronMirrored: boolean | null;
+  rtl: boolean;
   titleSize: number;
   value: { size: number; color: string } | null;
   secondary: string;
@@ -62,6 +65,8 @@ export async function groupedRows(root: Locator): Promise<GroupedRow[]> {
           hairline,
           first,
           chevron: visible(chevron) ? fromEnd(chevron!.getBoundingClientRect()) : null,
+          chevronMirrored: visible(chevron) && !chevron!.classList.contains("more-row-external") ? /^matrix\(-1,/.test(getComputedStyle(chevron!).transform.replace(/\s/g, "")) : null,
+          rtl,
           titleSize: parseFloat(getComputedStyle(title).fontSize),
           value: visible(value) ? { size: parseFloat(getComputedStyle(value!).fontSize), color: getComputedStyle(value!).color } : null,
           secondary,
@@ -85,6 +90,8 @@ export function expectGroupedRows(rows: GroupedRow[], tolerance = 1) {
       expect(Math.abs(r.hairline.end), `${r.id}: hairline ends ${r.hairline.end} short of the card`).toBeLessThanOrEqual(tolerance);
     }
     if (r.chevron !== null) expect(Math.abs(r.chevron - 16), `${r.id}: chevron ends ${r.chevron} from the edge`).toBeLessThanOrEqual(tolerance);
+    // At the row's inline end, pointing the reading direction: mirrored right to left only.
+    if (r.chevronMirrored !== null) expect(r.chevronMirrored, `${r.id}: chevron points ${r.chevronMirrored ? "left" : "right"}`).toBe(r.rtl);
     if (r.value) {
       expect(r.value.size, `${r.id}: value size`).toBe(r.titleSize);
       expect(r.value.color, `${r.id}: value colour`).toBe(r.secondary);

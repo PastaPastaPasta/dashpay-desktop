@@ -183,6 +183,12 @@
   stroke: var(--ph-chevron);
 }
 
+/* Right to left, a row's chevron points the way the row opens: to the start. Every shared row and
+   the fold rows of Send and Receive; a page that opens in the browser keeps its arrow. */
+[data-layout="compact"][dir="rtl"] :is(.ph-item-chevron, .fold-row-chevron):not(.more-row-external) {
+  transform: scaleX(-1);
+}
+
 /* A row that acts in place with no glyph (Restore defaults): its name in the link colour. */
 [data-layout="compact"] :is(.ph-group, .page-settings .settings-card, .more-group) .ph-item.is-link .ph-item-title {
   color: var(--dw-role-text-link);
@@ -393,4 +399,12 @@
 [data-layout="compact"] .dash-button.dash-button-filledBlue:disabled:not([data-arming]):not(.accept-button) {
   background: color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card));
   color: var(--dw-role-text-on-hero);
+}
+
+/* A primary busy with what it started (DashButton `busy`, Sending…) is working, not unavailable: it
+   keeps the primary's full fill, its spinner before the label. */
+[data-layout="compact"] .dash-button.dash-button-filledBlue[data-busy]:disabled:not(.accept-button) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  opacity: 1;
 }
