@@ -17,7 +17,7 @@ import type { ActivityRow } from "../history/sourceRows";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
-import { autoRefusalText, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 
@@ -169,6 +169,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const tr = useT();
   const client = useQueryClient();
   const fmt = useFormats(network, "compact");
+  const exact = useFormats(network, "exact");
   const [asking, setAsking] = useState(false);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
@@ -213,6 +214,24 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
             )}
           </dd>
         </div>
+        {/* Step 2 still to send: its fee is an estimate the grant caps, so the review says the bound a
+            PIN step over it binds. */}
+        {v.state.kind === "ready" && (
+          <>
+            <div className="detail-row">
+              <dt className="detail-label">{tr("transfer.review.networkFeeAtMost")}</dt>
+              <dd className="detail-value" data-testid="route-sheet-fee">
+                <bdi dir="ltr">{exact.duffs(finishCap(v) - v.amountDuffs)}</bdi>
+              </dd>
+            </div>
+            <div className="detail-row review-summary-total">
+              <dt className="detail-label">{tr("transfer.review.rows.totalAtMost")}</dt>
+              <dd className="detail-value" data-testid="route-sheet-total">
+                <bdi dir="ltr">{exact.duffs(finishCap(v))}</bdi>
+              </dd>
+            </div>
+          </>
+        )}
       </dl>
       {text && (
         <p className="sheet-text" data-testid="route-sheet-text" role="status">
