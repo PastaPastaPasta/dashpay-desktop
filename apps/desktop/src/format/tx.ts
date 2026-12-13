@@ -24,7 +24,8 @@ export const TxTitle = {
   unshield: "Unshield",
   /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
   topUp: "Top Up",
-  /** Platform out to Dash: any asset unlock, including one whose origin the wallet can't tell. */
+  /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
+   * someone else's payment from Platform or Shielded arrives as one too. */
   withdraw: "Withdraw",
   identityRegistration: "Identity created",
   invitation: "Invitation",
@@ -70,7 +71,7 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
     case "assetLock":
       return TxTitle.topUp;
     case "platformTransfer":
-      return TxTitle.withdraw;
+      return TxTitle.received;
     default:
       return MIXING.includes(type) ? TxTitle.mixing : amount >= 0 ? TxTitle.received : TxTitle.sent;
   }

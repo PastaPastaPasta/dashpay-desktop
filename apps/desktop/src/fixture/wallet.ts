@@ -356,7 +356,7 @@ function shownNames(r: TxRow): string[] {
     case "fromPlatform":
       return ["withdraw"];
     case undefined:
-      return r.txType === "assetLock" ? ["top up"] : r.txType === "platformTransfer" ? ["withdraw"] : [];
+      return r.txType === "assetLock" ? ["top up"] : [];
     default:
       return [];
   }

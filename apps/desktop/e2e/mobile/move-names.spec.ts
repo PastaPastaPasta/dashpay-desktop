@@ -10,7 +10,7 @@ const NAMES: [string, string][] = [
   ["13", "Top Up"],
   ["14", "Top Up"],
   ["15", "Withdraw"],
-  ["16", "Withdraw"],
+  ["16", "Received"],
   ["17", "Unshield"],
   ["18", "Sent to yourself"],
 ];

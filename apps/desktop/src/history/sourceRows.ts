@@ -443,16 +443,18 @@ const decorateSource = (row: ActivityRow): RowDecor => {
  * device that made them, whose records a restore or a restart does not carry. `pendingShields`:
  * the locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read
  * as the shield from the moment they exist, before the engine marks them settled. */
-export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string }[] = []): TxRow[] {
-  const shields = new Set<string>(pendingShields.map((p) => p.txid));
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string; recipient?: string }[] = []): TxRow[] {
+  const shields = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [] : [p.txid])));
+  const payments = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [p.txid] : [])));
   const unlocks = new Set<string>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;
     if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
     else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
   }
-  if (shields.size === 0 && unlocks.size === 0) return rows;
+  if (shields.size === 0 && unlocks.size === 0 && payments.size === 0) return rows;
   return rows.map((r) => {
+    if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) return { ...r, purpose: { kind: "shieldPayment", activityId: null } };
     if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
     if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;
@@ -477,7 +479,7 @@ export function decorateActivityRow(
 ): RowDecor {
   // A transfer on its way is a transfer, pending: where it goes, never "Sent".
   if (row.txType === "assetLock" && !isProblem(row.status)) {
-    if (pendingShields.has(row.txid)) return { title: t("transfer.status.toShielded"), note: TxTitle.chipPending };
+    if (pendingShields.has(row.txid)) return { title: row.purpose?.kind === "shieldPayment" ? t("pay.route.sentToShielded") : t("transfer.status.toShielded"), note: TxTitle.chipPending };
     if (pendingFunds.has(row.txid)) return { title: t("transfer.status.toPlatform"), note: TxTitle.chipPending };
   }
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
@@ -491,7 +493,7 @@ export function decorateActivityRow(
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
-  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.purpose?.kind === "fromShielded") {
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === TxTitle.unshield)) {
     return { tag: SOURCE_TAG.shielded };
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {

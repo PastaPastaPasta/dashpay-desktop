@@ -86,7 +86,7 @@ describe("titles", () => {
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");
     expect(typeTitle("assetLock", "platform", -1)).toBe("Top Up");
-    expect(typeTitle("platformTransfer", "platform", 5)).toBe("Withdraw");
+    expect(typeTitle("platformTransfer", "platform", 5)).toBe("Received");
     const lock = { txType: "assetLock", category: "platform", amount: -1, label: null } as const;
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
@@ -346,7 +346,7 @@ describe("purposeTitle of the engine's own moves", () => {
     expect(purposeTitle({ kind: "fromShielded" })).toBe("Unshield");
   });
 
-  it("names every move Shield, Unshield, Top Up or Withdraw, never Internal transfer", () => {
+  it("names every move Shield, Unshield, Top Up or Withdraw, never Internal transfer; an unlock with no record is Received", () => {
     const types: TxTypeName[] = ["other", "generated", "sendToAddress", "sendToOther", "recvWithAddress", "recvFromOther", "sendToSelf", "recvWithCoinJoin", "coinJoinMixing", "coinJoinCollateralPayment", "coinJoinMakeCollaterals", "coinJoinCreateDenominations", "coinJoinSend", "platformTransfer", "dustReceive", "dataTransaction", "masternodeRegistration", "masternodeUpdate", "assetLock"];
     const categories: TxCategoryName[] = ["sent", "received", "reward", "masternode", "internalTransfer", "coinJoin", "platform", "other"];
     const purposes: (TxPurpose | undefined)[] = [undefined, { kind: "shield" }, { kind: "platformTopUp" }, { kind: "identityTopUp", identityIndex: 1 }, { kind: "fromPlatform" }, { kind: "fromShielded" }];
@@ -359,7 +359,8 @@ describe("purposeTitle of the engine's own moves", () => {
             expect(detailWhat(row)).not.toMatch(/internal transfer/i);
           }
     const unlock = { txType: "platformTransfer", category: "platform", amount: 99_999_981, label: null } as const;
-    expect(txTitle(unlock)).toBe("Withdraw");
+    expect(txTitle(unlock)).toBe("Received");
+    expect(detailWhat({ ...unlock, purpose: { kind: "fromPlatform" } })).toBe("Withdraw");
     expect(detailWhat({ ...unlock, purpose: { kind: "fromShielded" } })).toBe("Unshield");
     expect(txIcon("platformTransfer", status(), 99_999_981)).toBe("internalTransfer");
     expect(txTitle({ txType: "assetLock", category: "platform", amount: -5, label: null })).toBe("Top Up");

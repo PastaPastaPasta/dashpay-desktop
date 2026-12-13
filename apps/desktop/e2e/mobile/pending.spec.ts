@@ -18,6 +18,8 @@ test.describe("a transfer on its way is pending", () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText("Pending");
     await expect(page.locator("main")).not.toContainText(/^Sent$/m);
+    await row.tap();
+    await expect(page.getByTestId("tx-detail-title")).toHaveText("Shield");
   });
 
   test("Platform's row says pending for an add on its way", async ({ page }) => {

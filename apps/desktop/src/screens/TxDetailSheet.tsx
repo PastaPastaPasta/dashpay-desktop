@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
-import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
@@ -686,10 +686,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
-  // An unlock the engine has no record of reads as Shielded's scan names it, as its History row does.
-  const unnamedUnlock = row?.txType === "platformTransfer" && !row.purpose;
-  const shieldedLegs = useShieldedHistory(walletId, unnamedUnlock).data;
-  const named = row && unnamedUnlock ? withShieldedLegs([row], shieldedLegs)[0] : row;
+  // A lock or unlock the engine has no record of reads as Shielded names it, as its History row does.
+  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
+  const shieldedLegs = useShieldedHistory(walletId, unnamed).data;
+  const pendingShields = useShieldedStatus(walletId, false, unnamed).data?.pendingShields;
+  const named = row && unnamed ? withShieldedLegs([row], shieldedLegs, pendingShields)[0] : row;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));

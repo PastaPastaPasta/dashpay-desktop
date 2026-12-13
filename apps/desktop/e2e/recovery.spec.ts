@@ -149,7 +149,7 @@ test.describe("a restore's transfers on their way", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-row-finish").first().click();
     await authorize(page, page.getByTestId("restore-to-self"));
-    await expect(page.getByTestId("unfinished-row-result").first()).toHaveText("Shielded");
+    await expect(page.getByTestId("unfinished-row-result").first()).toHaveText("Added to Shielded");
   });
 
   test("recovery-finish-fails: the failure asks on Home with Retry, and the retry applies", async ({ page }) => {
@@ -296,7 +296,7 @@ test.describe("a restore's transfers on their way", () => {
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
-    await expect(page.getByText("Top Up", { exact: true }).first()).toBeVisible();
+    await expect(page.locator('[data-txid^="platform:fromCore:"] .tx-row-title').first()).toHaveText("Top Up");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.kind === "fromCore" && a.state === "done").length)).toBe(1);
     expect(errors).toEqual([]);
   });

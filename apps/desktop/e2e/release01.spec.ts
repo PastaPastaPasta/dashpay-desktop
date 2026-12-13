@@ -1220,7 +1220,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
-    await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Unshield");
+    await expect(page.locator('[data-txid^="shielded:withdrawal:"] .tx-row-title')).toHaveText("Unshield");
     await expect(page.locator('[data-txid^="shielded:withdrawal:"]')).toContainText("Shielded");
   });
 
@@ -1315,7 +1315,7 @@ test.describe("Shielded", () => {
     const rows = page.locator('[data-txid^="shielded:"]');
     await expect(rows).toHaveCount(3);
     await expect(page.locator('[data-txid^="shielded:received:"]')).toContainText("Received in Shielded");
-    await expect(page.locator('[data-txid^="shielded:shieldFromCore:"]')).toContainText("Shield");
+    await expect(page.locator('[data-txid^="shielded:shieldFromCore:"] .tx-row-title')).toHaveText("Shield");
     await expect(page.locator('button[data-txid^="shielded:"]')).toHaveCount(3);
   });
 });

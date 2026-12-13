@@ -80,8 +80,8 @@ describe("a restore's transfers on their way are pending, on their balance", () 
   it("the sheet names each kind, and its rows and result lines follow the lock", () => {
     expect(C.sheet.title).toBe("Pending transfers");
     expect(C.sheet.kind).toEqual({ shielded: "Shielded", platformAddress: "Add from Dash wallet" });
-    expect(resultText({ kind: "applied" }, errorText, "platformAddress")).toBe("Topped Up");
-    expect(resultText({ kind: "applied" }, errorText, "shielded")).toBe("Shielded");
+    expect(resultText({ kind: "applied" }, errorText, "platformAddress")).toBe("Added to your Platform address");
+    expect(resultText({ kind: "applied" }, errorText, "shielded")).toBe("Added to Shielded");
     const results = new Map([[lockKey(fundLock(1, "ready")), { lock: fundLock(1, "ready"), result: { kind: "applied" } as const }]]);
     expect(sheetRows(list([lock(2, "ready")]), results).map((r) => r.lock.kind)).toEqual(["shielded", "platformAddress"]);
   });
@@ -198,7 +198,7 @@ describe("unfinished transfers sheet", () => {
   });
 
   it("says what each finish came to", () => {
-    expect(resultText({ kind: "applied" }, errorText)).toBe("Shielded");
+    expect(resultText({ kind: "applied" }, errorText)).toBe("Added to Shielded");
     expect(resultText({ kind: "checking" }, errorText)).toBe(
       "This transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.",
     );

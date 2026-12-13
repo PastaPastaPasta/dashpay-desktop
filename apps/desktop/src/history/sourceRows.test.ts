@@ -110,6 +110,13 @@ describe("pending transfer labels", () => {
 
     const okMap = pendingShieldDispatches(status, false);
     expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "Shield", note: "Pending" });
+    // A lock on its way to someone else's Shielded address is that payment, never the wallet's own Shield.
+    const payment = { ...status, pendingShields: [{ ...status.pendingShields[0], recipient: "tdash1zpayee" }] } as ShieldedStatus;
+    const [paying] = withShieldedLegs([assetLock(lockTxid)], undefined, payment.pendingShields);
+    expect(paying.purpose).toEqual({ kind: "shieldPayment", activityId: null });
+    expect(txTitle(paying)).toBe("Sent to Shielded");
+    expect(decorateActivityRow(paying, pendingShieldDispatches(payment, false))).toEqual({ title: "Sent to Shielded", note: "Pending" });
+    expect(withShieldedLegs([assetLock(lockTxid)], undefined, status.pendingShields)[0].purpose).toEqual({ kind: "shield" });
     expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "Shield", note: "Pending" });
     expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], false))).toEqual({ title: "Top Up", note: "Pending" });
     expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], true))).toEqual({});

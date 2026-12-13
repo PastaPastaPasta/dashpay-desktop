@@ -92,7 +92,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
       await expect(page.getByTestId("overview-group-0")).toContainText("October 4, 2026");
-      await expect(page.getByTestId("overview-group-0")).toContainText("Shield");
+      await expect(page.getByTestId("overview-group-0").locator(".tx-row-title").filter({ hasText: /^Shield$/ })).not.toHaveCount(0);
       await expect(page.getByTestId("overview-group-1")).toContainText("September 26, 2026");
       const unknown = page.getByTestId("overview-group-2");
       await expect(unknown).toHaveAccessibleName("Date unknown");

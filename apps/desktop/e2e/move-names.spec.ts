@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
 
 // The wallet's own moves are named Shield, Unshield, Top Up and Withdraw in History, its search and the
-// details sheet: an asset unlock the engine names no move for included, and one a restore names from
-// Shielded's scan. "Internal transfer" is shown for none of them.
+// details sheet, one a restore names from Shielded's scan included. An asset unlock the engine names no
+// move for is "Received" (someone else's payment from Platform arrives as one too). "Internal transfer"
+// is shown for none of them.
 
 const NAMES: [string, string][] = [
   ["11", "Shield"],
@@ -11,7 +12,7 @@ const NAMES: [string, string][] = [
   ["13", "Top Up"],
   ["14", "Top Up"],
   ["15", "Withdraw"],
-  ["16", "Withdraw"],
+  ["16", "Received"],
   ["17", "Unshield"],
   ["18", "Sent to yourself"],
 ];
@@ -43,7 +44,7 @@ test("History's search finds a move by its name", async ({ page }) => {
   const search = page.getByTestId("tx-search").locator("input");
   const shown = page.locator("button.tx-row .tx-row-title");
   await search.fill("withdraw");
-  await expect(shown).toHaveText(["Withdraw", "Withdraw", "Unshield"]);
+  await expect(shown).toHaveText(["Withdraw"]);
   await search.fill("unshield");
   await expect(shown).toHaveText(["Unshield"]);
   await search.fill("top up");

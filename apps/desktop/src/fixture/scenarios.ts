@@ -1642,8 +1642,9 @@ const SCENARIOS = {
     return w;
   },
   /** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
-   * an asset unlock the engine names no move for (a DashPay or reward withdrawal, or a restore) and one a restore names
-   * from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the wallet's own address. */
+   * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
+   * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
+   * wallet's own address. */
   "move-names": (t) => {
     const w = base(t);
     const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
