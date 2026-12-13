@@ -335,6 +335,7 @@ test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and s
   const sheet = page.getByTestId("coinjoin-stop-sheet");
   await expect(sheet).toBeVisible();
   await settle(page);
+  await expect(sheet.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("coinjoin-stop-sheet-cancel")).toBeHidden();
   await expect(page.getByTestId("coinjoin-stop-confirm")).toBeVisible();
   const close = sheet.locator(".sheet-close");
