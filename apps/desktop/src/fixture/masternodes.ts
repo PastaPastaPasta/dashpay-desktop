@@ -38,10 +38,12 @@ export const FRIEND = h("f2");
 export const SPARE = h("5a");
 
 /** Fake secrets the fixture recognises (repeated-byte hex and the public WIF test vector above). */
-export const KEY_OWNER = "11".repeat(32);
-export const KEY_PAYOUT = "22".repeat(32);
-export const KEY_VOTING = "33".repeat(32);
-export const KEY_OTHER = "44".repeat(32);
+// Bytes no fixture hash repeats (governance's are runs of one digit, "1111…"): a test looking for a typed key in
+// the caches finds only the key.
+export const KEY_OWNER = "1b".repeat(32);
+export const KEY_PAYOUT = "2b".repeat(32);
+export const KEY_VOTING = "3c".repeat(32);
+export const KEY_OTHER = "4d".repeat(32);
 export const TEST_VECTOR_WIF = "cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy";
 
 /** The pool `mn_keys` lists per role: 25 operator keys page past 20; platform-wallet pre-derives 20 node keys. */
