@@ -1118,3 +1118,25 @@ fn a_phones_window_still_ends_when_the_clocks_disagree() {
     fx.clock.rewind_wall(3_600);
     assert!(!v.signing_window_open());
 }
+
+/// A payment over the limit, approved with the credential, leaves the allowance as it was: still
+/// open, the same total left. Only an unlock opens or renews it.
+#[test]
+fn a_payment_approved_over_the_limit_leaves_the_allowance_as_it_was() {
+    let fx = Fixture::new();
+    let v = phone_vault_with_wallet(&fx);
+    let w = wallet(1);
+    v.authorize(spend(1_000), Some(&w), Credential::None)
+        .unwrap();
+    let left = v.signing_window_remaining();
+    assert_eq!(left, Some(DEFAULT_QUICK_UNLOCK_SPEND_LIMIT - 1_000));
+    v.authorize(
+        spend(DEFAULT_QUICK_UNLOCK_SPEND_LIMIT * 4),
+        Some(&w),
+        Credential::Passphrase(PASS),
+    )
+    .unwrap();
+    assert!(v.signing_window_open());
+    assert_eq!(v.signing_window_remaining(), left);
+    v.authorize(spend(1), Some(&w), Credential::None).unwrap();
+}

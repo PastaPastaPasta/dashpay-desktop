@@ -1872,3 +1872,26 @@ fn a_quiet_grant_follows_the_vault_policy_and_no_pin_is_kept() {
         json!({ "purpose": spend, "walletId": wallet, "credential": pin }),
     );
 }
+
+/// U3 (a): a PIN unlock opens the payment allowance exactly as a typed passphrase does, and a
+/// payment over the limit approved with the PIN leaves it as it was (still open, the same total
+/// left): only an unlock opens or renews it.
+#[test]
+fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    demo.ok("lock", json!({}));
+    unlock_pin(&demo, PIN).unwrap();
+    let spend = |duffs: u64, credential: Value| json!({ "purpose": { "kind": "spend", "maxDuffs": duffs }, "walletId": wallet, "credential": credential });
+    demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
+    let left = demo.ok("quick_unlock_policy", json!({}))["signingWindowRemainingDuffs"].clone();
+    assert!(left.as_u64().is_some(), "{left}");
+    demo.ok(
+        "authorize",
+        spend(200_000_000, json!({ "kind": "pin", "pin": PIN })),
+    );
+    let after = demo.ok("quick_unlock_policy", json!({}));
+    assert_eq!(after["signingWindowOpen"], true);
+    assert_eq!(after["signingWindowRemainingDuffs"], left);
+    demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
+}
