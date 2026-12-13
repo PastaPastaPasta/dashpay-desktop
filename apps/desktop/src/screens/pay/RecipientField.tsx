@@ -247,7 +247,9 @@ export function RecipientField({
     else {
       onText(pasted);
       setPopup("search");
-      inputRef.current?.focus();
+      // A phone asks for no keyboard after a paste: an address that resolves moves on to the amount's own
+      // keypad, and a field focused here kept Android's keyboard up over it. A window keeps the focus.
+      if (!phone) inputRef.current?.focus();
     }
   };
   const title = t("pay.toAddress.payTo");
