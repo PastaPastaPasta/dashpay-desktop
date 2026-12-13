@@ -294,7 +294,8 @@ impl SyncTracker {
             .iter()
             .zip(self.readings.heights().iter())
             .any(|(n, o)| n > o);
-        let was_stalled = self.stall_notified;
+        // A sync_status read can observe the stall before the next notice tick.
+        let was_stalled = self.last_progress.elapsed() >= STALL_AFTER;
         if filters_advanced || advanced || caught_up(&new) {
             self.last_progress = Instant::now();
             self.stall_notified = false;
@@ -777,10 +778,17 @@ mod tests {
         p.update_filters(f.clone());
         assert!(t.on_progress(&p));
         assert_eq!(t.stalled_for(), None);
+        f.add_processed(1000);
+        p.update_filters(f.clone());
+        assert!(!t.on_progress(&p));
         t.last_progress = Instant::now() - STALL_AFTER;
+        assert!(t.snapshot().seconds_since_progress.unwrap() >= STALL_AFTER.as_secs());
         f.add_processed(1000);
         p.update_filters(f);
-        assert!(!t.on_progress(&p));
+        assert!(
+            t.on_progress(&p),
+            "clear a stall read before the notice tick"
+        );
         assert!(!t.check_stall());
         assert!(!t.caught_up());
         assert_eq!(t.snapshot().phases[2].current_height, Some(99));

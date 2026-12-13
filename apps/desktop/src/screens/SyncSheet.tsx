@@ -13,6 +13,9 @@ import { percentText } from "../format/sync";
 import { barSync, itemText } from "../format/syncItems";
 import { useT } from "../i18n";
 
+// dw-engine STALL_AFTER. Below it, verified filters may advance silently.
+const ENGINE_STALL_SECS = 45;
+
 /** A stall the sheet calls out: no progress for this long while not caught up. */
 export const STALL_SECS = 60;
 
@@ -31,7 +34,7 @@ export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | und
 /** Minutes without progress worth saying, or `null`. `sinceReading`: seconds since this reading
  * arrived, added to its own count, as the engine reports a quiet stall once and then nothing. */
 export function stalledMinutes(s: SyncStatus, sinceReading = 0): number | null {
-  if (!s.running || s.caughtUp || s.secondsSinceProgress === null) return null;
+  if (!s.running || s.caughtUp || s.secondsSinceProgress === null || s.secondsSinceProgress < ENGINE_STALL_SECS) return null;
   const secs = s.secondsSinceProgress + sinceReading;
   return secs < STALL_SECS ? null : Math.floor(secs / 60);
 }
