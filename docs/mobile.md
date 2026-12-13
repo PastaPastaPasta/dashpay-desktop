@@ -61,8 +61,11 @@ adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>
   - The build writes `app/src/main/java/**/generated`, `jniLibs`,
     `assets/tauri.conf.json`, `tauri.*.gradle*` and `tauri.properties`; these
     are ignored.
-  - The manifest asks for INTERNET, CAMERA, USE_BIOMETRIC and VIBRATE. The
-    camera is optional hardware.
+  - The manifest asks for INTERNET, CAMERA, USE_BIOMETRIC, VIBRATE,
+    POST_NOTIFICATIONS (payments received in the background, asked at the
+    first one) and ACCESS_COARSE_LOCATION (Spend & buy's "Use my location",
+    asked when tapped), and removes the notification plugin's
+    RECEIVE_BOOT_COMPLETED and WAKE_LOCK. The camera is optional hardware.
   - Backup is off: `allowBackup="false"`, and `res/xml` excludes every
     domain from Auto Backup and device-to-device transfer. A wallet moves
     by its recovery phrase.
@@ -97,7 +100,9 @@ The script needs macOS and:
 It installs the renderer's packages and runs `tauri ios build`, which builds
 the renderer, then the Xcode project, whose "Build Rust Code" phase builds
 `dw-app` as `libapp.a`. A simulator build needs no signing. A device build
-is signed with the team in `APPLE_DEVELOPMENT_TEAM` and has not been tried.
+is signed with the team in `APPLE_DEVELOPMENT_TEAM`. One was tried on a real
+iPhone: it stops at launch, in the walk of the data directory from `/`; the
+fix is on a separate branch.
 The app lands in `rust/crates/dw-app/gen/apple/build/arm64-sim/DashPay.app`
 (simulator) or as an `.ipa` under `gen/apple/build` (device). Intel-Mac
 simulators (`x86_64-apple-ios`) are not supported.
@@ -338,9 +343,9 @@ in `ios/`, the same methods on both).
 | (secret shown) | `shell_sync` → `protect_secrets` | `DevicePlugin.setSecure`: `FLAG_SECURE` | `DevicePlugin.setSecure`: an opaque cover in the launch colour while inactive, in the background or captured, so the app switcher's snapshot shows no secret (iOS cannot block a screenshot) |
 | Paste (`PasteButton`) | `device_paste_button(place \| null)` → shell event `pasted {text}`; `device_paste_text`, `device_paste_hint` | `DevicePlugin.pasteText` reads the clipboard's text on the tap (an Android web view refuses `navigator.clipboard`; Android 12+ shows its "pasted" toast); an image or file reads as nothing. `pasteHint` reads only the clip's description. No system button (flag `pasteButton` absent): the renderer's own button | `UIPasteControl` over the renderer's button at `place` (iOS 16+): one tap, no prompt. `device_paste_text` reads `UIPasteboard` (iOS 16+ asks "Allow Paste" each time unless allowed in Settings; iOS 15 shows a banner); `device_paste_hint` says whether it holds text without reading it |
 | `copySecret(text)` (a masternode operator or Platform node key; a gift card's number, PIN, extra fields or redemption code: `CopyValue secret`) | `device_copy_secret` | `DevicePlugin.copySecret`: the clip is marked sensitive (`android.content.extra.IS_SENSITIVE`, the name `ClipDescription.EXTRA_IS_SENSITIVE` has from API 33 and Android 13+ honours; older versions ignore it), so the clipboard notice and keyboards' clipboard strips hide it; cleared after 60 s if the clipboard still holds it, known by its description's timestamp (no item read, so no "pasted" toast), at the app's next focus when it is away then (Android 10+ lets only the app in focus read the clipboard) | `DevicePlugin.copySecret` (`SecretCopy.swift`): `UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true, .expirationDate: clearAfterMs])`: off Universal Clipboard, and iOS clears it when due, also with the app away |
-| (not wired yet) Settings for a refused permission | `device_open_app_settings` | not yet | `UIApplication.openSettingsURLString` |
-| (not wired yet) A code at a till | `device_set_screen_bright(on)` | not yet | `UIScreen.brightness` 1.0 and `isIdleTimerDisabled`; the user's brightness returns on off and on `away`, and comes back on `front` |
-| `locate()` (`bridge.locate`) | `device_locate` → `Located` | not yet | `CLLocationManager` when-in-use, one fix (100 m, 20 s); `NSLocationWhenInUseUsageDescription` "To show stores near you." |
+| `openAppSettings()`: Settings for a refused permission (the camera on Scan, notifications) | `device_open_app_settings` | `DevicePlugin.openAppSettings`: `ACTION_APPLICATION_DETAILS_SETTINGS` for the app | `UIApplication.openSettingsURLString` |
+| `screenBright(on)`: a gift card's code at a till (`RedeemCard`) | `device_set_screen_bright(on)` | `DevicePlugin.setScreenBright`: the window's `BRIGHTNESS_OVERRIDE_FULL` and `FLAG_KEEP_SCREEN_ON`; the user's brightness is back whenever the app leaves, and full again on return while the code shows | `UIScreen.brightness` 1.0 and `isIdleTimerDisabled`; the user's brightness returns on off and on `away`, and comes back on `front` |
+| `locate()` (`bridge.locate`) | `device_locate` → `Located` | `DevicePlugin.locate`: ACCESS_COARSE_LOCATION asked the first time; one fix from the fused (Android 12+) or network provider, else the last known one at the timeout | `CLLocationManager` when-in-use, one fix (100 m, 20 s); `NSLocationWhenInUseUsageDescription` "To show stores near you." |
 
 Adding a call: a method on `NativeDevice` (default `unsupported`), its
 implementation in `Phone`, a command in `api::device` with its `allow-` grant,
@@ -615,7 +620,9 @@ To sync in the background, and after the OS kills the process:
 - Both need a Rust entry that runs the engine without Tauri's window, and a
   per-network lock so it never runs beside the app.
 
-### CI check
+### Android check (by hand)
+
+No workflow runs this yet: run it by hand before pushing Rust the phone builds.
 
 ```sh
 apps/desktop/scripts/android-check.sh            # check + clippy -D warnings, aarch64
