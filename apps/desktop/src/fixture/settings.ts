@@ -239,6 +239,8 @@ function fakeKey(prefix: string, seed: string): string {
   );
 }
 
+export const fixtureTrezorXpub = () => fakeKey("tpub", "device");
+
 export interface SettingsDeps {
   wallet(w: World, walletId: string): FixtureWallet;
   /** An unused grant of the wallet, of one of `kinds`, its key usable. */
@@ -381,13 +383,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     trezor_account: (_, { world }) => {
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fakeKey("tpub", "device"), firstAddress: fixtureTrezorAddress() };
+      return { xpub: fixtureTrezorXpub(), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
       delete ctx.world.settings.trezorPairedAt;
       if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
-      if (xpub !== fakeKey("tpub", "device")) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      if (xpub !== fixtureTrezorXpub()) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
       const id = walletIdOf(`xpub ${xpub}`);
       const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
       if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {

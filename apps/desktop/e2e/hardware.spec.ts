@@ -3,6 +3,7 @@ import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
 
+const UNSUPPORTED = ["platform_activity", "platform_addresses", "pending_platform_funds", "unfinished_transfers", "shielded_history", "shielded_status", "shielded_sync_info", "send_routes"];
 const HIDDEN = "Fixture hidden wallet";
 const OTHER = "Fixture alternate wallet";
 
@@ -75,6 +76,31 @@ test("a Trezor still reports a failed Core history read", async ({ page }) => {
   await expect(page.getByTestId("history-error")).toHaveCount(0);
 });
 
+test("pairing a watch-only account in place hides cached Platform errors", async ({ page }) => {
+  await page.goto(fixtureUrl("trezor-unpaired", "light", "&fail=platform_activity:none"));
+  await expect(page.getByTestId("history-error")).toBeVisible();
+  const walletId = await page.evaluate(() => window.__dwFixture!.world.wallets[0].summary.walletId);
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-tabs-wallets").click();
+  await page.getByTestId("settings-add-wallet").click();
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-connect").click();
+  await expect(page.getByTestId("onboarding-done")).toBeVisible();
+  const wallets = await page.evaluate(() => window.__dwFixture!.world.wallets.map((w) => w.summary));
+  expect(wallets).toMatchObject([{ walletId, trezor: true }]);
+  await page.getByTestId("onboarding-open").click();
+  await expect(page.getByTestId("page-home").locator(".tx-row").first()).toBeVisible();
+  await expect(page.getByTestId("history-error")).toHaveCount(0);
+  await page.getByTestId("sidebar-activity").click();
+  await expect(page.getByTestId("tx-list").locator(".tx-row").first()).toBeVisible();
+  await expect(page.getByTestId("tx-error")).toHaveCount(0);
+  const calls = await page.evaluate(() => window.__dwFixture!.calls);
+  const pairedAt = calls.indexOf("import_trezor_account");
+  expect(pairedAt).toBeGreaterThan(0);
+  expect(calls.slice(0, pairedAt)).toContain("platform_activity");
+  expect(calls.slice(pairedAt + 1).filter((cmd) => UNSUPPORTED.includes(cmd))).toEqual([]);
+});
+
 for (const theme of THEMES) {
   test(`the pairing address stays visible while the device is waiting (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme, "&hold=trezor_account"));
@@ -93,8 +119,7 @@ for (const theme of THEMES) {
 
   test(`Trezor history only reads Core and Receive keeps three actions (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
-    const unsupported = ["platform_activity", "platform_addresses", "pending_platform_funds", "unfinished_transfers", "shielded_history", "shielded_status", "shielded_sync_info", "send_routes"];
-    await page.goto(fixtureUrl("trezor", theme, unsupported.map((cmd) => `&fail=${cmd}:none`).join("")));
+    await page.goto(fixtureUrl("trezor", theme, UNSUPPORTED.map((cmd) => `&fail=${cmd}:none`).join("")));
     await expect(page.getByTestId("page-home").locator(".tx-row").first()).toBeVisible();
     for (const id of ["history-error", "breakdown-platform", "breakdown-shielded", "unfinished-card"]) {
       await expect(page.getByTestId(id)).toHaveCount(0);
@@ -112,7 +137,7 @@ for (const theme of THEMES) {
     await page.getByTestId("sidebar-pay").click();
     await expect(page.getByTestId("pay-trezor-source")).toBeVisible();
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
-    expect(calls.filter((cmd) => unsupported.includes(cmd))).toEqual([]);
+    expect(calls.filter((cmd) => UNSUPPORTED.includes(cmd))).toEqual([]);
     expect(errors).toEqual([]);
   });
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {

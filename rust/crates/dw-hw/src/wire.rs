@@ -327,6 +327,8 @@ impl<LinkType: Link> Wire<LinkType> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::ACCOUNT;
+    use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
     use std::collections::VecDeque;
 
     #[derive(Default)]
@@ -360,13 +362,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pairing_previews_the_derived_address_before_requesting_device_confirmation() {
-        use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
-        let account: ExtendedPubKey = crate::tests::ACCOUNT.parse().unwrap();
+    fn pairing_account() -> (ExtendedPubKey, dashcore::Address) {
+        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
         let first = account.derive_pub(&[ChildNumber::from(0); 2]).unwrap();
         let address =
             dashcore::Address::p2pkh(&dashcore::PublicKey::new(first.public_key), account.network);
+        (account, address)
+    }
+
+    #[test]
+    fn pairing_previews_the_derived_address_before_requesting_device_confirmation() {
+        let (account, address) = pairing_account();
         let mut wire = Wire::new(Loopback::default());
         let preview = Prompt::PairAddress(address.to_string());
         wire.link
@@ -406,12 +412,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn established_sessions_end_on_success_refusal_and_account_mismatch() {
-        use crate::tests::ACCOUNT;
-        use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
-        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
-        let wrong = account.derive_pub(&[ChildNumber::from(1)]).unwrap();
+    fn queue_session_start(wire: &mut Wire<Loopback>) -> (proto::Features, proto::PublicKey) {
         let state = proto::Features {
             vendor: Some("trezor.io".into()),
             model: Some("T".into()),
@@ -429,11 +430,49 @@ mod tests {
             xpub: ACCOUNT.into(),
             ..Default::default()
         };
+        wire.write(17, state.clone()).unwrap();
+        wire.write(12, key.clone()).unwrap();
+        wire.write(17, state.clone()).unwrap();
+        (state, key)
+    }
+
+    #[test]
+    fn device_rejection_after_preview_cancels_pairing_and_ends_the_session() {
+        let (account, address) = pairing_account();
+        let mut wire = Wire::new(Loopback::default());
+        queue_session_start(&mut wire);
+        wire.link.1.push_back((
+            Prompt::PairAddress(address.to_string()),
+            Ok(Reply {
+                answer: Zeroizing::new(String::new()),
+                confirmation: None,
+            }),
+        ));
+        wire.write(26, proto::Empty {}).unwrap();
+        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(2, proto::Empty {}).unwrap();
+
+        let result = crate::session(&mut wire.link, account.network, None, crate::pair_device);
+        assert_eq!(result, Err(Error::Cancelled));
+        assert!(wire.link.1.is_empty());
+        for expected in [0, 11, 0, 29, 27, 20, 83] {
+            let (kind, bytes) = wire.read(false).unwrap();
+            assert_eq!(kind, expected);
+            if kind == 29 {
+                assert!(proto::GetAddress::decode(&bytes[..]).unwrap().show_display);
+            }
+        }
+        assert!(wire.link.0.is_empty());
+    }
+
+    #[test]
+    fn established_sessions_end_on_success_refusal_and_account_mismatch() {
+        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
+        let wrong = account.derive_pub(&[ChildNumber::from(1)]).unwrap();
         for outcome in [Ok(()), Err(Error::Refused), Err(Error::Mismatch)] {
             let mut wire = Wire::new(Loopback::default());
-            wire.write(17, state.clone()).unwrap();
-            wire.write(12, key.clone()).unwrap();
-            wire.write(17, state.clone()).unwrap();
+            let (state, key) = queue_session_start(&mut wire);
             if outcome.is_ok() {
                 wire.write(17, state.clone()).unwrap();
                 wire.write(12, key.clone()).unwrap();
