@@ -829,6 +829,13 @@ impl NativeDevice for Phone {
         self.app.dw_device().paste_text().map_err(failed)
     }
 
+    fn copy_secret(&self, text: &str) -> DeviceResult<()> {
+        self.app
+            .dw_device()
+            .copy_secret(text, 60_000)
+            .map_err(failed)
+    }
+
     fn paste_hint(&self) -> DeviceResult<PasteHint> {
         let has_text = self.app.dw_device().paste_has_text().map_err(failed)?;
         Ok(PasteHint { has_text })

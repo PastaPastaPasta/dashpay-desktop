@@ -21,6 +21,7 @@ export const MnText = withTable(
     "payoutsFailed",
     "tryAgain",
     "emptyTitle",
+    "emptyLine",
     "watchOnly",
     "watchOnlyText",
     "unmatched",

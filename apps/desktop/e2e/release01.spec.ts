@@ -856,7 +856,6 @@ test.describe("Show Masternodes", () => {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
     await expect(page.getByTestId("settings-show-masternodes-auto")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("settings-show-masternodes-on").click();
-    await page.getByTestId("settings-governance-turn-on").click();
     await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
     await page.getByTestId("settings-show-masternodes-off").click();
     await expect(page.getByTestId("sidebar-masternodes")).toHaveCount(0);

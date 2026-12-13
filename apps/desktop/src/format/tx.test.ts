@@ -73,7 +73,7 @@ describe("titles", () => {
     expect(detailWhat(recv)).toBe("Received");
     expect(detailWho({ ...recv, label: "Alice" })).toBe("Alice");
     expect(detailWhat({ txType: "sendToAddress", category: "sent", amount: -1 })).toBe("Sent");
-    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("Mixing");
+    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("CoinJoin");
     expect(detailWhat({ txType: "sendToSelf", category: "internalTransfer", amount: -226 })).toBe("Sent to yourself");
     const lock = { txType: "assetLock", category: "platform", amount: -1, purpose: { kind: "usernameRegistration", username: "dwdemo2611" } } as const;
     expect(detailWhat(lock)).toBe("Username @dwdemo2611");
@@ -81,7 +81,7 @@ describe("titles", () => {
   });
 
   it("maps dash-qt types to iOS titles", () => {
-    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("Mixing");
+    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("CoinJoin");
     expect(typeTitle("recvWithAddress", "reward", 5)).toBe("Masternode reward");
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");

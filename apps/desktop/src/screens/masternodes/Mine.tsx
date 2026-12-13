@@ -35,7 +35,7 @@ function MineRow({ walletId, network, p }: { walletId: string; network: NetworkI
   const t = useT();
   const b = useBackend();
   const refresh = useGovernanceRefresh();
-  const { turnOn, busy: turningOn } = useTurnOnGovernance();
+  const { turnOn, busy: turningOn } = useTurnOnGovernance(network.dirName);
   const view = mineRow(p);
   const [busy, setBusy] = useState(false);
   /** Submit's failure, said only while the proposal is still in the state it failed in. */

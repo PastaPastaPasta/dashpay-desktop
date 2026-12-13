@@ -1103,7 +1103,7 @@ function CardsRelayVoucher({ card, index, count, onOpenClaim }: {
         {card.redeemChallenge && (
           <div className="gift-pin-block" data-testid="gift-copy-challenge">
             <span className="gift-code-label">{t("giftCards.cardsrelay.redeemCode")}</span>
-            <CopyValue value={card.redeemChallenge} label={t("giftCards.cardsrelay.redeemCode")} mono />
+            <CopyValue value={card.redeemChallenge} label={t("giftCards.cardsrelay.redeemCode")} mono secret />
           </div>
         )}
         {card.barcodeValue && (

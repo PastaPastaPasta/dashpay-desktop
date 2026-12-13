@@ -144,24 +144,28 @@ test("Backups shows no folder or path on a phone", async ({ page }) => {
   await noSideways(page);
 });
 
-test("CoinJoin leads with its status and pins Start above the tab bar", async ({ page }) => {
+test("CoinJoin leads with its status and pins its Mix button above the tab bar", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on");
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toBeVisible();
-  const start = page.getByTestId("coinjoin-action");
+  const start = page.getByTestId("mix-amount-start");
   await expect(start).toBeVisible();
   await expect(page.locator(".action-bar").filter({ has: start })).toHaveCSS("position", "fixed");
   await noSideways(page);
 });
 
-test("CoinJoin off is its title and one action, Open Settings", async ({ page }) => {
+test("CoinJoin off says what mixing is in one line, and its one button says what it will mix", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "coinJoin");
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled");
-  await expect(page.getByTestId("coinjoin-action")).toHaveText("Open Settings");
-  await expect(page.getByTestId("coinjoin-mix-amount")).toHaveCount(0);
-  await expect(page.getByTestId("coinjoin-more")).toHaveCount(0);
-  await expect(page.getByTestId("coinjoin-explainer-open")).toHaveCount(0);
+  await expect(page.getByTestId("coinjoin-status-title")).toHaveText("Mixing is off");
+  await expect(page.getByTestId("coinjoin-what")).toHaveText("Mixing makes your payments harder to trace. Each round pays a small network fee.");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText(/^Mix up to \d[\d.,]* tDASH$/);
+  await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveText("Stopping leaves coins already in CoinJoin where they are.");
+  await expect(page.getByTestId("coinjoin-action")).toHaveCount(0);
+  await expect(page.getByText("Open Settings")).toHaveCount(0);
+  await page.getByTestId("mix-amount-amount").fill("3");
+  await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix 3.00 tDASH");
   await noSideways(page);
 });
 

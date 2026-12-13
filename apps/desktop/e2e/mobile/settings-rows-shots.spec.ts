@@ -94,6 +94,47 @@ const SHOTS: Shot[] = [
       await p.getByTestId("settings-currency-AWG").scrollIntoViewIfNeeded();
     },
   },
+  { name: "30-coinjoin-off", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("mix-amount-start").waitFor()) },
+  { name: "31-coinjoin-on", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("mix-amount-start").waitFor()) },
+  { name: "32-coinjoin-mixing", scenario: "coinjoin-mixing", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("coinjoin-action").waitFor()) },
+  { name: "33-coinjoin-held", scenario: "coinjoin-resume", extra: "&coinjoin=on", go: async (p) => void (await fromMore(p, "coinJoin"), await p.getByTestId("coinjoin-status").waitFor()) },
+  { name: "34-coinjoin-advanced", extra: "&coinjoin=on", go: settings("coinjoin") },
+  {
+    name: "35-coinjoin-rows",
+    go: async (p) => {
+      await p.getByTestId("tab-activity").tap();
+      await p.locator(".tx-mixing-group").first().scrollIntoViewIfNeeded();
+    },
+  },
+  { name: "40-more-hub-masternodes", scenario: "mn-list", go: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("page-more").waitFor()) },
+  { name: "41-masternodes-empty", scenario: "mn-empty", go: async (p) => void (await fromMore(p, "masternodes"), await p.getByTestId("page-masternodes").waitFor()) },
+  {
+    name: "42-governance-default",
+    scenario: "governance-never-on",
+    go: async (p) => {
+      await fromMore(p, "masternodes");
+      await p.getByTestId("masternodes-tabs-governance").tap();
+      await p.getByTestId("proposal-list").waitFor();
+    },
+  },
+  {
+    name: "43-marketplace",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "marketplace");
+      await p.locator('[data-testid^="marketplace-name-"]').first().waitFor();
+    },
+  },
+  {
+    name: "44-marketplace-detail",
+    scenario: "dashpay-registered",
+    go: async (p) => {
+      await fromMore(p, "marketplace");
+      await p.locator('[data-testid^="marketplace-name-"]').first().tap();
+      await p.locator(".marketplace-detail").waitFor();
+    },
+  },
+  { name: "45-advanced-cardsrelay", scenario: "fiat", go: settings("advanced"), scroll: true },
   { name: "04-advanced", scenario: "fiat", go: settings("advanced") },
   {
     name: "20-date-days",
