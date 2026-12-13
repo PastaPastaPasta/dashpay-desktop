@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type WheelEvent } from "react";
+import { setHomeMini, setHomeTotal } from "../app/homeTop";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
@@ -20,7 +21,7 @@ import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components
 import { Sheet } from "../components/sheet";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
-import { homeCard, type CardActionKind } from "../dashpay/status";
+import { homeCard, lookingCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
@@ -28,7 +29,7 @@ import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, POOL_ROWS, rowFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -76,7 +77,7 @@ const POOL_INFO = {
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, uncounted = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; uncounted?: boolean; provisional?: boolean }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen, action, icon, syncing = false, provisional = false }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void; action?: ReactNode; icon: VectorName; syncing?: boolean; provisional?: boolean }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -99,7 +100,6 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       }}
       data-dismissed={dismissed || undefined}
       data-syncing={syncing || undefined}
-      data-uncounted={uncounted || undefined}
       data-provisional={provisional || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
@@ -245,7 +245,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
   // the balance says it is syncing, for as long as that lasts.
-  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform);
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || (shown.phone && poolsUnread(home.pools).length > 0));
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -261,11 +261,15 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         platform: platformBusy(platformHold.activity.data, platformHold.activity.isError ? "failed" : platformHold.block) || transferTo.platform || arriving.platform > 0,
       }
     : {};
-  const rows = home
+  const listed = home
     ? breakdownRows(home.pools, busy, discreet).filter(
         (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
       )
     : [];
+  // A phone shows no row for a balance with no figure yet; the band keeps room for the rows still to
+  // come, so one arriving moves nothing.
+  const rows = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
+  const awaited = home && shown.phone ? poolsAwaitingFigure(home.pools).length : 0;
   // A phone's rows hold the whole total, each with what is on its way to it (its caption names it),
   // shown rounded half up so that they add up to the total shown. A window's rows show each balance
   // whole, as its sheet does.
@@ -277,14 +281,19 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be.
   const heroShown = home ? (split && !discreet ? split.total : { text: fmt(home.total), duffs: shown.shownDuffs(home.total) }) : null;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
+  const barTotal = heroShown && !settling ? heroShown.text : "";
+  useEffect(() => setHomeTotal(barTotal, unit), [barTotal, unit]);
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
-  // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
-  const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
-  const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
+  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
+  // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
+  // under the total and opens its sheet. A Resume button keeps its row.
+  const single = shown.phone && rows.length <= 1 && !(rows[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && rows.length === 1 ? rows[0].pool : "core";
+  const room = useRoomRows(home && balances && !single ? rows.length : 0, awaited);
+  const roomLeft = home && balances ? room - (single ? 0 : rows.length) : 0;
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
-  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   const syncLine = heroSyncLine(balances, hero) || (provisional ? HERO_SYNC.syncing : "");
   // A row's caption and the details behind it, in `f`'s amounts: Home's short ones, or the sheet's exact ones.
   const describe = (pool: Pool, f: (duffs: number) => string) => {
@@ -308,7 +317,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     const uncounted = balance !== null && (reading === "loading" || reading === "failed");
     const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
     if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
-    if (uncounted) subtitle = tr("home.hero.notCounted");
     const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
     const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
@@ -317,6 +325,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
+  const singlePending = !single || !balances || discreet ? "" : lone === "core" ? coreSubtitle(balances, fmt, "", arriving.core) : describe(lone, fmt).subtitle;
   // A phone's balance sheet: the total and every balance Home shows, each whole, with its name, what
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
@@ -361,7 +370,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
             const state = { fired: false, timer: setTimeout(() => {
               state.fired = true;
               device.haptic("light");
-              setInfoPool("core");
+              setInfoPool(lone);
             }, 500) };
             press.current = state;
           }}
@@ -393,7 +402,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       <div className="hero-sub" data-testid="hero-sub">
         {home && heroShown && <HeroFiat fiat={fiat} duffs={heroShown.duffs} hidden={discreet} settling={settling} />}
         {singlePending && (
-          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool("core")}>
+          <button type="button" className="hero-pending" data-testid="hero-pending" onClick={() => setInfoPool(lone)}>
             {singlePending}
           </button>
         )}
@@ -418,7 +427,6 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
-                  uncounted={uncounted}
                   provisional={reread && !uncounted}
                   fiat={part && part.duffs > 0 && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
@@ -427,6 +435,20 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
               </Fragment>
             );
           })}
+        </div>
+      )}
+      {roomLeft > 0 && (
+        <div className="hero-breakdown hero-room" data-testid="hero-room" aria-hidden="true">
+          {Array.from({ length: roomLeft }, (_, i) => (
+            <div key={i} className="breakdown-cell">
+              <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
+              <span className="breakdown-title">{"\u00a0"}</span>
+              <span className="breakdown-amounts">
+                <span className="breakdown-amount">{"\u00a0"}</span>
+              </span>
+              <span className="breakdown-subtitle">{"\u00a0"}</span>
+            </div>
+          ))}
         </div>
       )}
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
@@ -459,6 +481,78 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
+/** The rows of room Home's band keeps (`roomRows`): it grows as balances come to await a figure, and
+ * fits the strip once none is awaited or Home is shown again (a tab away and back). */
+function useRoomRows(shown: number, awaited: number): number {
+  const kept = useRef(0);
+  const [, refit] = useState(0);
+  useLayoutEffect(
+    () => () => {
+      kept.current = 0;
+      refit((n) => n + 1);
+    },
+    [],
+  );
+  kept.current = roomRows(shown, awaited, kept.current);
+  return kept.current;
+}
+
+/** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
+ * cut by the bar's edge. */
+const BAND_PARTS = ".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held";
+/** How far before the bar's edge a part of the band starts to fade, in CSS pixels. */
+const BAND_FADE_PX = 24;
+
+/** While Home's band passes under the bar: the bar takes the band's colour at its edge
+ * (`--ph-band-t`), each part of the band fades out before the edge reaches it, and once the total
+ * has gone under, the bar shows it (`setHomeMini`). */
+function useBandUnderBar(page: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el || !device.info.mobile) return;
+    const root = document.documentElement;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const band = el.querySelector<HTMLElement>(".hero-band");
+      if (!band) return;
+      const edge = el.getBoundingClientRect().top;
+      const box = band.getBoundingClientRect();
+      const t = Math.min(1, Math.max(0, (edge - box.top) / (box.height * 0.72)));
+      root.style.setProperty("--ph-band-t", t.toFixed(4));
+      let mini = false;
+      const scrolled = Math.max(0, el.scrollTop);
+      for (const part of band.querySelectorAll<HTMLElement>(BAND_PARTS)) {
+        // A part that rests nearer the edge than the fade fades over the distance it has, so at rest
+        // every part is whole.
+        const gap = part.getBoundingClientRect().top - edge;
+        const span = Math.max(1, Math.min(BAND_FADE_PX, gap + scrolled));
+        const opacity = scrolled === 0 ? 1 : Math.min(1, Math.max(0, gap / span));
+        part.style.opacity = opacity >= 1 ? "" : opacity.toFixed(3);
+        if (part.classList.contains("hero-amount") && opacity <= 0) mini = true;
+      }
+      setHomeMini(mini);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    el.addEventListener("scroll", schedule, { passive: true });
+    const resized = new ResizeObserver(schedule);
+    resized.observe(el);
+    const redrawn = new MutationObserver(schedule);
+    redrawn.observe(el, { childList: true, subtree: true });
+    update();
+    return () => {
+      el.removeEventListener("scroll", schedule);
+      resized.disconnect();
+      redrawn.disconnect();
+      cancelAnimationFrame(frame);
+      root.style.removeProperty("--ph-band-t");
+      setHomeMini(false);
+    };
+  }, [page]);
+}
+
 /** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or
  * with prices off, so the band keeps its height there. Discreet mode hides the number, not the note. */
 function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number; hidden: boolean; settling: boolean }) {
@@ -481,19 +575,33 @@ function HeroFiat({ fiat, duffs, hidden, settling }: { fiat: Fiat; duffs: number
 function HomeDashPayCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const b = useBackend();
   const { inputs, retry } = useStatusInputs(walletId, network);
-  const card = homeCard(inputs);
+  // A phone says it is looking while the status is still read, so the card that follows takes its
+  // place rather than arriving; one that resolves to nothing leaves its room while Home is shown.
+  const phone = device.info.mobile;
+  const card = homeCard(inputs) ?? (phone && inputs.status === undefined && !inputs.statusError ? lookingCard() : null);
+  const room = useKeptRoom(phone, card !== null);
   // DP1-10 D8: "Buy credits" (and the voting card's Top up) opens My Profile with the top-up sheet.
   const onAction = (kind: CardActionKind) => {
     if (identityCardAction(b, walletId, inputs.main, kind, card)) return;
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  if (!card) return null;
-  // A phone offers joining as one row it can put away; the card stays a window's.
+  if (!card)
+    return (
+      <>
+        {room.mark}
+        {room.spacer}
+      </>
+    );
+  // A phone offers joining as one row it can put away, and says it is looking in a row of that same
+  // build, so one becomes the other in place; the card stays a window's.
   const join = card.state === "join";
+  const looking = card.state === "looking";
   return (
     <>
-      <DashPayCard card={card} onAction={onAction} className={join ? "regular-only" : undefined} />
+      {room.mark}
+      <DashPayCard card={card} onAction={onAction} className={join || looking ? "regular-only" : undefined} />
+      {looking && <HomeLookingRow title={card.title} />}
       {join && dismissedFor !== walletId && !joinRowDismissed(walletId) && (
         <HomeJoinRow
           title={card.title}
@@ -506,6 +614,64 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
         />
       )}
     </>
+  );
+}
+
+/** Holds History where it was while Home is on screen once the DashPay card above it goes (a state
+ * resolved to nothing): an empty spacer takes the card's place, sized in the same layout pass so
+ * nothing is drawn moved; shown again, Home lets it go. A phone only. */
+function useKeptRoom(on: boolean, present: boolean): { mark: ReactNode; spacer: ReactNode } {
+  const mark = useRef<HTMLSpanElement>(null);
+  const anchor = useRef<number | null>(null);
+  const tries = useRef(0);
+  const [pad, setPad] = useState(0);
+  useLayoutEffect(
+    () => () => {
+      anchor.current = null;
+      tries.current = 0;
+      setPad(0);
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const el = mark.current;
+    if (!on || !el || typeof el.closest !== "function") return;
+    const column = el.closest(".page-column");
+    const history = column?.querySelector('[data-testid="history-header"]');
+    if (!column || !history) return;
+    const offset = history.getBoundingClientRect().top - column.getBoundingClientRect().top;
+    if (present) {
+      anchor.current = offset;
+      tries.current = 0;
+      if (pad !== 0) setPad(0);
+      return;
+    }
+    // A few corrections at most: the spacer's own margins settle in one.
+    const diff = anchor.current === null ? 0 : anchor.current - offset;
+    if (Math.abs(diff) > 0.5 && tries.current < 3) {
+      tries.current += 1;
+      setPad((p) => Math.max(0, Math.round(p + diff)));
+    }
+  });
+  return {
+    mark: on && <span ref={mark} className="home-kept-mark" aria-hidden="true" />,
+    spacer: pad > 0 && <div className="home-kept-room" aria-hidden="true" style={{ blockSize: pad }} />,
+  };
+}
+
+/** A phone's "Looking for your DashPay account…": the join row's build, with a spinner where its
+ * dismiss button is, so the row that follows (join, or nothing) keeps its height. */
+function HomeLookingRow({ title }: { title: string }) {
+  return (
+    <div className="compact-only home-join-row card-l1" data-testid="home-looking-row">
+      <div className="home-join-open" role="status">
+        <VectorBadge name="person" look="tint" tone="accent" size={32} />
+        <span className="home-join-title">{title}</span>
+      </div>
+      <span className="home-join-dismiss" aria-hidden="true">
+        <span className="spinner" />
+      </span>
+    </div>
   );
 }
 
@@ -793,6 +959,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const transferPools = useTransferPools(walletId, network, platformHold);
 
   const scroller = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
+  useBandUnderBar(page);
   // The page does not scroll, so a wheel over notices that cannot scroll further scrolls the history.
   const wheelPastNotices = (e: WheelEvent<HTMLDivElement>) => {
     const target = scroller.current;
@@ -821,7 +989,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   );
 
   return (
-    <main className="page page-overview" data-testid="page-home">
+    <main className="page page-overview" data-testid="page-home" ref={page}>
       <h1 className="sr-only">{tr("home.title")}</h1>
       <div className="home-scroll" data-testid="home-scroll" ref={scroller}>
         <div className="hero-band" data-testid="hero-band">

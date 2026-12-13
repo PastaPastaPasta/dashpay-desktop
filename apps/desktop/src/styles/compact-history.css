@@ -20,7 +20,7 @@
   inset-inline-start: 0;
 }
 
-[data-layout="compact"] .shortcut-edit:active {
+[data-layout="compact"] .shortcut-edit[data-pressed] {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-accent);
 }
@@ -39,7 +39,7 @@
   min-height: var(--compact-tap);
 }
 
-[data-layout="compact"] .shortcut-choice:active {
+[data-layout="compact"] .shortcut-choice[data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 

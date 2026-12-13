@@ -2635,6 +2635,30 @@ const SCENARIOS = {
   /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
    * phone's Home shows one balance. */
   "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),
+  /** Every coin in Shielded (17.04), Dash and Platform empty, with prices: one balance under the total. */
+  "fiat-testnet-shielded-only": (t): World => {
+    const w = withTestnetPrices(withEmptyPools(base(t)));
+    const main = w.wallets[0];
+    main.summary = { ...main.summary, balances: { ...ZERO_BALANCES } };
+    if (w.pending.shielded) w.pending.shielded.balance = String(1_704_000_000 * 1000);
+    return w;
+  },
+  /** `fiat-testnet-shielded-only` with a DashPay name and today's rows: Dash added to Shielded, and three
+   * Platform receipts (0.00006843, a fraction of a duff, 0.0009). */
+  "fiat-testnet-home-rows": (t): World => {
+    const w = buildWorld("fiat-testnet-shielded-only", t);
+    w.dashpay = registered();
+    const at = secs(FIXTURE_NOW);
+    const { platform, shielded } = w.pending;
+    if (shielded)
+      shielded.activity = [{ id: "sh-today", kind: "shieldFromCore", direction: "selfTransfer", credits: "565000000000", feeCredits: "10000000", counterparty: null, memo: null, blockHeight: 1_200_200, status: "confirmed", createdAt: at - 1_800 }];
+    if (platform) {
+      const address = platform.addresses[0].address;
+      const receipt = (id: string, credits: string, ago: number) => ({ id, kind: "incoming" as const, state: "done" as const, credits, address, to: null, expectedDuffs: null, feeCredits: null, at: at - ago, mayLand: false, estimated: false });
+      platform.activity = [receipt("pa-dust-1", "6843000", 3_000), receipt("pa-dust-2", "420", 3_010), receipt("pa-dust-3", "90000000", 3_020)];
+    }
+    return w;
+  },
   /** Platform protocol version not learned yet (`null`). */
   "protocol-unknown": (t): World => ({ ...base(t, "default", true), protocolCompatibility: { networkVersion: null, supportedVersion: 15 } }),
   /** Platform protocol version equal to this build's supported version (`15`). */

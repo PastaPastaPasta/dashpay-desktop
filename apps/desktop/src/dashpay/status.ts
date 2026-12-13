@@ -412,6 +412,10 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" && status.reason === "waitingForSync";
 }
 
+/** The card while the wallet's DashPay state is still being found: a phone shows it from the first
+ * frame, so the card that follows takes its place rather than arriving. */
+export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
+
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
  * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
