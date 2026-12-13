@@ -244,8 +244,14 @@ export function ChoiceSheet<T>({
                 if (!on) onPick(c.value);
               }}
             >
-              <span className="choice-option-label" lang={c.lang} dir={c.dir}>
-                {c.label}
+              <span className="choice-option-label">
+                {c.lang || c.dir ? (
+                  <bdi lang={c.lang} dir={c.dir ?? "auto"}>
+                    {c.label}
+                  </bdi>
+                ) : (
+                  c.label
+                )}
               </span>
               <svg className="choice-option-check" viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M4.5 10.5 8 14l7.5-8" />

@@ -771,7 +771,8 @@
 [data-layout="compact"] .more-search-field {
   width: 100%;
   height: var(--compact-tap);
-  padding: 0 var(--dw-space-m) 0 calc(var(--dw-space-m) + 18px + var(--dw-space-s));
+  padding-block: 0;
+  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-search-field);
   background: var(--dw-role-neutral-tint);
@@ -1764,7 +1765,8 @@
 [data-layout="compact"] .sheet-search-field {
   width: 100%;
   height: var(--compact-tap);
-  padding: 0 var(--dw-space-m) 0 calc(var(--dw-space-m) + 18px + var(--dw-space-s));
+  padding-block: 0;
+  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-search-field);
   background: var(--dw-role-neutral-tint);
