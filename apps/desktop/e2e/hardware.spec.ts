@@ -109,6 +109,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("request-include-username")).toHaveCount(0);
     await page.getByTestId("receive-verify").click();
     await expect(page.getByTestId("receive-verify")).toHaveAccessibleName("Address verified on Trezor");
+    await page.getByTestId("sidebar-pay").click();
+    await expect(page.getByTestId("pay-trezor-source")).toBeVisible();
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((cmd) => unsupported.includes(cmd))).toEqual([]);
     expect(errors).toEqual([]);
