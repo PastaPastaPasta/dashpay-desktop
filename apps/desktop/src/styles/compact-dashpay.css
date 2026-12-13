@@ -1999,6 +1999,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A phone's Add a contact is a page: its results run down it, not in a two-row box that scrolls. */
+[data-layout="compact"] .add-contact-search-results,
+[data-layout="compact"] .add-contact-search-results.has-space {
+  overflow: visible;
+  block-size: auto;
+}
+
+[data-layout="compact"] .add-contact-more {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--dw-space-s);
+}
+
 /* Add a contact: the field, then Scan and My QR side by side, then what the search finds. */
 [data-layout="compact"] .add-contact-ways {
   display: grid;

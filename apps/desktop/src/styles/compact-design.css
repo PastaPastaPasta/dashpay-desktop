@@ -1064,14 +1064,16 @@
 }
 
 /* A payment with a contact: the avatar carries the direction, as a small badge on its corner. */
-[data-layout="compact"] .tx-row {
+[data-layout="compact"] .tx-row-lead {
   position: relative;
+  display: grid;
+  place-items: center;
 }
 
 [data-layout="compact"] .tx-row-direction {
   position: absolute;
-  top: calc(50% + 7px); /* on the 44 pt avatar's lower corner */
-  inset-inline-start: calc(var(--dw-space-transaction-row-horizontal) + 44px - 13px);
+  inset-block-end: -2px;
+  inset-inline-end: -2px;
   display: grid;
   place-items: center;
   width: 16px;
