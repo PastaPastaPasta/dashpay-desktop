@@ -101,6 +101,8 @@ test.describe("General", () => {
     await expect(page.getByTestId("settings-reset-sheet")).toContainText("Confirm options reset");
     await page.getByTestId("settings-reset-confirm").click();
     await expect(page.getByTestId("settings-reset-done")).toBeVisible();
+    // The early-release notice already acknowledged is not asked again.
+    await expect(page.getByTestId("pre-release-notice")).toHaveCount(0);
     await expect(page.getByTestId("settings-unit-dash")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("settings-show-masternodes-on")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
@@ -229,13 +231,23 @@ test.describe("Security", () => {
     await expect(page.getByTestId("settings-autohide")).toBeChecked();
   });
 
+  test("the spending limit says what it counts and what 0 does, behind its ⓘ", async ({ page }) => {
+    await settings(page, "security");
+    await page.getByTestId("settings-spend-limit-info").click();
+    await expect(page.getByTestId("settings-spend-limit-info-sheet")).toContainText("Payments up to this amount in total don't ask you to confirm for 5 minutes after you unlock. 0 asks every time.");
+  });
+
   test("IOS009_deleteAllWithTypedSentence", async ({ page }) => {
     const errors = await settings(page, "security", "two-wallets");
     await page.getByTestId("settings-wipe").click();
+    // Continue stays off until the sentence is typed as shown.
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
     await page.getByTestId("settings-wipe-sentence").fill("I accept");
-    await page.getByTestId("settings-wipe-continue").click();
-    await expect(page.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(page.getByTestId("settings-wipe-continue")).toBeDisabled();
+    await page.getByTestId("settings-wipe-sentence").press("Enter");
+    await expect(page.getByTestId("settings-wipe-passphrase-field")).toHaveCount(0);
     await page.getByTestId("settings-wipe-sentence").fill(SecurityText.wipeAcceptPhrase);
+    await expect(page.getByTestId("settings-wipe-continue")).toBeEnabled();
     await page.getByTestId("settings-wipe-continue").click();
     await page.getByTestId("settings-wipe-passphrase-field").fill(PASS);
     await page.getByTestId("settings-wipe-passphrase-submit").click();
@@ -374,6 +386,8 @@ test.describe("Wallets", () => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${A}-remove`).click();
     await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
+    // One warning: the question that says the same is not shown under it.
+    await expect(page.getByTestId("settings-remove-sheet")).not.toContainText("To restore it");
     await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
     await page.getByTestId(`${B}-remove`).click();
     await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();

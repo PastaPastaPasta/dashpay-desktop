@@ -56,7 +56,7 @@
 
 /* A line that explains the group: under the card, at the rows' inset. Not a row. */
 [data-layout="compact"] .ph-group-footer {
-  margin: 0;
+  margin: var(--dw-space-s) 0 0;
   padding-inline: var(--ph-row-inset);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -70,6 +70,8 @@
 [data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item {
   position: relative;
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--ph-row-gap);
   box-sizing: border-box;
@@ -122,16 +124,23 @@
   inset-inline-start: var(--ph-row-text);
 }
 
+/* A card nested in a group (Settings ▸ Wallets' wallet and Remove cards) is a group of its own: its
+   first row has no hairline, whatever came before it. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group, .settings-wallet-actions, .settings-wallet-danger) > .ph-item:not(.ph-item ~ .ph-item, :has(.ph-item) ~ .ph-item)::before {
+  content: none;
+}
+
 [data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item > .more-row-icon {
   flex: none;
   width: var(--ph-row-icon);
   height: var(--ph-row-icon);
 }
 
-/* The title takes the room; a note under it is one footnote line. */
+/* The title takes the room and never narrower than its longest word, so a value beside it is cut
+   rather than printed over it; a note under it is one footnote line. */
 [data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item-title {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
   font-size: var(--dw-type-body-size);
   font-weight: var(--dw-type-body-weight);
   line-height: var(--dw-type-body-line);
@@ -164,6 +173,15 @@
   height: 18px;
   color: var(--ph-chevron);
   stroke: var(--ph-chevron);
+}
+
+/* A row that acts in place with no glyph (Restore defaults): its name in the link colour. */
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-link .ph-item-title {
+  color: var(--dw-role-text-link);
+}
+
+[data-layout="compact"] :is(.ph-group, .settings-card, .more-group) .ph-item.is-link:disabled .ph-item-title {
+  color: var(--dw-role-text-tertiary);
 }
 
 /* A row whose name says it destroys something: red, no glyph, no chevron. */
@@ -238,8 +256,8 @@
 [data-layout="compact"] .ph-search-clear-mark {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--dw-role-text-tertiary);
   color: var(--dw-role-card);
@@ -249,6 +267,43 @@
   width: 12px;
   height: 12px;
   stroke-width: 3;
+}
+
+/* A screen's own `.search-field` (a label around the glass and the input) takes the same look, and
+   its clear (`.search-clear`) the same mark; the engine's own cancel glyph never shows. */
+[data-layout="compact"] .search-field {
+  height: var(--compact-tap);
+  border-color: transparent;
+  background: var(--dw-role-neutral-tint);
+}
+
+[data-layout="compact"] .search-field input::-webkit-search-cancel-button {
+  display: none;
+  appearance: none;
+}
+
+[data-layout="compact"] .search-field .search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--compact-tap);
+  height: var(--compact-tap);
+  margin-inline-end: calc(-1 * var(--dw-space-sm));
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+[data-layout="compact"] .search-field .search-clear::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--dw-role-text-tertiary);
+  -webkit-mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
+  -webkit-mask-composite: xor;
+  mask: radial-gradient(circle, black 99%, transparent 100%), var(--rc-glyph-cross) center / 12px no-repeat;
+  mask-composite: exclude;
 }
 
 /* ------------------------------------------------------------------ sort: an icon button with a menu */
