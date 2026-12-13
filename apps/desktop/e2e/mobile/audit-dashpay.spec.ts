@@ -68,6 +68,34 @@ test.describe("DashPay design audit", () => {
     for (const look of [free, taken]) expect(look.fill, "no pill").toBe("rgba(0, 0, 0, 0)");
   });
 
+  test("C-15 Join's fee screen: Details and Pay with share one text edge, one chevron edge, one row height and a group's step", async ({ page }, info) => {
+    await openPhone(page, "dashpay-no-identity", "light", "", os(info.project.name));
+    await tab(page, "contacts");
+    await page.getByTestId("join-create").tap();
+    await page.getByTestId("registration-name-field").fill("satoshi42");
+    await page.getByText("Username available").waitFor();
+    await page.getByTestId("registration-next").tap();
+    const decline = page.getByTestId("instant-offer-decline");
+    await expect(decline.or(page.getByTestId("registration-fee")).first()).toBeVisible();
+    if (await decline.isVisible()) await decline.tap();
+    await page.getByTestId("registration-source").waitFor();
+    await settle(page);
+    const row = (testId: string) =>
+      page.getByTestId(testId).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const title = (el.querySelector(".ph-item-title, .fold-row-title") ?? el).getBoundingClientRect();
+        const chevron = el.querySelector(".ph-item-chevron, svg:last-child")!.getBoundingClientRect();
+        const card = el.closest(".registration-offer, .ph-group")!.getBoundingClientRect();
+        return { text: Math.round(title.left), chevron: Math.round(chevron.right), height: r.height, cardTop: card.top, cardBottom: card.bottom };
+      });
+    const details = await row("registration-cost-details");
+    const payWith = await row("registration-source");
+    expect(payWith.text).toBe(details.text);
+    expect(payWith.chevron).toBe(details.chevron);
+    for (const r of [details, payWith]) expect(r.height).toBeGreaterThanOrEqual(52);
+    expect(Math.round(payWith.cardTop - details.cardBottom), "a group's step").toBe(24);
+  });
+
   test("C-17 a stopped registration says it in two short lines and lets its buttons do the rest", async ({ page }, info) => {
     await openPhone(page, "dashpay-registration-stopped", "light", "", os(info.project.name));
     await tab(page, "contacts");
