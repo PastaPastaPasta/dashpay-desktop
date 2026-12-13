@@ -74,12 +74,9 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const compact = useCompact();
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
-      {/* A phone's sheet is its rows: the line would say the title again (A-51). */}
-      {!compact && (
-        <p className="sheet-text" data-testid="sync-sheet-state">
-          {stateLine(t, sync, items)}
-        </p>
-      )}
+      <p className="sheet-text" data-testid="sync-sheet-state">
+        {stateLine(t, sync, items)}
+      </p>
       {items.filter(Boolean).length > 1 && (
         <section aria-labelledby={compact ? undefined : "sync-items-title"} aria-label={compact ? t("shell.sync.items.title") : undefined}>
           {!compact && (
