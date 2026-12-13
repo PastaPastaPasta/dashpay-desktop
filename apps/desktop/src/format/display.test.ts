@@ -81,8 +81,8 @@ describe("a phone's shortened amounts (W4)", () => {
   });
 
   it("a phone shortens balances and keeps payments exact, trimmed", () => {
-    expect(phone().brief(3_219_698_287)).toBe("32.19");
-    expect(phone().brief(-12_345_678, true)).toBe("-0.1234");
+    expect(phone().brief(3_219_698_287)).toBe("32.20");
+    expect(phone().brief(-12_345_678, true)).toBe("-0.1235");
     expect(phone().exact(25_000_000)).toBe("0.25");
     expect(phone().exact(25_000_226)).toBe("0.25000226");
     expect(phone().exact(226)).toBe("0.00000226");
@@ -113,12 +113,32 @@ describe("withUnit on a phone", () => {
   });
 });
 
+describe("briefParts", () => {
+  it("shows Home's rows at the total's decimals, rounded half up, adding up to the total shown", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    // The iOS judge's Home: 9.02 over Dash 7.87 and Shielded 1.13 (1.1373392 cut short) with 0.0116 nowhere.
+    const total = 787_110_000 + 113_733_920 + 1_160_000;
+    expect(phone.brief(total)).toBe("9.02");
+    expect(phone.briefParts(total, [787_110_000, 113_733_920 + 1_160_000])).toEqual([
+      { text: "7.87", duffs: 787_000_000 },
+      { text: "1.15", duffs: 115_000_000 },
+    ]);
+    expect(phone.briefParts(60_000_000, [40_004_000, 19_996_000])).toEqual([
+      { text: "0.40", duffs: 40_000_000 },
+      { text: "0.20", duffs: 20_000_000 },
+    ]);
+    expect(phone.briefParts(100_000_226, [100_000_000, 226])[1]).toEqual({ text: "0.00000226", duffs: 226 });
+    const window = display({ unit: "dash", decimalDigits: 2 }, TESTNET, false);
+    expect(window.briefParts(total, [787_110_000, 114_893_920]).map((p) => p.duffs)).toEqual([787_110_000, 114_893_920]);
+  });
+});
+
 describe("shownDuffs", () => {
   it("is the figure brief shows on a phone, so a currency figure beside it is of that; a window shows every duff", () => {
     const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
-    expect(phone.brief(109_800_000)).toBe("1.09");
-    expect(phone.shownDuffs(109_800_000)).toBe(109_000_000);
-    expect(display({ unit: "dash", decimalDigits: 4 }, TESTNET, true).shownDuffs(109_876_543)).toBe(109_870_000);
+    expect(phone.brief(109_800_000)).toBe("1.10");
+    expect(phone.shownDuffs(109_800_000)).toBe(110_000_000);
+    expect(display({ unit: "dash", decimalDigits: 4 }, TESTNET, true).shownDuffs(109_876_543)).toBe(109_880_000);
     expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).shownDuffs(109_800_000)).toBe(109_800_000);
   });
 });

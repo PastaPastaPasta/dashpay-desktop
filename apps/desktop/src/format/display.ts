@@ -15,7 +15,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { brief, briefDuffs, compact, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
+import { apportion, brief, briefAt, briefDuffs, briefKeep, compact, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -42,6 +42,9 @@ export interface Display {
   exact(duffs: number, signed?: boolean): string;
   /** The amount `brief` shows, in duffs: what a figure beside it (its value in a currency) is of. */
   shownDuffs(duffs: number): number;
+  /** Parts of `total` (Home's rows) as `brief` would show them, all at the total's decimals and
+   * adding up to the total `brief` shows: text and duffs, in order. */
+  briefParts(total: number, parts: readonly number[]): { text: string; duffs: number }[];
   /** `brief` may drop digits here: the whole amount is one tap away. */
   shortens: boolean;
   /** A phone's amount policy is in force (shortened balances, masked where Home's eye hides them). */
@@ -75,6 +78,12 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   return {
     brief: phone ? shorten : short,
     shownDuffs: phone ? (amount) => briefDuffs(amount, unit, places > 2 ? places : null) : (amount) => amount,
+    briefParts: (total, parts) => {
+      if (!phone || parts.some((p) => p < 0)) return parts.map((p) => ({ text: phone ? shorten(p) : short(p), duffs: phone ? briefDuffs(p, unit, places > 2 ? places : null) : p }));
+      const keep = briefKeep(total, unit, places > 2 ? places : null);
+      const shares = apportion(parts, 10 ** Math.max(0, unitDecimals(unit) - keep));
+      return shares.map((duffs, i) => (duffs === 0 && parts[i] > 0 ? { text: shorten(parts[i]), duffs: briefDuffs(parts[i], unit, places > 2 ? places : null) } : { text: briefAt(duffs, false, unit, keep), duffs }));
+    },
     exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : whole,
     shortens: phone && places < 8 && unitDecimals(unit) > 2,
     phone,

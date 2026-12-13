@@ -26,7 +26,7 @@ import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, rowFigures, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -218,7 +218,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const unit = shown.name;
   // What is on its way to Shielded or Platform: its row's caption, a quiet row shows for it, and the total
   // keeps it while it has left the Dash wallet and not reached its balance.
-  const { amounts: pendingTo, present: transferTo, inFlight } = usePendingAmounts(walletId);
+  const { amounts: pendingTo, present: transferTo, inFlight, inFlightTo } = usePendingAmounts(walletId);
   // The four routes the engine reports apart (Platform and Shielded to anywhere): out of their source, not yet in
   // their destination. Home's total keeps them and the destination says pending.
   const incomingRead = useIncomingTransfers(walletId);
@@ -260,6 +260,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         (row) => !(row.pool === "platform" && quiet.platform && !transferTo.platform && !arriving.platform) && !(row.pool === "shielded" && quiet.shielded && !transferTo.shielded && !arriving.shielded),
       )
     : [];
+  // The rows hold the whole total, each with what is on its way to it (its caption names it), shown
+  // rounded half up so that they add up to the total shown.
+  const extra = { core: arriving.core, shielded: inFlightTo.shielded + arriving.shielded, platform: inFlightTo.platform + arriving.platform };
+  const placed = home ? rowFigures(home, rows.map((row) => row.pool), extra) : null;
+  const figured = placed ? rows.filter((row) => placed.figures[row.pool] !== undefined) : [];
+  const parts = home && placed ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : [];
+  const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
   const singlePending = single && balances && !discreet ? coreSubtitle(balances, fmt, "", arriving.core) : "";
@@ -353,9 +360,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
             const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
             if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
             if (uncounted) subtitle = tr("home.hero.notCounted");
-            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] + arriving[row.pool] : 0;
+            const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? extra[row.pool] || pendingTo[row.pool] : 0;
             const transferPending = pendingAmount > 0;
             if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
+            if (!discreet && placed?.movingTo === row.pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: fmt(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
+            const part = partOf.get(row.pool);
             return (
               <Fragment key={row.pool}>
                 {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
@@ -364,13 +373,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                   description={row.subtitle}
                   subtitle={subtitle}
                   detail={detail}
-                  amount={maskedCoinJoin ? shown.masked() : known(reading) ? fmt(reading) : reading === "failed" ? null : undefined}
+                  amount={maskedCoinJoin || (discreet && part) ? shown.masked() : part ? part.text : reading === "failed" ? null : undefined}
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
                   syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
                   uncounted={uncounted}
-                  fiat={known(reading) && <FiatLine fiat={fiat} duffs={shown.shownDuffs(reading)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  fiat={part && <FiatLine fiat={fiat} duffs={part.duffs} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
                 />

@@ -22,6 +22,7 @@ import {
   noPeersSince,
   platformBusy,
   POOL_ROWS,
+  rowFigures,
   shieldedDetails,
   watchHero,
   type HeroReading,
@@ -510,5 +511,22 @@ describe("corePending with money arriving from another balance", () => {
     expect(corePending(b, fmt, 50_000_000)).toBe(`0.20 pending${t("home.core.separator")}0.50 arriving`);
     expect(corePending({ ...b, unconfirmed: 0, total: 0 }, fmt, 50_000_000)).toBe("0.50 arriving");
     expect(corePending({ ...b, unconfirmed: 0, total: 0 }, fmt, 0)).toBe("");
+  });
+});
+
+describe("Home's rows hold the whole total", () => {
+  // The iOS judge's Home: Dash 7.8711, Shielded 1.1373392, and 0.0116 on its way to Shielded that the
+  // total kept and no row showed.
+  const pools = { core: 787_110_000, mixing: "absent", mixed: "absent", shielded: 113_733_920, platform: 0 } as const;
+  const home = { total: 787_110_000 + 113_733_920 + 1_160_000, pools };
+
+  it("puts what is on its way to a balance in that balance's row", () => {
+    expect(rowFigures(home, ["core", "shielded"], { shielded: 1_160_000 })).toEqual({ figures: { core: 787_110_000, shielded: 114_893_920 }, moving: 0, movingTo: null });
+  });
+
+  it("counts what is on its way to a balance not read yet in Dash's row, as moving", () => {
+    const unread = { total: 787_110_000 + 1_160_000, pools: { ...pools, shielded: "loading" as const } };
+    expect(rowFigures(unread, ["core", "shielded"], { shielded: 1_160_000 })).toEqual({ figures: { core: 788_270_000 }, moving: 1_160_000, movingTo: "core" });
+    expect(rowFigures({ ...unread, pools: { ...unread.pools, core: 0 }, total: 1_160_000 + 5 }, ["platform", "shielded"], { platform: 5 })).toEqual({ figures: { platform: 1_160_005 }, moving: 1_160_000, movingTo: "platform" });
   });
 });

@@ -210,6 +210,22 @@ export function homeBalance(core: Balances, shielded: PoolReading, platform: Poo
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0) + Math.max(0, inFlight), pools };
 }
 
+/** Home's rows' figures: each shown balance read with what is on its way to it (`extra`, which its
+ * caption names), so the rows hold the whole total. What of the total no row holds (on its way to a
+ * balance not read yet) is `moving`, counted in Dash's row, or the first row with a figure. */
+export function rowFigures(home: HomeBalance, shown: readonly Pool[], extra: Partial<Record<Pool, number>>): { figures: Partial<Record<Pool, number>>; moving: number; movingTo: Pool | null } {
+  const figures: Partial<Record<Pool, number>> = {};
+  for (const pool of shown) {
+    const reading = home.pools[pool];
+    if (known(reading)) figures[pool] = reading + (extra[pool] ?? 0);
+  }
+  const held = Object.values(figures).reduce((a, b) => a + b, 0);
+  const moving = home.total - held;
+  const movingTo = moving !== 0 ? (figures.core !== undefined ? "core" : (shown.find((p) => figures[p] !== undefined) ?? null)) : null;
+  if (movingTo) figures[movingTo] = figures[movingTo]! + moving;
+  return { figures, moving: movingTo ? moving : 0, movingTo };
+}
+
 /** `arriving`: duffs on their way to the Dash wallet from another balance (`incoming_transfers`). */
 export function corePending(core: Balances, fmt: (duffs: number) => string, arriving = 0): string {
   const included = pendingCoreDuffs(core);

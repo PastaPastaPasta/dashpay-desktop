@@ -51,6 +51,8 @@ export const home = {
     pending: "{amount} pending",
     /** On its way to the Dash wallet from Platform or Shielded (`incoming_transfers`). */
     arriving: "{amount} arriving",
+    /** On its way to a balance not read yet: in the total, so in the row that holds it. */
+    moving: "{amount} moving between balances",
     pendingExcluded: "{amount} held",
     pendingDetail: "Included in your balance while it confirms",
     pendingExcludedDetail: "Not included until it's confirmed",

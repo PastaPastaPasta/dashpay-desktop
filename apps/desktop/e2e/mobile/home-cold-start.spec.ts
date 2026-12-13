@@ -4,7 +4,7 @@ import { openPhone, settle } from "./phone";
 // A cold start: Home's total and the Dash row show with the Dash balance, whatever Shielded, Platform
 // and what is on its way between them still read. A pool read before on this install counts with
 // its last figure and a syncing mark until the fresh one replaces it in place; one never read is
-// syncing and not in the total. (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
+// syncing and not in the total. (funded: Dash 30.40, Shielded 1.25, Platform 0.40.)
 
 /** When the Dash row first shows a figure: the hero one frame later. */
 async function heroAtDash(page: Page) {
@@ -50,14 +50,14 @@ test("Shielded never read: the total and the Dash row show with the Dash balance
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);
-  expect(first.text).toMatch(/30\.79/);
+  expect(first.text).toMatch(/30\.80/);
   const shielded = page.getByTestId("breakdown-shielded");
   await expect(shielded).toHaveAttribute("data-syncing", "true");
   await expect(shielded.locator(".breakdown-subtitle")).toBeVisible();
   await expect(shielded.locator(".breakdown-subtitle")).toHaveText("Not in the total yet");
   const before = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
-  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
+  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.05/);
   await expect(shielded).not.toHaveAttribute("data-syncing");
   const after = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
   expect(after.hero.y).toBe(before.hero.y);
@@ -70,14 +70,14 @@ test("Shielded read before: its last figure counts, with a syncing mark, and the
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);
-  expect(first.text).toMatch(/31\.79/);
+  expect(first.text).toMatch(/31\.80/);
   const shielded = page.getByTestId("breakdown-shielded");
   await expect(shielded).toHaveAttribute("data-syncing", "true");
   await expect(shielded).toContainText("1.00");
   await expect(shielded).toContainText("Syncing, balance may change");
   const before = { hero: await box(page, "hero-amount"), band: await box(page, "hero-band"), row: await box(page, "breakdown-shielded") };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
-  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
+  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.05/);
   await expect(shielded).toContainText("1.25");
   await expect(shielded).not.toHaveAttribute("data-syncing");
   const after = { hero: await box(page, "hero-amount"), band: await box(page, "hero-band"), row: await box(page, "breakdown-shielded") };
@@ -93,7 +93,7 @@ test("Shielded and Platform both held: the total is the Dash balance plus their 
   await openPhone(page, "funded", "light", "&hold=shielded_status&hold=platform_addresses");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);
-  expect(first.text).toMatch(/32\.04/);
+  expect(first.text).toMatch(/32\.05/);
   await expect(page.getByTestId("breakdown-platform")).toHaveAttribute("data-syncing", "true");
 });
 
@@ -106,7 +106,7 @@ test("what is on its way between balances is waited for one second at most", asy
   await expect(hero).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(hero).not.toHaveAttribute("data-settling");
-  await expect(hero).toHaveText(/32\.04/);
+  await expect(hero).toHaveText(/32\.05/);
 });
 
 test("once every phase with a height is at its target, the sync pill says syncing without a percentage", async ({ page }) => {
@@ -161,7 +161,7 @@ test("figures an earlier build kept in the web view's storage move to the app's 
   await seedLastPools(page, { shielded: 100_000_000, platform: 40_000_000 }, true);
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
-  expect(first.text).toMatch(/31\.79/);
+  expect(first.text).toMatch(/31\.80/);
   await expect(page.getByTestId("breakdown-shielded")).toContainText("1.00");
   expect((await storageKeys(page)).filter((k) => k.startsWith("dashpay.last-pools:"))).toEqual([]);
   const kept = await page.evaluate(() => {

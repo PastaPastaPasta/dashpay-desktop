@@ -12,15 +12,15 @@ test("a stopped mixer leaves no Mixing or Mixed row: that money is part of Dash,
   await expect(breakdown.getByTestId("breakdown-mixing")).toHaveCount(0);
   await expect(breakdown.getByTestId("breakdown-mixed")).toHaveCount(0);
   await expect(page.getByText("Mixing stopped", { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.34/);
-  await expect(breakdown.getByTestId("breakdown-core")).toContainText("30.69");
+  await expect(page.getByTestId("hero-amount")).toHaveText(/32\.35/);
+  await expect(breakdown.getByTestId("breakdown-core")).toContainText("30.70");
 });
 
 test("a running mixer is one Mixing row holding what CoinJoin has", async ({ page }) => {
   await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on");
   await settle(page);
   const breakdown = page.getByTestId("hero-breakdown");
-  await expect(breakdown.getByTestId("breakdown-mixing")).toContainText("30.19");
+  await expect(breakdown.getByTestId("breakdown-mixing")).toContainText("30.20");
   await expect(breakdown.getByTestId("breakdown-mixed")).toHaveCount(0);
   await expect(breakdown.getByTestId("breakdown-core")).toContainText("0.20");
 });
