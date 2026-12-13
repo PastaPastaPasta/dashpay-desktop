@@ -18,6 +18,7 @@ import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
@@ -44,36 +45,30 @@ function hold(by: number) {
   for (const w of watchers) w();
 }
 
-/** The last press (a tap, a click, Enter or Space on a control) and when: a grant asked right after
- * it was asked by that control. A tap does not focus a button on iOS, so focus cannot tell. */
-let lastPress: { el: Element; at: number } | null = null;
+/** The last press (a tap, a click, Enter or Space on a control), when, and whether a grant's
+ * automatic prompt has taken it. A tap does not focus a button on iOS, so focus cannot tell. */
+let lastPress: { el: Element; at: number; taken: boolean } | null = null;
+/** Records a press on `el`. */
+export function notePress(el: Element, at = performance.now()) {
+  lastPress = { el, at, taken: false };
+}
 if (typeof document !== "undefined") {
   const pressed = (e: Event) => {
     if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
-    if (e.target instanceof Element) lastPress = { el: e.target, at: performance.now() };
+    if (e.target instanceof Element) notePress(e.target);
   };
   document.addEventListener("pointerdown", pressed, true);
   document.addEventListener("keydown", pressed, true);
 }
 
-/** How long after a press a grant still counts as asked by it (the engine's checks run between). */
-const ASKED_BY_PRESS_MS = 5_000;
+/** How long a press in a review stays the one that asked (a Platform read can run in between). */
+const ASKED_BY_PRESS_MS = 30_000;
+/** How soon after a press a sheet it opened is up (Finish opens its transfer and asks at once). */
+const OPENED_BY_PRESS_MS = 5_000;
 
-/** Whether a grant asked now was asked from `host`: a control in it was pressed just now, or that
- * press opened it (Finish opens its transfer and asks at once). */
-export function askedFrom(host: SheetHost): boolean {
-  if (lastPress === null || performance.now() - lastPress.at >= ASKED_BY_PRESS_MS) return false;
-  return host.panel.contains(lastPress.el) || host.openedAt >= lastPress.at;
-}
-
-/** Whether anything was pressed just now: the tap that asked. */
-export function pressedJustNow(): boolean {
-  return lastPress !== null && performance.now() - lastPress.at < ASKED_BY_PRESS_MS;
-}
-
-/** An open sheet's place for a credential step: a grant asked from inside a sheet's step (a review's
- * Confirm) takes its credential there rather than in a second sheet (tools `GrantSheet`). */
-export type SheetHost = { panel: HTMLElement; slot: HTMLElement; openedAt: number };
+/** A place for a grant's credential step: a review sheet, or a page step (`CredentialPlace`), that
+ * hosts the grants of its own flows, and only those. */
+export type SheetHost = { panel: HTMLElement; slot: HTMLElement; openedAt: number; grants: readonly GrantModel[] };
 let hosts: readonly SheetHost[] = [];
 const hostWatchers = new Set<() => void>();
 function setHosts(next: readonly SheetHost[]) {
@@ -81,31 +76,55 @@ function setHosts(next: readonly SheetHost[]) {
   for (const w of hostWatchers) w();
 }
 
-/** A page step's place for the credential step, as a sheet has its own: the step is the element
- * this sits in, and its `[data-gives-way]` actions give way to the credential step while it shows. */
-export function CredentialPlace() {
-  const slot = useRef<HTMLDivElement>(null);
+/** Registers `slot` as the place for `grants`' credential step while it is mounted. */
+function useCredentialHost(panel: () => HTMLElement | null | undefined, slot: { current: HTMLDivElement | null }, grants: GrantModel | readonly GrantModel[] | undefined) {
+  const host = useRef<SheetHost | null>(null);
+  const list = grants === undefined ? [] : Array.isArray(grants) ? (grants as readonly GrantModel[]) : [grants as GrantModel];
+  if (host.current) host.current.grants = list;
   useLayoutEffect(() => {
-    // The parent's own ref is not attached yet here (children's layout effects run first).
-    const panel = slot.current?.parentElement;
-    if (!panel || !slot.current) return;
-    const host = { panel, slot: slot.current, openedAt: performance.now() };
-    setHosts([...hosts, host]);
-    return () => setHosts(hosts.filter((h) => h !== host));
+    const el = panel();
+    if (!el || !slot.current) return;
+    const own = { panel: el, slot: slot.current, openedAt: performance.now(), grants: list };
+    host.current = own;
+    setHosts([...hosts, own]);
+    return () => {
+      host.current = null;
+      setHosts(hosts.filter((h) => h !== own));
+    };
+    // The host is registered once; its grants are kept current above.
   }, []);
-  return <div ref={slot} className="sheet-credential" />;
 }
 
-/** The newest open sheet's credential place; `null` with no sheet open. */
-export function useTopSheetHost(): SheetHost | null {
+/** The open sheets and page steps that host credential steps, newest last. */
+export function useSheetHosts(): readonly SheetHost[] {
   return useSyncExternalStore(
     (w) => {
       hostWatchers.add(w);
       return () => void hostWatchers.delete(w);
     },
-    () => hosts.at(-1) ?? null,
-    () => null,
+    () => hosts,
+    () => hosts,
   );
+}
+
+/** Whether the press that asked for a grant in `host` is still untaken: a press in it, or the press
+ * that just opened it. Taking it is once per press, so one tap asks at most one prompt by itself. */
+export function takePress(host: SheetHost): boolean {
+  const p = lastPress;
+  if (!p || p.taken || performance.now() - p.at >= ASKED_BY_PRESS_MS) return false;
+  const opened = host.openedAt >= p.at && host.openedAt - p.at < OPENED_BY_PRESS_MS;
+  if (!host.panel.contains(p.el) && !opened) return false;
+  p.taken = true;
+  return true;
+}
+
+/** A page step's place for the credential step of `grants`, as a review sheet has its own: the
+ * step is the element this sits in, and its `[data-gives-way]` actions give way while it shows. */
+export function CredentialPlace({ grants }: { grants: GrantModel | readonly GrantModel[] }) {
+  const slot = useRef<HTMLDivElement>(null);
+  // The parent's own ref is not attached yet when this registers (children's layout effects run first).
+  useCredentialHost(() => slot.current?.parentElement, slot, grants);
+  return <div ref={slot} className="sheet-credential" />;
 }
 
 /** Whether a sheet is open in the layer: the shell behind it takes no focus. */
@@ -128,7 +147,7 @@ export const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]),
 export const RESULT_ACTION = "[data-result-action]:not(:disabled)";
 export const AUTOFOCUS = "[data-autofocus]:not(:disabled)";
 
-function tabbable(el: HTMLElement): boolean {
+export function tabbable(el: HTMLElement): boolean {
   if (el.matches(":disabled") || el.closest("[inert]") || getComputedStyle(el).visibility !== "visible") return false;
   const ownDetails = el.tagName === "SUMMARY" && el.parentElement?.tagName === "DETAILS" ? el.parentElement.parentElement : el;
   if (ownDetails?.closest("details:not([open])")) return false;
@@ -224,6 +243,7 @@ export function Sheet({
   closable = true,
   inert = false,
   returnFocus,
+  grants,
   children,
 }: {
   title: ReactNode;
@@ -237,6 +257,8 @@ export function Sheet({
   /** Where focus goes on close, instead of the element focused at open (gone, or `<body>`
    * when one sheet replaced another). */
   returnFocus?: () => HTMLElement | null;
+  /** The flows whose credential step this sheet hosts in place: its review's Confirm asks them. */
+  grants?: GrantModel | readonly GrantModel[];
   children: ReactNode;
 }) {
   const t = useT();
@@ -276,12 +298,7 @@ export function Sheet({
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
   const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!panel.current || !slot.current) return;
-    const host = { panel: panel.current, slot: slot.current, openedAt: performance.now() };
-    setHosts([...hosts, host]);
-    return () => setHosts(hosts.filter((h) => h !== host));
-  }, []);
+  useCredentialHost(() => panel.current, slot, grants);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
   useEffect(() => {

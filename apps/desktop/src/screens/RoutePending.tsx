@@ -185,7 +185,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
     if (refusal === null && (v.state.kind === "sent" || v.state.kind === "cancelled")) void flow.dismiss(v).then(after);
   };
   return (
-    <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" onClose={close}>
+    <Sheet title={tr("pay.route.pending.title")} width="small" testId="route-sheet" grants={flow.grants} onClose={close}>
       <dl className="detail-list" data-testid="route-sheet-facts" data-state={v.state.kind} data-auto={v.auto.kind}>
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.to")}</dt>

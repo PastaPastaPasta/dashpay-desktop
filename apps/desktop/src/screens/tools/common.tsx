@@ -10,7 +10,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { askedFrom, AUTOFOCUS, FOCUSABLE, pressedJustNow, Sheet, useTopSheetHost, type SheetHost } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
 import { useBackHandler } from "../../app/navigation";
 import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
@@ -24,37 +24,42 @@ const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCr
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
-/** The credential for the grant a flow is waiting on, with U-02's lockout policy. Asked by a control
- * of the open sheet (a review's Confirm), or by the press that opened it, it is that sheet's next
- * step, in place: the sheet's own
- * actions give way to it, a phone asks its biometric or lock at once, and closing the sheet cancels
- * the request. Otherwise it is a sheet of its own, which a phone asks at once only right after the
- * tap that asked. */
+/** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
+ * own review is open (a sheet or page step that hosts `grants`), it is that review's next step, in
+ * place: the review's actions give way to it, the rest of the review is inert, a phone asks its
+ * biometric once by itself when the press that asked was in that review (or opened it), and closing
+ * the review cancels the request. Otherwise it is a sheet of its own. */
 export function GrantSheet({ grants }: { grants: GrantModel }) {
   const t = useT();
   // The grant model passes on its lock model's changes.
   useModel(grants);
-  const host = useTopSheetHost();
+  const hosts = useSheetHosts();
   const request = grants.pending;
-  // The sheet the request began in: when it closes, the request goes with it.
-  const began = useRef<{ request: GrantRequest; host: SheetHost | null; tapped: boolean } | null>(null);
-  if (request && began.current?.request !== request)
-    began.current = { request, host: host && askedFrom(host) ? host : null, tapped: pressedJustNow() };
-  if (!request) {
-    began.current = null;
-    return null;
+  // Where the request began, and whether its press is the one that asks: fixed for the request.
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; asks: boolean; id: number } | null>(null);
+  if (request && began.current?.request !== request) {
+    const host = hosts.findLast((h) => h.grants.includes(grants)) ?? null;
+    began.current = { request, host, asks: host !== null && device.info.mobile && takePress(host), id: (began.current?.id ?? 0) + 1 };
   }
-  const at = began.current!.host;
-  if (at) return <GrantInPlace grants={grants} request={request} host={at} />;
+  if (!request) began.current = null;
+  const at = began.current?.host ?? null;
+  const gone = at !== null && !hosts.includes(at);
+  // The review closed under the step (drag, Back, its own close): nothing waits for the answer. A
+  // layout effect, so it runs before a prompt's own effect could ask.
+  useLayoutEffect(() => {
+    if (gone && request && grants.pending === request) grants.cancel();
+  });
+  if (!request || gone) return null;
+  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} asks={began.current!.asks} />;
   return (
     // Not closed while the passphrase is checked: the grant it brings has to find its request.
     <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
-      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile && began.current!.tapped} />
+      <GrantCredential grants={grants} request={request} askAtOnce={false} />
     </Sheet>
   );
 }
 
-function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: GrantRequest; host: SheetHost }) {
+function GrantInPlace({ grants, request, host, asks }: { grants: GrantModel; request: GrantRequest; host: SheetHost; asks: boolean }) {
   const t = useT();
   const step = useRef<HTMLDivElement>(null);
   // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
@@ -63,34 +68,29 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && host.panel.contains(active) ? active : null;
     host.panel.dataset.authorizing = "";
+    // The review behind the step takes no press, focus or key while the step shows.
+    const covered = [...(host.slot.parentElement?.children ?? [])].filter((el) => el !== host.slot && !el.hasAttribute("inert"));
+    for (const el of covered) el.setAttribute("inert", "");
     // A keyboard's focus goes to the step; a phone's to the step itself (it is announced), never to
     // a secret field by itself.
     const el = step.current;
     if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
     else el?.focus({ preventScroll: true });
-    return () => void delete host.panel.dataset.authorizing;
+    return () => {
+      for (const el of covered) el.removeAttribute("inert");
+      delete host.panel.dataset.authorizing;
+    };
   }, [host]);
   const back = () => {
     if (grants.lock.working) return;
     grants.cancel();
-    // Once the sheet's own actions are back.
+    // Once the review's own actions are back.
     requestAnimationFrame(() => {
       if (opener.current?.isConnected) opener.current.focus();
     });
   };
   // System back backs out of the step, as Escape does.
   useBackHandler(true, back);
-  // The sheet closed under the step (drag, Back, its own close): nothing waits for the answer. A
-  // layout effect, so it runs before a prompt's own effect could ask again, and at unmount too.
-  useLayoutEffect(() => {
-    if (!host.panel.isConnected && grants.pending === request) grants.cancel();
-  });
-  useLayoutEffect(
-    () => () => {
-      if (!host.panel.isConnected && grants.pending === request) grants.cancel();
-    },
-    [grants, request, host],
-  );
   // On a page the step takes the page's action bar (pinned under the thumb on a phone).
   const page = !host.panel.classList.contains("sheet");
   return createPortal(
@@ -102,9 +102,9 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
       tabIndex={-1}
       aria-label={t("tools.grant.title")}
       onKeyDown={(e) => {
-        // Tab stays in the sheet: the step is in its panel but not under its own key handling.
-        if (e.key === "Tab") {
-          const items = [...host.panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+        // A sheet keeps Tab in itself; on a page Tab stays in the step's review.
+        if (e.key === "Tab" && page) {
+          const items = [...host.panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
           const at = items.indexOf(document.activeElement as HTMLElement);
           if (at === (e.shiftKey ? 0 : items.length - 1)) {
             e.preventDefault();
@@ -118,7 +118,7 @@ function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: 
         back();
       }}
     >
-      <GrantCredential grants={grants} request={request} askAtOnce={device.info.mobile} />
+      <GrantCredential grants={grants} request={request} askAtOnce={asks} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>
           {t("common.cancel")}

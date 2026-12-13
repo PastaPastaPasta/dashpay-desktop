@@ -644,7 +644,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         </DashButton>
       </ActionBar>
       {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
-      <CredentialPlace />
+      <CredentialPlace grants={wiz.grants} />
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {identity !== null && shortfall !== null && (
         <IdentityTopUp

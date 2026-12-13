@@ -105,7 +105,7 @@ function SendSheet({
   // Refused for good: nothing is held, so the payment can be sent again from the form.
   const notSent = settled === "refused" || (outcome?.state === "failed" && !outcome.mayLand);
   return (
-    <Sheet title={C.title} width="small" testId="platform-send-sheet" onClose={close} closable={!flow.running || step === "running"}>
+    <Sheet title={C.title} width="small" testId="platform-send-sheet" grants={flow.grants} onClose={close} closable={!flow.running || step === "running"}>
       <div className="form-stack" data-testid="platform-send-body" data-step={step}>
         {step === "confirm" && q && confirmed && (
           <>

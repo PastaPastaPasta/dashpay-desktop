@@ -157,6 +157,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
       title={t("dashpay.connect.connected.sheetTitle")}
       width="medium"
       testId="disconnect-sheet"
+      grants={model.grants}
       closable={!model.disconnecting}
       onClose={() => model.closeDisconnect()}
     >

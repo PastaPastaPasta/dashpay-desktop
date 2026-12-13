@@ -50,8 +50,10 @@ test("a cancelled Face ID leaves the PIN pad in the same sheet; the PIN goes on"
   await page.getByTestId(GO.coreToShielded).tap();
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
   await inPlace(page);
-  // The review's own buttons give way to the step: one way on, and Cancel.
+  // The review's own buttons give way to the step: one way on, and Cancel. The rest of the review
+  // takes no press while it shows.
   await expect(page.getByTestId(GO.coreToShielded)).toBeHidden();
+  await expect(page.getByTestId("transfer-body")).toHaveAttribute("inert", "");
   await enterPin(page, "grant-sheet-pin", PIN);
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId(BODY.coreToShielded)).not.toHaveAttribute("data-step", "confirm", { timeout: 15_000 });
@@ -65,8 +67,12 @@ test("Cancel in the step goes back to the review; closing the sheet ends the req
   await page.getByTestId("grant-sheet-cancel").tap();
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
   await expect(page.getByTestId(GO.coreToShielded)).toBeVisible();
+  await expect(page.getByTestId("transfer-body")).not.toHaveAttribute("inert");
+  // Confirm again is a new tap: Face ID asks once more, by itself.
+  const before = await prompts(page);
   await page.getByTestId(GO.coreToShielded).tap();
   await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
+  expect(await prompts(page)).toBe(before + 1);
   await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).tap();
   await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);

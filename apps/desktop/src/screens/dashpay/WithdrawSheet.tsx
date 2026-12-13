@@ -214,7 +214,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
   const confirmedLine = confirmedFees(flow, flow.amount);
   return (
     <>
-      <Sheet title={C.title} width="small" testId="withdraw-sheet" onClose={() => flow.close()}>
+      <Sheet title={C.title} width="small" testId="withdraw-sheet" grants={flow.grants} onClose={() => flow.close()}>
         <div className="move-body" data-testid="withdraw-body" data-step={step}>
           {step === "form" && flow.identity !== null && <FormStep flow={flow} walletId={walletId} identity={flow.identity} costs={costs} network={network} />}
           {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} />}

@@ -287,7 +287,7 @@ export function SourceDetailSheet({ walletId, txid, network }: { walletId: strin
   useModel(cancel);
   return (
     <>
-    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
+    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" grants={cancel.grants} focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
       {found ? (
         <Body found={found} network={network} walletId={walletId} />
       ) : read.isError ? (

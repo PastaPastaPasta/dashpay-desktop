@@ -1,8 +1,8 @@
 // The shared sheet's Enter on a finished result (issue 1585), without a DOM: the held-Enter hold on an
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
-import { describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, placeFocus, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, notePress, placeFocus, RESULT_ACTION, resultTakesFocus, takePress, watchResultAction, type SheetHost } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -214,5 +214,35 @@ describe("dropSelectionIn (issue 1635)", () => {
       expect(s.removeAllRanges).not.toHaveBeenCalled();
     }
     expect(() => dropSelectionIn(panel, null)).not.toThrow();
+  });
+});
+
+describe("takePress", () => {
+  const inside = {} as Element;
+  const outside = {} as Element;
+  const host = (openedAt: number): SheetHost => ({ panel: { contains: (el: Element) => el === inside } as HTMLElement, slot: {} as HTMLElement, openedAt, grants: [] });
+  const at = (ms: number) => vi.spyOn(performance, "now").mockReturnValue(ms);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("lets the press in the review ask once: a second grant from the same tap does not ask by itself", () => {
+    at(10_000);
+    notePress(inside, 9_000);
+    const review = host(1_000);
+    expect(takePress(review)).toBe(true);
+    expect(takePress(review)).toBe(false);
+  });
+
+  it("takes no press from elsewhere, unless that press just opened the review", () => {
+    at(10_000);
+    notePress(outside, 9_000);
+    expect(takePress(host(1_000))).toBe(false);
+    expect(takePress(host(20_000))).toBe(false);
+    expect(takePress(host(9_400))).toBe(true);
+  });
+
+  it("takes no press from long ago", () => {
+    at(100_000);
+    notePress(inside, 60_000);
+    expect(takePress(host(1_000))).toBe(false);
   });
 });

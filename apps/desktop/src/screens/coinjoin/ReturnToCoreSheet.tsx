@@ -43,7 +43,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   );
   return (
     <>
-      <Sheet title={RETURN_COPY.title} width="small" testId="return-to-core-sheet" onClose={() => flow.close()}>
+      <Sheet title={RETURN_COPY.title} width="small" testId="return-to-core-sheet" grants={flow.grants} onClose={() => flow.close()}>
         <div className="coinjoin-move-body" data-testid="return-to-core-body" data-step={step} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">

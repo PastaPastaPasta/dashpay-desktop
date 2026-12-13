@@ -110,7 +110,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   );
   return (
     <>
-      <Sheet title={MOVE_COPY.title} width="small" testId="move-mixed-sheet" onClose={() => flow.close()}>
+      <Sheet title={MOVE_COPY.title} width="small" testId="move-mixed-sheet" grants={flow.grants} onClose={() => flow.close()}>
         <div className="coinjoin-move-body" data-testid="move-mixed-body" data-step={step} data-destination={flow.destination} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">
