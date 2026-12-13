@@ -115,3 +115,23 @@ test("the gap is masked with the balances in discreet mode", async ({ page }) =>
   await page.getByTestId("shortcut-transfer").tap();
   await expect(page.getByTestId("transfer-from-gap")).not.toContainText(/\d/);
 });
+
+test("at text size 1.6 on a 360-wide Android with the keypad up, From's figure stays in view; the caption is a tap away", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium");
+  await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("amount-key-1")).toBeVisible();
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
+  const seen = await page.evaluate(() => {
+    const body = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
+    const figure = document.querySelector('[data-testid="transfer-from"] .transfer-end-balance')!.getBoundingClientRect();
+    const go = document.querySelector('[data-testid="transfer-continue"]')!.getBoundingClientRect();
+    return { figure: figure.top >= body.top - 0.5 && figure.bottom <= body.bottom + 0.5, go: go.bottom <= body.bottom + 0.5 };
+  });
+  expect(seen).toEqual({ figure: true, go: true });
+  // Still read out with From, and said under the Dash wallet in the From list.
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-from-gap")).toHaveClass(/sr-only/);
+  await page.getByTestId("transfer-from").tap();
+  await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 confirming");
+});
