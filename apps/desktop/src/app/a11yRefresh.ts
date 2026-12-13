@@ -3,7 +3,8 @@
 // clients read holds the screen's root with nothing under it until something else changes it (a
 // touch). Changing the element's role for two frames makes Chromium build that subtree again; unlike
 // `aria-hidden` it hides nothing, so focus restored inside it (a sheet's opener) is neither blocked
-// nor lost.
+// nor lost. A change in the first half-second after the close does not take (seen at 0 and 300 ms on
+// the emulator; 1 s worked every time), so the refresh runs 1 s and again 2.5 s after.
 
 import { device } from "./device";
 
@@ -39,8 +40,12 @@ export function watchInertRemoval(root: Node, refresh: (el: Element) => void = (
   return () => watch.disconnect();
 }
 
+const REFRESH_AFTER_MS = [1_000, 2_500];
+
 /** Android only: the other web views send the tree. */
 export function installA11yRefresh(doc: Document = document) {
   if (device.info.os !== "android") return;
-  watchInertRemoval(doc.documentElement);
+  watchInertRemoval(doc.documentElement, (el) => {
+    for (const ms of REFRESH_AFTER_MS) setTimeout(() => refreshSubtree(el), ms);
+  });
 }
