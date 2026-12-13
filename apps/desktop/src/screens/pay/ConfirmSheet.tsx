@@ -239,9 +239,10 @@ export function ConfirmSheet({
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   const utxos = useUtxos(walletId, coins.coins === "selected");
   const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data);
-  // A normal payment whose automatic selection takes fully mixed coins (the engine's estimate says so): one line
-  // beside the incoming-payment one; the unmixed note keeps its advice. Hand-picked coins are the user's own choice.
-  const fullyMixed = coins.coins === "any" && estimate.spendsFullyMixed;
+  // A normal payment that spends fully mixed coins (the engine's estimate says so), picked automatically or by
+  // hand: one line beside the incoming-payment one, so the review never says less than what is signed; the
+  // unmixed note keeps its advice. A fully mixed payment says so in its source.
+  const fullyMixed = normal && estimate.spendsFullyMixed;
 
   // A failed read of the policy counts as "on" (U-03 D3). With the signing window, an unread
   // window also asks: the prompt waits until that read settles. A sheet that sends nothing

@@ -289,7 +289,7 @@ describe("Connect an app entry points and sheet rendering", () => {
     );
     expect(html).toContain('data-testid="connect-app-sheet"');
     expect(html).toContain('data-testid="connect-app-input"');
-    expect(html).toMatch(/data-testid="connect-app-paste"[^>]*>Paste</);
+    expect(html).toMatch(/data-testid="connect-app-paste"[^>]*aria-label="Paste"[^>]*><svg class="paste-glyph"/);
     // Node's navigator has no mediaDevices: no camera button (components/qrSources.test.ts has it).
     expect(html).not.toContain('data-testid="connect-app-scan-camera"');
     expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>.*?Screen</);

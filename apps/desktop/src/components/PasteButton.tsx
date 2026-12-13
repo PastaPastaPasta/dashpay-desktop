@@ -217,7 +217,7 @@ export function PasteButton({ onText, label, clearAfter, disabled, className, ..
   }, [system, clearAfter, off, b]);
 
   return (
-    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} title={label} disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
+    <button {...rest} ref={ref} type="button" className={className ? `paste-button ${className}` : "paste-button"} aria-label={label} disabled={off} onClick={() => void device.readClipboard().then((text) => latest.current(text))}>
       <svg className="paste-glyph" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="6" y="4.5" width="12" height="16" rx="2" />
         <path d="M9.5 4.5V4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v.5M9.5 10h5M9.5 13.5h5M9.5 17h3" />

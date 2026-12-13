@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, trackPageErrors } from "./helpers";
+import { fixtureUrl, openPaySection, trackPageErrors } from "./helpers";
 
 // No mixing session running, a normal payment may spend the CoinJoin denominations after the ordinary coins
 // (not fully mixed, then fully mixed): Send's Dash wallet holds what Max sends, the engine's maxSpendable.
@@ -96,6 +96,27 @@ test("stopped mixing: a review that spends fully mixed coins says so; one that s
   await page.getByTestId("pay-confirm-cancel").click();
   await page.getByTestId("pay-max").click();
   await expect(page.getByTestId("pay-amount")).not.toHaveValue("0.01");
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
+});
+
+// Only a restored BIP44 denomination can be picked by hand and be fully mixed (dw-engine coins.rs).
+test("hand-picked fully mixed coins (restored denominations): the review says so as well", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("shortcut-send").waitFor();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, coinjoinRounds: 16 }));
+    f.world.coinjoin.restoredOutpoints = w.coins.map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`);
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.01");
+  await openPaySection(page, "pay-more-options");
+  await page.getByTestId("coin-choice-selected").check();
+  await page.getByTestId("coin-table").locator("tbody tr").nth(0).locator("input").check();
+  await page.getByTestId("coins-done").click();
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
 });

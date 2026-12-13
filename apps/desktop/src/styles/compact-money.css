@@ -2287,3 +2287,8 @@
   width: 50px;
   min-height: 50px;
 }
+
+/* PSBT on a phone: Paste is the glyph's square beside Load, not half the row. */
+[data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions:has(> .paste-button) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
