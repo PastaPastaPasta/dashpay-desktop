@@ -5,7 +5,7 @@
 
 import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
-import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
+import { PinDots, PinKeys, PinStatus, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -32,7 +32,6 @@ import { useStatusBarOver } from "../app/statusBar";
 import { DateField, dayText } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
-import { Sheet } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
 import { SwitchInput } from "../components/adaptive";
 
@@ -726,7 +725,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
   const compact = useCompact();
   // A phone's default is an app PIN, with its biometric offered next (briefs/pin-unlock.md); a
-  // passphrase is under Advanced. A computer chooses a passphrase, as before.
+  // passphrase is the quiet link under its keys. A computer chooses a passphrase, as before.
   const unlock = useDeviceUnlock();
   const phone = unlock !== null && unlock.reason !== "notSupported";
   // Until this build makes PIN wallets (the native lane's commands), the phone's lock stands in.
@@ -816,51 +815,25 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
 }
 
 /** Set a PIN, then Confirm PIN: the first entry waits in a ref, never in state, and is dropped once
- * the two match or the step goes away. A mismatch shakes and asks the confirmation again. */
+ * the two match or the step goes away. A mismatch shakes and asks the confirmation again, said in
+ * the lock screen's wrong-PIN line. The title, dots and line are centred above the keys; the
+ * passphrase, the advanced way, is a quiet link under them. */
 function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingModel; offerBiometric: boolean; onPassphrase: () => void }) {
   const t = useT();
   const { entry, confirming, mismatch } = useNewPin({ disabled: model.busy, onPin: (pin) => model.choosePin(pin, offerBiometric) });
   // The title changes in place: focus stays on the step, and a screen reader hears the new title.
   return (
     <div className="pin-step" data-testid="onboarding-pin">
-      <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
-      <PinDots entry={entry} testId="onboarding-pin" />
-      <p className="pin-status" role="alert" data-testid="onboarding-pin-status">
-        {mismatch ? t("lock.pin.mismatch") : model.passphraseError}
-      </p>
+      <div className="pin-step-head">
+        <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
+        <PinDots entry={entry} testId="onboarding-pin" />
+        <PinStatus testId="onboarding-pin-status" status={mismatch ? t("lock.pin.mismatch") : model.passphraseError} />
+      </div>
       <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
-      <PinAdvanced disabled={model.busy} onPassphrase={onPassphrase} />
-    </div>
-  );
-}
-
-/** Set PIN's foot: a quiet Advanced, its one choice (a passphrase) in a sheet, so nothing on the
- * step moves when it opens. */
-function PinAdvanced({ disabled, onPassphrase }: { disabled: boolean; onPassphrase: () => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="pin-step-foot" disabled={disabled} data-testid="onboarding-pin-advanced" onClick={() => setOpen(true)}>
-        {t("onboarding.advanced")}
+      <button type="button" className="pin-step-foot" disabled={model.busy} data-testid="onboarding-use-passphrase" onClick={onPassphrase}>
+        {t("onboarding.device.usePassphrase")}
       </button>
-      {open && (
-        <Sheet title={t("onboarding.advanced")} width="small" testId="onboarding-pin-advanced-sheet" onClose={() => setOpen(false)}>
-          <DashButton
-            variant="tintedBlue"
-            size="large"
-            fill
-            data-testid="onboarding-use-passphrase"
-            onClick={() => {
-              setOpen(false);
-              onPassphrase();
-            }}
-          >
-            {t("onboarding.device.usePassphrase")}
-          </DashButton>
-        </Sheet>
-      )}
-    </>
+    </div>
   );
 }
 
@@ -893,7 +866,7 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
   return (
     <>
       <span className="onboarding-protect-art" aria-hidden="true">
-        <VectorIcon name="backup" size={40} />
+        <VectorIcon name="key" size={48} stroke={1.2} className="onboarding-protect-key" />
       </span>
       <Title>{t("onboarding.backup.title")}</Title>
       <p className="onboarding-text" data-testid="onboarding-backup-why">
@@ -903,8 +876,8 @@ function BackupOffer({ model }: { model: OnboardingModel }) {
         <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-backup-now" onClick={() => model.backUpNow()}>
           {t("onboarding.backup.now")}
         </DashButton>
-        <DashButton variant="tintedGray" size="large" fill disabled={model.busy} data-testid="onboarding-backup-later" onClick={() => void model.backUpLater()}>
-          {t("onboarding.backup.later")}
+        <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-backup-later" onClick={() => void model.backUpLater()}>
+          {t("lock.pin.notNow")}
         </DashButton>
       </div>
     </>
@@ -1161,9 +1134,12 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
           </p>
         ) : (
           <>
-            <p className="form-hint" data-testid="restore-scan-start">
-              {birthHeight ? t("onboarding.options.startsAt", { height: birthHeight }) : t("onboarding.options.startsAtFirst")}
-            </p>
+            {/* A phone's chosen radio already says "The beginning": only what it costs follows. */}
+            {(birthHeight || !compact || model.scanStart !== "genesis") && (
+              <p className="form-hint" data-testid="restore-scan-start">
+                {birthHeight ? t("onboarding.options.startsAt", { height: birthHeight }) : t("onboarding.options.startsAtFirst")}
+              </p>
+            )}
             {!birthHeight && (
               <p className="form-hint" data-testid="restore-first-block-slow">
                 {t("onboarding.options.firstBlockSlow")}

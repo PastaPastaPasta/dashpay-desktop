@@ -1,5 +1,5 @@
-// The app PIN's pad (briefs/pin-unlock.md): six dots and a numeric pad drawn as the money keypad's,
-// the phone's own (iOS: borderless digits; Android: Material tonal keys). No text field, so no caret
+// The app PIN's pad (briefs/pin-unlock.md): six dots and one numeric pad of round keys wherever a
+// PIN is typed (pin.css), the lock screen's. No text field, so no caret
 // and no system keyboard; a hardware keyboard types into it too. The digits live in a ref, never in
 // React state or the DOM, and are handed over once, when the last one is entered.
 
@@ -198,7 +198,7 @@ export interface PinBiometricKey {
   onPress: () => void;
 }
 
-/** The pad's keys, drawn as the phone's own. */
+/** The pad's keys: 1-9, then the biometric (or nothing), 0 and Delete, in every language. */
 export function PinKeys({ entry, disabled = false, biometric, testId }: { entry: PinEntry; disabled?: boolean; biometric?: PinBiometricKey | null; testId: string }) {
   const t = useT();
   const off = disabled || entry.busy;
