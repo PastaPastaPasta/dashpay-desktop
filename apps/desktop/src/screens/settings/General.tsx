@@ -594,7 +594,7 @@ function ShowMasternodesRow({ choice, save, network }: { choice: MasternodesItem
       </div>
       </ChoiceOnPhone>
       {/* Shown once it is on, or turned off here; never-on is not a choice anyone made (it turns on with Masternodes). */}
-      {choice !== "off" && governance.on !== undefined && (governance.on || governanceTurnedOff(network)) && (
+      {choice !== "off" && governance.on !== undefined && (governance.on || governance.busy || governanceTurnedOff(network)) && (
         <SwitchRow icon="masternodes" tone="gray" data-testid="settings-governance-data" checked={governance.on} disabled={governance.busy} onChange={(e) => governance.set(e.target.checked)}>
           {t("settings.general.governanceData")}
         </SwitchRow>

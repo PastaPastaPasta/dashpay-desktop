@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openTransfer } from "../helpers";
 import { fromMore, openPhone, settle } from "./phone";
 
 // The CoinJoin page on a phone: nothing jammed under the top bar, Max on the amount's line, only
@@ -52,4 +53,15 @@ test("what CoinJoin holds is said once, \"… in CoinJoin\", with Return to wall
   const text = (await page.getByTestId("page-coinJoin").innerText()).replace(/\s+/g, " ");
   expect(text.match(/tDASH in CoinJoin\b/g)?.length, text).toBe(1);
   expect(text).not.toMatch(/is held|in your Dash balance|mixed balance/i);
+});
+
+test("on a phone, Mix from Transfer turns CoinJoin on too: no screen sends anyone to a switch that is not there", async ({ page }) => {
+  await openPhone(page);
+  await openTransfer(page, "coreToMixing");
+  await page.getByTestId("mix-amount-amount").fill("3");
+  await expect(page.getByTestId("mix-amount-line")).not.toContainText("turned off");
+  await page.getByTestId("mix-amount-start").tap();
+  const explainer = page.getByTestId("coinjoin-explainer-start");
+  if (await explainer.isVisible().catch(() => false)) await explainer.tap();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.enabled)).toBe(true);
 });

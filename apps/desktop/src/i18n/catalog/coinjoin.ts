@@ -29,6 +29,8 @@ export const coinjoin = {
     action: "Resume mixing",
     unlock: "Unlock to resume",
     openCoinJoin: "Open CoinJoin",
+    /** A phone's reason while CoinJoin is off: its Mix button turns it on. */
+    offPhone: "Mix on the CoinJoin page turns it on.",
     locked: "Unlock the wallet to resume mixing.",
     syncing: "Mixing resumes once the wallet has synced.",
     heldShort: "Coins still held",

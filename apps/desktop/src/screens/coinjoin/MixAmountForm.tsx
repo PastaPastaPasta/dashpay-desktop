@@ -7,7 +7,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, useBackend } from "../../api/queries";
+import { keys, useBackend, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
@@ -77,7 +77,9 @@ export function MixAmountForm({
   // On a phone CoinJoin is off until its Mix: wherever this form is, Mix turns it on first, so it checks as if on.
   const compact = useCompact();
   const saveSettings = useSaveCoinJoinSettings();
-  const turnsOn = compact && read?.unavailable?.kind === "disabled";
+  // Not for a watch-only wallet: it cannot mix, and the engine reports Disabled before WatchOnly.
+  const watchOnly = useWallets().data?.find((w) => w.walletId === walletId)?.watchOnly ?? true;
+  const turnsOn = compact && !watchOnly && read?.unavailable?.kind === "disabled";
   const coinjoin = turnsOn && read ? { ...read, unavailable: null } : read;
   const turnOn = async () => {
     const current = await b.coinjoinSettings();
