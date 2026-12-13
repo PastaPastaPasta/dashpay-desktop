@@ -13,7 +13,7 @@ export const home = {
     /** A breakdown amount still being read; shown as "…", said to screen readers. */
     loading: "loading",
     /** A Shielded or Platform row never read on this install yet: the total does not count it. */
-    notCounted: "Syncing, not in the total yet",
+    notCounted: "Not in the total yet",
   },
   /** The hero's line above the balance. */
   sync: {

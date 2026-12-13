@@ -43,10 +43,16 @@ test("Shielded never read: the total and the Dash row show with the Dash balance
   expect(first.text).toMatch(/30\.79/);
   const shielded = page.getByTestId("breakdown-shielded");
   await expect(shielded).toHaveAttribute("data-syncing", "true");
-  await expect(shielded).toContainText("Syncing, not in the total yet");
+  await expect(shielded.locator(".breakdown-subtitle")).toBeVisible();
+  await expect(shielded.locator(".breakdown-subtitle")).toHaveText("Not in the total yet");
+  const before = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
   await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
   await expect(shielded).not.toHaveAttribute("data-syncing");
+  const after = { hero: await box(page, "hero-amount"), row: await box(page, "breakdown-shielded"), platform: await box(page, "breakdown-platform") };
+  expect(after.hero.y).toBe(before.hero.y);
+  expect(after.row.height).toBe(before.row.height);
+  expect(after.platform.y).toBe(before.platform.y);
 });
 
 test("Shielded read before: its last figure counts, with a syncing mark, and the fresh one replaces it in place", async ({ page }) => {
@@ -89,4 +95,17 @@ test("what is on its way between balances is waited for one second at most", asy
   await page.clock.runFor(1_100);
   await expect(hero).not.toHaveAttribute("data-settling");
   await expect(hero).toHaveText(/32\.04/);
+});
+
+test("once every phase with a height is at its target, the sync pill says syncing without a percentage", async ({ page }) => {
+  await openPhone(page, "empty-syncing");
+  const pill = page.getByTestId("hero-sync");
+  await expect(pill).toContainText("%");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.sync = { ...f.world.sync, caughtUp: false, phases: f.world.sync.phases.map((p) => (p.targetHeight ? { ...p, currentHeight: p.targetHeight, done: false } : p)) };
+    f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
+  });
+  await expect(pill).toHaveText("Syncing, balance may change", { timeout: 15_000 });
+  await expect(page.getByText(/99\.9/)).toHaveCount(0);
 });
