@@ -66,7 +66,8 @@ export interface ShownPools {
  * (locked, mixing-only, watch-only); its old figure is not shown as if a read were coming. */
 export function useShownPools(network: string, walletId: string, shown: Record<Pool, PoolReading>, fresh: Record<Pool, PoolReading>, shieldedReadable = true): ShownPools {
   const last = useMemo(() => readLastPools(network, walletId), [network, walletId]);
-  useEffect(() => rememberPools(network, walletId, fresh), [network, walletId, fresh.shielded, fresh.platform]);
+  const { shielded: freshShielded, platform: freshPlatform } = fresh;
+  useEffect(() => rememberPools(network, walletId, { shielded: freshShielded, platform: freshPlatform }), [network, walletId, freshShielded, freshPlatform]);
   const stands = (pool: Pool, r: PoolReading) => (r === "loading" || r === "failed") && last[pool] !== undefined && (pool !== "shielded" || shieldedReadable);
   return {
     shielded: stands("shielded", shown.shielded) ? last.shielded! : shown.shielded,

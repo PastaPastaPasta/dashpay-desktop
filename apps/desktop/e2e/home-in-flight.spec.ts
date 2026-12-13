@@ -72,10 +72,12 @@ test("the total waits a second at most for its first reading of what is on its w
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
+  await page.clock.pauseAt(Date.now() + 100);
   // Settling, as while a balance is read: no figure, and never "unavailable".
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
   await page.evaluate(() => window.__dwFixture!.release("incoming_transfers"));
+  await page.clock.resume();
   await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
 });
@@ -84,6 +86,7 @@ test("a slow reading of what is on its way holds the total one second, no more",
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
+  await page.clock.pauseAt(Date.now() + 100);
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");

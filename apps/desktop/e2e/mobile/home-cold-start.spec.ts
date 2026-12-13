@@ -92,6 +92,8 @@ test("what is on its way between balances is waited for one second at most", asy
   await openPhone(page, "funded", "light", "&hold=incoming_transfers");
   const hero = page.getByTestId("hero-amount");
   await page.getByTestId("breakdown-core").waitFor();
+  await page.clock.pauseAt(Date.now() + 100);
+  await expect(hero).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(hero).not.toHaveAttribute("data-settling");
   await expect(hero).toHaveText(/32\.04/);
@@ -115,7 +117,8 @@ test("a Shielded account that cannot be read until a full unlock (or ever, watch
     await openPhone(page, scenario);
     await settle(page);
     const row = page.getByTestId("breakdown-shielded");
-    if ((await row.count()) === 0) continue;
+    if (scenario === "shielded-watch-only") await expect(row).toBeVisible();
+    else if ((await row.count()) === 0) continue;
     await expect(row, scenario).not.toHaveAttribute("data-syncing");
     await expect(row, scenario).toContainText("Not in the total yet");
   }
