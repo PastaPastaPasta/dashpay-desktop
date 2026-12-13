@@ -14,6 +14,9 @@ import {
   contactsUpdatingNotice,
   estimateRefusal,
   failureText,
+  firstBroadcastNotSent,
+  NOT_SENT_KEY,
+  notSentOutcome,
   paysWithUnmixed,
   pendingRefusal,
   PAY_CHECKING,
@@ -39,6 +42,7 @@ import {
   receivedAmounts,
   withSubtractFee,
 } from "./model";
+import { t } from "../../i18n";
 
 const err = (code: AppError["code"], data: AppError["data"] = null): AppError => ({ code, message: code, data });
 const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
@@ -198,18 +202,48 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true, ...held });
     expect(broadcastFailure(err("send.broadcast_rejected", { kind: "reason", reason: "bad-txns" }), "test", held, true)).toEqual({
       kind: "failed",
-      text: "The network rejected the transaction: bad-txns. The payment was not sent.",
+      text: "The Dash network refused this payment. You can change it and send again.",
+      error: "send.broadcast_rejected: bad-txns",
     });
     for (const code of ["send.no_peers", "send.prepared_tx_spent", "send.cancelled", "app.unknown_handle"] as const)
       expect(broadcastFailure(err(code), "test", held, true).kind).toBe("failed");
     // Its record not written: refused before the hand-off, and a retry would be refused too.
     expect(broadcastFailure(err("storage"), "test", held, true)).toEqual({
       kind: "failed",
-      text: "The payment could not be recorded in this wallet.",
+      text: "This wallet could not record the payment. Try again.",
+      error: "storage",
     });
     expect(broadcastFailure(err("storage"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // A code the renderer does not know may come after the bytes left: unknown, never abandoned.
     expect(broadcastFailure(err("internal"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true });
+  });
+
+  it("B-29: every code a payment is not sent with reads one sentence that never repeats the title, its code under Details", () => {
+    const held = { txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
+    const title = t("pay.result.title.failed");
+    const general = t("pay.result.notSent.general");
+    const repeats = /not sent|nothing was sent/i;
+    const notSent = Object.keys(NOT_SENT_KEY) as AppError["code"][];
+    // Every code the first broadcast classes as not sent has its own sentence.
+    for (const code of ["send.held_until_restart", "app.unknown_handle", "send.no_peers", "send.broadcast_rejected", "send.prepared_tx_spent", "send.cancelled", "storage", "contact.payment_locked"] as const) {
+      expect(firstBroadcastNotSent(err(code), true), code).toBe(true);
+      expect(notSent, code).toContain(code);
+    }
+    for (const code of notSent) {
+      const outcome = notSentOutcome(err(code));
+      expect(outcome.text, code).not.toBe(general);
+      expect(outcome.text, code).not.toMatch(repeats);
+      expect(outcome.text, code).not.toContain(title);
+      expect(outcome.text, code).toMatch(/^[A-Z].*\.$/);
+      expect(outcome.error, code).toBe(code);
+      if (firstBroadcastNotSent(err(code), true)) expect(broadcastFailure(err(code), "test", held, true, "DASH", true), code).toEqual({ kind: "failed", text: outcome.text, error: code });
+    }
+    // Another code reads the general sentence; the node's reason goes with its code; a non-error has no code.
+    expect(notSentOutcome(err("invalid_argument"))).toEqual({ kind: "failed", text: general, error: "invalid_argument" });
+    expect(notSentOutcome(err("send.broadcast_rejected", { kind: "reason", reason: "min relay fee not met" })).error).toBe("send.broadcast_rejected: min relay fee not met");
+    expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
+    // The review's line keeps its own words.
+    expect(failureText(err("send.no_peers"), "test")).toBe("No connection to the Dash network. The payment was not sent.");
   });
 
   it("reports a payment not sent even when its abandon is refused", async () => {
@@ -232,7 +266,8 @@ describe("the engine's refusals", () => {
     const text =
       "Not sent, but its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
     expect(sendErrorText(err("send.held_until_restart"), "test")).toEqual({ text, field: null });
-    for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text });
+    const result = "Its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
+    for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text: result, error: "send.held_until_restart" });
   });
 
   it("never turns an unknown payment into not sent on a retry", () => {

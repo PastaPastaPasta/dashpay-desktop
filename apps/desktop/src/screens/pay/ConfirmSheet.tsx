@@ -54,6 +54,7 @@ import {
   contactsUpdatingNotice,
   credentialPrompt,
   failureText,
+  notSentOutcome,
   isContact,
   keepsPromise,
   mixedSendNotes,
@@ -480,7 +481,7 @@ export function ConfirmSheet({
     }
     // Two sentences under the "Payment not sent" heading: the refusals that say "not sent" already
     // must not say it twice (Sol r1 #2).
-    const notSent = (text: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text });
+    const notSent = (text: string, error?: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }) });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
 
     if (tip) {
@@ -531,10 +532,10 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? ({ kind: "failed", text: failureText(e, chain, amountUnit) } as const) : never ? ({ kind: "failed", text: t("pay.error.lockedBeforeSend") } as const) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit)) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
-        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text));
+        await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(o.text, o.error));
       } else attempt.outcome(accepted && o.kind === "unknown" ? { ...o, text: `${accepted} ${o.text}` } : o);
     } finally {
       // The lease ends with the first broadcast (dwcli's point): a retry needs none.

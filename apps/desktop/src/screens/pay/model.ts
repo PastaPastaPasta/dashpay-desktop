@@ -10,7 +10,7 @@ import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinStatus, CoinSource, EligibilityName, FeeMode, LockStatus, PreparedTxSummary, PsbtAnalysis, Recipient, TxEstimate, OutPoint, Utxo } from "../../api/generated/types";
 import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
-import { t } from "../../i18n";
+import { messageTable, t } from "../../i18n";
 import { wrongPinText } from "../../app/pin";
 import { en } from "../../i18n/en";
 import { requestErrorText } from "./paymentRequest";
@@ -633,8 +633,9 @@ export type Outcome =
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
-  /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate. */
-  | { kind: "failed"; text: string; review?: true };
+  /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate.
+   * `error`: the engine's refusal, shown under Details (B-29). */
+  | { kind: "failed"; text: string; review?: true; error?: string };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
   Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });
@@ -665,6 +666,32 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
   notSent();
 }
 
+/** The result sheet's sentence for a payment refused with each code (B-29): what happened and what
+ * to do, never the title again. Any other code reads `general`. */
+const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general"]);
+export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
+  "send.no_peers": "noPeers",
+  "send.broadcast_rejected": "rejected",
+  "send.prepared_tx_spent": "preparedSpent",
+  "send.cancelled": "cancelled",
+  "send.held_until_restart": "heldUntilRestart",
+  "app.unknown_handle": "closed",
+  [UNRECORDED]: "storage",
+  "contact.payment_locked": "contactLocked",
+  "vault.locked": "locked",
+  "uri.payment_request_expired": "requestExpired",
+  "uri.payment_request_paid": "requestPaid",
+  "uri.payment_request_changed": "requestChanged",
+};
+
+/** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under Details. */
+export function notSentOutcome(e: unknown): Extract<Outcome, { kind: "failed" }> {
+  const code = isAppError(e) ? e.code : null;
+  const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : null;
+  const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
+  return lazyOutcomeText(outcome, () => NOT_SENT_TEXT[(code && NOT_SENT_KEY[code]) || "general"]);
+}
+
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
 export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
   const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
@@ -684,9 +711,9 @@ export function broadcastFailure(
   contact = false,
 ): Outcome {
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
-  if (hasCode(e, "send.held_until_restart")) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
+  if (hasCode(e, "send.held_until_restart")) return notSentOutcome(e);
   const gone = hasCode(e, "app.unknown_handle");
-  if (first && firstBroadcastNotSent(e, contact)) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
+  if (first && firstBroadcastNotSent(e, contact)) return notSentOutcome(e);
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
   return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
 }

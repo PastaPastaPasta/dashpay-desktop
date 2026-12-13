@@ -272,7 +272,7 @@ for (const theme of THEMES) {
   }
 }
 
-const WALLET: WalletView[] = ["pay", "payConfirm", "payResult", "receive", "activityTable"];
+const WALLET: WalletView[] = ["pay", "payConfirm", "payResult", "payResultFailed", "receive", "activityTable"];
 
 for (const theme of THEMES) {
   for (const view of WALLET) {

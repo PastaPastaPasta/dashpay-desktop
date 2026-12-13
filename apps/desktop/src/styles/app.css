@@ -5031,6 +5031,12 @@ select.verbatim,
   color: var(--dw-role-text-primary);
 }
 
+/* The engine's code under a payment that was not sent (B-29): whole, never hyphenated. */
+.result-error .copy-value .mono {
+  hyphens: none;
+  overflow-wrap: anywhere;
+}
+
 /* ------------------------------------------------------------------ receive (§4.8) */
 
 .receive-columns {

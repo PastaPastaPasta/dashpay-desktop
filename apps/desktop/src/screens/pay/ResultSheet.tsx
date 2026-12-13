@@ -164,6 +164,14 @@ export function ResultSheet({
             </DashButton>
           </div>
         </DetailsPanel>
+      ) : outcome.kind === "failed" && outcome.error ? (
+        <DetailsPanel testId="pay-result-error" summary={t("transfer.outcome.details")}>
+          <dl className="detail-list result-error">
+            <DetailRow label={t("pay.result.errorCode")} testId="pay-result-error-code">
+              <CopyValue value={outcome.error} action={t("pay.result.copyError")} mono ltr />
+            </DetailRow>
+          </dl>
+        </DetailsPanel>
       ) : facts}
       {/* A phone's actions stay while a retry runs: Try again says it is sending, in its place (B-03);
           its sent actions are in reading order, View details over Done (D-60). The window keeps its

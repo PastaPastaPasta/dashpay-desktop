@@ -239,7 +239,7 @@ test("IOS-050 C8: an accept that went through with a payment that did not says b
   await fillAmount(page, "0.02");
   await send(page);
   await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-  await expect(page.getByTestId("pay-result-text")).toHaveText(`You and ${GRACE} are now contacts. No connection to the Dash network. The payment was not sent.`);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(`You and ${GRACE} are now contacts. No connection to the Dash network. Try again once connected.`);
   expect(await world(page, (w) => w.leases.filter((l) => l.flow === "acceptAndPay").map((l) => l.state.kind))).toEqual(["ended"]);
   await page.getByTestId("pay-result-back").click();
   await world(page, (w) => (w.send.broadcast = "ok"));
