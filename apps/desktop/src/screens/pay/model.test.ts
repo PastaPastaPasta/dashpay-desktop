@@ -242,6 +242,10 @@ describe("the engine's refusals", () => {
     expect(notSentOutcome(err("invalid_argument"))).toEqual({ kind: "failed", text: general, error: "invalid_argument" });
     expect(notSentOutcome(err("send.broadcast_rejected", { kind: "reason", reason: "min relay fee not met" })).error).toBe("send.broadcast_rejected: min relay fee not met");
     expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
+    // A refusal with no sentence of its own keeps its own words when the caller has them (a gift card's or a swap's).
+    const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
+    expect(notSentOutcome(started, () => failureText(started, "test"))).toEqual({ kind: "failed", text: started.message, error: "invalid_argument" });
+    expect(notSentOutcome(err("uri.payment_request_expired"), () => "unused").text).toBe("This payment request has expired.");
     // The review's line keeps its own words.
     expect(failureText(err("send.no_peers"), "test")).toBe("No connection to the Dash network. The payment was not sent.");
   });

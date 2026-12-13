@@ -357,7 +357,7 @@ export function ConfirmSheet({
     const refused = (e: unknown) => {
       setBusy(false);
       if (!mounted.current) {
-        attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+        attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
@@ -392,7 +392,7 @@ export function ConfirmSheet({
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
         if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-      } else attempt.outcome({ kind: "failed", text: failureText(e, chain, amountUnit) });
+      } else attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
     };
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
@@ -506,7 +506,10 @@ export function ConfirmSheet({
       const syncing = shownSync(b)?.caughtUp !== true;
       const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
       if (notice) attempt.notice(notice);
-      else notSent(failureText(e, chain, amountUnit, toContact, syncing));
+      else {
+        const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, syncing));
+        notSent(o.text, o.error);
+      }
       return;
     } finally {
       setCheckingContact(false);

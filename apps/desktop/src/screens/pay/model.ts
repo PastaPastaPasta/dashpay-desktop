@@ -684,12 +684,14 @@ export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> 
   "uri.payment_request_changed": "requestChanged",
 };
 
-/** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under Details. */
-export function notSentOutcome(e: unknown): Extract<Outcome, { kind: "failed" }> {
+/** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under
+ * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words), else `general`. */
+export function notSentOutcome(e: unknown, unmapped?: () => string): Extract<Outcome, { kind: "failed" }> {
   const code = isAppError(e) ? e.code : null;
   const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : null;
   const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
-  return lazyOutcomeText(outcome, () => NOT_SENT_TEXT[(code && NOT_SENT_KEY[code]) || "general"]);
+  const key = code ? NOT_SENT_KEY[code] : undefined;
+  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : unmapped ? unmapped() : NOT_SENT_TEXT.general));
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
