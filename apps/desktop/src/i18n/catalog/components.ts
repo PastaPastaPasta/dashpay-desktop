@@ -24,10 +24,6 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
-  /** A page's secondary actions on a phone, behind one button in its header. */
-  overflow: {
-    more: "More actions",
-  },
   /** A phone's date picker (components/DateField.tsx): its header's buttons. */
   datePicker: {
     choose: "Choose the month and year",

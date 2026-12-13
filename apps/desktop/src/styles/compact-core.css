@@ -29,12 +29,6 @@
   color: var(--dw-role-text-tertiary);
 }
 
-[data-layout="compact"] .overflow-icon {
-  width: 22px;
-  height: 22px;
-  fill: currentColor;
-}
-
 [data-layout="compact"] .filter-button-icon {
   width: 22px;
   height: 22px;
@@ -102,12 +96,6 @@
 
 [data-layout="compact"] .overflow-row:disabled .overflow-row-label {
   color: var(--dw-role-text-tertiary);
-}
-
-[data-layout="compact"] .overflow-row-hint {
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-  color: var(--dw-role-text-secondary);
 }
 
 /* ------------------------------------------------------------------ Activity */
