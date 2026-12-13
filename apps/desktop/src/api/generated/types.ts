@@ -282,8 +282,9 @@ createdAt: number, sizeBytes: number,
  */
 automatic: boolean,
 /**
- * On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
- * could not be shown; the file stays in the app's backups); `null` elsewhere and in lists.
+ * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+ * completed or not; `false` too when the sheet could not be shown); the file stays in the
+ * app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
  */
 shared: boolean | null, };
 
@@ -1139,8 +1140,9 @@ export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "wal
  */
 export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>,
 /**
- * On a phone, whether the share sheet sent the file out (`false`: cancelled, or the sheet
- * could not be shown); the file is gone from the app either way. `null` elsewhere.
+ * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+ * completed or not; `false` too when the sheet could not be shown); the app keeps no copy
+ * past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
  */
 shared: boolean | null, };
 

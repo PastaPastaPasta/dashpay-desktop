@@ -1062,10 +1062,12 @@ export function passphraseToPin(passphrase: string, newPin: string): Promise<Loc
  * its secret, which is then sealed under `newPin`; the device slot
  * goes. The vault does not change. The PIN slot is written marked, so
  * one stopped before its seal leaves a device-protected wallet; a commit
- * that fails keeps the device slot, which the PIN's first unlock removes.
+ * that fails keeps the device slot until an unlock with the PIN's secret
+ * clears the mark. Once the seal is written the PIN is in force: `null`
+ * when the status could not be read after it, as `changePin`.
  */
-export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
+export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("device_to_pin", { newPin, prompt });
 }
 
 /**
@@ -6013,7 +6015,7 @@ export type CommandResults = {
   reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
-  device_to_pin: DeviceUnlockStatus;
+  device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
