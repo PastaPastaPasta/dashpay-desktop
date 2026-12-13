@@ -117,6 +117,7 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     routes.unshift(view);
     const after = ctx.world.sendRoutePaysAfterMs === undefined ? PAYS_AFTER_MS : ctx.world.sendRoutePaysAfterMs;
     if (after !== null) setTimeout(() => payRoute(ctx, walletId, view.id), after);
+    if (ctx.world.sendRouteStartFailure) throw ctx.world.sendRouteStartFailure;
     return view;
   },
   send_routes: ({ walletId }: { walletId: string }, ctx: Ctx) => routesOf(ctx, walletId).map((route) =>

@@ -129,7 +129,8 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const starting = quote.source !== "core" && launching && authorized.current;
   // Start answers only once its own records are settled, which can be well after the recipient
   // was paid: the payment's result is shown as soon as its route says so.
-  const paidEarly = starting && !started ? routes.data?.find((r) => !known.current.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs) : undefined;
+  const paidIn = (all: SendRouteView[] | undefined) => all?.find((r) => !known.current.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
+  const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
   const onItsWay = progress?.kind === "sending";
@@ -172,6 +173,13 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
     // The sheet was left on a payment that had already landed: what Start says now has no reader.
     if (gone.current) return flow.clearError();
     setLaunching(false);
+    // Start failed after the recipient was paid: the payment's record stands, and the sheet stays
+    // on it rather than offer the payment again.
+    const paid = view === null || view === "unknown" ? paidIn(client.getQueryData<SendRouteView[]>(keys.sendRoutes(walletId))) : undefined;
+    if (paid) {
+      flow.clearError();
+      return setStarted(paid);
+    }
     if (view === null) return;
     if (view === "unknown") setResult("unknown");
     else if ("txid" in view) {

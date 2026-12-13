@@ -148,6 +148,35 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  for (const code of ["internal", "platform.unavailable"]) test(`SEND-MATRIX a payment that landed stays sent when Send's own answer fails with ${code} (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await page.getByTestId("pay-continue").click();
+    await page.evaluate((failure) => {
+      const fixture = window.__dwFixture!;
+      fixture.world.sendRouteStartFailure = { code: failure, message: "settling failed", data: null } as never;
+      (window as unknown as { releaseStart: () => void }).releaseStart = fixture.hold("send_route_start");
+    }, code);
+    await page.getByTestId("pay-route-go").click();
+    await authorize(page);
+    const progress = page.getByTestId("pay-route-progress");
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await page.evaluate(() => (window as unknown as { releaseStart: () => void }).releaseStart());
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_routes").length)).toBeGreaterThan(2);
+    // Neither "status unknown" nor the confirmation with Send on it again.
+    await expect(progress).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("pay-route-sheet")).toContainText("Payment sent");
+    await expect(page.getByTestId("pay-route-go")).toHaveCount(0);
+    await page.getByTestId("pay-route-done").click();
+    await expect(page.getByTestId("pay-route-sheet")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_dismiss").length)).toBe(1);
+    await expect(page.getByTestId("pay-routes")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_start"))).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
   test(`SEND-MATRIX a payment keeps one footprint from sending to sent (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await payTo(page, "funded", theme, ADDRESSES.core, "0.1");
