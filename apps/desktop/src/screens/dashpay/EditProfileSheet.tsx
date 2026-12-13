@@ -286,8 +286,8 @@ function Form({ m, letters, username }: { m: EditProfileModel; letters: string; 
           {m.error}
         </p>
       )}
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" disabled={busy} onClick={() => m.requestClose()}>
+      <div className="sheet-actions ph-footer">
+        <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" data-dismiss disabled={busy} onClick={() => m.requestClose()}>
           {C.cancel}
         </DashButton>
         <DashButton variant="filledBlue" size="large" data-testid="edit-profile-save" arm disabled={!m.canSave} onClick={() => void m.save()}>
