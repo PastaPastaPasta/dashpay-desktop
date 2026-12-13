@@ -112,9 +112,6 @@ export function full(amount: number, signed: boolean, unit: Unit = "DASH"): stri
   return format(unit, amount, signed, "standard", false);
 }
 
-/** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
- * and more, 4 below one, trailing zeros trimmed to two. An amount that would read as zero shows
- * whole, so a non-zero amount never reads as zero (a 0.00000226 fee stays 0.00000226). */
 /** The decimals `brief` keeps of `amount`. */
 function briefKeep(amount: number, unit: Unit, places: number | null): number {
   const decimals = DECIMALS[unit];
@@ -123,6 +120,9 @@ function briefKeep(amount: number, unit: Unit, places: number | null): number {
   return abs > 0 && Math.floor(abs / 10 ** (decimals - keep)) === 0 ? decimals : keep;
 }
 
+/** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
+ * and more, 4 below one, trailing zeros trimmed to two. An amount that would read as zero shows
+ * whole, so a non-zero amount never reads as zero (a 0.00000226 fee stays 0.00000226). */
 export function brief(amount: number, signed: boolean, unit: Unit = "DASH", places: number | null = null): string {
   const decimals = DECIMALS[unit];
   const s = format(unit, amount, signed, "standard", false);

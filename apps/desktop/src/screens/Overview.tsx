@@ -28,7 +28,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
-import { heightsAtTarget, isSyncing, oneDecimal, syncPercent } from "../format/sync";
+import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
 import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -104,7 +104,12 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
       <VectorIcon name={icon} size={22} className="compact-only breakdown-icon" />
       <span className="breakdown-title">
         {title}
-        {syncing && <VectorIcon name="sync" size={13} className="compact-only breakdown-sync" />}
+        {syncing && (
+          <span className="compact-only">
+            <VectorIcon name="sync" size={13} className="breakdown-sync" />
+            <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>
+          </span>
+        )}
       </span>
       {amount === null || amount === undefined ? (
         <span className="breakdown-amount">
@@ -203,7 +208,7 @@ function useSettling(walletId: string, waiting: boolean): boolean {
   return ends !== null && now < ends;
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
+function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -220,7 +225,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const incoming = incomingRead.data ?? [];
   const arriving = { core: 0, shielded: 0, platform: 0 };
   for (const t of incoming) arriving[t.to] += t.duffs;
-  const pools = useShownPools(network.dirName, walletId, shielded, platform);
+  // A Shielded account that cannot be read until something else happens (a full unlock, a watch-only
+  // wallet) is not said to be syncing.
+  const account = useShieldedStatus(walletId).data?.account;
+  const shieldedReadable = account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
+  const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
@@ -336,10 +345,13 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
               subtitle = platformSubtitle(platformHold.activity.data, status);
             }
-            const reread = (row.pool === "shielded" || row.pool === "platform") && pools.lastKnown[row.pool];
-            const unread = (row.pool === "shielded" || row.pool === "platform") && reading === "loading";
-            if (reread) subtitle = tr("home.sync.syncing");
-            if (unread) subtitle = tr("home.hero.notCounted");
+            const balance = row.pool === "shielded" || row.pool === "platform" ? row.pool : null;
+            const reread = balance !== null && pools.lastKnown[balance];
+            const rereadFailed = reread && (balance === "shielded" ? shielded : platform) === "failed";
+            const uncounted = balance !== null && (reading === "loading" || reading === "failed");
+            const unread = uncounted && reading === "loading" && (balance !== "shielded" || shieldedReadable);
+            if (reread) subtitle = rereadFailed ? tr("home.shielded.stale") : tr("home.sync.syncing");
+            if (uncounted) subtitle = tr("home.hero.notCounted");
             const pendingAmount = (row.pool === "shielded" || row.pool === "platform") && !discreet ? pendingTo[row.pool] + arriving[row.pool] : 0;
             const transferPending = pendingAmount > 0;
             if (transferPending) subtitle = tr("home.core.pending", { amount: fmt(pendingAmount) });
@@ -355,8 +367,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   icon={POOL_ICON[row.pool]}
-                  syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || reread || unread}
-                  uncounted={unread}
+                  syncing={(row.pool === "shielded" && known(reading) && shieldedSyncing && !transferPending) || (reread && !rereadFailed) || unread}
+                  uncounted={uncounted}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={shown.shownDuffs(reading)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
                   onOpen={() => setInfoPool(row.pool)}
                   action={row.pool === "mixing" && resume.resume ? <ResumeTileAction r={resume} onRefused={() => setInfoPool("mixing")} /> : undefined}
@@ -722,7 +734,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
       extras: optional.map((x) => x.source),
     });
   const syncing = !!sync.data && isSyncing(sync.data);
-  const percent = sync.data && !heightsAtTarget(sync.data) ? syncPercent(sync.data) : null;
+  const percent = sync.data ? syncPercent(sync.data) : null;
   const b = useBackend();
   const transfer = transferFor(b, walletId);
   const platformHold = usePlatformHold(walletId, transfer.flows.move);
@@ -765,6 +777,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             walletId={walletId}
             balances={balance.data ?? null}
             shielded={pools.shieldedDisplay ?? pools.shielded}
+            shieldedFresh={pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}
             shieldedHold={pools.shieldedHold}
             shieldedSyncing={shieldedSyncing || pools.shieldedEstimating}

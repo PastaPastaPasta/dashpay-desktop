@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncStatus } from "../api/generated/types";
-import { heightsAtTarget, isSyncing, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, syncState, type Settled } from "./sync";
+import { isSyncing, NOT_SETTLED, SETTLE_BLOCKS, SETTLE_MS, settleSync, syncPercent, syncState, type Settled } from "./sync";
 
 const base: SyncStatus = {
   running: true,
@@ -32,8 +32,8 @@ describe("syncPercent", () => {
   });
 });
 
-describe("heightsAtTarget", () => {
-  it("is true once every phase with a height is at its target, while the engine is not caught up yet", () => {
+describe("syncPercent at the targets", () => {
+  it("is no figure once every phase with a height is at its target while the engine is not caught up yet", () => {
     const at: SyncStatus = {
       ...base,
       phases: [
@@ -42,10 +42,9 @@ describe("heightsAtTarget", () => {
         { phase: "masternodes", currentHeight: null, targetHeight: null, done: false },
       ],
     };
-    expect(heightsAtTarget(at)).toBe(true);
-    expect(syncPercent(at)).toBe(99.9);
-    expect(heightsAtTarget({ ...at, phases: [...at.phases.slice(0, 1), { phase: "filters", currentHeight: 99, targetHeight: 100, done: false }] })).toBe(false);
-    expect(heightsAtTarget(base)).toBe(false);
+    expect(syncPercent(at)).toBeNull();
+    expect(syncPercent({ ...at, phases: [at.phases[0], { phase: "filters", currentHeight: 98, targetHeight: 100, done: false }] })).toBeNull();
+    expect(syncPercent({ ...at, phases: [at.phases[0], { phase: "filters", currentHeight: 50, targetHeight: 100, done: false }] })).toBe(75);
   });
 });
 
@@ -84,10 +83,10 @@ describe("DEC1058_statusDoesNotFlap", () => {
     expect(out.every((o) => o.percent === null)).toBe(true);
   });
 
-  it("syncing from the start shows its progress, and never 100.0% before it is caught up", () => {
+  it("syncing from the start shows its progress, and no figure once the heights are in but it is not caught up", () => {
     const out = run([[{ ...syncing, phases: phases(0) }, 0], [{ ...syncing, phases: phases(500) }, 1000], [{ ...syncing, phases: phases(1000, 1000, true) }, 2000], [synced, 3000]]);
     expect(out.map((o) => o.text)).toEqual(["Synchronizing with network…", "Synchronizing with network…", "Synchronizing with network…", "Up to date"]);
-    expect(out.map((o) => o.percent)).toEqual([0, 50, 99.9, null]);
+    expect(out.map((o) => o.percent)).toEqual([0, 50, null, null]);
   });
 
   it("a synced wallet that fell behind syncs again, and offline shows", () => {

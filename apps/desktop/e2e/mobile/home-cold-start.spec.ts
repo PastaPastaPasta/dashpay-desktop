@@ -109,3 +109,14 @@ test("once every phase with a height is at its target, the sync pill says syncin
   await expect(pill).toHaveText("Syncing, balance may change", { timeout: 15_000 });
   await expect(page.getByText(/99\.9/)).toHaveCount(0);
 });
+
+test("a Shielded account that cannot be read until a full unlock (or ever, watch-only) is not said to be syncing", async ({ page }) => {
+  for (const scenario of ["shielded-watch-only", "shielded-mixing-only"]) {
+    await openPhone(page, scenario);
+    await settle(page);
+    const row = page.getByTestId("breakdown-shielded");
+    if ((await row.count()) === 0) continue;
+    await expect(row, scenario).not.toHaveAttribute("data-syncing");
+    await expect(row, scenario).toContainText("Not in the total yet");
+  }
+});

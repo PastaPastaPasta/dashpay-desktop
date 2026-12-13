@@ -56,19 +56,21 @@ export function forgetLastPools(walletId: string, keys: readonly string[]): void
 export interface ShownPools {
   shielded: PoolReading;
   platform: PoolReading;
-  /** The pool shows its last figure from an earlier session while it is read again. */
+  /** The pool shows its last figure from an earlier session: still being read, or its read failed. */
   lastKnown: Record<Pool, boolean>;
 }
 
-/** The pools as Home counts them: a pool still loading shows its last figure from an earlier session
- * where there is one; every fresh figure is kept for the next start. */
-export function useShownPools(network: string, walletId: string, shielded: PoolReading, platform: PoolReading): ShownPools {
+/** The pools as Home counts them: a pool still loading, or whose first read failed, shows its last
+ * figure from an earlier session where there is one. `fresh` is what the engine said (no estimate),
+ * kept for the next start. `shieldedReadable`: false while the Shielded account cannot be read
+ * (locked, mixing-only, watch-only); its old figure is not shown as if a read were coming. */
+export function useShownPools(network: string, walletId: string, shown: Record<Pool, PoolReading>, fresh: Record<Pool, PoolReading>, shieldedReadable = true): ShownPools {
   const last = useMemo(() => readLastPools(network, walletId), [network, walletId]);
-  useEffect(() => rememberPools(network, walletId, { shielded, platform }), [network, walletId, shielded, platform]);
-  const shown = (pool: Pool, r: PoolReading): PoolReading => (r === "loading" && last[pool] !== undefined ? last[pool] : r);
+  useEffect(() => rememberPools(network, walletId, fresh), [network, walletId, fresh.shielded, fresh.platform]);
+  const stands = (pool: Pool, r: PoolReading) => (r === "loading" || r === "failed") && last[pool] !== undefined && (pool !== "shielded" || shieldedReadable);
   return {
-    shielded: shown("shielded", shielded),
-    platform: shown("platform", platform),
-    lastKnown: { shielded: shielded === "loading" && last.shielded !== undefined, platform: platform === "loading" && last.platform !== undefined },
+    shielded: stands("shielded", shown.shielded) ? last.shielded! : shown.shielded,
+    platform: stands("platform", shown.platform) ? last.platform! : shown.platform,
+    lastKnown: { shielded: stands("shielded", shown.shielded), platform: stands("platform", shown.platform) },
   };
 }

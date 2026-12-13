@@ -112,3 +112,13 @@ describe("withUnit on a phone", () => {
     expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).withUnit(20_000_000)).toContain("0.20000000");
   });
 });
+
+describe("shownDuffs", () => {
+  it("is the figure brief shows on a phone, so a currency figure beside it is of that; a window shows every duff", () => {
+    const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
+    expect(phone.brief(109_800_000)).toBe("1.09");
+    expect(phone.shownDuffs(109_800_000)).toBe(109_000_000);
+    expect(display({ unit: "dash", decimalDigits: 4 }, TESTNET, true).shownDuffs(109_876_543)).toBe(109_870_000);
+    expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).shownDuffs(109_800_000)).toBe(109_800_000);
+  });
+});
