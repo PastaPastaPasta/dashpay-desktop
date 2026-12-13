@@ -396,7 +396,8 @@ for (const theme of THEMES) {
       await page.getByTestId("sidebar-home").click();
       await page.getByTestId("breakdown-shielded").click();
       const row = page.getByTestId("pending-shielded").getByTestId("pending-row");
-      await expect(row.locator(`[title="${ADDRESSES.shielded}"]`)).toHaveCount(1);
+      await expect(row).toContainText(ADDRESSES.shielded);
+      await expect(row.locator(".address-line")).toHaveCount(0);
       await authorize(page, row.getByTestId("pending-finish"));
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Payment sent");
       const pool = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!);
