@@ -18,6 +18,7 @@ import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
+import { useCoreGapText } from "../payments/coreGap";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
 import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
@@ -92,8 +93,12 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const confirmedSpendable = useConfirmedPlainSpendable(walletId);
   const split = balance ? corePools(balance, coinjoin, confirmedSpendable) : null;
   const rescanHold = heldForRescan(coins.error, spendable.error);
+  const core = rescanHold ? 0 : (assetLockBalance(coinRows) ?? null);
+  // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
+  const gap = useCoreGapText(walletId, network, rescanHold ? null : core);
   return {
-    core: rescanHold ? 0 : (assetLockBalance(coinRows) ?? null),
+    core,
+    coreGapText: gap,
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
@@ -185,6 +190,8 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const fromMixed = end === "from" && pool === "mixed";
   const balance = endBalance(pool, pools);
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
+  // Lower than Home's Dash: what it leaves out, said under the figure.
+  const gap = end === "from" && pool === "core" ? pools.coreGapText ?? null : null;
   const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
@@ -232,7 +239,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
         className: "transfer-end",
         "data-testid": `transfer-${end}`,
         "data-pool": pool,
-        "aria-describedby": pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined,
+        "aria-describedby": gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined,
         "aria-label": shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown }),
       }}
       trigger={
@@ -242,7 +249,13 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
           <span className="transfer-end-balance">
             {shown !== null && <bdi dir="ltr">{shown}</bdi>}
           </span>
-          {pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>}
+          {gap !== null ? (
+            <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap">
+              {gap}
+            </span>
+          ) : (
+            pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
+          )}
           {fromMixed && pools.mixed?.mixing && (
             <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
           )}

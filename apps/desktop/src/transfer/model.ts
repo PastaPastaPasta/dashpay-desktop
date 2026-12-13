@@ -216,6 +216,9 @@ export interface Pools {
   coreSyncing?: boolean;
   /** Every coin is held until a rescan (app/rescanHold.ts): the Dash wallet offers nothing until then. */
   rescanHold?: boolean;
+  /** What of Home's Dash figure `core` leaves out, in Home's own amounts, said under the From figure
+   * (payments/coreGap.ts). */
+  coreGapText?: string | null;
 }
 
 export function coreUnavailable(pools: Pools): string | null {

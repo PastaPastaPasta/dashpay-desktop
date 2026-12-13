@@ -65,6 +65,8 @@ export interface FromInputs {
   live?: ReadonlySet<PaySource>;
   /** This build cannot spend from Shielded (shielded/spends.ts). */
   shieldedSpendsOff?: boolean;
+  /** What of Home's Dash figure `coreDuffs` leaves out, in words (format/spendable.ts `coreGapText`). */
+  coreGap?: string | null;
 }
 
 export interface FromRow {
@@ -139,7 +141,7 @@ export function fromRows(i: FromInputs): FromRow[] {
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, next: coreRoute.next },
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap }), next: coreRoute.next },
     ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
     pool("shielded", i.shielded),
     pool("platform", i.platform),

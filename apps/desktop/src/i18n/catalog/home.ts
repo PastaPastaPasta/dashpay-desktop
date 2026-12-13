@@ -53,6 +53,14 @@ export const home = {
     immature: "{amount} immature",
     locked: "{amount} locked",
     separator: " · ",
+    /** Under a balance offered for spending that is lower than Home's Dash: what of Home's figure it leaves out. */
+    gap: {
+      confirming: "{amount} confirming",
+      coinjoin: "{amount} in CoinJoin",
+      reserved: "{amount} reserved",
+      /** The rest of the difference, when no reported bucket accounts for it. */
+      rest: "{amount} not usable here",
+    },
     /** Coins a dropped payment holds back, every one of known value. */
     heldUnfinished: "{amount} held by a stopped payment",
     /** As `heldUnfinished`, when some held coins' value is unknown: {amount} sums the known ones. */

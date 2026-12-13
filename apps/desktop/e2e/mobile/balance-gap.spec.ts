@@ -1,0 +1,88 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fromMore, openPhone } from "./phone";
+
+// Wherever the Dash wallet's balance offered for spending is lower than Home's Dash figure, the difference is
+// named under it in Home's own amounts: what is still confirming, what is in CoinJoin (folded into Dash on a
+// phone while mixing is idle; no move or asset lock takes a denomination). The parts add up to Home's figure.
+
+const digits = (s: string) => Number((s.match(/[\d.]+/) ?? ["NaN"])[0]);
+
+async function idleCoinJoin(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const id = f.world.wallets[0].summary.walletId;
+    f.world.coinjoin.mixers[id] = { ...f.world.coinjoin.mixers[id], state: "idle", status: { kind: "idle" }, sessions: [] } as never;
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: id });
+  });
+}
+
+async function homeDash(page: Page) {
+  await page.getByTestId("hero").waitFor();
+  const row = page.getByTestId("breakdown-core");
+  await expect(row).toContainText(/\d/);
+  return digits((await row.innerText()).split("\n").find((l) => /^\s*[\d.]+/.test(l) && !/pending|arriving/.test(l)) ?? "");
+}
+
+const parts = (text: string) => Object.fromEntries([...text.matchAll(/([\d.]+) (confirming|in CoinJoin|reserved|not usable here)/g)].map((m) => [m[2], Number(m[1])]));
+
+test("Transfer: From names what of Home's Dash it leaves out, and the parts add up to it", async ({ page }) => {
+  await openPhone(page, "coinjoin-mixing");
+  await idleCoinJoin(page);
+  const home = await homeDash(page);
+  await page.getByTestId("shortcut-transfer").tap();
+  const from = page.getByTestId("transfer-from");
+  const gap = page.getByTestId("transfer-from-gap");
+  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
+  const figure = digits(await from.locator(".transfer-end-balance").innerText());
+  const named = parts(await gap.innerText());
+  expect(Math.round((figure + named["confirming"] + named["in CoinJoin"]) * 100)).toBe(Math.round(home * 100));
+  // Max takes the figure shown.
+  await page.getByTestId("transfer-max").tap();
+  await expect(page.getByTestId("transfer-to")).toContainText(`+${figure.toFixed(2)}`);
+});
+
+test("Transfer: nothing is said where From is Home's whole Dash figure", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    // Every coin locked and counted as confirmed: nothing pending, no CoinJoin.
+    w.coins = w.coins.map((c) => ({ ...c, confirmations: Math.max(1, c.confirmations), instantLocked: true, spendable: true }));
+    const b = w.summary.balances!;
+    w.summary.balances = { ...b, confirmed: b.confirmed + b.unconfirmed, unconfirmed: 0 };
+    const network = f.world.launch.network.dirName;
+    const walletId = w.summary.walletId;
+    f.emit({ kind: "balances", network, walletId, balances: w.summary.balances });
+    f.emit({ kind: "historyChanged", network, walletId, txids: [] });
+  });
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-from")).toContainText("30.39");
+  await expect(page.getByTestId("transfer-from-gap")).toHaveCount(0);
+});
+
+test("Send: the Dash wallet's figure says what is still confirming", async ({ page }) => {
+  await openPhone(page, "funded");
+  await homeDash(page);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-from-said")).toHaveText("0.20 confirming");
+});
+
+test("Top up: the Dash wallet source says what of Home's Dash it leaves out", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-top-up").tap();
+  await expect(page.getByTestId("topup-source-core-detail")).toHaveText(/confirming/);
+});
+
+test("the gap is masked with the balances in discreet mode", async ({ page }) => {
+  await openPhone(page, "coinjoin-mixing");
+  await idleCoinJoin(page);
+  await homeDash(page);
+  await page.getByTestId("compact-discreet").tap();
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-from-gap")).not.toContainText(/\d/);
+});

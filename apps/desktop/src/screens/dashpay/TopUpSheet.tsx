@@ -10,6 +10,7 @@ import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
+import { useCoreGapText } from "../../payments/coreGap";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
@@ -51,7 +52,7 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
 }
 
 /** The sources as the picker shows them, from the balances and the Platform hold. */
-function useSources(walletId: string, amount: (duffs: number) => string, discreet: boolean) {
+function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
   const coins = useUtxos(walletId, true);
   const coreHeld = heldForRescan(coins.error);
   const platform = usePlatformAddresses(walletId);
@@ -60,8 +61,10 @@ function useSources(walletId: string, amount: (duffs: number) => string, discree
   const shielded = pools.shielded;
   const shieldedDuffs = typeof shielded === "number" ? shielded : shielded === "absent" ? null : undefined;
   const hold = platformHold(activity.data);
-  const rows = topUpSources({
-    coreDuffs: assetLockBalance(coins.isError ? undefined : coins.data),
+  const coreDuffs = assetLockBalance(coins.isError ? undefined : coins.data);
+  const coreGap = useCoreGapText(walletId, network, coreHeld ? null : coreDuffs);
+  const listed = topUpSources({
+    coreDuffs,
     coreHeld,
     // Holds come from Activity: unread, nothing is known about them yet.
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
@@ -70,6 +73,7 @@ function useSources(walletId: string, amount: (duffs: number) => string, discree
     amount,
     discreet,
   });
+  const rows = listed.map((r) => (r.source === "core" && coreGap ? { ...r, detail: coreGap } : r));
   return { rows, hold, coreHeld };
 }
 
@@ -97,7 +101,15 @@ function PayWith({ flow, walletId, rows, hold, coreHeld }: { flow: TopUpFlow; wa
               <bdi dir="ltr">{r.balance}</bdi>
             </span>
           )}
-          {r.reason !== null && <span className="topup-choice-buys topup-source-reason">{r.reason}</span>}
+          {r.reason !== null ? (
+            <span className="topup-choice-buys topup-source-reason">{r.reason}</span>
+          ) : (
+            r.detail && (
+              <span className="topup-choice-buys topup-source-detail" data-testid={`topup-source-${r.source}-detail`}>
+                {r.detail}
+              </span>
+            )
+          )}
         </label>
       ))}
       {coreHeld && <RescanHoldAction before={() => flow.close()} />}
@@ -121,7 +133,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
   // A source's balance reads as a list's balance does (a phone's two decimals).
-  const sources = useSources(walletId, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
+  const sources = useSources(walletId, network, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
   // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.
