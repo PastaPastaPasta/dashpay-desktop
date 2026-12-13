@@ -107,6 +107,12 @@
   margin-inline-start: auto;
 }
 
+/* That order is a row's, not the phone's reversed switch row (compact.css), so a grouped switch row
+   reads forwards wherever it is (Send's Options as well as Settings). */
+[data-layout="compact"] :is(.ph-group, .more-group) .checkbox-row.ph-item:has(> input[type="checkbox"]) {
+  flex-direction: row;
+}
+
 /* Rows in a card that pads its content (a Settings group) still reach the card's edges. */
 [data-layout="compact"] .page-settings .settings-card .ph-item.ph-item {
   width: calc(100% + 2 * var(--ph-row-inset));
