@@ -185,8 +185,16 @@ test.describe("Let me know when it's done", () => {
     await expect(page.getByTestId("hero")).toBeVisible();
   });
 
-  test("a phone with notifications asks, then posts one when the username is ready", async ({ page }) => {
+  test("a phone whose notifications are not allowed yet says OK and asks nothing", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", "&notifications=1");
+    await register(page);
+    await page.getByTestId("registration-screen").getByRole("button", { name: "OK", exact: true }).tap();
+    await expect(page.getByTestId("hero")).toBeVisible();
+    expect(await page.evaluate(() => (window as { __dwNotifyAsked?: number }).__dwNotifyAsked)).toBe(0);
+  });
+
+  test("a phone with notifications allowed posts one when the username is ready", async ({ page }) => {
+    await openPhone(page, "dashpay-no-identity", "light", "&notifications=granted");
     await register(page);
     await page.getByTestId("registration-screen").getByRole("button", { name: "Let me know when it's done" }).tap();
     await expect(page.getByTestId("hero")).toBeVisible();

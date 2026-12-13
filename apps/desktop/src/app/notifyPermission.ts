@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import { lockUnconfirmed, walletGateClosed } from "../api/lockGate";
 import { device, type NotificationPermission } from "./device";
 
 const ASKED = "dw.notifications.asked";
 let askedThisRun = false;
 
 /** The OS asks about notifications once, where a payment is expected: the first time Receive
- * opens. Nothing of the app's own comes before the OS's question. */
+ * opens with the wallet unlocked. Nothing of the app's own comes before the OS's question, and
+ * nothing else in the app asks. */
 export async function askNotificationsOnce(): Promise<void> {
-  if (!device.info.capabilities.notifications || askedThisRun) return;
+  if (!device.info.capabilities.notifications || askedThisRun || walletGateClosed() || lockUnconfirmed()) return;
   askedThisRun = true;
   try {
     if (localStorage.getItem(ASKED)) return;

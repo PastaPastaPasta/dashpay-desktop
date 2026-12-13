@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fromMore, openPhone } from "./phone";
+import { fromMore, openPhone, settle } from "./phone";
 
 // The OS asks about notifications once, in context: the first time Receive opens, never at a
 // payment and with nothing of the app's own before it. Refused, the Notifications page says so and
@@ -53,4 +53,31 @@ test("allowed, or not asked yet: no line about them", async ({ page }) => {
     await page.getByTestId("page-notifications").waitFor();
     await expect(page.getByTestId("notifications-off")).toHaveCount(0);
   }
+});
+
+test("locked, nothing asks: not a payment, not unlocking; Receive does, once unlocked", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&notifications=1&unlock=passphrase");
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-screen").waitFor();
+  await page.evaluate("window.__dwFixture.receivePayment(150000000, undefined, undefined, 'live')");
+  await page.waitForTimeout(800);
+  expect(await asked(page)).toBe(0);
+  const field = page.getByTestId("lock-field");
+  await field.tap();
+  await field.fill("demo");
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible({ timeout: 15_000 });
+  await settle(page);
+  expect(await asked(page)).toBe(0);
+  await openReceive(page);
+  await expect.poll(() => asked(page)).toBe(1);
+});
+
+test("onboarding asks nothing", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&notifications=1");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.waitForTimeout(500);
+  expect(await asked(page)).toBe(0);
 });

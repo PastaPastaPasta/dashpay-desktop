@@ -17,8 +17,8 @@ const COPY = messageTable("dashpay.alerts", ["readyTitle", "votingTitle", "faile
 type Alert = { title: string; body: string };
 
 /** What the progress screen's button does: a computer goes Home (its Home card shows the
- * progress); a phone that can notify, for a new identity's running registration, asks once and
- * posts when it ends; otherwise a phone says OK. */
+ * progress); a phone whose notifications are allowed, for a new identity's running registration,
+ * posts one when it ends; otherwise a phone says OK. */
 export type ProgressOffer = "home" | "notify" | "ok";
 
 /** The OS's last answer about notifications, once asked (`readPermission`). */
@@ -26,7 +26,7 @@ let permission: NotificationPermission | null = null;
 
 export function progressOffer(newIdentity: boolean, info: Pick<DeviceInfo, "mobile" | "capabilities"> = device.info, allowed = permission): ProgressOffer {
   if (!info.mobile) return "home";
-  return newIdentity && info.capabilities.notifications && allowed !== "denied" ? "notify" : "ok";
+  return newIdentity && info.capabilities.notifications && allowed === "granted" ? "notify" : "ok";
 }
 
 /** Reads whether notifications are allowed, without asking, so a refusal shows OK. */
@@ -47,9 +47,10 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
-/** "Let me know when it's done": asks for notifications, and arms the alert once they are allowed. */
+/** "Let me know when it's done": arms the alert where notifications are allowed (it never asks: the
+ * one ask is at Receive, app/notifyPermission.ts). */
 export async function notifyWhenRegistered(walletId: string, label: string): Promise<boolean> {
-  permission = await device.notifications(true);
+  permission = await device.notifications(false);
   if (permission !== "granted") return false;
   armed.set(walletId, label);
   changed();

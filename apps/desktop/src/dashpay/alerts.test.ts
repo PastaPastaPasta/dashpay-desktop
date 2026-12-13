@@ -28,7 +28,8 @@ const ready: DashPayStatus = { kind: "ready", main: "id" };
 describe("the progress screen's button", () => {
   it("goes Home on a computer, and asks to notify on a phone that can, for a new identity", () => {
     expect(progressOffer(true, { mobile: false, capabilities: caps(true) }, null)).toBe("home");
-    expect(progressOffer(true, phone, null)).toBe("notify");
+    expect(progressOffer(true, phone, null)).toBe("ok");
+    expect(progressOffer(true, phone, "prompt")).toBe("ok");
     expect(progressOffer(true, phone, "granted")).toBe("notify");
   });
 
