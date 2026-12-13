@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { NetworkInfo, ProposalRow, VoteCast, VoteOutcomeName, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { AmountText, DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -41,12 +42,14 @@ interface VoteDone {
 
 export function VoteSheet({ row, wallet, network, onClose }: { row: ProposalRow; wallet: WalletSummary; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
+  // A phone names the proposal alone: the sheet's buttons say it is a vote (audit C-28).
+  const compact = useCompact();
   const nodes = useVotingMasternodes(wallet.walletId, row.hash);
   const names = useNodeNames(wallet.walletId);
   const [result, setResult] = useState<VoteDone | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <Sheet title={t("masternodes.governance.vote.title", { name: row.name })} width="medium" testId="vote-sheet" closable={!busy} onClose={onClose} focusKey={result ? "result" : nodes.data ? "form" : "loading"}>
+    <Sheet title={compact ? <span className="verbatim">{row.name}</span> : t("masternodes.governance.vote.title", { name: row.name })} width="medium" testId="vote-sheet" closable={!busy} onClose={onClose} focusKey={result ? "result" : nodes.data ? "form" : "loading"}>
       {result ? (
         <VoteResult {...result} names={names} onDone={onClose} />
       ) : nodes.data ? (
@@ -83,6 +86,7 @@ function VoteForm({
   onResult: (r: VoteDone) => void;
 }) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const shown = useDisplay(network);
   const now = useNowSecs();
@@ -137,8 +141,12 @@ function VoteForm({
         void vote();
       }}
     >
-      <p className="mg-muted mg-small mg-flush">
-        {t.rich("masternodes.governance.vote.summary", {
+      <p className="mg-muted mg-small mg-flush mg-vote-summary">
+        {compact ? (
+          <>
+            <StatusChip chip={statusChip(row.status, row.closeCall)} /> {threshold !== undefined && votesView(row.tally, threshold).head}
+          </>
+        ) : t.rich("masternodes.governance.vote.summary", {
           amount: <AmountText text={shown.compact(row.paymentAmount)} unitName={shown.name} />,
           payments: paymentsSuffix(row.paymentsRequested),
           chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
@@ -187,7 +195,7 @@ function VoteForm({
         <span className="mg-sheet-footer-note" data-testid="vote-selection">
           {selectionNote(picked)}
         </span>
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="tintedGray" size="medium" data-testid="vote-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
@@ -280,7 +288,7 @@ function VoteResult({ casts, nodes, outcome, names, onDone }: VoteDone & { names
       </ul>
       <footer className="mg-sheet-footer">
         <span />
-        <span className="mg-actions">
+        <span className="mg-actions ph-footer">
           <DashButton variant="filledBlue" size="medium" data-testid="vote-done" data-autofocus onClick={onDone}>
             {t("masternodes.governance.vote.done")}
           </DashButton>

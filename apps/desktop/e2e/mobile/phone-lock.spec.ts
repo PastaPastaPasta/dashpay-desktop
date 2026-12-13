@@ -1,0 +1,95 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fakeKeyboard, fromMore, keyboardHeight, openPhone, raiseKeyboard, settle } from "./phone";
+
+async function boxes(page: Page) {
+  await settle(page);
+  return page.getByTestId("lock-screen").locator("button, input, [data-testid=lock-brand], [data-testid=lock-pin-dots], [data-testid=lock-quick]")
+    .evaluateAll((elements) => elements.map(el => [el.getAttribute("data-testid"), ...Object.values(el.getBoundingClientRect().toJSON())]));
+}
+
+async function checkFit(page: Page, top: number, bottom: number) {
+  await settle(page);
+  const lock = page.getByTestId("lock-screen");
+  const faults = await lock.evaluate((root, { top, bottom }) => {
+    const out: string[] = [];
+    if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight + 1) out.push("screen scrolls");
+    for (const el of root.querySelectorAll<HTMLElement>("button, input, h1, p, .phone-brand, .pin-dots, .network-capsule")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || getComputedStyle(el).visibility === "hidden") continue;
+      const text = document.createRange();
+      text.selectNodeContents(el.querySelector(".phone-unlock-label") ?? el);
+      const label = text.getBoundingClientRect();
+      if (r.x < 0 || r.right > innerWidth || r.y < top || r.bottom > bottom + 1 ||
+          (label.width && (label.x < r.x - 1 || label.right > r.right + 1 || label.bottom > r.bottom + 2 || label.top < r.top - 2)))
+        out.push(el.dataset.testid ?? el.className);
+      if (el.matches("button, input") && Math.min(r.width, r.height) < 44) out.push("small " + el.dataset.testid);
+    }
+    return out;
+  }, { top, bottom });
+  expect(faults).toEqual([]);
+  for (const control of await lock.locator("button:visible, input:visible").all()) {
+    await expect(control).toHaveAccessibleName(/\S/);
+  }
+}
+
+for (const size of ["native", "SE"] as const) {
+  test(`${size} large text keeps controls still through the prompt, wrong PIN and wait`, async ({ page }, info) => {
+    const android = info.project.name === "android-chromium";
+    const viewport = size === "SE" ? { width: 375, height: 667 } : page.viewportSize()!;
+    const top = size === "SE" ? 20 : android ? 28 : 59;
+    const inset = size === "SE" ? 0 : android ? 24 : 34;
+    await page.setViewportSize(viewport);
+    await openPhone(page, "funded", "light", `&safeTop=${top}&safeBottom=${inset}&textScale=1.3&prompt=hold`, android ? "android" : "ios");
+    await fromMore(page, "lock");
+    await page.getByTestId("fixture-system-prompt").waitFor();
+    await page.getByTestId("lock-forgot").waitFor();
+    const original = await boxes(page);
+    await page.evaluate(() => window.__dwFixture!.answerPrompt("cancel"));
+    await expect(page.getByTestId("lock-pin-key-1")).toBeEnabled();
+    expect(await boxes(page)).toEqual(original);
+    const line = page.getByTestId("lock-error");
+    for (const message of [/Wrong PIN · 9 tries left/, /Wrong PIN · 8 tries left/, /Try again in .* · 7 tries left/]) {
+      await page.keyboard.type("000000");
+      await expect(line).toHaveText(message);
+      expect(await boxes(page)).toEqual(original);
+      expect(await line.evaluate(el => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true);
+      await checkFit(page, top, viewport.height - inset);
+    }
+  });
+}
+
+for (const mode of ["device", "pin-nobio", "pin&pinFailed=10", "biometric", "passphrase"]) {
+  test(`SE large text and RTL: ${mode} fits and every control is named`, async ({ page }, info) => {
+    const os = info.project.name === "android-chromium" ? "android" : "ios";
+    const size = { width: 375, height: 667 };
+    await page.setViewportSize(size);
+    await fakeKeyboard(page);
+    await openPhone(page, "funded", "dark", `&lang=ar&safeTop=20&textScale=1.3&prompt=cancel&unlock=${mode}`, os);
+    await fromMore(page, "lock");
+    await page.getByTestId("lock-forgot").waitFor();
+    if (mode === "biometric") await page.getByTestId("lock-field").waitFor();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await checkFit(page, 20, size.height);
+    if (mode === "passphrase" || mode === "biometric") {
+      await page.getByTestId("lock-field").tap();
+      const height = keyboardHeight(os, size.height);
+      await raiseKeyboard(page, os, height, size);
+      await expect(page.getByTestId("lock-submit")).toBeVisible();
+      await checkFit(page, 20, size.height - height);
+    }
+  });
+}
+
+test("a cancelled biometric prompt reveals passphrase entry in place", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openPhone(page, "funded", "light", "&prompt=hold&unlock=biometric&safeTop=20&textScale=1.3", info.project.name === "android-chromium" ? "android" : "ios");
+  await fromMore(page, "lock");
+  await page.getByTestId("fixture-system-prompt").waitFor();
+  await page.getByTestId("lock-forgot").waitFor();
+  const shared = async () => (await boxes(page)).filter(([id]) => !["lock-use-passphrase", "lock-field", "lock-reveal", "lock-submit"].includes(String(id)));
+  const before = await shared();
+  await page.evaluate(() => window.__dwFixture!.answerPrompt("cancel"));
+  await page.getByTestId("lock-field").waitFor();
+  expect(await shared()).toEqual(before);
+  await checkFit(page, 20, 667);
+});

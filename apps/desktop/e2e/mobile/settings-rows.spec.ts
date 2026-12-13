@@ -258,6 +258,7 @@ test("a date opens a calendar over the page: days after the last allowed are off
 test("a date sheet opens on today when the latest day allowed is today; an arrow past it moves nothing, focus included", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await page.getByTestId("repair-rescan-day").tap();
   const sheet = page.getByTestId("repair-rescan-day-sheet");

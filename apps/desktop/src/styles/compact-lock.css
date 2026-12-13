@@ -1,0 +1,284 @@
+[data-layout="compact"] .lock-screen.phone-lock {
+  --lock-ink: var(--dw-role-text-on-hero);
+  --lock-ring: color-mix(in srgb, var(--lock-ink) var(--lock-ornament), transparent);
+  --lock-shine: color-mix(in srgb, var(--dw-c-light-blue) 70%, var(--lock-ink));
+  --lock-hairline: color-mix(in srgb, var(--lock-ink) 22%, transparent);
+  --lock-key: clamp(48px, 8.4svh, 76px);
+  --lock-field-height: 52px;
+  --lock-action: min(var(--ph-section-size), 5.25vw);
+}
+
+[data-layout="compact"] .phone-column {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: calc(var(--safe-top) + var(--dw-space-xl)) var(--compact-gutter-end) max(var(--dw-space-l), var(--safe-bottom-device)) var(--compact-gutter-start);
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  overflow: clip;
+}
+
+[data-layout="compact"] .phone-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .phone-brand .lock-logo {
+  width: min(29vw, 120px);
+  height: min(7.8vw, 32px);
+  margin: 0;
+}
+
+[data-layout="compact"] .phone-mixing {
+  margin: var(--dw-space-s) 0 0;
+  font-size: var(--ph-footnote-size);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+[data-layout="compact"] .phone-lock :is(.phone-unlock, .phone-submit, .phone-link) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--compact-tap);
+  margin-inline: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--dw-radius-card);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: min(var(--ph-subhead-size), 4.7vw);
+  font-weight: var(--ph-weight-medium);
+  gap: var(--dw-space-s);
+  text-wrap: balance;
+}
+
+/* The caption sits a step under the dial's outer ring (drawn 16 px out), so it reads as the dial's. */
+[data-layout="compact"] .phone-lock .phone-unlock {
+  flex-direction: column;
+  gap: calc(2 * var(--dw-space-l));
+  font-size: var(--lock-action);
+  line-height: 1.3;
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .phone-column > .phone-unlock {
+  margin-block: auto;
+}
+
+[data-layout="compact"] .phone-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(46vw, 23svh, 196px);
+  margin-inline: auto;
+  aspect-ratio: 1;
+}
+
+[data-layout="compact"] .phone-unlock .phone-dial::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid var(--lock-ring);
+  outline: 1px solid color-mix(in srgb, var(--lock-ring) 48%, transparent);
+  outline-offset: var(--dw-space-l);
+}
+
+[data-layout="compact"] .phone-dial-face {
+  width: 83%;
+  height: 83%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--dw-c-white-alpha15);
+  color: var(--lock-ink);
+  transition: transform 120ms ease-out;
+}
+
+[data-layout="compact"] .phone-dial-face .lock-hero-glyph {
+  width: 52%;
+  height: 52%;
+  stroke: currentColor;
+}
+
+[data-layout="compact"] .phone-unlock:active:not(:disabled) .phone-dial-face {
+  transform: scale(.94);
+}
+
+[data-layout="compact"] .phone-pin {
+  margin-block: auto;
+  padding-block: var(--dw-space-m);
+}
+
+[data-layout="compact"] .phone-pin .pin-title,
+[data-layout="compact"] .phone-heading {
+  font-size: var(--ph-title-size);
+  line-height: var(--ph-title-line);
+  font-weight: var(--ph-weight-semibold);
+  color: inherit;
+  margin: 0 0 var(--dw-space-m);
+}
+
+[data-layout="compact"] .phone-pin .pin-dots {
+  gap: var(--dw-space-xl);
+}
+
+[data-layout="compact"] .phone-pin .pin-dot {
+  width: var(--dw-space-l);
+  height: var(--dw-space-l);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+[data-layout="compact"] .phone-pin-feedback,
+[data-layout="compact"] .phone-feedback {
+  display: grid;
+  align-content: center;
+  min-height: max(var(--dw-space-xxxl), 2.6em);
+  margin-inline: calc(-1 * var(--dw-space-xs));
+  font-size: min(var(--ph-footnote-size), 4.5vw);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+[data-layout="compact"] .phone-lock :is(.pin-status, .lock-error) {
+  margin: 0;
+  min-height: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+[data-layout="compact"] .phone-lock .pin-status.is-problem {
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .phone-pin-links {
+  display: flex;
+  justify-content: center;
+  min-height: var(--compact-tap);
+}
+
+[data-layout="compact"] .phone-pin-setup {
+  margin-block: auto;
+}
+
+[data-layout="compact"] .phone-pad {
+  padding-block: var(--dw-space-s) var(--dw-space-xl);
+}
+
+/* The pad on the hero's blue: pin.css's keys with the lock's ink. */
+[data-layout="compact"] .phone-lock .pin-keys {
+  --pin-key: var(--lock-key);
+  --pin-ink: var(--lock-ink);
+  --pin-key-fill: var(--dw-c-white-alpha10);
+  --pin-key-ring: var(--lock-ring);
+  --pin-press-fill: var(--lock-shine);
+  --pin-press-ink: var(--dw-role-hero-edge);
+  --pin-key-off: 0.64;
+  --pin-icon-off: 0.64;
+}
+
+[data-layout="compact"] .phone-lock .lock-tile:active,
+[data-layout="compact"] .phone-lock .phone-link:active {
+  background: var(--lock-hairline);
+  transition: none;
+}
+
+[data-layout="compact"] .phone-quick {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-block-start: var(--ph-hairline) solid var(--lock-hairline);
+  padding-block-start: var(--dw-space-m);
+}
+
+[data-layout="compact"] .phone-quick .lock-tile {
+  gap: var(--dw-space-xxs);
+  padding: var(--dw-space-xxs);
+  min-height: 64px;
+  font-size: var(--ph-footnote-size);
+  line-height: 1.25;
+  background: transparent;
+}
+
+[data-layout="compact"] .phone-form {
+  display: flex;
+  flex-direction: column;
+  margin-block: auto;
+  padding-block: var(--dw-space-l);
+}
+
+[data-layout="compact"] .phone-passphrase .phone-dial {
+  margin-block-end: var(--dw-space-xxxl);
+  width: min(26vw, 13svh);
+}
+
+[data-layout="compact"] .phone-unlock + .phone-passphrase {
+  min-height: calc(2 * var(--lock-field-height) + 3 * var(--dw-space-m));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block-start: var(--dw-space-m);
+}
+
+[data-layout="compact"] .phone-password {
+  position: relative;
+}
+
+[data-layout="compact"] .phone-password .lock-field {
+  width: 100%;
+  height: var(--lock-field-height);
+  border-radius: var(--dw-radius-card);
+}
+
+[data-layout="compact"] .phone-password .lock-field::placeholder,
+[data-layout="compact"] .phone-password .lock-reveal {
+  color: var(--dw-role-hero-edge);
+  opacity: 1;
+}
+
+[data-layout="compact"] .phone-lock .phone-submit {
+  width: 100%;
+  margin-block: var(--dw-space-m);
+  min-height: var(--lock-field-height);
+  background: var(--lock-ink);
+  color: var(--dw-role-hero);
+  font-size: var(--ph-headline-size);
+  font-weight: var(--ph-weight-semibold);
+}
+
+[data-layout="compact"] .phone-lock .phone-submit:disabled {
+  background: var(--dw-c-white-alpha10);
+  color: var(--lock-ink);
+}
+
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phone-column {
+  padding-block: calc(var(--safe-top) + var(--dw-space-s)) var(--dw-space-s);
+}
+
+[data-layout="compact"]:is([style*="--keyboard-inset"], [data-keyboard]) .phone-column :is(.phone-quick, .phone-brand, .phone-dial) {
+  display: none;
+}
+
+@media (max-height: 510px) {
+  [data-layout="compact"] .phone-form[data-typing] {
+    padding-block: 0;
+  }
+
+  [data-layout="compact"] .phone-column:has(.phone-form[data-typing]) :is(.phone-brand, .phone-quick, .phone-dial) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout="compact"] .phone-dial-face {
+    transition: none;
+  }
+}

@@ -36,7 +36,7 @@ describe("the pane's contenders", () => {
       { identity: ID_1, votes: 9, name: null },
       { identity: ID_2, votes: 4, name: "A11ce" },
     ]);
-    expect(html).toContain(`<span class="mono" title="${ID_1}">8ZtW…R97P</span>`);
+    expect(html).toContain(`<span class="mg-identity mono" title="${ID_1}">8ZtW…R97P</span>`);
     expect(text(html)).not.toContain("(8ZtW…R97P)");
     expect(text(html)).toContain("A11ce (4EfA…iSeF)");
   });

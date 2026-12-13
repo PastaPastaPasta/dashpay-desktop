@@ -34,9 +34,9 @@ test("Governance keeps its top bar, its tabs on one line, and its rows whole", a
   await expect(page.getByTestId("compact-back")).toBeInViewport();
   for (const id of ["myMasternodes", "governance", "names"]) expect((await page.getByTestId(`masternodes-tabs-${id}`).boundingBox())!.height).toBeLessThan(48);
   const row = page.getByTestId("proposal-row-translations-2027");
-  const sub = row.locator(".mg-row-sub");
-  await expect(sub).toContainText("seen voting");
-  expect(await sub.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // The ask and your vote share the second line, each whole (audit C-34).
+  await expect(row.locator(".mg-row-you")).toContainText("seen voting");
+  for (const part of [row.locator(".mg-row-sub"), row.locator(".mg-row-you")]) expect(await part.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   const bars = await page.getByTestId("proposal-list").locator(".mg-votebar").evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
     return [Math.round(r.left), Math.round(r.right)].join();
@@ -82,8 +82,10 @@ test("Repair rescans from a plain choice and shows the block it starts at", asyn
   await fromMore(page, "tools-repair");
   await page.getByTestId("repair-rescan-choices").waitFor();
   await expect(page.getByTestId("repair-rescan-height")).toHaveCount(0);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-month").tap();
   await expect(page.getByTestId("repair-rescan-start")).toContainText(/Starts at block [\d,]+/);
+  await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-date").tap();
   await expect(page.getByTestId("repair-rescan-start-button")).toBeDisabled();
   await pickDate(page, "repair-rescan-day", "2026-09-01");

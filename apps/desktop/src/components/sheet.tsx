@@ -16,7 +16,7 @@ import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
@@ -37,6 +37,10 @@ if (typeof document !== "undefined") {
 export const SheetLayer = createContext<HTMLElement | null>(null);
 /** The enclosing sheet's close: a step inside that hands over to another sheet closes this one first. */
 export const SheetClose = createContext<(() => void) | null>(null);
+/** A PIN step inside the sheet says whether it can be left by closing the sheet (`true` while it
+ * waits for the PIN, `false` while one is checked or once it is gone): a sheet held open while its
+ * action runs can still be closed from the step that action waits on. */
+export const SheetStep = createContext<((closable: boolean) => void) | null>(null);
 
 let layered = 0;
 const watchers = new Set<() => void>();
@@ -57,6 +61,45 @@ if (typeof document !== "undefined") {
   // Before React's own handler: the press is known when the action it starts asks. A press on an
   // action still arming (`DashButton`'s `arm`) does nothing, so it asks nothing either.
   document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
+}
+
+/** The button of the last press, while it is still on the page. */
+export function lastPressedButton(): HTMLButtonElement | null {
+  const el = lastPress?.el.closest("button") ?? null;
+  return el?.isConnected ? el : null;
+}
+
+/** A PIN step's one line above its dots: a figure the user already saw, never new words. The press
+ * that opened it, when its label carries a figure ("Buy for 0.50 tDASH"), else the review's headline
+ * amount as the review formatted it; `""` when there is neither (the title says it). */
+export function stepLine(panel: HTMLElement | null, pressed: HTMLButtonElement | null): string {
+  const label = pressed && panel?.contains(pressed) ? (pressed.textContent ?? "").replace(/\s+/g, " ").trim() : "";
+  if (/\d/.test(label)) return label;
+  const amount = panel?.querySelector(".review-summary-amount")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return amount;
+}
+
+/** Keeps a sheet's bottom edge, its PIN step's pad and Cancel still while a step makes it taller:
+ * from `from` (its height before the step was drawn) it grows, top edge only, once per change of
+ * height, with the sheet's own easing in 200 ms, at once under reduced motion. Returns a stop. */
+export function growWithStep(panel: HTMLElement, from: number | null): () => void {
+  let last = from ?? panel.getBoundingClientRect().height;
+  const grow = () => {
+    const to = panel.getBoundingClientRect().height;
+    if (to > last + 0.5 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const easing = getComputedStyle(panel).getPropertyValue("--compact-ease").trim() || "ease-out";
+      panel.animate([{ height: `${last}px` }, { height: `${to}px` }], { duration: 200, easing });
+    }
+    last = to;
+  };
+  grow();
+  const watch = new ResizeObserver(() => {
+    // An animation's own frames are not a change of height.
+    if (panel.getAnimations().some((a) => a.playState === "running" && (a.effect as KeyframeEffect | null)?.getKeyframes().some((k) => "height" in k))) return;
+    grow();
+  });
+  watch.observe(panel);
+  return () => watch.disconnect();
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */
@@ -294,6 +337,7 @@ export function Sheet({
   testId,
   focusKey,
   closable = true,
+  stepped = false,
   inert = false,
   returnFocus,
   grants,
@@ -305,6 +349,9 @@ export function Sheet({
   testId: string;
   focusKey?: string;
   closable?: boolean;
+  /** A flow of steps (a wizard): on a phone the sheet takes one height, the screen's, from its first
+   * step to its last, and each step scrolls inside it. */
+  stepped?: boolean;
   /** Another sheet (for example the pre-release notice or About) covers this one: no focus, hidden from assistive tech. */
   inert?: boolean;
   /** Where focus goes on close, instead of the element focused at open (gone, or `<body>`
@@ -318,6 +365,8 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null);
   const openedAt = useRef(performance.now());
   const layer = useContext(SheetLayer);
+  const [stepClosable, setStepClosable] = useState(false);
+  closable ||= stepClosable;
   // On a phone a downward drag closes it too (sheetDrag.ts).
   const compact = useCompact();
   useSheetDrag(panel, compact && !inert, closable, onClose);
@@ -407,7 +456,7 @@ export function Sheet({
     <div className="sheet-scrim" inert={inert} onMouseDown={(e) => closable && !inert && e.target === e.currentTarget && performance.now() - openedAt.current > CARRIED_PRESS_MS && onClose()}>
       <div
         ref={panel}
-        className={`sheet sheet-${width}`}
+        className={`sheet sheet-${width}${stepped ? " sheet-stepped" : ""}`}
         data-covered={covered || undefined}
         role="dialog"
         aria-modal="true"
@@ -434,7 +483,9 @@ export function Sheet({
           </span>
         </header>
         <div ref={body} className="sheet-body">
-          <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
+          <SheetClose.Provider value={onClose}>
+            <SheetStep.Provider value={setStepClosable}>{children}</SheetStep.Provider>
+          </SheetClose.Provider>
           <div ref={slot} className="sheet-credential" />
         </div>
       </div>

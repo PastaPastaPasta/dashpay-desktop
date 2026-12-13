@@ -81,11 +81,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "06-set-pin-advanced",
+    name: "06-set-pin-passphrase",
     scenario: "no-wallet",
     go: async (p) => {
       await create(p);
-      await p.getByTestId("onboarding-pin-advanced").tap();
+      await p.getByTestId("onboarding-use-passphrase").tap();
     },
   },
   {
@@ -219,6 +219,9 @@ const SHOTS: Shot[] = [
       await p.getByTestId("proposal-row-dash-incubator-nov").tap();
       await p.getByTestId("proposal-vote").tap();
       await p.getByTestId("vote-sheet").waitFor();
+      await p.getByTestId("vote-outcome-yes").tap();
+      await p.getByTestId("vote-send").tap();
+      await p.getByTestId("vote-pin-keys").waitFor();
     },
   },
   {

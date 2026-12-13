@@ -11155,6 +11155,45 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+/* A PIN wallet's credential step (masternodes/credential.tsx `PinStep`): the sheet's body and its
+   actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title, Back under
+   the keys; the sheet never gets shorter for it. */
+.sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+.sheet[data-pin-step] > .sheet-body {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.sheet[data-pin-step] > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.cred-step {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+  outline: none;
+}
+
+.cred-step-pad {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.cred-step-back {
+  align-self: center;
+  min-width: 120px;
+}
+
 /* An unfinished transfer's row: its amount and state, its transaction, any outcome, then its action. */
 .unfinished-row-value {
   display: flex;
@@ -12421,4 +12460,44 @@ html:not([data-layout="compact"]) .compact-only {
 /* Above the compact layout's own action-bar rules (compact.css), which come later. */
 :root [data-authorizing] [data-gives-way] {
   display: none;
+}
+
+/* A grant step that draws a PIN pad in a sheet takes the sheet's place, as a PIN-only sheet's PIN
+   step does (masternodes/credential.tsx): the review gives way, its title stays, the pad sits low in
+   the sheet's unchanged height with the step's Cancel, whole on a small phone. Cancel brings the
+   review back as it was. A step without a pad (a passphrase, a biometric button) stays under the
+   review. */
+.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential .pin-pad) > .sheet-body {
+  flex: 1 1 auto;
+  /* While the sheet grows to the step, the pad holds the bottom: what does not fit yet is above. */
+  justify-content: flex-end;
+}
+
+/* The pad step's one line above its dots (components/sheet.tsx `stepLine`): a figure the review
+   showed, or blank; its place is kept either way, so the dots sit at one height in every sheet. */
+.pin-step-line {
+  min-height: var(--dw-type-subhead-line);
+  margin: 0;
+  overflow: hidden;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grant-in-place:not(:has(.pin-pad)) > .pin-step-line {
+  display: none;
+}
+
+.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential .pin-pad) > .sheet-body > :not(.sheet-credential) {
+  display: none;
+}
+
+.sheet[data-authorizing]:has(> .sheet-body > .sheet-credential .pin-pad) > .sheet-body > .sheet-credential {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
 }

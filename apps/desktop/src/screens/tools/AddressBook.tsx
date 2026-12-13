@@ -9,9 +9,11 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { AddressBookEntry, AddressPurposeName, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";
+import { useCompact } from "../../app/layout";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DataList } from "../../components/DataList";
+import { SearchField } from "../../components/SearchField";
 import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
@@ -63,6 +65,7 @@ function AddressList({
   emptyActions: Partial<Record<AddressBookStep, () => void>>;
 }) {
   const t = useT();
+  const compact = useCompact();
   const id = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = model.entries;
@@ -75,19 +78,26 @@ function AddressList({
   };
   return (
     <>
-      <label className="sr-only" htmlFor={`${id}-search`}>
-        {t("tools.addressBook.search")}
-      </label>
-      <input
-        ref={searchRef}
-        id={`${id}-search`}
-        className="tool-field verbatim"
-        type="search"
-        data-testid="address-book-search"
-        placeholder={AddressBookText.searchPlaceholder}
-        value={model.search}
-        onChange={(e) => model.setSearch(e.target.value)}
-      />
+      {compact ? (
+        // A phone's one search field (audit C-08).
+        <SearchField ref={searchRef} className="verbatim" testId="address-book-search" label={t("tools.addressBook.search")} value={model.search} onChange={(v) => model.setSearch(v)} />
+      ) : (
+        <>
+          <label className="sr-only" htmlFor={`${id}-search`}>
+            {t("tools.addressBook.search")}
+          </label>
+          <input
+            ref={searchRef}
+            id={`${id}-search`}
+            className="tool-field verbatim"
+            type="search"
+            data-testid="address-book-search"
+            placeholder={AddressBookText.searchPlaceholder}
+            value={model.search}
+            onChange={(e) => model.setSearch(e.target.value)}
+          />
+        </>
+      )}
       {model.all === null ? (
         !model.error && <LoadingState testId="address-book-loading" text={t("tools.addressBook.loading")} />
       ) : entries.length === 0 ? (

@@ -31,6 +31,7 @@ import { useBiometricKey } from "../components/passphrase";
 import { biometricMethod, type UnlockMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { failureText, useModel } from "../onboarding/model";
 import { ScanToPay, scanPrompt, type ScanToPayState } from "./LockScanToPay";
+import { PhoneLock } from "./lock/PhoneLock";
 import { monotonicMs } from "../app/monotonic";
 
 const PIN_REFUSALS: ReadonlySet<string> = new Set(["app.pin_wrong", "app.pin_wait", "app.pin_destroyed"]);
@@ -362,6 +363,47 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
+  if (compact && device.info.mobile) {
+    const quickUnlock = enrolled && provider && !mixingOnly && !disabled && (
+      <DashButton type="button" variant="tintedWhite" fill size="large" data-testid="lock-device" disabled={model.working || blocked}
+        onClick={() => { setPassphrase(""); void model.device(() => backend.quickUnlock()); }}>
+        {t("settings.security.deviceUse", { provider })}
+      </DashButton>
+    );
+    const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
+    return (
+      <PhoneLock
+        root={root} covered={covered} network={network} pending={unlockPending}
+        report={<LockReportNotice />} mixingContinues={mixingContinues} scanned={scanned}
+        quick={walletId && !gone && !newPin && <>
+          <QuickReceiveButton walletId={walletId} tile />
+          {scanToPay}
+        </>}
+        onForgot={model.canRecover || keyLost || gone ? onForgot : undefined}
+        line={line} faded={hidden}
+        pin={pinWallet ? {
+          entry: pinEntry, wait: pinWait, attemptsLeft: deviceUnlock?.pinAttemptsLeft, gone,
+          disabled: model.working || disabled || pinWait !== null || rechecking,
+          biometric: biometric ? biometricKey : null,
+          reset: canSetNewPin ? () => setNewPin(true) : undefined,
+          setup: newPin && <NewPin testId="lock-new-pin" busy={newPinBusy} error={newPinError} onPin={setPinAgain} />,
+        } : undefined}
+        unlock={{
+          deviceLock, keyLost, biometric, fieldShown, blocked, working: model.working,
+          glyph: <MethodGlyph method={deviceLock ? unlockMethod(deviceUnlock) : biometricMethod()} />,
+          label: deviceLock ? unlockLabel : biometricLabel(t), promptUnlock, typePassphrase,
+          field, passphrase, setPassphrase, shown, setShown, submit,
+          provider: quickUnlock,
+          mixing: (
+            <label className="check-row lock-check">
+              <input type="checkbox" data-testid="lock-mixing-only" checked={mixingOnly} disabled={blocked || (deviceLock ? keyLost : model.working)} onChange={(e) => setMixingOnly(e.target.checked)} />
+              {t("lock.mixingOnly")}
+            </label>
+          ),
+        }}
+      />
+    );
+  }
   // A phone draws nothing to type into until it knows which wallet this is: never a field, then a pad.
   if (device.info.mobile && unlockPending)
     return (

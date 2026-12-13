@@ -973,6 +973,11 @@
   line-height: var(--dw-type-title1-line);
 }
 
+/* First run's titles and lines break evenly: no word left alone on a line. */
+[data-layout="compact"] :is(.onboarding-title, .onboarding-text, .onboarding-note, .onboarding-body .check-row) {
+  text-wrap: balance;
+}
+
 /* Welcome: the choices sit at the foot of the screen, under the text. */
 [data-layout="compact"] [data-testid="onboarding-welcome"] .onboarding-actions {
   margin-top: auto;

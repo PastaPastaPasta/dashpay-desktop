@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from "react";
 import type { KeyCheckName, ListedMasternode, MasternodeRow } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
@@ -40,7 +41,7 @@ export function SheetFooter({ onCancel, children }: { onCancel: () => void; chil
   return (
     <footer className="mg-sheet-footer">
       <span />
-      <span className="mg-actions">
+      <span className="mg-actions ph-footer">
         <DashButton type="button" variant="tintedGray" size="medium" onClick={onCancel}>
           {t("masternodes.myMasternodes.cancel")}
         </DashButton>
@@ -52,6 +53,7 @@ export function SheetFooter({ onCancel, children }: { onCancel: () => void; chil
 
 export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]; onClose: () => void; onTracked: (proTxHash: string) => void }) {
   const t = useT();
+  const compact = useCompact();
   const backend = useBackend();
   const refresh = useMasternodesRefresh();
   const id = useId();
@@ -123,9 +125,12 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
                 setPicked(null);
               }}
             />
-            <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-track-find" disabled={busy || query.trim() === ""} onClick={() => void find()}>
-              {t("masternodes.myMasternodes.track.find")}
-            </DashButton>
+            {/* A phone has one button: the footer's Find, which becomes Track once a node is found (audit C-33). */}
+            {!compact && (
+              <DashButton type="button" variant="tintedBlue" size="small" data-testid="mn-track-find" disabled={busy || query.trim() === ""} onClick={() => void find()}>
+                {t("masternodes.myMasternodes.track.find")}
+              </DashButton>
+            )}
           </span>
         </label>
         {found && found.length > 0 && (
@@ -161,9 +166,15 @@ export function TrackSheet({ rows, onClose, onTracked }: { rows: MasternodeRow[]
           {error}
         </p>
         <SheetFooter onCancel={onClose}>
-          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-submit" disabled={busy || !found || !picked}>
-            {t("masternodes.myMasternodes.track.submit")}
-          </DashButton>
+          {compact && !(found && picked) ? (
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-find" disabled={busy || query.trim() === ""}>
+              {t("masternodes.myMasternodes.track.find")}
+            </DashButton>
+          ) : (
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-track-submit" disabled={busy || !found || !picked}>
+              {t("masternodes.myMasternodes.track.submit")}
+            </DashButton>
+          )}
         </SheetFooter>
       </form>
     </Sheet>
