@@ -515,9 +515,12 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const tr = useT();
   const id = useId();
   const keepsKeypad = useKeepsKeypad();
+  const phone = useCompact();
   const shown = useDisplay(network);
   const fmt = useAmount(network);
   const flow = t.flowOf(route);
+  // What Max last filled: Max reads as on while the field still holds it.
+  const [maxFilled, setMaxFilled] = useState<string | null>(null);
   useModel(flow);
   const line = useModel(t.lineOf(route));
   const pending = usePendingPlatformFunds(walletId).data;
@@ -606,8 +609,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         </p>
       )}
       {route === "coreToPlatform" && <StuckAdds walletId={walletId} network={network} />}
-      <div className="transfer-amount-row">
-        <label className="form-field">
+      <div className="transfer-amount-row ph-amount-row">
+        <label className="form-field ph-amount-track">
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="transfer-amount"
@@ -631,20 +634,34 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           {...keepsKeypad}
           variant="tintedBlue"
           size="medium"
+          className="ph-amount-max"
           data-testid="transfer-max"
+          aria-pressed={phone ? maxFilled !== null && maxFilled === flow.text : undefined}
           aria-busy={line.maxing}
           disabled={blocked || !own || !canMax || line.maxing}
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), (duffs) => fieldAmount(shown, duffs))}
+          onClick={() =>
+            probe !== null &&
+            void t.max(
+              route,
+              probe,
+              (duffs) => {
+                const filled = fieldAmount(shown, duffs);
+                flow.setText(filled);
+                setMaxFilled(filled);
+              },
+              (duffs) => fieldAmount(shown, duffs),
+            )
+          }
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
+        <CompactOnly>
+          <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
+        </CompactOnly>
       </div>
-      <CompactOnly>
-        <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat" testId="transfer-amount-fiat" />
-      </CompactOnly>
       <p className={`transfer-fee ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>
@@ -736,12 +753,12 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
           {p.dustText}
         </p>
       )}
-      <div className="transfer-amount-row">
-        <label className="form-field">
+      <div className="transfer-amount-row ph-amount-row">
+        <label className="form-field ph-amount-track">
           {tr("transfer.amountIn", { unit: shown.name })}
           <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? fieldAmount(shown, creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? fieldAmount(shown, movable) : ""} />
         </label>
-        <DashButton variant="tintedBlue" size="medium" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
+        <DashButton variant="tintedBlue" size="medium" className="ph-amount-max" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
           {T.max}
         </DashButton>
       </div>
