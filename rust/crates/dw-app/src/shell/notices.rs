@@ -230,10 +230,18 @@ async fn announce_settled<R: Runtime>(app: AppHandle<R>) {
         if READING.swap(true, Ordering::SeqCst) {
             return;
         }
+        // Cleared however the reads end, a panic included, so later payments are still read.
+        struct ReadDone;
+        impl Drop for ReadDone {
+            fn drop(&mut self) {
+                READING.store(false, Ordering::SeqCst);
+            }
+        }
+        let done = ReadDone;
         while READ_AGAIN.swap(false, Ordering::SeqCst) {
             read_waiting(&app).await;
         }
-        READING.store(false, Ordering::SeqCst);
+        drop(done);
         if !READ_AGAIN.load(Ordering::SeqCst) {
             return;
         }

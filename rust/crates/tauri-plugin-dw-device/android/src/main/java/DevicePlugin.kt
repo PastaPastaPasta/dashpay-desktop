@@ -201,12 +201,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * Clears the secret copy once it is due, if the clipboard still holds it. Android 10+ lets only
-   * the app in focus read the clipboard: away (or behind a prompt), nothing is read and the next
-   * focus tries again. Only the description is compared, so Android 12+ shows no "pasted" toast.
+   * the app in focus read the clipboard: there, away (or behind a prompt), nothing is read and the
+   * next focus tries again; older versions clear it in the background. Only the description is compared, so Android 12+ shows no "pasted" toast.
    */
   private fun clearSecretIfDue() {
     val ours = copiedSecret ?: return
-    if (SystemClock.uptimeMillis() < ours.due || !activity.hasWindowFocus()) return
+    if (SystemClock.uptimeMillis() < ours.due) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !activity.hasWindowFocus()) return
     val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java) ?: return
     copiedSecret = null
     val still = if (ours.stamp != null) {
