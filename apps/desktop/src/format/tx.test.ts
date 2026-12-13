@@ -251,7 +251,7 @@ describe("bounded undated history rows", () => {
     ...bounds,
   });
 
-  it("places an on-or-after row above its earliest possible day", () => {
+  it("puts a row whose day is not known under Date unknown, at the end: no heading dates it", () => {
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [
@@ -261,13 +261,13 @@ describe("bounded undated history rows", () => {
     ];
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
-      ["after", "On or after November 24, 2026", ["sent"]],
       ["day", "November 24, 2026", ["shield2"]],
       ["day", "November 1, 2026", ["shield1"]],
+      ["undated", "Date unknown", ["sent"]],
     ]);
   });
 
-  it("places between, before, same-day, today-after, and unbounded buckets in chronological order", () => {
+  it("keeps a row in a day's card only when its day is known; the rest are under Date unknown, in-flight first, then newest bound first", () => {
     const dec10 = sec(2026, 11, 10, 9, 0);
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1a = sec(2026, 10, 1, 11, 1);
@@ -286,16 +286,16 @@ describe("bounded undated history rows", () => {
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
       ["day", "Today", ["afterToday", "todayTx"]],
       ["day", "November 24, 2026", ["nov24Tx"]],
-      ["between", "November 1 – November 24, 2026", ["midRange"]],
       ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
-      ["before", "On or before November 1, 2026", ["beforeNov1"]],
-      ["undated", "Undated", ["unbounded"]],
+      ["undated", "Date unknown", ["unbounded", "midRange", "beforeNov1"]],
     ]);
   });
 
-  it("includes both years on a cross-year between heading", () => {
-    const b = groupHistoryRows([row("x", null, { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) })], new Date(2027, 0, 10))[0];
-    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("December 28, 2026 – January 3, 2027");
+  it("a window across two days dates no card: it is under Date unknown, its window in its details", () => {
+    const bounds = { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) };
+    const b = groupHistoryRows([row("x", null, bounds)], new Date(2027, 0, 10))[0];
+    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("Date unknown");
+    expect(detailBoundDate(bounds, "en-US")).toContain("2027");
   });
 
   it("formats honest detail captions for bounded undated rows", () => {

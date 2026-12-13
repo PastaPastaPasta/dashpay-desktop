@@ -63,7 +63,6 @@ export const home = {
       coinjoin: "{amount} in CoinJoin",
       reserved: "{amount} reserved",
       /** The rest of the difference, when no reported bucket accounts for it. */
-      rest: "{amount} not usable here",
     },
     /** Coins a dropped payment holds back, every one of known value. */
     heldUnfinished: "{amount} held by a stopped payment",
