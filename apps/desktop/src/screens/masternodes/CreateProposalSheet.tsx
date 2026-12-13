@@ -472,12 +472,9 @@ export function CreateProposalSheet({
                   networkFee: <AmountText text={shown.full(figures.networkFee)} unitName={shown.name} />,
                 })}
               </DetailRow>
-              <div className="detail-row review-summary-total" data-testid="create-review-total">
-                <dt className="detail-label">{t("masternodes.governance.createSheet.youPay")}</dt>
-                <dd className="detail-value">
-                  <AmountText text={shown.full(feeTotal(figures))} unitName={shown.name} />
-                </dd>
-              </div>
+              <DetailRow label={t("masternodes.governance.createSheet.youPay")} testId="create-review-total">
+                <AmountText text={shown.full(feeTotal(figures))} unitName={shown.name} />
+              </DetailRow>
             </dl>
             {firstMoved && firstSb && (
               <p className="mg-notice mg-notice-warning" role="alert" data-testid="create-first-moved">
