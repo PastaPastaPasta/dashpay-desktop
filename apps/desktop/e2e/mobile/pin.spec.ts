@@ -90,6 +90,24 @@ test.describe("lock screen", () => {
     expect(await world<number>(page, "phone.pinFailed")).toBe(1);
   });
 
+  test("Face ID left unanswered: the timeout is said, fades, and a touch of the pad takes it away", async ({ page }) => {
+    await openPhone(page, "funded", "light", "&prompt=timeout");
+    await lock(page);
+    const line = page.getByTestId("lock-error");
+    const keys = page.getByTestId("lock-pin-keys");
+    await expect(line).toHaveText("The unlock prompt timed out. Try again.");
+    const before = await keys.boundingBox();
+    await expect(line).toHaveText("", { timeout: 10_000 });
+    expect(await keys.boundingBox()).toEqual(before);
+    // Asked again by hand: said again, and the pad's first touch is moving on.
+    await page.getByTestId("lock-pin-biometric").tap();
+    await expect(line).toHaveText("The unlock prompt timed out. Try again.");
+    await page.getByTestId("lock-pin-key-1").tap();
+    await expect(line).toHaveText("");
+    expect(await keys.boundingBox()).toEqual(before);
+    expect(await lockState(page)).toBe("locked");
+  });
+
   test("a failure that is not a wrong PIN: no shake, no Wrong PIN, its own line", async ({ page }) => {
     await lockToPad(page, "&fail=unlock:none");
     await enterPin(page, "lock-pin", PIN);

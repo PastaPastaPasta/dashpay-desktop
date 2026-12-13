@@ -40,6 +40,41 @@ const front = { kind: "presence", state: "front", awayMs: 90_000 } as ShellEvent
 const flush = () => new Promise((r) => setTimeout(r));
 
 describe("watchReturnCover", () => {
+  it("tells the shell it listens once its listener is in place, so a reloaded page hears a missed front", async () => {
+    let registered = false;
+    let resolveListen: (off: () => void) => void = () => {};
+    const backend = {
+      onShellEvent: () => {
+        registered = true;
+        return new Promise<() => void>((r) => (resolveListen = r));
+      },
+      lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+    };
+    const listening = vi.fn();
+    const stop = watchReturnCover(backend, { closed: () => false, subscribe: () => () => {} }, vi.fn(), () => {}, listening);
+    expect(registered).toBe(true);
+    await flush();
+    expect(listening).not.toHaveBeenCalled();
+    resolveListen(() => {});
+    await flush();
+    expect(listening).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("asks for nothing once stopped before its listener was in place", async () => {
+    let resolveListen: (off: () => void) => void = () => {};
+    const backend = {
+      onShellEvent: () => new Promise<() => void>((r) => (resolveListen = r)),
+      lockStatus: () => Promise.resolve({ state: "unlocked" } as LockStatus),
+    };
+    const listening = vi.fn();
+    const stop = watchReturnCover(backend, { closed: () => false, subscribe: () => () => {} }, vi.fn(), () => {}, listening);
+    stop();
+    resolveListen(() => {});
+    await flush();
+    expect(listening).not.toHaveBeenCalled();
+  });
+
   it("uncovers a return to an unlocked wallet at once", async () => {
     const t = setup("unlocked");
     t.send(front);

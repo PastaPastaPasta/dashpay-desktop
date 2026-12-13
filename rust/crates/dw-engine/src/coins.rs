@@ -899,12 +899,8 @@ fn collect(
                 || path
                     .as_ref()
                     .is_some_and(|p| dw_vault::is_bip44_address(p, network)));
-        let mut utxo = utxo.clone();
-        if trusted_without_inputs(account, &utxo) {
-            utxo.is_trusted = false;
-        }
         coins.push(WalletCoin {
-            utxo,
+            utxo: utxo.clone(),
             send_account,
             coinjoin_account,
             counted_denomination,
@@ -1004,22 +1000,6 @@ pub(crate) fn tx_chain_locked(info: &ManagedWalletInfo, txid: &Txid) -> bool {
     funding_accounts(accounts).any(locked) || accounts.coinjoin_accounts.values().any(locked)
 }
 
-/// key-wallet trusted `utxo` only because its transaction has no inputs:
-/// it trusts an unmined output paying a change address when every input
-/// of its transaction is the wallet's and final, which an input list that
-/// is empty satisfies (`managed_core_funds_account.rs:453-457` at
-/// rust-dashcore 6d86b33). Such a transaction is an asset unlock, which
-/// dash-spv relays without checking its quorum signature: until a block or
-/// an InstantSend lock settles it, only the wallet's journal makes it the
-/// wallet's own ([`WalletCoin::own_unconfirmed`]).
-pub(crate) fn trusted_without_inputs(account: &ManagedCoreFundsAccount, utxo: &Utxo) -> bool {
-    utxo.is_trusted
-        && !utxo.is_confirmed
-        && !utxo.is_instantlocked
-        && (account.transactions().get(&utxo.outpoint.txid))
-            .is_some_and(|r| r.transaction.input.is_empty())
-}
-
 /// A transaction of the history with no inputs (an asset unlock) that is
 /// neither mined, InstantSend-locked nor abandoned.
 pub(crate) fn unsettled_without_inputs(e: &crate::history::TxEntry) -> bool {
@@ -1047,11 +1027,15 @@ pub(crate) fn unlock_standing(
 
 /// The unmined transactions of the history whose outputs key-wallet may
 /// trust only on the strength of a transaction with no inputs that is
-/// neither mined, locked nor abandoned ([`trusted_without_inputs`]): that
-/// transaction and every unmined one spending an output of one of them
-/// (key-wallet trusts change whose parent it trusts). The wallet's own
-/// unlocks pay receive addresses, which key-wallet never trusts, so this
-/// takes trust only from what a peer forged.
+/// neither mined, locked nor abandoned: that transaction and every unmined
+/// one spending an output of one of them. key-wallet trusts an unmined
+/// output paying a change address when every input of its transaction is
+/// the wallet's and final or trusted, which an empty input list satisfies
+/// (`managed_core_funds_account.rs:453-457` at rust-dashcore 6d86b33), and
+/// a transaction with no inputs is an asset unlock, which dash-spv relays
+/// without checking its quorum signature. The wallet's own unlocks pay
+/// receive addresses, which key-wallet never trusts, so this takes trust
+/// only from what a peer forged.
 pub(crate) fn trust_on_unlock(txs: &HashMap<Txid, crate::history::TxEntry>) -> HashSet<Txid> {
     let mut out: HashSet<Txid> = (txs.iter())
         .filter(|(_, e)| unsettled_without_inputs(e))
@@ -1060,17 +1044,21 @@ pub(crate) fn trust_on_unlock(txs: &HashMap<Txid, crate::history::TxEntry>) -> H
     if out.is_empty() {
         return out;
     }
-    let unsettled = |e: &crate::history::TxEntry| {
-        !e.is_abandoned() && e.context.block_info().is_none() && !crate::history::instant_locked(e)
-    };
+    let pending: Vec<(&Txid, &crate::history::TxEntry)> = (txs.iter())
+        .filter(|(t, e)| {
+            !out.contains(*t)
+                && !e.is_abandoned()
+                && e.context.block_info().is_none()
+                && !crate::history::instant_locked(e)
+        })
+        .collect();
     loop {
         let before = out.len();
-        for (t, e) in txs {
-            if !out.contains(t)
-                && unsettled(e)
+        for (t, e) in &pending {
+            if !out.contains(*t)
                 && (e.tx.input.iter()).any(|i| out.contains(&i.previous_output.txid))
             {
-                out.insert(*t);
+                out.insert(**t);
             }
         }
         if out.len() == before {
