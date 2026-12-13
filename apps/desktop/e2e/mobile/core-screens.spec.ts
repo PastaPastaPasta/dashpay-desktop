@@ -84,7 +84,7 @@ test("Activity with nothing to export: the Export CSV button says why instead of
   await expect(page.getByTestId("tx-export-sheet")).toHaveCount(0);
 });
 
-test("transaction details: facts as two columns, a tap shows a shortened value whole, the label saves in place", async ({ page }) => {
+test("transaction details: facts as two columns, a long value one line with the whole of it behind it, the label saves in place", async ({ page }) => {
   await openPhone(page);
   await openActivity(page);
   await page.locator("[data-txid]").first().tap();
@@ -96,15 +96,13 @@ test("transaction details: facts as two columns, a tap shows a shortened value w
   const [lb, vb] = [(await label.boundingBox())!, (await value.boundingBox())!];
   expect(vb.x).toBeGreaterThan(lb.x + lb.width - 1);
 
-  const reveal = sheet.locator(".identifier-reveal").first();
-  await expect(reveal).toHaveAttribute("aria-expanded", "false");
-  const shown = reveal.locator("bdi");
-  await expect(shown).toContainText("…");
-  const short = await shown.innerText();
-  await reveal.tap();
-  await expect(reveal).toHaveAttribute("aria-expanded", "true");
-  await expect(shown).not.toContainText("…");
-  expect((await shown.innerText()).length).toBeGreaterThan(short.length);
+  // An address is one line cut in its middle (A-26: the phone's one rule for identifiers); what is
+  // read and copied is the whole of it.
+  const line = sheet.getByTestId("tx-detail-facts").locator(".address-line").first();
+  await expect(line.locator(".address-line-head")).toHaveAttribute("data-cut", /…$/);
+  const whole = (await line.getAttribute("title"))!;
+  expect(whole.length).toBeGreaterThan(30);
+  await expect(line).toHaveText(whole);
 
   await expect(sheet.getByTestId("tx-label-save")).toBeHidden();
   await sheet.getByTestId("tx-label-input").fill("Rent");
