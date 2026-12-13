@@ -310,16 +310,37 @@ describe("a phone's backup can wait (create's Later)", () => {
     expect(model.step).toBe("showPhrase");
   });
 
-  it("restore on a phone: no Use Face ID? question; the system prompt asks as the wallet is made", async () => {
+  it("restore on a phone asks Use Face ID? after the PIN, as create does", async () => {
     const { world, model, enrolled } = phone();
     await model.startRestore();
     await model.updateRestoreText(PHRASE);
     await model.finishRestore();
     expect(model.step).toBe("choosePassphrase");
     await model.choosePin(PIN, true);
+    expect(model.step).toBe("biometricOffer");
+    expect(enrolled).toEqual([]);
+    await model.answerBiometric(true);
     expect(model.step).toBe("done");
     expect(enrolled).toEqual([pinCredential(PIN)]);
     expect(world.backups.get(model.walletId!)).toBe("verified");
+  });
+
+  it("restore: Not now makes the wallet with the PIN alone; no biometric on the phone, no question", async () => {
+    const declined = phone();
+    await declined.model.startRestore();
+    await declined.model.updateRestoreText(PHRASE);
+    await declined.model.finishRestore();
+    await declined.model.choosePin(PIN, true);
+    await declined.model.answerBiometric(false);
+    expect(declined.model.step).toBe("done");
+    expect(declined.enrolled).toEqual([]);
+    const none = phone();
+    await none.model.startRestore();
+    await none.model.updateRestoreText(PHRASE);
+    await none.model.finishRestore();
+    await none.model.choosePin(PIN, false);
+    expect(none.model.step).toBe("done");
+    expect(none.enrolled).toEqual([]);
   });
 });
 
