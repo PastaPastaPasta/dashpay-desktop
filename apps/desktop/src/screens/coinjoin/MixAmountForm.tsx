@@ -20,8 +20,6 @@ import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus, useOneMixBut
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
-const DUFFS_PER_DASH = 100_000_000;
-
 export function MixAmountForm({
   flow: model,
   walletId,
@@ -37,6 +35,7 @@ export function MixAmountForm({
   idleNote,
   caveat,
   upTo = false,
+  saysStarted = true,
 }: {
   flow: MixAmountFlow;
   walletId: string;
@@ -60,6 +59,8 @@ export function MixAmountForm({
   caveat?: ReactNode;
   /** The button names what it mixes ("Mix 2", "Mix up to 5"): empty, it mixes the most it can. */
   upTo?: boolean;
+  /** Say "Mixing started." under the amount; false where the page's status says it. */
+  saysStarted?: boolean;
 }) {
   const tr = useT();
   const b = useBackend();
@@ -115,11 +116,13 @@ export function MixAmountForm({
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
-      ? MIX_AMOUNT_COPY.started
+      ? saysStarted
+        ? MIX_AMOUNT_COPY.started
+        : ""
       : upTo && text === ""
         ? ""
         : plan
-        ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
+        ? MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))
         : most === null
           ? T.loading
           : "");
