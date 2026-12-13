@@ -334,6 +334,13 @@ for (const [name, flow] of Object.entries(FLOWS)) {
           expect(now.top + now.height, "the bottom edge").toBe(pressed.top + pressed.height);
           expect(now.height).toBeGreaterThanOrEqual(pressed.height);
         }
+        // Grown or not, the sheet stays clear of the status bar and the island: its top no higher
+        // than any sheet's highest, the room its scrim keeps.
+        const clear = await host.evaluate((s) => {
+          const scrim = s.parentElement!;
+          return Math.round(s.getBoundingClientRect().top - (scrim.getBoundingClientRect().top + parseFloat(getComputedStyle(scrim).paddingTop)));
+        });
+        expect(clear, "the sheet's top under the scrim's top room").toBeGreaterThanOrEqual(0);
         const line = page.getByTestId("grant-sheet-line");
         const lh = await line.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight));
         expect(Math.abs((await line.boundingBox())!.height - lh)).toBeLessThanOrEqual(1);
