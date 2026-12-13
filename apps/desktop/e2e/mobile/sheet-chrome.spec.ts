@@ -355,3 +355,18 @@ test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and s
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(await targetMisses(x, targetSize(info))).toEqual([]);
 });
+
+test("A-23: the explorer link and Details are rows of one card, one height and one type", async ({ page }) => {
+  await openPhone(page);
+  await openDetail(page);
+  const links = page.getByTestId("tx-detail-links");
+  const rows = await links.locator(":scope > li > .tx-detail-link").evaluateAll((list) =>
+    list.map((el) => {
+      const s = getComputedStyle(el);
+      return { h: el.getBoundingClientRect().height, size: s.fontSize, weight: s.fontWeight, color: s.color };
+    }),
+  );
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  for (const r of rows) expect(r).toEqual({ ...rows[0], h: expect.closeTo(rows[0].h, 0) });
+  await expect(links.getByTestId("tx-detail-technical")).toBeVisible();
+});
