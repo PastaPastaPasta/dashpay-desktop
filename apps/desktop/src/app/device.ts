@@ -287,12 +287,19 @@ function fixtureAppSettings(web: DeviceBridge): DeviceBridge {
 }
 
 /** The fixture build's phone (`?device=`) takes the screen brightness calls and lists them in
- * `window.__dwScreenBright` for the e2e to read. */
+ * `window.__dwScreenBright` for the e2e to read; `on` ends the signing window, as dw-app's
+ * `device_set_screen_bright` does. */
 function fixtureScreen(web: DeviceBridge): DeviceBridge {
   if (!web.info.mobile || !search.includes("device=") || typeof window === "undefined") return web;
   const calls: boolean[] = [];
   (window as { __dwScreenBright?: boolean[] }).__dwScreenBright = calls;
-  return { ...web, screenBright: async (on) => void calls.push(on) };
+  return {
+    ...web,
+    screenBright: async (on) => {
+      calls.push(on);
+      if (on && window.__dwFixture) window.__dwFixture.world.signingUntil = null;
+    },
+  };
 }
 
 /** The fixture build's notifications (`&notifications=1`): the first ask is granted (`=granted`:

@@ -206,7 +206,10 @@ wrap key that seals the data key. The passphrase is never stored anywhere.
   (the biometric prompt, permission alerts, the share sheet, Paste, the photo
   picker, the camera, Control Center, the in-app browser within its
   allowance) and ends when the user leaves the app (`away`), at a lock (a
-  cover or the browser past its allowance locks), at a sleep or a stale
+  cover or the browser past its allowance locks; under Auto-Lock "Never" the
+  window alone ends there, `away::Absence::window_due`), when a gift card's
+  cashier view holds the screen bright and on (`device_set_screen_bright`
+  `on`; dimming opens none), at a sleep or a stale
   heartbeat, at a passphrase change, a lower limit or "Confirm every payment"
   turned on (a Change PIN only reseals: the window stays). A computer keeps
   the 5-minute deadline (`SIGNING_WINDOW_SECS`). Every full unlock on a phone

@@ -41,9 +41,18 @@ pub(crate) fn window_after_pause(state: &AppState, presence_events: bool) {
 }
 
 /// A phone's presence change: leaving the app (`away`) ends the signing window. Being covered
-/// (`covered`, the in-app browser) does not; past its allowance the return locks, which ends it.
+/// (`covered`, the in-app browser) does not; past its allowance the return locks, which ends it,
+/// or under Auto-Lock Never the window alone ends ([`away::Absence::window_due`]).
 pub(crate) fn window_after_presence(state: &AppState, presence: super::Presence) {
     if presence == super::Presence::Away {
+        end_signing_window(state);
+    }
+}
+
+/// The screen held bright and on for someone else to read (a gift card's code at a till) ends the
+/// signing window: the phone is in their hands. Turning it off opens none.
+pub(crate) fn window_after_screen_bright(state: &AppState, on: bool) {
+    if on {
         end_signing_window(state);
     }
 }

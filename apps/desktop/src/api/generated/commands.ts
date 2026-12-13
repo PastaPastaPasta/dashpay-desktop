@@ -3715,7 +3715,9 @@ export function deviceOpenAppSettings(): Promise<null> {
 /**
  * Full screen brightness, and the screen kept on, while `on` (a gift
  * card's code at a till). The user's brightness returns with `off` and
- * whenever the app leaves the front, and comes back on return.
+ * whenever the app leaves the front, and comes back on return. `on`
+ * ends the signing window first, the phone being in someone else's
+ * hands; `off` opens none (only an unlock does).
  */
 export function deviceSetScreenBright(on: boolean): Promise<null> {
   return invoke<null>("device_set_screen_bright", { on });
