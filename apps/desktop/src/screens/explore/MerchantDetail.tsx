@@ -55,7 +55,10 @@ function Detail({ net, d, gift, inSheet }: { net: string; d: MerchantDetail; gif
   const live = offer ? liveSellers(offer) : [];
   // The live offers, and from the directory only a seller one sign-in away here (PiggyCards on
   // mainnet): never one that is off or cannot sell on this network.
-  const sellers = [...live, ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy"))];
+  const sellers = [
+    ...live,
+    ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy")).map((p) => ({ ...p, discountBps: 0, signIn: true })),
+  ];
   const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
@@ -184,7 +187,7 @@ export function MerchantPlaces({ net, id, at }: { net: string; id: string; at: C
 
 /** The gift card sellers side by side, the best discount first: one row each, its saving at the
  * end. */
-function Sellers({ providers }: { providers: ProviderOffer[] }) {
+function Sellers({ providers }: { providers: (ProviderOffer & { signIn?: boolean })[] }) {
   const t = useT();
   const sorted = [...providers].sort((a, b) => b.discountBps - a.discountBps);
   const best = sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
@@ -201,6 +204,7 @@ function Sellers({ providers }: { providers: ProviderOffer[] }) {
               </span>
               <span className="explore-seller-end">
                 {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
+                {p.signIn && <span className="explore-muted">{t("giftCards.joinToBuy")}</span>}
                 {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: formatDiscountBps(p.discountBps) })}</span>}
               </span>
             </li>

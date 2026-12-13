@@ -4,7 +4,7 @@
 // list and the chosen merchant side by side; a phone opens the merchant in a sheet. Buying a gift
 // card starts from the merchant; My gift cards sits beside the filters.
 
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { MerchantScope, MerchantSummary, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
@@ -96,6 +96,10 @@ export function SpendTab({
   const namesPending = providerRows && giftNames.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
+  const starved = rows.length === 0 && !needsPlace && list.hasNextPage && !list.isFetchingNextPage;
+  useEffect(() => {
+    if (starved) void list.fetchNextPage();
+  }, [starved, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // Favorite gift card merchants lead the list, else the ones bought from lately; a search shows
   // every match in its own order.
   const { favorites } = useGiftFavorites(wallet.walletId, network.dirName);
@@ -201,7 +205,7 @@ export function SpendTab({
         </DashButton>
       </div>
     );
-  else if (list.isPending) body = <SkeletonRows />;
+  else if (list.isPending || (filters.sort === "discount" && catalog.loading) || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">
@@ -275,7 +279,7 @@ export function SpendTab({
   // PiggyCards lists its cards only once signed in: where the directory says it sells this one (on
   // mainnet, where it works), the store page offers it one sign-in away.
   const placeDetail = useMerchant(net, catalog.piggySupported && !catalog.piggySignedIn ? (buying?.place?.merchantId ?? null) : null, at);
-  const joinOffers = placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
+  const joinOffers = placeDetail.isLoading ? null : placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
   const buyPane = buying && (
     <GiftBuyPane
       key={buyRun}

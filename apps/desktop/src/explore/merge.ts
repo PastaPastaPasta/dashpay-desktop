@@ -45,8 +45,7 @@ function nocase(a: string, b: string): number {
 function rank(row: StoreRow, q: MergeQuery): [number, number, string] {
   const d = row.directory;
   const name = d?.name ?? row.name;
-  // By the saving the row shows: the providers' live offer, the one the store page sells.
-  if (q.sort === "discount") return [-rowDiscount(row), 0, name];
+  if (q.sort === "discount") return d && !waits(row, q) ? [-d.discountBps, 0, name] : [-rowDiscount(row), rowDiscount(row) === 0 ? -1 : 1, name];
   if (q.sort === "distance" && q.located) {
     const online = !d || d.kind === "online" || q.scope === "online";
     const km = d?.nearest?.distanceKm;
@@ -134,10 +133,7 @@ export function mergeStoreRows(
     return { key: `d:${d.merchantId}`, name: d.name, directory: d, gift };
   });
   const only = giftOnly(catalog, matched, q).map((m): StoreRow => ({ key: `g:${m.key}`, name: m.name, directory: null, gift: m }));
-  // Sorted by saving, the directory orders by its own figure, which can be a provider's that is off
-  // or cannot sell here: a row that shows another saving waits, as a provider-only row does, for the
-  // place the saving it shows gives it. Nothing lands above rows already shown when a page loads.
-  const moved = q.sort === "discount" ? dirRows.filter((r) => rowDiscount(r) !== r.directory!.discountBps) : [];
+  const moved = dirRows.filter((r) => waits(r, q));
   const inOrder = moved.length ? dirRows.filter((r) => !moved.includes(r)) : dirRows;
   const waiting = [...only, ...moved];
   waiting.sort((a, b) => (before(rank(a, q), rank(b, q)) ? -1 : before(rank(b, q), rank(a, q)) ? 1 : 0));
@@ -151,6 +147,13 @@ export function mergeStoreRows(
   const placed = rows.filter((r) => r.directory === null).length;
   return { rows, count: giftNames || complete ? only.length : placed };
 }
+
+/** Sorted by saving, the directory orders by its own figure, which can be a provider's that is off
+ * or cannot sell here. A row keeps its directory place unless it shows a smaller saving (or none):
+ * then it waits, as a provider-only row does, for the place that saving gives it (one with none,
+ * for the directory's first row without a saving), so nothing lands above rows already shown when
+ * a page loads. */
+const waits = (r: StoreRow, q: MergeQuery) => q.sort === "discount" && r.directory !== null && rowDiscount(r) < r.directory.discountBps;
 
 /** The saving a row shows: only what the store page offers, the live offer of a provider that is on
  * and sells here; never the directory's figure, which can come from one that is off (the adidas

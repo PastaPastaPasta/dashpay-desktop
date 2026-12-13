@@ -36,7 +36,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
   const [myCards, setMyCards] = useState(false);
   // "Choose another store" from an order: Stores opens again showing every merchant (once).
   const [reopen, setReopen] = useState<{ run: number; everything: boolean } | null>(null);
-  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName));
+  const giftOn = useUi((s) => giftCardsOn(s.prefs, network.dirName) || s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName));
   // With a place chosen a map shows next: its code and tile host warm up while the page settles.
   const placed = useExploreSpot() !== null;
   useEffect(() => {

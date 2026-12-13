@@ -130,7 +130,7 @@ export function PurchasePane({
   details?: ReactNode;
   /** A seller one sign-in away (PiggyCards before its account, on mainnet), offered beside the live
    * ones; its price shows once signed in (the directory's figure can be stale). */
-  signInOffers?: readonly { provider: "piggy" }[];
+  signInOffers?: readonly { provider: "piggy" }[] | null;
 }) {
   const t = useT();
   const b = useBackend();
@@ -258,6 +258,7 @@ export function PurchasePane({
     [ctxOffers, products, effectiveBitrefill, cardsrelayOffers],
   );
   const loading =
+    signInOffers === null ||
     (othersLoading && !cardsrelayHasAmounts) ||
     (comparingCardsrelay && options.fixedValues.length === 0 && options.range === null);
 
@@ -302,7 +303,11 @@ export function PurchasePane({
   const [customInput, setCustomInput] = useState("");
   const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
   const [joining, setJoining] = useState(false);
-  const joinable = piggySignedIn || !piggyAccount ? [] : signInOffers.filter((o) => o.provider === "piggy");
+  const joinPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (joining) joinPanel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [joining]);
+  const joinable = piggySignedIn || !piggyAccount ? [] : (signInOffers ?? []).filter((o) => o.provider === "piggy");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [quotedShort, setQuotedShort] = useState<Shortfall | null>(null);
@@ -891,13 +896,15 @@ export function PurchasePane({
       )}
 
       {(authNeeded === "piggy" || (joining && joinable.length > 0)) && piggyAccount && !piggySignedIn && (
-        <PiggyAccountPanel
-          walletId={wallet.walletId}
-          status={piggyAccount}
-          stored={piggyStored}
-          compact
-          onSignedIn={() => setAuthNeeded(null)}
-        />
+        <div ref={joinPanel}>
+          <PiggyAccountPanel
+            walletId={wallet.walletId}
+            status={piggyAccount}
+            stored={piggyStored}
+            compact
+            onSignedIn={() => setAuthNeeded(null)}
+          />
+        </div>
       )}
       {details}
     </aside>

@@ -30,12 +30,12 @@ export function AtmsTab({ net }: { net: string }) {
   const list = useAtms(net, atmQuery(query, filter, spot?.at ?? null, 0, radiusKm), true);
   const near = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   const total = list.data?.pages[0]?.total ?? 0;
-  const noneNear = !!spot && !list.isPending && total === 0 && !query.trim();
+  const noneNear = !!spot && !list.isPending && !list.isPlaceholderData && total === 0 && !query.trim();
   const beyond = useAtms(net, atmQuery("", filter, spot?.at ?? null, 0), noneNear);
   const nearest = useMemo(() => (noneNear ? (beyond.data?.pages[0]?.items ?? []).slice(0, 3) : []), [noneNear, beyond.data]);
   const items = near.length > 0 ? near : nearest;
   const split = !compact;
-  const selectedId = chosen ?? (split ? (items[0]?.id ?? null) : null);
+  const selectedId = chosen ?? (split ? (near[0]?.id ?? null) : null);
   const selected = items.find((a) => a.id === selectedId) ?? null;
   const points = useMemo(
     (): MapPoint[] => items.map((a) => ({ id: String(a.id), at: a.coord, kind: "atm", label: a.name, text: "", tone: null, logo: null })),

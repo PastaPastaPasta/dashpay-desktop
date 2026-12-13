@@ -3,7 +3,6 @@ import type { Tree } from "../core";
 export const dex = {
   title: "Swap",
   previewNote: "Swaps run on mainnet.",
-  /** Opens Settings ▸ General, where the network is switched. */
   portal: {
     buyTitle: "Buy Dash",
     buyAction: "Buy Dash",

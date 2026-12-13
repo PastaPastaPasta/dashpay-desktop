@@ -210,7 +210,7 @@ test("testnet's Buy Dash offers the faucet and the Swap preview", async ({ page 
 test("gift cards turn on by themselves the first time Stores opens, and no provider is contacted before", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await expect(page.getByTestId("sidebar-explore")).toBeVisible();
-  const giftCalls = async () => (await calls(page)).filter((c) => /^(ctx_gift|bitrefill_gift|gift_card)/.test(c));
+  const giftCalls = async () => (await calls(page)).filter((c) => /^(ctx_gift|bitrefill_gift|gift_card|cardsrelay)/.test(c));
   expect(await giftCalls()).toEqual([]);
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("explore-my-cards")).toBeVisible();

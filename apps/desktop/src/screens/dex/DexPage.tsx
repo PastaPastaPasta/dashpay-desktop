@@ -303,7 +303,7 @@ function previewBackend(b: Backend): Backend {
     dexSellBroadcast: refused,
     dexRecordSellOrder: refused,
   };
-  return new Proxy(b, { get: (target, key, receiver) => (key in overrides ? overrides[key as keyof Backend] : Reflect.get(target, key, receiver)) });
+  return new Proxy(b, { get: (target, key, receiver) => (Object.hasOwn(overrides, key) ? overrides[key as keyof Backend] : Reflect.get(target, key, receiver)) });
 }
 
 function DexMainnet({ wallet, network, preview = false }: { wallet: WalletSummary; network: NetworkInfo; preview?: boolean }) {
@@ -1173,7 +1173,7 @@ export function SellFlow({
                   shownError: amountProblem,
                   maxError: maxProblem,
                   secondary: formatExternalSecondary(estimatedDuffs, unit, dash, { ...pricing, assetPriceUsd: null }, b.locale),
-                  maxDisabled: !asset || asset.halted || locked || wallet.watchOnly || max.isPending,
+                  maxDisabled: preview || !asset || asset.halted || locked || wallet.watchOnly || max.isPending,
                   onChange: editAmount,
                   onMax: fillMax,
                   selectUnit,

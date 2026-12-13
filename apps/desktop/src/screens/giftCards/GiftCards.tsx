@@ -296,7 +296,7 @@ export function GiftBuyPane({
   /** Where the merchant is, under its purchase (Stores' directory). */
   details?: ReactNode;
   /** Sellers one sign-in away, from the directory (PurchasePane). */
-  signInOffers?: readonly { provider: "piggy" }[];
+  signInOffers?: readonly { provider: "piggy" }[] | null;
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
