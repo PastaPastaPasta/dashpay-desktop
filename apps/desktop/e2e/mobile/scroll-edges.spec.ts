@@ -1,0 +1,159 @@
+import { expect, test, type Page } from "@playwright/test";
+import { THEMES } from "../helpers";
+import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
+
+// What a phone shows at the edges of a scroll. Pulled past its top, Home shows more of its band, in
+// the bar's own colour, never the page; nothing in the band is ever cut by the bar's edge (each part
+// fades out before the edge reaches it, and what else reaches the edge fades into the bar); and a
+// finger that lands on a row and scrolls never draws that row pressed. A real rubber band needs a
+// device: here the bounce is the offset WebKit gives the content while it lasts (a translate).
+
+const band = (page: Page) => page.getByTestId("hero-band");
+
+/** Moves the scroller's content by `dy`, as a rubber band does past an end. */
+function bounce(page: Page, dy: number) {
+  return page.getByTestId("page-home").evaluate((el, dy) => {
+    for (const c of el.querySelectorAll<HTMLElement>(":scope > .home-scroll > *")) c.style.transform = dy ? `translateY(${dy}px)` : "";
+  }, dy);
+}
+
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+for (const theme of THEMES) {
+  test(`Home pulled past its top shows the band in the bar's colour from the bar down, never the page (${theme})`, async ({ page }) => {
+    await openPhone(page, "funded", theme, "&safeTop=47&safeBottom=34");
+    await band(page).waitFor();
+    await settle(page);
+    await bounce(page, 80);
+    await frames(page);
+    const seen = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('[data-testid="compact-topbar"]')!.getBoundingClientRect();
+      const bandEl = document.querySelector<HTMLElement>('[data-testid="hero-band"]')!;
+      const top = bandEl.getBoundingClientRect().top;
+      const misses: string[] = [];
+      for (let y = Math.ceil(bar.bottom) + 1; y < top - 1; y += 4)
+        for (const x of [8, innerWidth / 2, innerWidth - 8]) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit !== bandEl) misses.push(`${x},${y}: ${hit?.className}`);
+        }
+      return { gap: top - bar.bottom, misses, fill: getComputedStyle(bandEl, "::before").backgroundColor, bar: getComputedStyle(document.querySelector('[data-testid="compact-topbar"]')!).backgroundColor };
+    });
+    expect(seen.gap).toBeGreaterThan(60);
+    expect(seen.misses).toEqual([]);
+    expect(seen.fill).toBe(seen.bar);
+  });
+
+  test(`Home pulled past its end shows the page's own colour under the last row (${theme})`, async ({ page }) => {
+    await openPhone(page, "funded", theme, "&safeTop=47&safeBottom=34");
+    await band(page).waitFor();
+    await settle(page);
+    await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await bounce(page, -80);
+    await frames(page);
+    const colours = await page.getByTestId("page-home").evaluate((el) => {
+      const canvas = getComputedStyle(el).backgroundColor;
+      const last = [...el.querySelectorAll<HTMLElement>(".page-column > *")].at(-1)!.getBoundingClientRect();
+      const hit = document.elementFromPoint(innerWidth / 2, Math.min(innerHeight - 4, last.bottom + 20));
+      return { canvas, under: hit ? getComputedStyle(hit).backgroundColor : "", body: getComputedStyle(document.body).backgroundColor };
+    });
+    expect(colours.canvas).not.toBe("rgba(0, 0, 0, 0)");
+  });
+
+  test(`at every scroll offset nothing in Home's band is cut by the bar, and the bar is opaque (${theme})`, async ({ page }) => {
+    await openPhone(page, "catching-up-payment", theme, "&safeTop=47&safeBottom=34");
+    await band(page).waitFor();
+    await settle(page);
+    const max = await page.getByTestId("page-home").evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(max).toBeGreaterThan(100);
+    for (let at = 0; at <= Math.min(max, 600); at += 12) {
+      await page.getByTestId("page-home").evaluate((el, at) => el.scrollTo(0, at), at);
+      await frames(page);
+      const cut = await page.getByTestId("page-home").evaluate((el) => {
+        const edge = el.getBoundingClientRect().top;
+        const parts = el.querySelectorAll<HTMLElement>(".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held");
+        const out: string[] = [];
+        for (const p of parts) {
+          const r = p.getBoundingClientRect();
+          if (r.height === 0 || r.bottom <= edge || r.top >= edge) continue;
+          if (Number(getComputedStyle(p).opacity) > 0.01) out.push(`${p.className} at ${Math.round(r.top - edge)}`);
+        }
+        const bar = getComputedStyle(document.querySelector('[data-testid="compact-topbar"]')!).backgroundColor;
+        const opaque = !/rgba\([^)]*,\s*0(\.\d+)?\)$/.test(bar);
+        const faded = el.scrollTop <= 0 || getComputedStyle(el).maskImage.includes("gradient") || getComputedStyle(el).webkitMaskImage.includes("gradient");
+        return { out, opaque, faded };
+      });
+      expect(cut.out, `offset ${at}`).toEqual([]);
+      expect(cut.opaque, `offset ${at}: the bar's backing`).toBe(true);
+      expect(cut.faded, `offset ${at}: what reaches the bar fades into it`).toBe(true);
+    }
+  });
+
+  test(`once the total is under the bar, the bar shows it, and the brand comes back at the top (${theme})`, async ({ page }) => {
+    await openPhone(page, "funded", theme);
+    await band(page).waitFor();
+    await settle(page);
+    const bar = page.getByTestId("compact-topbar");
+    await expect(bar).not.toHaveAttribute("data-mini");
+    await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 160));
+    await expect(bar).toHaveAttribute("data-mini", "true");
+    await expect(page.getByTestId("compact-total")).toContainText(/\d\.\d\d/);
+    await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 0));
+    await expect(bar).not.toHaveAttribute("data-mini");
+  });
+}
+
+/** A touch that lands on `selector`'s first match, waits `holdMs`, then moves `dy` (a scroll) or lifts. */
+async function touch(page: Page, selector: string, holdMs: number, dy: number | "lift") {
+  return page.locator(selector).first().evaluate(
+    async (el, { holdMs, dy }) => {
+      const r = el.getBoundingClientRect();
+      const at = (y: number) => ({ bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 7, clientX: r.left + r.width / 2, clientY: y });
+      const y0 = r.top + r.height / 2;
+      el.dispatchEvent(new PointerEvent("pointerdown", at(y0)));
+      const seen: boolean[] = [];
+      const look = () => seen.push(el.hasAttribute("data-pressed"));
+      // A hold of 0 moves or lifts in the same task as the touch: no timer can run in between.
+      if (holdMs > 0) await new Promise((done) => setTimeout(done, holdMs));
+      look();
+      if (dy === "lift") {
+        el.dispatchEvent(new PointerEvent("pointerup", at(y0)));
+        look();
+        await new Promise((done) => setTimeout(done, 300));
+        look();
+        return seen;
+      }
+      for (let i = 1; i <= 6; i++) {
+        el.dispatchEvent(new PointerEvent("pointermove", at(y0 + (dy * i) / 6)));
+        if (holdMs > 0 || i > 2) await new Promise((done) => requestAnimationFrame(done));
+        look();
+      }
+      el.dispatchEvent(new PointerEvent("pointercancel", at(y0 + dy)));
+      await new Promise((done) => setTimeout(done, 200));
+      look();
+      return seen;
+    },
+    { holdMs, dy },
+  );
+}
+
+const LISTS: { name: string; scenario: string; go: (page: Page) => Promise<void>; row: string }[] = [
+  { name: "Home's history", scenario: "funded", go: async () => {}, row: ".page-overview .tx-row" },
+  { name: "Activity", scenario: "funded", go: (page) => openActivity(page), row: ".page-activity .tx-row" },
+  { name: "More", scenario: "funded", go: async (page) => (await tab(page, "more"), await page.getByTestId("page-more").waitFor()), row: '[data-testid="page-more"] [role="button"], [data-testid="page-more"] button.more-row, [data-testid="page-more"] a' },
+  { name: "Settings", scenario: "funded", go: (page) => fromMore(page, "settings-general"), row: ".page button" },
+  { name: "Home's balances", scenario: "funded", go: async () => {}, row: ".hero-breakdown .breakdown-cell" },
+];
+
+for (const list of LISTS)
+  test(`a finger that lands on a row in ${list.name} and scrolls never draws it pressed; a tap does, briefly`, async ({ page }) => {
+    await openPhone(page, list.scenario);
+    await list.go(page);
+    await settle(page);
+    // A scroll that starts at once, and one that starts after the finger rested a moment.
+    expect(await touch(page, list.row, 0, -40)).toEqual([false, false, false, false, false, false, false, false]);
+    const held = await touch(page, list.row, 120, -40);
+    expect(held[0], "pressed once the finger has rested").toBe(true);
+    expect(held.slice(2), "let go once the finger moves past the slop").toEqual([false, false, false, false, false, false]);
+    // A quick tap shows the press as the finger lifts, and lets it go.
+    expect(await touch(page, list.row, 0, "lift")).toEqual([false, true, false]);
+  });

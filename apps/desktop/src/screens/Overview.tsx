@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type WheelEvent } from "react";
+import { setHomeMini, setHomeTotal } from "../app/homeTop";
 import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
@@ -277,6 +278,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be.
   const heroShown = home ? (split && !discreet ? split.total : { text: fmt(home.total), duffs: shown.shownDuffs(home.total) }) : null;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
+  const barTotal = heroShown && !settling ? heroShown.text : "";
+  useEffect(() => setHomeTotal(barTotal, unit), [barTotal, unit]);
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   // Dash alone: one balance, no breakdown; what is pending sits under it and opens its sheet.
   const single = shown.phone && (rows.length === 0 || (rows.length === 1 && rows[0].pool === "core"));
@@ -457,6 +460,57 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
   if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
   return platformSubtitle(platformHold.activity.data, platformHold.block);
+}
+
+/** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
+ * cut by the bar's edge. */
+const BAND_PARTS = ".hero > .hero-heading > *, .hero > .hero-sync, .hero-amount, .hero-sub, .hero-breakdown > *, .hero-held";
+/** How far before the bar's edge a part of the band starts to fade, in CSS pixels. */
+const BAND_FADE_PX = 24;
+
+/** While Home's band passes under the bar: the bar takes the band's colour at its edge
+ * (`--ph-band-t`), each part of the band fades out before the edge reaches it, and once the total
+ * has gone under, the bar shows it (`setHomeMini`). */
+function useBandUnderBar(page: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el || !device.info.mobile) return;
+    const root = document.documentElement;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const band = el.querySelector<HTMLElement>(".hero-band");
+      if (!band) return;
+      const edge = el.getBoundingClientRect().top;
+      const box = band.getBoundingClientRect();
+      const t = Math.min(1, Math.max(0, (edge - box.top) / (box.height * 0.72)));
+      root.style.setProperty("--ph-band-t", t.toFixed(4));
+      let mini = false;
+      for (const part of band.querySelectorAll<HTMLElement>(BAND_PARTS)) {
+        const opacity = Math.min(1, Math.max(0, (part.getBoundingClientRect().top - edge) / BAND_FADE_PX));
+        part.style.opacity = opacity >= 1 ? "" : opacity.toFixed(3);
+        if (part.classList.contains("hero-amount") && opacity <= 0) mini = true;
+      }
+      setHomeMini(mini);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    el.addEventListener("scroll", schedule, { passive: true });
+    const resized = new ResizeObserver(schedule);
+    resized.observe(el);
+    const redrawn = new MutationObserver(schedule);
+    redrawn.observe(el, { childList: true, subtree: true });
+    update();
+    return () => {
+      el.removeEventListener("scroll", schedule);
+      resized.disconnect();
+      redrawn.disconnect();
+      cancelAnimationFrame(frame);
+      root.style.removeProperty("--ph-band-t");
+      setHomeMini(false);
+    };
+  }, [page]);
 }
 
 /** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or
@@ -793,6 +847,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const transferPools = useTransferPools(walletId, network, platformHold);
 
   const scroller = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
+  useBandUnderBar(page);
   // The page does not scroll, so a wheel over notices that cannot scroll further scrolls the history.
   const wheelPastNotices = (e: WheelEvent<HTMLDivElement>) => {
     const target = scroller.current;
@@ -821,7 +877,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   );
 
   return (
-    <main className="page page-overview" data-testid="page-home">
+    <main className="page page-overview" data-testid="page-home" ref={page}>
       <h1 className="sr-only">{tr("home.title")}</h1>
       <div className="home-scroll" data-testid="home-scroll" ref={scroller}>
         <div className="hero-band" data-testid="hero-band">

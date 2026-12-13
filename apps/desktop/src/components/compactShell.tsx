@@ -15,7 +15,8 @@ import { useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
 import { resetMore } from "../screens/moreSection";
-import { DashLogo } from "./basics";
+import { AmountText, DashLogo } from "./basics";
+import { useHomeTop } from "../app/homeTop";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "./icons/vector";
 import { badgeText, WalletSwitcher, type ChipState } from "./shell";
 import { Sheet } from "./sheet";
@@ -76,8 +77,10 @@ export function CompactTopBar({
   const pushed = stack.length > 1 || sub !== null;
   const bellLabel = unread ? t("shell.toolbar.notificationsUnread", { count: unread }) : t("shell.toolbar.notifications");
   const discreetLabel = discreet ? t("shell.toolbar.showBalance") : t("shell.toolbar.hideBalance");
+  const homeTop = useHomeTop();
+  const mini = top === "home" && !pushed && homeTop.mini && homeTop.text !== "";
   return (
-    <header className="compact-topbar" data-testid="compact-topbar" data-hero={top === "home" || undefined} data-pushed={pushed || undefined}>
+    <header className="compact-topbar" data-testid="compact-topbar" data-hero={top === "home" || undefined} data-pushed={pushed || undefined} data-mini={mini || undefined}>
       {pushed ? (
         <>
           <button type="button" className="compact-icon-button compact-back" data-testid="compact-back" aria-label={t("shell.mobile.back")} onClick={() => goBack()}>
@@ -98,7 +101,15 @@ export function CompactTopBar({
             )}
           </span>
           {/* Home's band carries the brand in the middle, as the phone wallets do. */}
-          <span className="compact-topbar-centre">{top === "home" && <DashLogo className="compact-topbar-logo" />}</span>
+          <span className="compact-topbar-centre">
+            {top === "home" && <DashLogo className="compact-topbar-logo" />}
+            {/* The balance once it has scrolled under the bar; the hero's own amount stays what is read out. */}
+            {top === "home" && homeTop.text && (
+              <span className="compact-topbar-total" data-testid="compact-total" aria-hidden="true">
+                <AmountText text={homeTop.text} unitName={homeTop.unit} />
+              </span>
+            )}
+          </span>
           <span className="compact-topbar-end">
             {top === "home" && (
               <button type="button" className="compact-icon-button" data-testid="compact-discreet" aria-pressed={discreet} aria-label={discreetLabel} onClick={() => ui.set({ discreet: !discreet })}>

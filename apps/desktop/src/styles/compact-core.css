@@ -20,8 +20,8 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .overflow-button:active,
-[data-layout="compact"] .filter-button:active {
+[data-layout="compact"] .overflow-button[data-pressed],
+[data-layout="compact"] .filter-button[data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 
@@ -90,7 +90,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .overflow-row:active:not(:disabled) {
+[data-layout="compact"] .overflow-row[data-pressed]:not(:disabled) {
   background: var(--dw-role-neutral-tint);
 }
 
@@ -803,7 +803,7 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .lock-tile:active {
+[data-layout="compact"] .lock-tile[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 20%, transparent);
 }
 
