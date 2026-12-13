@@ -176,18 +176,19 @@ test.describe("Let me know when it's done", () => {
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");
   }
 
-  test("a phone with no notifications says OK and goes Home, where the progress shows", async ({ page }) => {
+  test("a phone with no notifications offers no button that only leaves; Home, by its tab, shows the progress", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity");
     await register(page);
-    const button = page.getByTestId("registration-screen").getByRole("button", { name: "OK", exact: true });
-    await button.tap();
+    await expect(page.getByTestId("registration-screen").getByRole("button")).toHaveCount(0);
+    await tab(page, "home");
     await expect(page.getByTestId("hero")).toBeVisible();
   });
 
-  test("a phone whose notifications are not allowed yet says OK and asks nothing", async ({ page }) => {
+  test("a phone whose notifications are not allowed yet offers nothing and asks nothing", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", "&notifications=1");
     await register(page);
-    await page.getByTestId("registration-screen").getByRole("button", { name: "OK", exact: true }).tap();
+    await expect(page.getByTestId("registration-screen").getByRole("button")).toHaveCount(0);
+    await tab(page, "home");
     await expect(page.getByTestId("hero")).toBeVisible();
     expect(await page.evaluate(() => (window as { __dwNotifyAsked?: number }).__dwNotifyAsked)).toBe(0);
   });
