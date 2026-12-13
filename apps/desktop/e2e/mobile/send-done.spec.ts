@@ -12,6 +12,7 @@ const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2
 async function payAddress(page: Page) {
   await page.getByTestId("pay-address").fill(ADDRESS);
   await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
   await amount(page);
 }
 
@@ -77,6 +78,8 @@ test("paid to a shielded address from Shielded, Done returns to Home", async ({ 
   await page.getByTestId("shortcut-send").tap();
   await page.getByTestId("pay-address").fill(SHIELDED);
   await page.getByTestId("compact-title").tap();
+  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+  await expect(page.getByTestId("pay-from-fold")).toContainText("Shielded");
   await page.getByTestId("pay-amount").tap();
   for (const k of "0.2") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("pay-continue").tap();
