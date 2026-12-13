@@ -27,6 +27,7 @@ import { guardWhileLocked } from "./api/lockGate";
 import { readPlatformOffFrom } from "./api/platformHold";
 import { BackendContext, cachedPlatformOff } from "./api/queries";
 import { inTauri, IpcBackend } from "./api/tauri";
+import { installA11yRefresh } from "./app/a11yRefresh";
 import { App, LaunchContext } from "./app/App";
 import { installContextMenuGuard } from "./app/contextMenuGuard";
 import { installNativeDevice } from "./app/device";
@@ -141,6 +142,7 @@ async function boot() {
   installInputModality();
   installSystemBack();
   installShellTexts();
+  installA11yRefresh();
   // A release build (not `vite dev`) has no default context menu outside text fields (DEC-1058 #8).
   installContextMenuGuard(import.meta.env.PROD);
   createRoot(document.getElementById("root")!, {

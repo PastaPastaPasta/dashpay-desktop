@@ -26,6 +26,20 @@ test("Security, Wallets, Backups and About are rows, not buttons or links, and n
   }
 });
 
+test("a pushed Settings page is a plain section its top bar names, not the panel of a tab no one sees", async ({ page }) => {
+  await openPhone(page);
+  for (const tab of ["general", "security", "advanced"]) {
+    await fromMore(page, `settings-${tab}`);
+    const panel = page.getByTestId("page-settings").locator(".tab-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toHaveAttribute("role", "tabpanel");
+    await expect(panel).not.toHaveAttribute("aria-labelledby");
+    await expect(panel).not.toHaveAttribute("id");
+    await expect(page.getByRole("tabpanel")).toHaveCount(0);
+    await page.getByTestId("compact-back").tap();
+  }
+});
+
 test("Security: rows with a glyph and a chevron, auto-lock a value, Wipe a red row alone at the bottom", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-security");

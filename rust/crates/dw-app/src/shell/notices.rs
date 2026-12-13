@@ -10,14 +10,19 @@
 //! in the user's language): the shell holds no copy of its own, and posts
 //! nothing until the renderer has sent them. What a payment says follows the
 //! renderer's rules: no amount in discreet mode, nor while the vault is
-//! locked (the amounts are sealed then). A tap opens what the notification
+//! locked (the amounts are sealed then); and, as the renderer's toast, it is
+//! posted once the payment is InstantSend-locked or confirmed, never at first
+//! sight, when the payer can still take it back (one alert, and no
+//! "Received" for money that never lands). A tap opens what the notification
 //! is about ([`super::OpenTarget`], kept by notification id in
 //! `shell::mobile`).
 
+use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
-use dw_engine::{TxNotice, TxType};
+use dw_engine::{TxNotice, TxStatus, TxStatusKind, TxType};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 use ts_rs::TS;
@@ -110,9 +115,201 @@ pub(crate) fn payment_text<'a>(
     Some((text, &first.txid))
 }
 
+/// A batch of payments seen in the background, waiting until each is
+/// locked or confirmed (or can no longer land) to be announced.
+#[derive(Clone)]
+struct Waiting {
+    id: u64,
+    network: String,
+    wallet_id: String,
+    wallet: dw_engine::WalletId,
+    payments: Vec<TxNotice>,
+    /// Since when a payment of it could not be read; given up after
+    /// [`UNREAD_GIVE_UP`], as the renderer's toast does.
+    unread_since: Option<Instant>,
+}
+
+static WAITING: Mutex<Vec<Waiting>> = Mutex::new(Vec::new());
+static NEXT_BATCH: AtomicU64 = AtomicU64::new(0);
+const UNREAD_GIVE_UP: Duration = Duration::from_secs(120);
+/// Payments a payer never locks nor gets mined would otherwise pile up.
+const MAX_WAITING: usize = 64;
+
+fn waiting_batches() -> std::sync::MutexGuard<'static, Vec<Waiting>> {
+    WAITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn waiting(pred: impl Fn(&Waiting) -> bool) -> bool {
+    waiting_batches().iter().any(pred)
+}
+
+/// Adds `batch`, dropping the oldest past [`MAX_WAITING`].
+fn wait_for(batches: &mut Vec<Waiting>, batch: Waiting) {
+    batches.push(batch);
+    let over = batches.len().saturating_sub(MAX_WAITING);
+    batches.drain(..over);
+}
+
+/// Applies a re-read of batch `id` (`due`: [`settled`]'s answer; `unread`:
+/// a payment of it could not be read): a settled batch is taken out and
+/// its payments returned, once, so two reads at once post it once; one
+/// still waiting is kept, unless it has been unreadable for
+/// [`UNREAD_GIVE_UP`].
+fn after_read(
+    batches: &mut Vec<Waiting>,
+    id: u64,
+    due: Option<Vec<TxNotice>>,
+    unread: bool,
+    now: Instant,
+) -> Option<Vec<TxNotice>> {
+    let at = batches.iter().position(|w| w.id == id)?;
+    if due.is_some() {
+        batches.remove(at);
+        return due;
+    }
+    let batch = &mut batches[at];
+    batch.unread_since = unread.then(|| *batch.unread_since.get_or_insert(now));
+    if batch
+        .unread_since
+        .is_some_and(|t| now.duration_since(t) >= UNREAD_GIVE_UP)
+    {
+        batches.remove(at);
+    }
+    None
+}
+
+/// What a payment is now, by its transaction's status (the renderer's
+/// `isSettled` / `isDead`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Unread,
+    /// Seen, not yet locked or confirmed: the payer can still take it back.
+    Pending,
+    Settled,
+    /// Can no longer land: conflicted, abandoned, not accepted.
+    Dead,
+}
+
+fn reading(status: &TxStatus) -> Reading {
+    if matches!(
+        status.kind,
+        TxStatusKind::Conflicted | TxStatusKind::Abandoned | TxStatusKind::NotAccepted
+    ) {
+        Reading::Dead
+    } else if status.instant_locked || status.chain_locked || status.confirmations > 0 {
+        Reading::Settled
+    } else {
+        Reading::Pending
+    }
+}
+
+/// The payments of a batch to announce now: `Some` once every one that can
+/// still land is locked or confirmed (empty when none can: nothing is
+/// said), `None` while one is unread or can still be taken back.
+fn settled(payments: &[TxNotice], read: impl Fn(&str) -> Reading) -> Option<Vec<TxNotice>> {
+    let mut due = Vec::new();
+    for p in payments {
+        match read(&p.txid) {
+            Reading::Dead => {}
+            Reading::Settled => due.push(p.clone()),
+            Reading::Unread | Reading::Pending => return None,
+        }
+    }
+    Some(due)
+}
+
+static READING: AtomicBool = AtomicBool::new(false);
+static READ_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// Reads every waiting batch again and announces the ones now locked or
+/// confirmed. One read at a time: a call while one runs makes it read once
+/// more when it ends.
+async fn announce_settled<R: Runtime>(app: AppHandle<R>) {
+    READ_AGAIN.store(true, Ordering::SeqCst);
+    loop {
+        if READING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Cleared however the reads end, a panic included, so later payments are still read.
+        struct ReadDone;
+        impl Drop for ReadDone {
+            fn drop(&mut self) {
+                READING.store(false, Ordering::SeqCst);
+            }
+        }
+        let done = ReadDone;
+        while READ_AGAIN.swap(false, Ordering::SeqCst) {
+            read_waiting(&app).await;
+        }
+        drop(done);
+        if !READ_AGAIN.load(Ordering::SeqCst) {
+            return;
+        }
+    }
+}
+
+async fn read_waiting<R: Runtime>(app: &AppHandle<R>) {
+    let Some(texts) = texts() else { return };
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let Some(session) = state.session_for_event().await else {
+        return;
+    };
+    let network = session.network().dir_name();
+    // A batch of another network's session can no longer be read.
+    waiting_batches().retain(|w| w.network == network);
+    let batches = waiting_batches().clone();
+    for batch in batches {
+        let mut reads = HashMap::new();
+        for p in &batch.payments {
+            if reads.contains_key(&p.txid) {
+                continue;
+            }
+            let read = match session.tx_detail(batch.wallet, p.txid.clone()).await {
+                Ok(detail) => reading(&detail.status),
+                Err(_) => Reading::Unread,
+            };
+            reads.insert(p.txid.clone(), read);
+        }
+        let read = |txid: &str| reads.get(txid).copied().unwrap_or(Reading::Unread);
+        let due = settled(&batch.payments, read);
+        let unread = batch
+            .payments
+            .iter()
+            .any(|p| read(&p.txid) == Reading::Unread);
+        let Some(due) = after_read(
+            &mut waiting_batches(),
+            batch.id,
+            due,
+            unread,
+            Instant::now(),
+        ) else {
+            continue;
+        };
+        // Read at the post: a lock that came meanwhile hides the amount too.
+        let locked = !matches!(
+            session.vault().status().state,
+            dw_vault::LockState::Unlocked
+                | dw_vault::LockState::UnlockedMixingOnly
+                | dw_vault::LockState::Unencrypted
+                | dw_vault::LockState::NoKeys
+        );
+        let discreet = locked || DISCREET.load(Ordering::Relaxed);
+        let Some((title, txid)) = payment_text(&due, &batch.network, discreet, &texts) else {
+            continue;
+        };
+        let target = OpenTarget::Transaction {
+            wallet_id: batch.wallet_id.clone(),
+            txid: txid.to_owned(),
+        };
+        post(state.shell.device(), title, target).await;
+    }
+}
+
 /// The engine's event, seen before the renderer's queue: a live payment or
 /// a contact request that arrives while `background()` says so becomes a
-/// notification.
+/// notification, a payment once it is locked or confirmed.
 pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, background: fn() -> bool) {
     match event {
         AppEvent::NewTransactions {
@@ -139,7 +336,9 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
             }
             let (app, network, wallet_id) = (app.clone(), network.clone(), wallet_id.clone());
             tauri::async_runtime::spawn(async move {
-                let Some(texts) = texts() else { return };
+                if texts().is_none() {
+                    return;
+                }
                 let Some(state) = app.try_state::<AppState>() else {
                     return;
                 };
@@ -149,24 +348,37 @@ pub(crate) fn observe<R: Runtime>(app: &AppHandle<R>, event: &AppEvent, backgrou
                 let Ok(notices) = session.tx_notices(wallet, txids).await else {
                     return;
                 };
-                // After the read: a lock that came meanwhile hides the amount too.
-                let locked = !matches!(
-                    session.vault().status().state,
-                    dw_vault::LockState::Unlocked
-                        | dw_vault::LockState::UnlockedMixingOnly
-                        | dw_vault::LockState::Unencrypted
-                        | dw_vault::LockState::NoKeys
-                );
-                let discreet = locked || DISCREET.load(Ordering::Relaxed);
-                let Some((title, txid)) = payment_text(&notices, &network, discreet, &texts) else {
+                let payments: Vec<_> = notices.into_iter().filter(is_payment).collect();
+                if payments.is_empty() {
                     return;
-                };
-                let target = OpenTarget::Transaction {
-                    wallet_id,
-                    txid: txid.to_owned(),
-                };
-                post(state.shell.device(), title, target).await;
+                }
+                wait_for(
+                    &mut waiting_batches(),
+                    Waiting {
+                        id: NEXT_BATCH.fetch_add(1, Ordering::Relaxed),
+                        network,
+                        wallet_id,
+                        wallet,
+                        payments,
+                        unread_since: None,
+                    },
+                );
+                announce_settled(app).await;
             });
+        }
+        // A lock or a confirmation comes as a history change; a new session
+        // reads everything again. (Dropped events cannot hide one: this runs
+        // on the engine's events, before the renderer's queue.)
+        AppEvent::HistoryChanged { wallet_id, .. } | AppEvent::Balances { wallet_id, .. }
+            if waiting(|w| w.wallet_id == *wallet_id) =>
+        {
+            tauri::async_runtime::spawn(announce_settled(app.clone()));
+        }
+        AppEvent::SessionOpened { .. } if waiting(|_| true) => {
+            tauri::async_runtime::spawn(announce_settled(app.clone()));
+        }
+        AppEvent::SessionClosed { network } => {
+            waiting_batches().retain(|w| w.network != *network);
         }
         AppEvent::DashPayNews {
             wallet_id,
@@ -313,6 +525,116 @@ mod tests {
         ] {
             assert_eq!(payment_text(&[other], "testnet", false, &t), None);
         }
+    }
+
+    #[test]
+    fn a_payment_is_announced_once_locked_or_confirmed_never_at_first_sight() {
+        let status = |kind, confirmations, instant_locked, chain_locked| TxStatus {
+            kind,
+            confirmations,
+            instant_locked,
+            chain_locked,
+            matures_in: None,
+            dropped: None,
+        };
+        use TxStatusKind::*;
+        assert_eq!(
+            reading(&status(Unconfirmed, 0, false, false)),
+            Reading::Pending
+        );
+        assert_eq!(
+            reading(&status(Unconfirmed, 0, true, false)),
+            Reading::Settled
+        );
+        assert_eq!(
+            reading(&status(Confirming, 1, false, false)),
+            Reading::Settled
+        );
+        assert_eq!(
+            reading(&status(Confirmed, 6, false, true)),
+            Reading::Settled
+        );
+        for dead in [Conflicted, Abandoned, NotAccepted] {
+            assert_eq!(reading(&status(dead, 0, true, false)), Reading::Dead);
+        }
+
+        let paid = [
+            notice("a", 100, TxType::RecvWithAddress, false),
+            notice("b", 200, TxType::RecvFromOther, false),
+        ];
+        let one = |a: Reading, b: Reading| move |t: &str| if t == "a" { a } else { b };
+        assert_eq!(
+            settled(&paid, one(Reading::Pending, Reading::Pending)),
+            None
+        );
+        assert_eq!(
+            settled(&paid, one(Reading::Settled, Reading::Pending)),
+            None
+        );
+        assert_eq!(settled(&paid, one(Reading::Settled, Reading::Unread)), None);
+        assert_eq!(
+            settled(&paid, one(Reading::Settled, Reading::Settled)),
+            Some(paid.to_vec())
+        );
+        assert_eq!(
+            settled(&paid, one(Reading::Dead, Reading::Settled)),
+            Some(vec![paid[1].clone()])
+        );
+        assert_eq!(
+            settled(&paid, one(Reading::Dead, Reading::Dead)),
+            Some(vec![])
+        );
+    }
+
+    fn batch(id: u64) -> Waiting {
+        Waiting {
+            id,
+            network: "testnet".into(),
+            wallet_id: "w".into(),
+            wallet: dw_engine::WalletId([0; 32]),
+            payments: vec![notice("a", 100, TxType::RecvWithAddress, false)],
+            unread_since: None,
+        }
+    }
+
+    #[test]
+    fn a_waiting_batch_posts_once_and_is_given_up_when_unreadable() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let mut list = vec![batch(1), batch(2)];
+        assert_eq!(after_read(&mut list, 1, None, false, t0), None);
+        assert_eq!(list.len(), 2);
+        // Settled: taken out and returned once; a second read finds nothing to post.
+        let paid = list[0].payments.clone();
+        assert_eq!(
+            after_read(&mut list, 1, Some(paid.clone()), false, t0),
+            Some(paid.clone())
+        );
+        assert_eq!(after_read(&mut list, 1, Some(paid), false, t0), None);
+        assert_eq!(list.iter().map(|w| w.id).collect::<Vec<_>>(), [2]);
+        // Unreadable: the clock starts at the first failed read, a good read resets it.
+        assert_eq!(after_read(&mut list, 2, None, true, t0), None);
+        assert_eq!(list[0].unread_since, Some(t0));
+        after_read(&mut list, 2, None, true, t0 + secs(60));
+        assert_eq!(list[0].unread_since, Some(t0));
+        after_read(&mut list, 2, None, false, t0 + secs(90));
+        assert_eq!(list[0].unread_since, None);
+        let t1 = t0 + secs(100);
+        after_read(&mut list, 2, None, true, t1);
+        after_read(&mut list, 2, None, true, t1 + UNREAD_GIVE_UP - secs(1));
+        assert_eq!(list.len(), 1);
+        after_read(&mut list, 2, None, true, t1 + UNREAD_GIVE_UP);
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn the_waiting_list_keeps_the_newest_batches() {
+        let mut list = Vec::new();
+        for id in 0..MAX_WAITING as u64 + 3 {
+            wait_for(&mut list, batch(id));
+        }
+        assert_eq!(list.len(), MAX_WAITING);
+        assert_eq!(list[0].id, 3);
     }
 
     #[test]

@@ -25,8 +25,10 @@
 //! ([`defeated_outputs`]).
 //!
 //! Apart from the map, [`Excluded::spent_in_block`] keeps out of the
-//! displayed balance alone the coins key-wallet holds unspent though a
+//! displayed balance the coins key-wallet holds unspent though a
 //! transaction of the history in a block spends them ([`spent_in_block`]).
+//! Spending already leaves them out: the coin snapshot reserves every coin
+//! such a transaction spends (`NetworkSession::coin_snapshot`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -109,8 +111,8 @@ pub(crate) struct Excluded {
     pub unproven_trust: u64,
     /// Coins key-wallet holds unspent though a transaction of the history in
     /// a block spends them, each with its account and share
-    /// ([`spent_in_block`]). Kept out of the displayed balance, not of
-    /// spending.
+    /// ([`spent_in_block`]). Kept out of the displayed balance; the coin
+    /// snapshot reserves them for spending (`NetworkSession::coin_snapshot`).
     pub spent_in_block: BTreeMap<OutPoint, (AccountType, WalletCoreBalance)>,
 }
 

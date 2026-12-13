@@ -374,7 +374,7 @@ function SecretLine({ label, value, testId, role }: { label: string; value: stri
     <div className="mg-key-secret-line" data-testid={`mn-key-secret-${testId}`}>
       <span className="mg-small mg-muted">{label}</span>
       {canCopySecret(role) ? (
-        <CopyValue value={value} label={label} mono />
+        <CopyValue value={value} label={label} mono secret />
       ) : (
         <span className="mono mg-key-no-copy" translate="no" onCopy={noCopy} onCut={noCopy}>
           {value}

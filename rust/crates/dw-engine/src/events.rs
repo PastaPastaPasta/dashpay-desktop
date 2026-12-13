@@ -5360,4 +5360,117 @@ mod tests {
             (4 * COIN, 4 * COIN, COIN)
         );
     }
+
+    /// A coin a restore hold keeps back that a transaction in a block also
+    /// spends is counted out of Home's Dash figure once, not twice.
+    #[test]
+    fn the_restore_gate_counts_a_coin_spent_in_a_block_out_once() {
+        use dashcore::{ScriptBuf, TxOut};
+        use key_wallet::Utxo;
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+
+        const COIN: u64 = 100_000_000;
+        let wallet = key_wallet::Wallet::new_random(
+            dashcore::Network::Regtest,
+            key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+        )
+        .unwrap();
+        let mut core = ManagedWalletInfo::from_wallet(&wallet, 0);
+        let addr = core
+            .first_bip44_managed_account_mut()
+            .unwrap()
+            .next_receive_address(None)
+            .unwrap();
+        let held_tx = Txid::from_byte_array([7; 32]);
+        let make = |outpoint: OutPoint, value: u64| {
+            let mut u = Utxo::new(
+                outpoint,
+                TxOut {
+                    value,
+                    script_pubkey: ScriptBuf::new(),
+                },
+                addr.clone(),
+                10,
+                false,
+            );
+            u.is_confirmed = true;
+            u
+        };
+        let (held, plain) = (
+            OutPoint::new(held_tx, 0),
+            OutPoint::new(Txid::from_byte_array([8; 32]), 0),
+        );
+        let acct = core.accounts.standard_bip44_accounts.get_mut(&0).unwrap();
+        acct.utxos.insert(held, make(held, 2 * COIN));
+        acct.utxos.insert(plain, make(plain, COIN / 2));
+        core.update_balance();
+
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        let spender = tx(7);
+        hub.history.with_wallet(W, |h| {
+            h.load_incomplete = true;
+            h.restore_holds.insert(held_tx, BTreeSet::new());
+            h.txs.insert(
+                spender.txid(),
+                crate::history::TxEntry {
+                    tx: spender.clone(),
+                    context: TransactionContext::InBlock(BlockInfo::new(
+                        20,
+                        BlockHash::all_zeros(),
+                        0,
+                    )),
+                    instant_locked: false,
+                    first_seen: None,
+                    own_inputs: BTreeMap::new(),
+                    abandoned: false,
+                },
+            );
+        });
+        hub.apply_balance_read(W, &core);
+
+        let state = hub.wallet_state(&W).unwrap();
+        assert!(state.excluded.spent_in_block.contains_key(&held));
+        let b = state.balances();
+        assert_eq!(
+            b.confirmed + b.unconfirmed - b.restore_held,
+            COIN / 2,
+            "{b:?}"
+        );
+    }
+
+    /// After a read that kept coins spent in a block out, an event's snapshot
+    /// (which has them) is not applied: the balances are read again.
+    #[test]
+    fn an_event_withholds_its_snapshot_after_a_read_with_coins_spent_in_a_block() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        let rereads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&rereads);
+        hub.attach_balance_reread(Box::new(move |_| {
+            counted.fetch_add(1, SeqCst);
+        }));
+        let account = AccountType::Standard {
+            index: 0,
+            standard_account_type: StandardAccountType::BIP44Account,
+        };
+        hub.update_wallet_state(W, |s| {
+            s.balance = WalletCoreBalance::new(3 * COIN, 0, 0, 0);
+            s.excluded.spent_in_block.insert(
+                OutPoint::new(Txid::from_byte_array([3; 32]), 0),
+                (account, WalletCoreBalance::new(2 * COIN, 0, 0, 0)),
+            );
+        });
+        hub.apply_wallet_event(&WalletEvent::TransactionDetected {
+            locked_outpoints: Vec::new(),
+            wallet_id: W.0,
+            record: Box::new(seen(&tx(1), TransactionContext::Mempool)),
+            balance: WalletCoreBalance::new(3 * COIN, COIN, 0, 0),
+            account_balances: BTreeMap::new(),
+            addresses_derived: Vec::new(),
+        });
+        assert_eq!(rereads.load(SeqCst), 1);
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!((b.confirmed, b.unconfirmed), (COIN, 0));
+    }
 }
