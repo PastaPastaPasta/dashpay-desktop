@@ -400,6 +400,10 @@
    as the pushed pages' bar; the handle stays centred above it and the × at the end (D-65). */
 [data-layout="compact"][data-os="android"] .sheet-header {
   grid-template-columns: 0 minmax(0, 1fr) 44px;
+  /* The larger title grows the header from its 52, never up into the grabber's band. */
+  height: auto;
+  min-height: 52px;
+  padding-top: 12px;
 }
 
 [data-layout="compact"][data-os="android"] .sheet-title {

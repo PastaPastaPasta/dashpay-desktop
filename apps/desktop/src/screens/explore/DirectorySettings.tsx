@@ -26,6 +26,7 @@ export function DirectorySettingsCard({ net }: { net: string }) {
           text={t("explore.directory.removeConfirm")}
           confirm={t("explore.directory.remove")}
           testId="explore-remove-sheet"
+          destructive
           confirmTestId="explore-remove-confirm"
           onConfirm={() => {
             checkedThisRun.delete(net);

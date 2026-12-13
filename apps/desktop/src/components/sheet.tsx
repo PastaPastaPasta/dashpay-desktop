@@ -443,7 +443,9 @@ export function Sheet({
   return layer ? createPortal(sheet, layer) : sheet;
 }
 
-/** A question with Cancel and one confirming button; `onConfirm` runs after the sheet has closed. */
+/** A question with Cancel and one confirming button; `onConfirm` runs after the sheet has closed. On a
+ * phone the header's × (and the drag) is the Cancel (B-91): the button shows only beside a confirm
+ * that cannot be taken back (`destructive`, or one that arms). */
 export function QuestionSheet({
   title,
   text,
@@ -453,6 +455,7 @@ export function QuestionSheet({
   onConfirm,
   onClose,
   arm = false,
+  destructive = false,
 }: {
   title: string;
   text: string;
@@ -463,13 +466,17 @@ export function QuestionSheet({
   onClose: () => void;
   /** Its confirm asks for a grant: it takes no press while it arms (`DashButton`'s `arm`). */
   arm?: boolean;
+  /** Its confirm removes, sends or ends something for good: Cancel stays beside it on a phone too. */
+  destructive?: boolean;
 }) {
   const t = useT();
+  const compact = useCompact();
+  const cancelIsClose = !arm && !destructive;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
       <p className="sheet-text">{text}</p>
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" data-autofocus onClick={onClose}>
+        <DashButton variant="tintedGray" data-autofocus={!(compact && cancelIsClose) || undefined} data-dismiss={cancelIsClose || undefined} data-testid={`${testId}-cancel`} onClick={onClose}>
           {t("common.cancel")}
         </DashButton>
         <DashButton

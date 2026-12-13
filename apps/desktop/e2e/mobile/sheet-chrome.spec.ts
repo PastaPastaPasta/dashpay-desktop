@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openActivity, openPhone, settle } from "./phone";
+import { fakeKeyboard, fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
 import { expectIdentifiersOneLine, firstHeight, footerState, grabbersShown, identifierLines, osOf, sheetFades, targetMisses, targetSize, watchFirstHeight } from "./sheetGeometry";
 
 // The design audit's sheet findings, each held by its own measurement: sheets slide in opaque at
@@ -324,4 +324,34 @@ test("D-57: an empty history has one title on Home and in Activity", async ({ pa
   const home = (await page.getByTestId("history-empty").locator("p").first().textContent())!.trim();
   await page.getByTestId("tab-activity").tap();
   await expect(page.getByTestId("tx-empty").locator(".empty-state-title")).toHaveText(home);
+});
+
+test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and stays on screen with the keyboard up", async ({ page }, info) => {
+  const os = osOf(info);
+  await fakeKeyboard(page);
+  await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on", os);
+  await fromMore(page, "coinJoin");
+  await page.getByTestId("coinjoin-action").tap();
+  const sheet = page.getByTestId("coinjoin-stop-sheet");
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  await expect(page.getByTestId("coinjoin-stop-sheet-cancel")).toBeHidden();
+  await expect(page.getByTestId("coinjoin-stop-confirm")).toBeVisible();
+  const close = sheet.locator(".sheet-close");
+  expect(await targetMisses(close, targetSize(info))).toEqual([]);
+  await close.tap();
+  await expect(sheet).toHaveCount(0);
+  // With the keyboard up over a sheet that types, its × is still on screen and takes the whole press.
+  await openActivity(page);
+  await page.getByTestId("tx-filter-open").tap();
+  const filters = page.getByTestId("tx-filter-sheet");
+  await filters.waitFor();
+  await page.getByTestId("tx-filter-min").focus();
+  const full = page.viewportSize()!;
+  await raiseKeyboard(page, os, keyboardHeight(os, full.height), full);
+  await settle(page);
+  const x = filters.locator(".sheet-close");
+  const box = (await x.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(await targetMisses(x, targetSize(info))).toEqual([]);
 });

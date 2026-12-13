@@ -509,6 +509,8 @@
 
 [data-layout="compact"] .sheet-header {
   position: relative;
+  /* Above the body's own raised content, so the ×'s press is never under a scrolled row. */
+  z-index: var(--z-raised);
   height: 56px; /* 44 close target + the grabber above it */
   padding: var(--dw-space-s) var(--dw-space-xs) 0;
 }
