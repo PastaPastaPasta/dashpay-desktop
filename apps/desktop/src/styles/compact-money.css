@@ -75,12 +75,6 @@
   gap: var(--dw-space-m);
 }
 
-/* Right to left, a row's chevron points the way the row opens: to the start (B-75). Every shared row
-   (ph-item) and the fold rows of Send and Receive. */
-[data-layout="compact"][dir="rtl"] :is(.ph-item-chevron, .fold-row-chevron) {
-  transform: scaleX(-1);
-}
-
 /* Options' line under its title says what is set, the note's own words among them: one line. */
 [data-layout="compact"] [data-testid="pay-options-fold"] .fold-row-note {
   overflow: hidden;
@@ -810,7 +804,18 @@
   align-items: stretch;
   gap: var(--dw-space-xs);
   padding-top: var(--dw-space-s);
-  border-top: 1px solid var(--dw-role-separator);
+}
+
+/* What scrolls under the docked footer fades out above it, never cut by a hard edge through a card
+   (B-16); over the bare canvas the fade is the canvas and shows nothing. */
+[data-layout="compact"] .pay-panel > .pay-footer::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--dw-space-xxl);
+  background: linear-gradient(to bottom, transparent, var(--dw-role-canvas));
+  pointer-events: none;
 }
 
 [data-layout="compact"] .pay-panel > .pay-footer .pay-footer-text {
@@ -1273,11 +1278,6 @@
   margin-bottom: calc(-1 * (var(--dw-space-l) + var(--safe-bottom)));
   /* The sheet's own surface: no band of another colour across the review (B-04). */
   background: var(--ph-sheet-surface);
-}
-
-/* A busy primary keeps its fill: it is working, not unavailable (B-03). */
-[data-layout="compact"] .dash-button[data-busy]:disabled {
-  opacity: 1;
 }
 
 /* ------------------------------------------------------------------ the sent sheet (ResultSheet) */

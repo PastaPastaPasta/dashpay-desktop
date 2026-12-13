@@ -201,7 +201,8 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
         <div className="detail-row">
           <dt className="detail-label">{tr("pay.route.confirm.amount")}</dt>
           <dd className="detail-value" data-testid="route-sheet-amount">
-            <bdi dir="ltr">{fmt.duffs(v.amountDuffs)}</bdi>
+            {/* The review's headline amount, as a PIN step over the review names it. */}
+            <bdi dir="ltr" className="review-summary-amount">{fmt.duffs(v.amountDuffs)}</bdi>
             {onItsWay && (
               <>
                 {" "}
