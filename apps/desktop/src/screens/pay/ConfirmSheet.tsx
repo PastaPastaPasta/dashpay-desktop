@@ -290,6 +290,10 @@ export function ConfirmSheet({
   }, [busy]);
 
   const pinPad = pinWallet && !pinGone && prompt === "passphrase" && policyKnown && actions.send && (padAsked || !pinBiometric);
+  // A phone's PIN wallet without its biometric will be asked for the PIN on the pad: the pad holds
+  // its place, keys off, while the wallet's policy is read, so the sheet opens at the height it keeps
+  // (B-19). The pad takes no key until then.
+  const padAhead = compact && pinWallet && !pinGone && !pinBiometric && prompt === "passphrase" && !!actions.send && !policyKnown;
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   const pinBlocked = busy || countdown > 0 || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   const pinEntry = usePinEntry({
@@ -737,12 +741,13 @@ export function ConfirmSheet({
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
-        {pinPad && (
+        {(pinPad || padAhead) && (
           <PinPadView
-            title={t("lock.pin.enter")}
+            // Sending, the pad's own heading says so in its place (B-03): nothing is added under it.
+            title={busy ? busyText : t("lock.pin.enter")}
             testId="pay-confirm-pin"
             entry={pinEntry}
-            disabled={pinBlocked}
+            disabled={pinBlocked || padAhead}
             biometric={pinBiometric ? biometricKey : null}
             status={error}
             attemptsLeft={unlockStatus?.pinAttemptsLeft}
@@ -750,7 +755,7 @@ export function ConfirmSheet({
             verifying
           />
         )}
-        {!policyKnown ? (
+        {padAhead ? null : !policyKnown ? (
           <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
         ) : (
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
@@ -806,12 +811,11 @@ export function ConfirmSheet({
           </p>
         )}
         {/* While it sends, the actions keep their place and the one at work says so with a spinner
-            (B-03); the words are said here for a screen reader. A PIN step has no button at work: its
-            line under the pad says it (B-19). */}
+            (B-03); the words are said here for a screen reader. A PIN step has no button at work: the
+            pad's heading says it. */}
         <VisuallyHidden>
           <span role="status">{busy ? busyText : ""}</span>
         </VisuallyHidden>
-        {busy && pinPad && <p className="sheet-text" aria-hidden="true">{busyText}</p>}
         <div className="sheet-actions sheet-actions-fit">
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
