@@ -33,6 +33,8 @@ const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "restoreFile",
 ]);
 
+const SECRET_STEPS: ReadonlySet<OnboardingStep> = new Set(["showPhrase", "verifyPhrase", "restorePhrase"]);
+
 export function Onboarding({
   network,
   inert = false,
@@ -58,10 +60,11 @@ export function Onboarding({
   useEffect(() => {
     if (step === "done" || step === "welcome") setRestoreText("");
   }, [step]);
-  // The whole flow, from Welcome: no step shows until the window is kept out of screen
-  // captures (D15, D27).
-  const protection = useSecretScreen();
-  const ready = protection === "on" || protection === "unavailable";
+  // The steps that show or take a recovery phrase: none shows until the window is kept out of
+  // screen captures (D15, D27). The rest of the flow holds no phrase and can be captured.
+  const secret = SECRET_STEPS.has(step);
+  const protection = useSecretScreen(secret);
+  const ready = !secret || protection === "on" || protection === "unavailable";
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);
@@ -87,7 +90,7 @@ export function Onboarding({
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">
-            {ready && BACK_STEPS.has(step) && (
+            {BACK_STEPS.has(step) && (
               <DashButton variant="tintedGray" size="small" data-testid="onboarding-back" disabled={model.busy} onClick={() => model.back()}>
                 {t("onboarding.back")}
               </DashButton>
@@ -102,7 +105,7 @@ export function Onboarding({
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
             <>
-              {protection === "unavailable" && <CaptureUnavailableNotice />}
+              {secret && protection === "unavailable" && <CaptureUnavailableNotice />}
               <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
             </>
           ) : (
