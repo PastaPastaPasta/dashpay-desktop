@@ -197,15 +197,17 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * The clipboard's text, read on the user's tap while the app is in front (Android 10+ allows
-   * no other read; 12+ shows its "pasted" toast). No text: no `text`. The web view's own
+   * no other read; 12+ shows its "pasted" toast). No text: no `text`, as on iOS; an image or a
+   * file (a `content:` or `file:` item) is not text, and is never opened. The web view's own
    * `navigator.clipboard.readText` is refused in an Android web view.
    */
   @Command
   fun pasteText(invoke: Invoke) {
     activity.runOnUiThread {
       val board = ContextCompat.getSystemService(activity, ClipboardManager::class.java)
-      val clip = board?.primaryClip
-      val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(activity)?.toString() else null
+      val item = board?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+      val text = item?.text?.toString()
+        ?: item?.uri?.takeIf { it.scheme != "content" && it.scheme != "file" }?.toString()
       invoke.resolve(if (text.isNullOrEmpty()) JSObject() else JSObject().put("text", text))
     }
   }
