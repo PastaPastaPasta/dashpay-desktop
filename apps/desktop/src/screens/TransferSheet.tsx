@@ -3,7 +3,7 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
@@ -189,9 +189,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
 
 
-type Caption = { anchor: (el: HTMLSpanElement | null) => void; tucked: boolean };
-
-function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null; caption?: Caption }) {
+function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null }) {
   const tr = useT();
   const pickerId = useId();
   const anchor = useRef<HTMLDivElement>(null);
@@ -209,10 +207,8 @@ function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel
   const fromMixed = end === "from" && pool === "mixed";
   const balance = endBalance(pool, pools);
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
-  // Lower than Home's Dash: what it leaves out, said under the figure.
-  const tucked = end === "from" && !!caption?.tucked;
-  // Tucked away, the caption still reads out what the CoinJoin row beside the card said.
-  const gap = end !== "from" || pool !== "core" ? null : tucked ? [pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator")) || null : pools.coreGapText ?? null;
+  // Lower than Home's Dash: what it leaves out, said under the figure, on a line the row holds anyway.
+  const gap = end !== "from" || pool !== "core" ? null : pools.coreGapText ?? null;
   const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
@@ -259,16 +255,15 @@ function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel
       <span className="transfer-end-balance">
         {shown !== null && <bdi dir="ltr">{shown}</bdi>}
       </span>
-      {end === "from" && caption && <span ref={caption.anchor} hidden />}
       {gap !== null ? (
-        <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
+        <span className="field-hint transfer-from-gap" id={pendingId} data-testid="transfer-from-gap" title={gap}>
           {gap}
         </span>
       ) : (
         pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
       )}
       {/* From keeps the line the Dash wallet's difference takes, so nothing moves as it comes or goes or as From changes. */}
-      {gap === null && end === "from" && !tucked && !(fromMixed && pools.mixed?.mixing) && (
+      {gap === null && end === "from" && !(fromMixed && pools.mixed?.mixing) && (
         <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
           {"\u00a0"}
         </span>
@@ -337,46 +332,6 @@ function captionText(parts: CoreGapPart[] | null, phone: boolean): string | null
   return said.length ? said.map((p) => p.text).join(t("home.core.separator")) : null;
 }
 
-/** On a phone at a large text size, with the keypad up, the sheet can lack room for From's caption line: its body
- * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
- * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
- * the room its scrim leaves it (no flicker). */
-function useNoRoomForCaption(anchor: HTMLElement | null, enabled: boolean): boolean {
-  const [tucked, setTucked] = useState(false);
-  const before = useRef(0);
-  const saving = useRef(0);
-  useLayoutEffect(() => {
-    if (!enabled) {
-      setTucked(false);
-      return;
-    }
-    const row = anchor?.closest<HTMLElement>(".transfer-end");
-    const body = row?.closest<HTMLElement>(".sheet-body");
-    const sheet = body?.closest<HTMLElement>(".sheet");
-    const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
-    if (!row || !body || !sheet || !scrim) return;
-    if (tucked && before.current) {
-      saving.current = before.current - body.scrollHeight;
-      before.current = 0;
-    }
-    const room = () => {
-      const s = getComputedStyle(scrim);
-      return scrim.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
-    };
-    const check = () => {
-      if (!tucked && body.scrollHeight - body.clientHeight > 1) {
-        before.current = body.scrollHeight;
-        setTucked(true);
-      } else if (tucked && sheet.offsetHeight + saving.current <= room()) setTucked(false);
-    };
-    check();
-    const seen = new ResizeObserver(check);
-    for (const el of [scrim, sheet, body, body.firstElementChild]) if (el) seen.observe(el);
-    return () => seen.disconnect();
-  }, [anchor, enabled, tucked]);
-  return enabled && tucked;
-}
-
 /** The Mixed source shows Home's Mixed figure; its move takes the whole CoinJoin account, coins
  * still mixing too, so that figure is said when it differs. */
 const mixedMovesShown = (pools: Pools) => !!pools.mixed && pools.mixed.movable > 0 && pools.mixed.movable !== pools.mixed.duffs;
@@ -427,10 +382,10 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
   );
 }
 
-export function TransferEndpoints({ t, pools, fmt, receive, caption }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null; caption?: Caption }) {
+export function TransferEndpoints({ t, pools, fmt, receive }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null }) {
   return (
     <div className="transfer-ends">
-      <End t={t} end="from" pools={pools} fmt={fmt} caption={caption} />
+      <End t={t} end="from" pools={pools} fmt={fmt} />
       <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet) || !offeredAsSource(t.to, pools)} onClick={() => t.swap()}>
         <Icon id="transfer" size={20} />
       </button>
@@ -662,7 +617,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
-      <p className={`transfer-fee ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
+      <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>
       {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}
@@ -798,11 +753,6 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const balanceFmt = useBalanceAmount(network);
   const compact = useCompact();
-  // From's caption and the CoinJoin row under the card tuck away together where the sheet has no room (a large
-  // text size with the keypad up): From's figure stays in view.
-  // The anchor is state: the hook runs again whenever From's row mounts, after a loading or unavailable first render.
-  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
-  const tucked = useNoRoomForCaption(anchor, compact && t.from === "core");
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
@@ -837,9 +787,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} caption={{ anchor: setAnchor, tucked }} />
+      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} />
       {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
-      {compact && t.from === "core" && pools.coreGapCoinJoin && !tucked && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
+      {compact && t.from === "core" && pools.coreGapCoinJoin && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (

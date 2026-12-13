@@ -1850,13 +1850,32 @@
   inset-inline-end: 0;
 }
 
+/* To always says what arrives on its second line: held while nothing is typed. */
+[data-layout="compact"] .transfer-end-menu-to .transfer-end > .transfer-end-balance {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
+/* The two ends are one height, the taller's, held at three lines (name, balance, From's caption) from
+   the first frame, so neither the caption nor an amount moves anything; each end's words are centred
+   on its row (the owner: "the uncentered 'to'"), and the swap sits on the line between them (D-12). */
+[data-layout="compact"] .transfer-ends {
+  grid-auto-rows: 1fr;
+}
+
+[data-layout="compact"] .transfer-ends .transfer-end {
+  container-type: inline-size;
+  min-height: calc(var(--dw-type-body-line) + 2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
+}
+
 [data-layout="compact"] .transfer-swap {
-  position: relative;
+  position: absolute;
   z-index: var(--z-raised);
-  justify-self: center;
+  top: 50%;
+  left: 50%;
   width: 36px;
   height: 36px;
-  margin-block: -18px;
+  margin: 0;
+  transform: translate(-50%, -50%);
   border: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
   color: var(--dw-role-text-link);
@@ -1897,9 +1916,11 @@
 }
 
 /* Under From's figure, what of Home's Dash it leaves out ("0.20 confirming · 2.22 in CoinJoin"): seen, not
-   only read out, so the two figures never disagree unexplained. */
+   only read out, so the two figures never disagree unexplained. It ends clear of the swap. */
 [data-layout="compact"] .transfer-end > .transfer-from-gap {
-  max-inline-size: calc(100% + 6em);
+  /* From the row's end to the swap's edge: the content box (cqi) is the row less 6.5em at the start and 24 px at
+     the end; the swap is 36 px on the row's centre, with 4 px clear. */
+  max-inline-size: calc(50cqi + 3.25 * var(--dw-type-body-size) - 34px);
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   line-height: var(--dw-type-footnote-line);
@@ -1907,14 +1928,40 @@
   white-space: nowrap;
 }
 
-/* It ends clear of the swap button, which sits half into this row. The sheet grows upward, so another source
-   moves nothing by leaving the line out. */
-[data-layout="compact"] .transfer-end:not([data-pool="core"]) > .transfer-from-gap.is-empty {
+/* An empty caption line is no line: the row's held height is its home. */
+[data-layout="compact"] .transfer-end > .transfer-from-gap.is-empty {
   display: none;
 }
 
-[data-layout="compact"] .transfer-end[data-pool="core"]:has(> .transfer-from-gap) {
-  padding-block-end: calc(var(--dw-space-s) + 18px);
+/* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03). */
+[data-layout="compact"] .topup-form .transfer-fee {
+  --ph-slot-lines: 2;
+  margin: 0;
+}
+
+/* The action row stays in view over the fields: in its place when everything fits, at the sheet's foot when
+   they scroll (D-03); it never moves while the amount is typed. */
+/* A phone reads Continue's reason out instead of drawing it, so no line is held for it either: the row is
+   the button's height whether Continue is ready or not. */
+[data-layout="compact"] .topup-form .transfer-amount-actions::after {
+  content: none;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-amount-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  margin-top: 0;
+  padding-block: var(--dw-space-s) 0;
+  background: var(--ph-sheet-surface, var(--dw-role-canvas));
+  /* Sticky stops at the scroller's padding: the sheet's surface carries on under it, so nothing shows through. */
+  box-shadow: 0 calc(2 * var(--dw-space-xl)) 0 var(--ph-sheet-surface, var(--dw-role-canvas));
+}
+
+/* What the keypad's field is scrolled to stays above the pinned action row: the body's own foot, the row's
+   top space and Continue, whose line grows with the text size. */
+[data-layout="compact"] [data-testid="transfer-sheet"] .sheet-body:has(.topup-form > .transfer-amount-actions) {
+  scroll-padding-bottom: calc(var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px));
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */

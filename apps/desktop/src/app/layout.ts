@@ -158,7 +158,13 @@ export function installKeyboardInset(win: Window = window) {
 function revealFocus(doc: Document) {
   if (layoutClass() !== "compact") return;
   const el = doc.activeElement;
-  if (el instanceof HTMLElement && el.matches("input, textarea, select, [contenteditable]")) el.scrollIntoView({ block: "center", behavior: "auto" });
+  if (!(el instanceof HTMLElement) || !el.matches("input, textarea, select, [contenteditable]")) return;
+  // The app's own keypad's field, with its amount row, sits where its sheet put it: scrolled only when hidden (past
+  // what is pinned over the scroller's foot, its scroll-padding), so the fields above it stay; measured once the
+  // sheet has taken the inset.
+  if (el.getAttribute("inputmode") === "none") {
+    requestAnimationFrame(() => (el.closest(".ph-amount-row") ?? el).scrollIntoView({ block: "nearest", behavior: "auto" }));
+  } else el.scrollIntoView({ block: "center", behavior: "auto" });
 }
 
 /** On a phone a search field takes addresses, ids and usernames: unless the field says otherwise, the
