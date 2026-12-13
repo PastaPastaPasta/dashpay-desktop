@@ -38,6 +38,8 @@ for (const os of ["ios", "android"] as const) {
 test("the device going offline says No connection at once, and coming back clears it", async ({ page, context }) => {
   await openPhone(page, "funded");
   await settle(page);
+  // Home drawn with its figure (a missing element would pass a `not` check at once).
+  await expect(page.getByTestId("hero-amount")).toHaveText(/\d/);
   await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero-sync")).toHaveCount(0);
   await context.setOffline(true);

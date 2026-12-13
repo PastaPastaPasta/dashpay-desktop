@@ -22,9 +22,27 @@ const POOLS = [
 const HERO = '[data-testid="hero-amount"], [data-testid="hero-fiat-row"], [data-testid="hero-pending"], [data-testid="hero-breakdown"], [data-testid="hero-sync"]';
 const NEXT = '[data-testid="home-notices"] > *, .page-overview .page-column > :not(.transfer-sheet):not(:empty)';
 
+/** The header's geometry once it holds still: the History heading drawn, every font it waits for
+ * in (a weight Inter loads only when text first uses it shifts the text when it lands), and two
+ * frames apart measuring the same. */
 async function header(page: Page) {
   await page.getByTestId("shortcut-card").waitFor();
   await expect(page.getByTestId("hero-amount")).toBeVisible();
+  await page.locator(".page-overview .history-title").first().waitFor();
+  let last = "";
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+    const now = JSON.stringify(await measure(page));
+    if (now === last) break;
+    last = now;
+  }
+  return measure(page);
+}
+
+function measure(page: Page) {
   return page.evaluate(
     ({ hero, next }) => {
       const box = (el: Element | Range) => {

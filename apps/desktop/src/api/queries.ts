@@ -753,19 +753,26 @@ export function useWalletCatchUp(walletId: string) {
   return { arrival, recheck };
 }
 
+// Whether the device is online, heard from the window's start: a change before a screen that reads
+// it mounts is not lost.
+let deviceOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+const onlineListeners = new Set<() => void>();
+if (typeof window !== "undefined") {
+  const heard = (online: boolean) => () => {
+    deviceOnline = online;
+    for (const l of onlineListeners) l();
+  };
+  window.addEventListener("online", heard(true));
+  window.addEventListener("offline", heard(false));
+}
+const subscribeOnline = (l: () => void) => {
+  onlineListeners.add(l);
+  return () => void onlineListeners.delete(l);
+};
+
 /** The device is offline, or SPV has run with no peer for `NO_PEERS_MS`. */
 export function useNoConnection(sync: SyncStatus | null | undefined): boolean {
-  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
+  const online = useSyncExternalStore(subscribeOnline, () => deviceOnline, () => true);
   const since = useRef<number | null>(null);
   const now = Date.now();
   since.current = noPeersSince(sync, since.current, now);

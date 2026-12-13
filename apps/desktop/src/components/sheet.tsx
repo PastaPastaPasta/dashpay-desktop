@@ -239,6 +239,14 @@ export function dropSelectionIn(panel: Node, selection: Selection | null) {
   if (panel.contains(selection.anchorNode) || panel.contains(selection.focusNode)) selection.removeAllRanges();
 }
 
+/** A selector that finds `el` again if it is drawn anew: its transaction or its test id. */
+function openerName(el: HTMLElement | null): string | null {
+  if (!el) return null;
+  if (el.dataset.txid) return `[data-txid="${CSS.escape(el.dataset.txid)}"]`;
+  if (el.dataset.testid) return `[data-testid="${CSS.escape(el.dataset.testid)}"]`;
+  return null;
+}
+
 export function Sheet({
   title,
   onClose,
@@ -288,9 +296,11 @@ export function Sheet({
     // finds the page already inert and focus on the body: its opener is what lost focus to that.
     const active = document.activeElement as HTMLElement | null;
     const opener = active && active !== document.body ? active : lastBlurred;
+    // A list read again while the sheet was open may have drawn the opener anew: found by its name.
+    const name = openerName(opener);
     return () => {
       const back = () => {
-        const to = returnFocus?.() ?? opener;
+        const to = returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
         if (to?.isConnected) to.focus();
       };
       if (!layer) return back();
