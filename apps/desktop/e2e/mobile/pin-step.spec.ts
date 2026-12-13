@@ -3,7 +3,7 @@ import { FIXTURE_NOW } from "../../src/fixture/wallet";
 import { HOME } from "../../src/fixture/masternodes";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
-import { boxOf, expectReachable } from "./reach";
+import { boxOf, expectWhole } from "./reach";
 
 // Audit C-01: a PIN-only sheet (a vote, a masternode operation) asks its choice first; its primary
 // opens the PIN step, whose pad takes the sheet's place, whole on screen and under nothing, on the
@@ -46,14 +46,14 @@ for (const size of SIZES)
         await voteSheet(page, extra);
         await expect(page.getByTestId("vote-pin-keys")).toHaveCount(0);
         await page.getByTestId("vote-outcome-yes").tap();
-        await expectReachable(page.getByTestId("vote-send"));
+        await expectWhole(page.getByTestId("vote-send"));
         await page.getByTestId("vote-send").tap();
         await pinStep(page, "vote");
         // The form and its footer gave way: the pad is the sheet.
         await expect(page.getByTestId("vote-outcome")).toBeHidden();
         await expect(page.getByTestId("vote-send")).toBeHidden();
-        await expectReachable(page.getByTestId("vote-pin"));
-        await expectReachable(page.getByTestId("vote-pin-back"));
+        await expectWhole(page.getByTestId("vote-pin"));
+        await expectWhole(page.getByTestId("vote-pin-back"));
         expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize").length)).toBe(0);
         await enterPin(page, "vote-pin", PIN);
         await expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 });
@@ -70,8 +70,8 @@ for (const size of SIZES)
         await page.getByTestId("name-choice-abstain").tap();
         await page.getByTestId("name-vote-send").tap();
         await pinStep(page, "name-vote");
-        await expectReachable(page.getByTestId("name-vote-pin"));
-        await expectReachable(page.getByTestId("name-vote-pin-back"));
+        await expectWhole(page.getByTestId("name-vote-pin"));
+        await expectWhole(page.getByTestId("name-vote-pin-back"));
       });
 
       test("a masternode's key change: its PIN step is whole on screen", async ({ page }) => {
@@ -84,8 +84,8 @@ for (const size of SIZES)
         await page.getByTestId("mn-change-send").scrollIntoViewIfNeeded();
         await page.getByTestId("mn-change-send").tap();
         await pinStep(page, "mn-change");
-        await expectReachable(page.getByTestId("mn-change-pin"));
-        await expectReachable(page.getByTestId("mn-change-pin-back"));
+        await expectWhole(page.getByTestId("mn-change-pin"));
+        await expectWhole(page.getByTestId("mn-change-pin-back"));
       });
     });
 

@@ -33,7 +33,7 @@ export async function reach(target: Locator): Promise<Reach> {
 }
 
 /** `target` is whole on screen and nothing covers it. */
-export async function expectReachable(target: Locator) {
+export async function expectWhole(target: Locator) {
   const r = await reach(target);
   expect(r.clippedBy, `cut off by ${r.clippedBy} at ${JSON.stringify(r.box)}`).toBeNull();
   expect(r.covered).toEqual([]);
