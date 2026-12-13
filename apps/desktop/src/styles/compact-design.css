@@ -373,27 +373,33 @@
 /* ------------------------------------------------------------------ toasts */
 
 /* A toast is a pill above the tab bar or the pinned action, on iOS as on Android (compact.css): at the top it
-   covered the header's logo, title and buttons, which the user is reading. While a sheet is open its own
-   actions are at the foot and its title at its top, so the toast is a compact pill in the band the sheet
-   leaves above it (compact.css: the scrim's top padding, the safe area and 24px), over the dimmed page. */
+   covered the header's logo, title and buttons, which the user is reading. While a sheet is open its actions
+   are at its foot and its title at its top, so the toast is a banner laid over the dimmed header row: as
+   tall as the row (taller with the text size) and as wide as its buttons reach, so the logo, the title and
+   every button behind it are covered whole, never in part. A sheet starts no higher than the banner's last
+   12px (compact.css), which cover its grabber and nothing else. */
 [data-layout="compact"]:has(.sheet-scrim) .toast-stack.toast-stack {
-  top: calc(var(--safe-top) + 2px);
+  top: var(--safe-top);
   bottom: auto;
+  padding-inline: max(var(--dw-space-xxs), var(--safe-left)) max(var(--dw-space-xxs), var(--safe-right));
+}
+
+[data-layout="compact"]:has(.sheet-scrim) .toast-host {
+  inline-size: 100%;
 }
 
 [data-layout="compact"]:has(.sheet-scrim) .toast.toast {
+  box-sizing: border-box;
+  inline-size: 100%;
   max-inline-size: 100%;
+  min-block-size: var(--dw-layout-compact-top-bar-height);
   overflow: hidden;
-  padding: 1px var(--dw-space-m);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
+  padding: max(var(--dw-space-xs), calc((var(--dw-layout-compact-top-bar-height) - var(--ph-subhead-line)) / 2)) var(--dw-space-l);
+  /* Opaque: nothing of the header shows through it. */
+  background: linear-gradient(var(--ph-toast-fill), var(--ph-toast-fill)), var(--dw-role-canvas);
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Its row is as wide as the stack, not its text, so the pill's ellipsis has an edge to stop at. */
-[data-layout="compact"]:has(.sheet-scrim) .toast-host {
-  max-inline-size: 100%;
 }
 
 /* An alert waiting under the sheet takes no room there, nor keeps a line for the toast under it. */
