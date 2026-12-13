@@ -9,12 +9,14 @@ import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, Displ
 import { device } from "../app/device";
 import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
 
-/** Old or new is a PIN marker: change PIN, PIN to passphrase, or passphrase or device lock to PIN. */
-function changePin(oldPassphrase: string, newPassphrase: string): Promise<LockStatus> {
+/** Old or new is a PIN marker: change PIN, PIN to passphrase, or passphrase or device lock to PIN.
+ * A change that went through stays done when the status cannot be read after it: `null` then. */
+function changePin(oldPassphrase: string, newPassphrase: string): Promise<LockStatus | null> {
   if (!isPinCredential(newPassphrase)) return cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase);
   const pin = pinOf(newPassphrase);
-  if (isPinCredential(oldPassphrase)) return cmd.changePin(pinOf(oldPassphrase), pin).then(() => cmd.lockStatus());
-  if (isDeviceCredential(oldPassphrase)) return cmd.deviceToPin(pin, devicePrompt("confirm")).then(() => cmd.lockStatus());
+  const statusAfter = () => cmd.lockStatus().catch(() => null);
+  if (isPinCredential(oldPassphrase)) return cmd.changePin(pinOf(oldPassphrase), pin).then(statusAfter);
+  if (isDeviceCredential(oldPassphrase)) return cmd.deviceToPin(pin, devicePrompt("confirm")).then(statusAfter);
   return cmd.passphraseToPin(oldPassphrase, pin);
 }
 

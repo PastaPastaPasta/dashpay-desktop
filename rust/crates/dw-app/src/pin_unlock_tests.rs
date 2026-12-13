@@ -964,6 +964,21 @@ fn change_pin_needs_the_current_pin() {
 }
 
 #[test]
+fn a_pin_change_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    *store.state_error_after_put_bound.lock().unwrap() =
+        Some(DeviceStoreError::Failed("the store is busy".into()));
+    assert_eq!(
+        demo.ok("change_pin", json!({ "oldPin": PIN, "newPin": "111111" })),
+        Value::Null
+    );
+    *store.state_error.lock().unwrap() = None;
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wrong");
+    assert_eq!(unlock_pin(&demo, "111111").unwrap()["state"], "unlocked");
+}
+
+#[test]
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);

@@ -1612,6 +1612,8 @@ pub(crate) mod fake {
         pub state_error: Mutex<Option<DeviceStoreError>>,
         /// The next device-bound reads of labels with this prefix fail so.
         pub bound_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
+        /// Becomes `state_error` once a device-bound write has gone through.
+        pub state_error_after_put_bound: Mutex<Option<DeviceStoreError>>,
     }
 
     impl FakeStore {
@@ -1766,6 +1768,9 @@ pub(crate) mod fake {
                 .lock()
                 .unwrap()
                 .insert(label.to_owned(), Zeroizing::new(bytes.to_vec()));
+            if let Some(e) = self.state_error_after_put_bound.lock().unwrap().take() {
+                *self.state_error.lock().unwrap() = Some(e);
+            }
             Ok(())
         }
 
