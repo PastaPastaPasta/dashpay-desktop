@@ -47,7 +47,7 @@ import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
-import { useCoreGapText } from "../../payments/coreGap";
+import { useCoreGap } from "../../payments/coreGap";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -397,9 +397,10 @@ export function Pay({
   // While the mixer is idle a normal payment also spends CoinJoin's denominations (its `maxSpendable` holds them):
   // the difference is said once that figure is read, not from the stand-in.
   const idleMixer = coinjoin?.state === "idle" && coinjoin.sessions.length === 0;
-  const coreGapWords = useCoreGapText(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure);
+  const coreGapParts = useCoreGap(walletId, network, advanced.coins === "selected" || coinjoin === undefined || (idleMixer && plainSpendable === undefined) ? null : coreRowFigure);
+  const coreGapWords = coreGapParts && coreGapParts.map((p) => p.text).join(t("home.core.separator"));
   const rows = fromRows({
-    coreDuffs: coreRowFigure, coreGap: coreGapWords, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: !!coreGapParts?.some((p) => p.kind === "coinjoin"), chosen: source, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
     directAddress: contact === null, recipientPool, dest: contact === null ? address?.route : undefined, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => (shown.phone ? `${shown.brief(d)} ${shown.name}` : shown.withUnit(d)), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,

@@ -550,6 +550,65 @@
   height: 20px;
 }
 
+/* ------------------------------------------------------------------ Return to wallet, beside "in CoinJoin" */
+
+/* The action that frees what a From caption says is in CoinJoin (components/CoinJoinFree.tsx): a row of the card it
+   is beside, in the accent, its chevron at the end. */
+[data-layout="compact"] .coinjoin-free {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--dw-space-s) var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-accent);
+  font: inherit;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: start;
+}
+
+[data-layout="compact"] .coinjoin-free-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On Transfer, under the From and To card. */
+[data-layout="compact"] .transfer-ends + .coinjoin-free {
+  margin-top: calc(-1 * var(--dw-space-xs));
+}
+
+/* On Send, a row of From's card, under From: the card stays one with Options under it. */
+[data-layout="compact"] .pay-from > .coinjoin-free {
+  border-radius: 0;
+}
+
+[data-layout="compact"] .pay-from > .coinjoin-free::before,
+[data-layout="compact"] .fold-sheet .coinjoin-free::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+[data-layout="compact"] .fold-sheet .coinjoin-free {
+  margin-top: var(--dw-space-s);
+}
+
+[data-layout="compact"] .fold-sheet .coinjoin-free::before {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ Send: From and Options */
 
 /* Three lines' room (name, figure and the Dash wallet's difference), the lines there centred in it. */

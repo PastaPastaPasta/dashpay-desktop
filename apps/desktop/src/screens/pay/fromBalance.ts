@@ -67,6 +67,10 @@ export interface FromInputs {
   shieldedSpendsOff?: boolean;
   /** What of Home's Dash figure `coreDuffs` leaves out, in words (format/spendable.ts `coreGapText`). */
   coreGap?: string | null;
+  /** That line says CoinJoin's figure: its action ("Return to wallet") goes beside it. */
+  coreGapCoinJoin?: boolean;
+  /** The source chosen now: Mixed stays listed while it is the choice, even with nothing to spend. */
+  chosen?: PaySource;
 }
 
 export interface FromRow {
@@ -80,6 +84,8 @@ export interface FromRow {
    * with a reason holds Review and says it. */
   reason: string | null;
   detail?: string;
+  /** `detail` says CoinJoin's figure: the row offers its action. */
+  freeable?: boolean;
   /** The Transfer move that comes first when this source pays the recipient through another balance. */
   next?: ReturnType<typeof nextMove>;
 }
@@ -141,8 +147,10 @@ export function fromRows(i: FromInputs): FromRow[] {
     ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
     : undefined;
   return [
-    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap }), next: coreRoute.next },
-    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs, reason: coreReason, ...(i.coreGap && { detail: i.coreGap, freeable: !!i.coreGapCoinJoin }), next: coreRoute.next },
+    // Mixed is listed while it can send something (or is the choice): never as "Mixed 0.00", nor as a balance held
+    // after mixing that it cannot send (that is in CoinJoin, said with its action under the Dash wallet).
+    ...(i.mixedDuffs === undefined || (!(i.mixedAvailable && i.mixedAvailable > 0) && i.chosen !== "mixed") ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), duffs: i.mixedAvailable, reason: mixedReason, detail: mixedDetail, next: mixedRoute.next }]),
     pool("shielded", i.shielded),
     pool("platform", i.platform),
   ];

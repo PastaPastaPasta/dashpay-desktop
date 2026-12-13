@@ -19,7 +19,8 @@ import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
-import { useCoreGapText } from "../payments/coreGap";
+import { useCoreGap } from "../payments/coreGap";
+import { CoinJoinFree } from "../components/CoinJoinFree";
 import { t, useT } from "../i18n";
 import { CompactOnly } from "../components/adaptive";
 import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
@@ -96,10 +97,11 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const rescanHold = heldForRescan(coins.error, spendable.error);
   const core = rescanHold ? 0 : (assetLockBalance(coinRows) ?? null);
   // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
-  const gap = useCoreGapText(walletId, network, rescanHold ? null : core);
+  const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
   return {
     core,
-    coreGapText: gap,
+    coreGapText: gapParts && gapParts.map((p) => p.text).join(t("home.core.separator")),
+    coreGapCoinJoin: !!gapParts?.some((p) => p.kind === "coinjoin"),
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
@@ -691,6 +693,7 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const balanceFmt = useBalanceAmount(network);
+  const compact = useCompact();
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
   if (t.awaitingDefault)
@@ -725,6 +728,8 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   return (
     <>
       <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} />
+      {/* From's caption says what is in CoinJoin: the action that frees it, beside it. */}
+      {compact && t.from === "core" && pools.coreGapCoinJoin && <CoinJoinFree testId="transfer-coinjoin-free" before={() => t.close()} />}
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (

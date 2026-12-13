@@ -219,6 +219,8 @@ export interface Pools {
   /** What of Home's Dash figure `core` leaves out, in Home's own amounts, said under the From figure
    * (payments/coreGap.ts). */
   coreGapText?: string | null;
+  /** `coreGapText` says CoinJoin's figure (payments/coinJoinMoney): its action goes beside it. */
+  coreGapCoinJoin?: boolean;
 }
 
 export function coreUnavailable(pools: Pools): string | null {
@@ -275,7 +277,10 @@ export function offeredAsSource(pool: Pool, pools: Pools): boolean {
 
 /** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
 export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
-  const available: Pool[] = ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+  // Mixed is listed while it has something to move (or is the choice): never as "Mixed 0.00", nor as coins held after
+  // mixing that it cannot move (those are in CoinJoin, said with their action under From).
+  const mixed = !!pools.mixed && (pools.mixed.movable > 0 || from === "mixed");
+  const available: Pool[] = ["core", ...(end === "from" && mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
   return end === "to" ? available.filter((pool) => pool !== from) : available;
 }
 

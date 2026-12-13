@@ -14,12 +14,15 @@ export function pendingShortfall(needed: number, spendable: number, pending: num
     : null;
 }
 
-/** What of Home's Dash figure a balance offered for spending leaves out, named where that money is: still
- * confirming (Home counts it as pending), or in CoinJoin (`payments/coinJoinMoney`: the CoinJoin account's coins,
- * part of Home's Dash on a phone while the mixer is idle; nothing else goes by that name). Coins a prepared payment
- * reserves are said only when they would show in the figure's own last digit (0.01 from one coin, 0.0001 below):
- * the figure and Max already hold them. Nothing is said of what no reported bucket accounts for. `null` when
- * nothing is said or a figure is unread. */
+/** Why a balance offered for spending is lower than Home's Dash figure, named where that money is: still
+ * confirming (Home counts it as pending: an exact part), or in CoinJoin (`payments/coinJoinMoney`: the CoinJoin
+ * account's coins, part of Home's Dash on a phone while the mixer is idle). The CoinJoin part is always that one
+ * full figure, the same on every screen, said when the offer is lower than Home's Dash beyond what is confirming:
+ * a pointer to where the money is (and its action), not a subtraction, since an offer may spend part of it itself
+ * (a payment takes the CoinJoin account's denominations while mixing is idle) and then just holds that part.
+ * Coins a prepared payment reserves are said only when they would show in the figure's own last digit (0.01 from
+ * one coin, 0.0001 below): the figure and Max already hold them. Nothing is said of what no reported bucket
+ * accounts for. `null` when nothing is said or a figure is unread. */
 export type CoreGap = { confirming: number; coinjoin: number; reserved: number };
 
 export function coreGap(
@@ -40,7 +43,8 @@ export function coreGap(
     return part;
   };
   const confirming = take(pendingCoreDuffs(i.balance));
-  const coinjoin = take(i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0);
+  const coinjoin = rest > 0 && i.coinjoin?.inHomeDash ? i.coinjoin.duffs : 0;
+  take(coinjoin);
   const reservedCoins = (i.coins ?? []).filter((c) => c.reserved && !c.userLocked && !c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0);
   const reserved = reservedCoins >= (home >= COIN ? COIN / 100 : COIN / 10_000) ? take(reservedCoins) : 0;
   return confirming + coinjoin + reserved > 0 ? { confirming, coinjoin, reserved } : null;
