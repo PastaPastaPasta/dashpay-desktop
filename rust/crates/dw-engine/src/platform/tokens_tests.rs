@@ -2,7 +2,9 @@
 //! balances, a token's configuration and decimals, and the history.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
 use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
@@ -15,13 +17,16 @@ use dpp::data_contract::associated_token::token_keeps_history_rules::v0::TokenKe
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
 
+use super::dashpay::DashPay;
 use super::errors::PlatformError;
 use super::registration_flow::b58;
+use super::runtime::guard;
 use super::tokens::{
     ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, TokenUnreadable, balances,
     cap_refused, history, resolve, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
+use crate::{Engine, NetworkSession, WalletId};
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -41,7 +46,7 @@ fn config(decimals: u8, kept: bool) -> TokenConfig {
 }
 
 #[derive(Default)]
-struct FakeNet {
+pub(crate) struct FakeNet {
     infos: BTreeMap<Identifier, (Identifier, u16)>,
     configs: BTreeMap<(Identifier, u16), TokenConfig>,
     balances: BTreeMap<Identifier, Option<u64>>,
@@ -51,6 +56,15 @@ struct FakeNet {
     bad_proofs: Vec<Identifier>,
     asked_balances: Mutex<Vec<Vec<Identifier>>>,
     asked_transfers: Mutex<Vec<bool>>,
+    /// Contract-info reads never answer.
+    stalled: bool,
+    /// Each contract-info read first blocks its thread this long, as a
+    /// proof's wait for SPV to verify its quorum does (`trust.rs`).
+    blocks: Option<Duration>,
+    /// Each contract-info read first waits for a permit here.
+    gate: Option<Arc<tokio::sync::Semaphore>>,
+    /// Contract-info reads begun.
+    asked_infos: AtomicUsize,
 }
 
 impl FakeNet {
@@ -67,6 +81,16 @@ impl TokenNet for FakeNet {
         &self,
         token: Identifier,
     ) -> Result<Option<(Identifier, u16)>, PlatformError> {
+        self.asked_infos.fetch_add(1, Ordering::SeqCst);
+        if self.stalled {
+            std::future::pending::<()>().await;
+        }
+        if let Some(blocks) = self.blocks {
+            std::thread::sleep(blocks);
+        }
+        if let Some(gate) = &self.gate {
+            gate.acquire().await.unwrap().forget();
+        }
         if self.unavailable {
             return Err(PlatformError::Unavailable);
         }
@@ -406,4 +430,185 @@ fn the_cap_refusal_keeps_the_words_the_add_sheet_looks_for() {
     let refused = cap_refused();
     assert_eq!(refused.code(), "invalid_argument");
     assert!(refused.to_string().contains("at most 50"), "{refused}");
+}
+
+/// A session whose token reads ask `net`, with `budget` for each.
+struct Adds {
+    _dir: tempfile::TempDir,
+    engine: Engine,
+    session: Arc<NetworkSession>,
+    wallet: WalletId,
+    dp: Arc<DashPay>,
+    net: Arc<FakeNet>,
+}
+
+impl Adds {
+    fn new(net: FakeNet, budget: Duration) -> Self {
+        let dir = dw_testutil::private_tempdir();
+        let events = Arc::new(super::journal_tests::Recorder::default());
+        let engine = super::journal_tests::engine(dir.path(), events as Arc<dyn crate::EventSink>);
+        let (session, wallet) = super::journal_tests::session(&engine, false);
+        let net = Arc::new(net);
+        *guard(&session.platform.token_adds.net) = Some(Arc::clone(&net));
+        *guard(&session.platform.token_adds.budget) = Some(budget);
+        let dp = session.dashpay(wallet);
+        Self {
+            _dir: dir,
+            engine,
+            session,
+            wallet,
+            dp,
+            net,
+        }
+    }
+
+    /// The add, failed if it has not ended within a minute.
+    fn add(&self, token: Identifier) -> Result<super::tokens::TokenInfo, PlatformError> {
+        let dp = Arc::clone(&self.dp);
+        self.engine
+            .block_on(async move {
+                tokio::time::timeout(Duration::from_secs(60), dp.add_token(b58(&token))).await
+            })
+            .expect("the add never ended")
+    }
+
+    fn remove(&self, token: Identifier) {
+        self.engine
+            .block_on(self.dp.remove_token(b58(&token)))
+            .unwrap();
+    }
+
+    /// The tokens the user added, as stored.
+    fn stored(&self) -> Vec<String> {
+        let scope = self.wallet.to_string();
+        self.engine
+            .block_on(
+                (self.session).appdb_op(move |db| db.settings_with_prefix(&scope, ADDED_PREFIX)),
+            )
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    fn wait_for_infos(&self, n: usize) {
+        let t = Instant::now();
+        while self.net.asked_infos.load(Ordering::SeqCst) < n {
+            assert!(
+                t.elapsed() < Duration::from_secs(30),
+                "the check never asked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn gem() -> (Identifier, FakeNet) {
+    let contract = id(40);
+    let net = FakeNet::default().with_token(contract, 0, config(2, false));
+    (token_of(contract, 0), net)
+}
+
+/// The owner's iPhone: Platform's answer never came, and "Checking…" never
+/// ended. The add ends at the budget with `platform.timeout`, adding nothing.
+#[test]
+fn a_token_add_whose_check_never_answers_ends_at_the_budget_and_adds_nothing() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            stalled: true,
+            ..net
+        },
+        Duration::from_millis(300),
+    );
+    let started = Instant::now();
+    assert_eq!(t.add(token), Err(PlatformError::Timeout));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(t.stored().is_empty());
+}
+
+/// A proof waiting for SPV to verify its quorum blocks the worker it runs
+/// on (`trust.rs` `wait_for_verified`): the budget still ends the add on
+/// time, and the answer that comes later adds nothing.
+#[test]
+fn a_token_add_whose_proof_blocks_its_worker_still_ends_at_the_budget() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            blocks: Some(Duration::from_secs(3)),
+            ..net
+        },
+        Duration::from_millis(300),
+    );
+    let started = Instant::now();
+    assert_eq!(t.add(token), Err(PlatformError::Timeout));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(t.stored().is_empty(), "a late answer added the token");
+}
+
+#[test]
+fn a_token_add_of_an_id_platform_does_not_know_is_no_token() {
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let refused = t.add(id(77)).unwrap_err();
+    assert_eq!(refused.code(), "invalid_argument");
+    assert!(refused.to_string().contains("no token"), "{refused}");
+    assert!(t.stored().is_empty());
+}
+
+/// The user leaves the add sheet while it checks: its remove drops the add,
+/// which writes nothing when Platform answers; a later add is unaffected.
+#[test]
+fn a_token_removed_while_its_add_checks_is_not_added() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(1);
+        t.remove(token);
+        gate.add_permits(1);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
+
+    gate.add_permits(1);
+    assert_eq!(t.add(token).unwrap().token_id, b58(&token));
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// A remove while the check's proof blocks its worker cannot stop the read:
+/// the add finds itself dropped before it writes.
+#[test]
+fn a_token_removed_while_its_proof_blocks_is_dropped_before_the_write() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            blocks: Some(Duration::from_millis(800)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(1);
+        t.remove(token);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
 }

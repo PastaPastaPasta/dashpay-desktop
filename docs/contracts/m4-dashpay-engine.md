@@ -3373,6 +3373,7 @@ pub struct TokenHistory {
     pub kept: bool,
     pub transfers: Vec<TokenTransfer>,
 }
+impl Drop for Adding<'_>;
 impl DashPay {
     pub async fn token_balances(&self, identity: String) -> Result<Vec<TokenBalance>, PlatformError>;
     pub async fn token_history(&self, identity: String, token: String) -> Result<TokenHistory, PlatformError>;

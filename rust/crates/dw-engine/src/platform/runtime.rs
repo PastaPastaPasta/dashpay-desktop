@@ -211,6 +211,8 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The token adds checking now (`tokens.rs`).
+    pub(crate) token_adds: super::tokens::TokenAdds,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -662,6 +664,7 @@ impl PlatformRuntime {
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
+            token_adds: Default::default(),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
