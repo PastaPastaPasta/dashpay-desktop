@@ -84,6 +84,12 @@ export function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
+/** Whether `button` is there and enabled right now. A bare `isEnabled()` waits for a button that has
+ * just gone (a step its biometric answered), past the poll that asked. */
+export async function enabledNow(button: Locator): Promise<boolean> {
+  return button.isEnabled({ timeout: 250 }).catch(() => false);
+}
+
 /** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default); on a
  * fixture phone's device-protected wallet, its button raises the phone's prompt instead, and on its
  * PIN wallet the biometric button, or the pad (the fixture PIN), answers. */
@@ -96,7 +102,7 @@ export async function authorize(page: Page, passphrase = "demo") {
   // A phone's step asks its biometric at once: it ends the step, or leaves the pad.
   const gone = async () => (await deviceButton.count()) + (await pad.count()) + (await field.count()) === 0;
   await expect
-    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await deviceButton.isEnabled().catch(() => false)), { timeout: 15_000 })
+    .poll(async () => (await gone()) || (await pad.isVisible()) || (await field.isVisible()) || (await enabledNow(deviceButton)), { timeout: 15_000 })
     .toBe(true);
   if (await gone()) return;
   if (await deviceButton.isVisible()) await deviceButton.click();
