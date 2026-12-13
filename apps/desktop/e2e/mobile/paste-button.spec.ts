@@ -119,8 +119,9 @@ async function iconOnly(page: Page, testId: string, min: number) {
   await expect(button.locator(".paste-glyph")).toBeVisible();
   await expect(button.locator(".paste-word")).toBeHidden();
   const box = (await button.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(min);
-  expect(box.height).toBeGreaterThanOrEqual(min);
+  // Layout rounds to a fraction of a pixel.
+  expect(box.width).toBeGreaterThanOrEqual(min - 0.5);
+  expect(box.height).toBeGreaterThanOrEqual(min - 0.5);
 }
 
 test("every system Paste is the icon form over a glyph-only button of 44 pt", async ({ page }) => {
