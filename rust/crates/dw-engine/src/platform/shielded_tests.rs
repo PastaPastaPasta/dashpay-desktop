@@ -925,6 +925,7 @@ impl FakeShielded {
             return Err(refused("the artifact was not written".into()));
         }
         let artifact = NewShieldedArtifact {
+            source_account: 0,
             activity: [n; 32],
             origin: ArtifactOrigin::Dispatched,
             st_hash: Some(st_hash),
@@ -2314,6 +2315,51 @@ fn an_unshield_quote_follows_platforms_withdrawal_rules() {
     );
 }
 
+#[test]
+fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    let grant = fx.grant(10 * NOTE);
+    lib.unresolved.lock().unwrap().push(unresolved(1));
+    let g = grant.clone();
+    let refusal = run(&fx, &lib, move |s, lib| async move {
+        pool::send(
+            &s,
+            wallet,
+            &*lib,
+            (&payee_text(), NOTE),
+            None,
+            &g,
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: true,
+                tip: true,
+            },
+        )
+        .await
+    });
+    assert_eq!(code(refusal), "shielded.tip_pending");
+    assert!(fx.unused(&grant));
+    lib.unresolved.lock().unwrap().clear();
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![grant]);
+    let sent = run(&fx, &lib, move |s, lib| async move {
+        pool::send(
+            &s,
+            wallet,
+            &*lib,
+            (&payee_text(), NOTE),
+            None,
+            &lease,
+            crate::platform::ShieldedSendOptions {
+                confirm_unrecorded: false,
+                tip: true,
+            },
+        )
+        .await
+    });
+    assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
+}
+
 /// A send charges its quote to the lease and hands the library the key set
 /// of the wallet's account 0; every refusal before the keys keeps the
 /// grant and reaches no library spend.
@@ -2338,7 +2384,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
                 (&to, credits),
                 memo.as_deref(),
                 &g,
-                false,
+                Default::default(),
             )
             .await
         });
@@ -2351,7 +2397,16 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     let l = lease.clone();
     let sent = run(&fx, &lib, move |s, lib| async move {
         let to = format!("{} ", payee_text());
-        pool::send(&s, wallet, &*lib, (&to, NOTE), Some("thanks"), &l, false).await
+        pool::send(
+            &s,
+            wallet,
+            &*lib,
+            (&to, NOTE),
+            Some("thanks"),
+            &l,
+            Default::default(),
+        )
+        .await
     })
     .unwrap();
     assert_eq!((sent.credits, sent.balance), (NOTE, 2 * NOTE));
@@ -2382,7 +2437,18 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     // Another flow's lease is not a shielded spend's.
     let other = fx.flow(FlowKind::Withdraw, vec![fx.grant(NOTE)]);
     let refused = run(&fx, &lib, move |s, lib| async move {
-        code(pool::send(&s, wallet, &*lib, (&payee_text(), 1), None, &other, false).await)
+        code(
+            pool::send(
+                &s,
+                wallet,
+                &*lib,
+                (&payee_text(), 1),
+                None,
+                &other,
+                Default::default(),
+            )
+            .await,
+        )
     });
     assert_eq!(refused, "platform.grant_invalid");
 }
@@ -2414,7 +2480,16 @@ fn a_spend_quotes_again_under_the_hold_and_refuses_a_fee_above_its_grant() {
         let send = {
             let (s, lib) = (Arc::clone(&s), Arc::clone(&lib2));
             tokio::spawn(async move {
-                pool::send(&s, wallet, &*lib, (&payee_text(), NOTE), None, &l, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), NOTE),
+                    None,
+                    &l,
+                    Default::default(),
+                )
+                .await
             })
         };
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -2475,9 +2550,17 @@ fn a_failed_spend_keeps_its_quote_and_maps_the_librarys_error() {
                 true => pool::unshield(&s, wallet, &*lib, credits, None, &l, false)
                     .await
                     .map(drop),
-                false => pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &l, false)
-                    .await
-                    .map(drop),
+                false => pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), credits),
+                    None,
+                    &l,
+                    Default::default(),
+                )
+                .await
+                .map(drop),
             }
         });
         assert_eq!(got.unwrap_err(), want);
@@ -2928,7 +3011,16 @@ fn an_unconfirmed_spend_stays_pending_until_a_scan_resolves_it() {
             if unshield {
                 pool::unshield(&s, wallet, &*lib, credits, None, &l, false).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &l, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), credits),
+                    None,
+                    &l,
+                    Default::default(),
+                )
+                .await
             }
         })
         .unwrap();
@@ -3035,7 +3127,16 @@ fn a_refusal_while_shielded_syncs_is_not_synced_with_what_it_waits_for() {
                     "send" => {
                         let to = (payee_text(), credits);
                         wait_of(
-                            pool::send(&s, wallet, lib, (&to.0, to.1), None, &grant, false).await,
+                            pool::send(
+                                &s,
+                                wallet,
+                                lib,
+                                (&to.0, to.1),
+                                None,
+                                &grant,
+                                Default::default(),
+                            )
+                            .await,
                         )
                     }
                     "unshield" => {
@@ -3185,7 +3286,16 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
     lib.fail_with(unconfirmed());
     let l = lease(&fx);
     let out = run(&fx, &lib, move |s, lib| async move {
-        pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &l, false).await
+        pool::send(
+            &s,
+            wallet,
+            &*lib,
+            (&payee_text(), credits),
+            None,
+            &l,
+            Default::default(),
+        )
+        .await
     })
     .unwrap();
     assert_eq!(
@@ -3214,7 +3324,16 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
             code(if unshield {
                 pool::unshield(&s, wallet, &*lib, credits, None, &g, false).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &g, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), credits),
+                    None,
+                    &g,
+                    Default::default(),
+                )
+                .await
             })
         });
         assert_eq!(refused, "shielded.unrecorded_spend");
@@ -3228,7 +3347,19 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
             if unshield {
                 pool::unshield(&s, wallet, &*lib, credits, None, &l, true).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &l, true).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), credits),
+                    None,
+                    &l,
+                    crate::platform::ShieldedSendOptions {
+                        confirm_unrecorded: true,
+                        tip: false,
+                    },
+                )
+                .await
             }
         })
         .unwrap();
@@ -3242,7 +3373,21 @@ fn a_spend_the_library_kept_no_record_of_is_marked_and_gates_the_next_spends() {
     lib.fail_with(unconfirmed());
     let l = lease(&fx);
     let failed = run(&fx, &lib, move |s, lib| async move {
-        code(pool::send(&s, wallet, &*lib, (&payee_text(), credits), None, &l, true).await)
+        code(
+            pool::send(
+                &s,
+                wallet,
+                &*lib,
+                (&payee_text(), credits),
+                None,
+                &l,
+                crate::platform::ShieldedSendOptions {
+                    confirm_unrecorded: true,
+                    tip: false,
+                },
+            )
+            .await,
+        )
     });
     assert_eq!(failed, "platform.broadcast_unknown");
     let markers = fx
@@ -4511,6 +4656,70 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 }
 
 #[test]
+fn tip_balance_quotes_only_the_selected_identity_after_fees() {
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    let f = Fixture::new(0);
+    let wallet = f.wallet;
+    let dp = f.s.dashpay(wallet);
+    let me = super::journal_tests::b58(1);
+    let tip = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    f.engine
+        .block_on(on_pool(&f.s, wallet, move |s, lib| async move {
+            assert!(lib.bind().await?.is_bound());
+            let coordinator = pool::coordinator(&s, &s.manager().unwrap(), None)
+                .await
+                .unwrap();
+            let mut store = coordinator.store().write().await;
+            for (account, n) in [(0, 1), (tip, 2)] {
+                let sub = SubwalletId::new(wallet.0, account);
+                store.save_note(sub, &note(n, n * NOTE)).unwrap();
+                store.set_last_synced_note_index(sub, 3).unwrap();
+            }
+            Ok(())
+        }))
+        .unwrap();
+    let balance = f.engine.block_on(dp.tip_balance(me.clone())).unwrap();
+    assert_ne!(
+        balance.address,
+        f.engine
+            .block_on(dp.shielded_receive_address())
+            .unwrap()
+            .address
+    );
+    assert!(!balance.pending);
+    assert_eq!(balance.spendable, 2 * NOTE);
+    let quote = balance.quote.unwrap();
+    assert!(quote.fee_credits > 0);
+    assert_eq!(quote.credits + quote.fee_credits, 2 * NOTE);
+    f.engine
+        .block_on(
+            f.s.leases
+                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[8; 32]]),
+        )
+        .unwrap();
+    let grant = f.grant(2 * NOTE);
+    let collect = |credits, confirmed| {
+        f.engine
+            .block_on(dp.collect_tips(me.clone(), credits, grant.clone(), confirmed))
+    };
+    assert!(matches!(
+        collect(quote.credits, false),
+        Err(ShieldedError::UnrecordedSpend)
+    ));
+    assert!(f.unused(&grant));
+    assert!(matches!(
+        collect(0, true),
+        Err(ShieldedError::BelowMinimum { .. })
+    ));
+    assert!(f.unused(&grant));
+    assert!(
+        f.engine
+            .block_on(dp.tip_balance(super::journal_tests::b58(2)))
+            .is_err()
+    );
+}
+
+#[test]
 fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
     use platform_wallet::wallet::shielded::{
         ShieldedDispatch, ShieldedDispatchKind, ShieldedDispatchPayload, ShieldedStore, SubwalletId,
@@ -4571,7 +4780,7 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                 .dispatch(ShieldedDispatchPayload {
                     kind: ShieldedDispatchKind::Transfer,
                     wallet_id: wallet.0,
-                    account_index: tip,
+                    account_index: 1,
                     activity_id: [5; 32],
                     st_hash: [6; 32],
                     st_bytes: Vec::new(),
@@ -4654,7 +4863,16 @@ fn the_spends_off_refusals_wait_for_no_pass() {
             refused!(dp.shield_mixed_quote()),
             refused!(dp.platform_shield_quote(super::WithdrawAmount::All)),
             refused!(dp.platform_shield(super::WithdrawAmount::All, String::new())),
-            refused!(dp.shielded_send(String::new(), 1, None, String::new(), true)),
+            refused!(dp.shielded_send(
+                String::new(),
+                1,
+                None,
+                String::new(),
+                crate::platform::ShieldedSendOptions {
+                    confirm_unrecorded: true,
+                    tip: false
+                }
+            )),
             refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
             refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
             refused!(dp.shield_from_core(one, String::new(), None)),
@@ -5046,6 +5264,7 @@ fn a_pass_leaves_hooked_spends_to_their_artifact_and_admit_refuses_unrecorded_on
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: [9; 32],
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(hash),
@@ -5243,6 +5462,7 @@ fn a_pass_records_spends_stored_before_the_hook_and_leaves_hooked_ones_to_their_
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: [9; 32],
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(hash),
@@ -5700,8 +5920,13 @@ fn shielded_spends_respect_the_runtime_disable_override() {
                 )
                 .unwrap()
                 .id;
-            let sent =
-                engine.block_on(dp.shielded_send(to.clone(), CREDITS, None, grant.clone(), false));
+            let sent = engine.block_on(dp.shielded_send(
+                to.clone(),
+                CREDITS,
+                None,
+                grant.clone(),
+                Default::default(),
+            ));
             let unshielded =
                 engine.block_on(dp.unshield_to_core(CREDITS, None, grant.clone(), false, None));
             let kept = (s.vault())
@@ -7045,7 +7270,16 @@ fn a_spend_is_refused_while_the_library_cannot_spend_from_the_key_set() {
             code(if unshield {
                 pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), NOTE), None, &g, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), NOTE),
+                    None,
+                    &g,
+                    Default::default(),
+                )
+                .await
             })
         });
         assert_eq!(refused, "platform.unavailable");
@@ -7092,7 +7326,7 @@ fn a_spend_is_refused_while_the_library_cannot_spend_from_the_key_set() {
             (&payee_text(), NOTE),
             None,
             &lease,
-            false,
+            Default::default(),
         )
         .await
     });
@@ -7307,7 +7541,16 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
             code(if unshield {
                 pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), NOTE), None, &g, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), NOTE),
+                    None,
+                    &g,
+                    Default::default(),
+                )
+                .await
             })
         });
         assert_eq!(refused, "platform.unavailable");
@@ -7335,7 +7578,16 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
             code(if unshield {
                 pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await
             } else {
-                pool::send(&s, wallet, &*lib, (&payee_text(), NOTE), None, &g, false).await
+                pool::send(
+                    &s,
+                    wallet,
+                    &*lib,
+                    (&payee_text(), NOTE),
+                    None,
+                    &g,
+                    Default::default(),
+                )
+                .await
             })
         });
         assert_eq!(refused, "platform.unavailable", "read again under the lock");
@@ -7354,7 +7606,7 @@ fn a_spend_is_refused_while_the_hook_is_not_set() {
             (&payee_text(), NOTE),
             None,
             &lease,
-            false,
+            Default::default(),
         )
         .await
     });
@@ -7377,7 +7629,16 @@ fn a_spend_is_unavailable_while_key_set_spends_are_off() {
         let refused = run(&fx, &lib, move |s, lib| async move {
             match route {
                 "send" => code(
-                    pool::send(&s, wallet, &*lib, (&payee_text(), NOTE), None, &g, false).await,
+                    pool::send(
+                        &s,
+                        wallet,
+                        &*lib,
+                        (&payee_text(), NOTE),
+                        None,
+                        &g,
+                        Default::default(),
+                    )
+                    .await,
                 ),
                 "withdraw" => code(pool::unshield(&s, wallet, &*lib, NOTE, None, &g, false).await),
                 _ => {
@@ -7432,7 +7693,7 @@ fn a_failed_send_is_an_error_only_when_the_library_holds_nothing_of_it() {
                     (&payee_text(), credits),
                     None,
                     &lease,
-                    false,
+                    Default::default(),
                 )
                 .await
             }
@@ -7519,7 +7780,7 @@ fn a_failed_send_the_library_still_holds_armed_is_pending() {
                     (&payee_text(), credits),
                     None,
                     &lease,
-                    false,
+                    Default::default(),
                 )
                 .await
             }
@@ -7704,4 +7965,24 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         drop(held);
         s.platform.shielded_refreshes.end(ask);
     });
+}
+
+#[test]
+fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let (_, quote) = run(&fx, &lib, |_, lib| async move {
+        pool::collection_quote(&*lib).await
+    })
+    .unwrap();
+    let quote = quote.unwrap();
+    assert!(quote.fee_credits > 0 && quote.credits > 0);
+    assert_eq!(quote.grant.max_credits, quote.fee_credits + quote.credits);
+    assert_eq!(quote.grant.max_duffs, 0);
+    *lib.notes_now.lock().unwrap() = Some(vec![note(0, 1)]);
+    let (_, quote) = run(&fx, &lib, |_, lib| async move {
+        pool::collection_quote(&*lib).await
+    })
+    .unwrap();
+    assert!(quote.is_none());
 }

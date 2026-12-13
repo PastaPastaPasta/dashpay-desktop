@@ -139,6 +139,7 @@ pub(crate) struct FakeRequests {
     pub(crate) profiles: Mutex<HashMap<Identifier, ProfileDocument>>,
     /// `profile_document` reads (DP4-02).
     pub(crate) profile_reads: AtomicU32,
+    pub(crate) profile_unverified: std::sync::atomic::AtomicBool,
     /// The key each profile write was signed with.
     pub(crate) profile_keys: Mutex<Vec<KeyID>>,
     /// Platform's `profile` type, when not the bundled contract's.
@@ -358,6 +359,7 @@ impl RequestNet for FakeRequests {
         owner: Identifier,
     ) -> Result<Option<ProfileDocument>, PlatformError> {
         self.up()?;
+        crate::platform::trust::note_lookup(!self.profile_unverified.load(Ordering::SeqCst));
         self.profile_reads.fetch_add(1, Ordering::SeqCst);
         Ok(self.profiles.lock().unwrap().get(&owner).cloned())
     }

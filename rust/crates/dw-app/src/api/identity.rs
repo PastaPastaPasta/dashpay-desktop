@@ -37,7 +37,7 @@ use self::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote,
+    PlatformShieldOutcome, PlatformShieldQuote, TipBinding,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -45,7 +45,7 @@ use self::registration::{
 use self::shielded::{
     FundAmount, MixedShieldQuote, ShieldOutcome, ShieldQuote, ShieldedActivity, ShieldedAddress,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
-    UnshieldToPlatformOutcome,
+    TipBalance, UnshieldToPlatformOutcome,
 };
 use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::startup::{
@@ -904,10 +904,11 @@ commands! {
         wallet_id: String,
         operation: String,
         grant: String,
+        tip: Option<TipBinding>,
     ) -> PlatformSendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let _in_flight = state.broadcasting();
-        Ok(dashpay.platform_send(operation, grant).await?.into())
+        Ok(dashpay.platform_send(operation, grant, tip.map(Into::into)).await?.into())
     }
 
     /// What adding `amount` of the Core balance to the wallet's Platform
@@ -1205,6 +1206,19 @@ commands! {
         Ok(dashpay.resume_shield(txid, grant).await?.into())
     }
 
+    /// The dedicated address, spendable tip balance and collection quote.
+    #[facade("DashPay::tip_balance")]
+    fn dashpay_tip_balance(state, wallet_id: String, identity: String) -> TipBalance {
+        Ok(state.dashpay(&wallet_id).await?.tip_balance(identity).await?.into())
+    }
+
+    /// Transfer received shielded tips to the wallet's main shielded account.
+    #[facade("DashPay::collect_tips")]
+    fn dashpay_collect_tips(state, wallet_id: String, identity: String, credits: String, grant: String, confirm_unrecorded: bool) -> ShieldedSpendOutcome {
+        let credits = shielded::parse_credits(&credits)?;
+        Ok(state.dashpay(&wallet_id).await?.collect_tips(identity, credits, grant, confirm_unrecorded).await?.into())
+    }
+
     /// What sending `credits` (a decimal string) to the shielded address
     /// `to` costs.
     #[facade("DashPay::shielded_send_quote")]
@@ -1229,11 +1243,12 @@ commands! {
         memo: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        tip: bool,
     ) -> ShieldedSpendOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_send(to, credits, memo, grant, confirm_unrecorded)
+            .shielded_send(to, credits, memo, grant, dw_engine::platform::ShieldedSendOptions { confirm_unrecorded, tip })
             .await?
             .into())
     }

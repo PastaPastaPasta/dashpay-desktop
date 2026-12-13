@@ -26,7 +26,7 @@ use self::payments::{
 };
 use self::profile::{
     AvatarCandidateInfo, AvatarSizeName, AvatarSourceArgs, AvatarThumbnail, DashPayProfile,
-    DashPayProfileLimits, ProfileEditArgs,
+    DashPayProfileLimits, ProfileEditArgs, TipAddresses, TipChange,
 };
 use crate::dto::platform::EligibilityName;
 use crate::ipc::commands;
@@ -326,6 +326,18 @@ commands! {
     ) -> Option<DashPayProfile> {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.profile(identity)?.map(Into::into))
+    }
+
+    /// Read the live profile, checking the name against the expected owner.
+    #[facade("DashPay::tip_addresses")]
+    fn dashpay_tip_addresses(state, wallet_id: String, identity: String, username: Option<String>) -> TipAddresses {
+        Ok(state.dashpay(&wallet_id).await?.tip_addresses(identity, username).await?.into())
+    }
+
+    /// Set or remove one address at the revision the user confirmed.
+    #[facade("DashPay::update_tip_address")]
+    fn dashpay_update_tip_address(state, wallet_id: String, identity: String, change: TipChange, grant: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.update_tip_address(identity, change.into(), grant).await?)
     }
 
     /// The contract's character limits for a profile.

@@ -1724,7 +1724,7 @@ impl LeaseTable {
     pub(crate) async fn shielded_dispatch_holds(
         &self,
         wallet: WalletId,
-    ) -> Result<BTreeSet<[u8; 32]>, String> {
+    ) -> Result<BTreeMap<u32, BTreeSet<[u8; 32]>>, String> {
         let backend = self.journal.get().ok_or("the journal is closed")?;
         self.rt
             .spawn_blocking(move || backend.shielded_dispatch_holds(&wallet.0))
@@ -1751,6 +1751,18 @@ impl LeaseTable {
         wallet: WalletId,
     ) -> Result<Vec<dw_appdb::dispatch::ShieldedArtifact>, String> {
         self.read_shielded_artifacts(wallet, true).await
+    }
+
+    pub(crate) async fn shielded_spend_pending(
+        &self,
+        wallet: WalletId,
+        account: u32,
+    ) -> Result<bool, String> {
+        let backend = self.journal.get().ok_or("the journal is closed")?;
+        self.rt
+            .spawn_blocking(move || backend.shielded_spend_pending(&wallet.0, account))
+            .await
+            .map_err(|e| e.to_string())?
     }
 
     pub(crate) async fn unarchived_shielded_artifacts(

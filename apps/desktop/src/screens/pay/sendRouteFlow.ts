@@ -5,6 +5,7 @@
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
 // and what Pay and Home say of a route in each state.
 
+import { TipChanged, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
@@ -57,6 +58,7 @@ const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_bala
 /** A refusal of a route call, as the route card says it. `call`: the call refused. Step 1's are the
  * move's own words; the others (Finish, Cancel, Dismiss) are the Send screen's, never a bare code. */
 export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null): string {
+  if (e instanceof TipChanged) return t("dashpay.tips.changed");
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {
@@ -155,13 +157,14 @@ export class SendRouteFlow extends Model {
     }
   }
 
-  start(quote: PaymentQuote, confirmUnrecorded = false) {
+  start(quote: PaymentQuote, confirmUnrecorded = false, tip?: TipRecipient) {
     return this.run("start", null, async () => {
+      if (tip) throw new TipChanged();
       const move = { kind: "platformOp" as const, ...quote.grant };
       const purpose = quote.source === "core" ? { kind: "shieldPayment" as const, maxDuffs: quote.totalDuffs, plan: quote.paymentPlan } : { ...move, spendDuffs: quote.amountDuffs + quote.step2FeeDuffs };
       let submitted = false;
       try {
-        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, (grant) => {
+        const got = await this.grants.withGrant<SendRouteView | ShieldOutcome>(purpose, this.walletId, async (grant) => {
           if (quote.source === "core") {
             submitted = true;
             return this.api.shieldPayment(this.walletId, quote.recipient, quote.amountDuffs, grant.id);

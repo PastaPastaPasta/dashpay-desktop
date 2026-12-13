@@ -4,7 +4,7 @@
 //! platform-wallet derives them with ZIP-32 from the seed
 //! (`OrchardKeySet::from_seed`, `m_orchard/32'/coin'/account'`, coin 5 on
 //! mainnet and 1 elsewhere), as iOS and Android do through the FFI; the
-//! wallet spends from account 0. Two scopes reach them, and nothing else of
+//! wallet spends from account 0 and collects tips from identity accounts. Two scopes reach them, and nothing else of
 //! the wallet ([`SignerScope::allows`] refuses them every BIP32 key):
 //!
 //! - [`SignerScope::ShieldedView`], grant-less like the DashPay crypto
@@ -27,7 +27,7 @@ use crate::vault::Vault;
 /// The Orchard account the wallet uses.
 pub const SHIELDED_ACCOUNT: u32 = 0;
 
-/// The spend authority of a wallet's Orchard account 0, issued under a
+/// The spend authority of a wallet's Orchard account, issued under a
 /// `PlatformOp` grant. Holds no secret: the key set is derived when
 /// [`Self::keys`] is called, which stops working once the vault locks,
 /// changes unlock scope or changes its passphrase (or the grant's hold
@@ -52,9 +52,16 @@ impl ShieldedSpendKey {
 
     /// The account's key set, spend authority included.
     pub fn keys(&self) -> Result<OrchardKeySet, SignerError> {
+        self.account_keys(SHIELDED_ACCOUNT)
+    }
+
+    pub fn account_keys(&self, account: u32) -> Result<OrchardKeySet, SignerError> {
+        if account != SHIELDED_ACCOUNT && !is_shielded_identity_account(account) {
+            return Err(SignerError::PathNotAllowed("Orchard account".into()));
+        }
         let network = self.signer.network();
         self.signer
-            .with_seed(|seed| orchard_keys(seed, network, SHIELDED_ACCOUNT))
+            .with_seed(|seed| orchard_keys(seed, network, account))
     }
 }
 
@@ -68,6 +75,44 @@ fn orchard_keys(
 }
 
 impl Vault {
+    /// The identity's DIP-13 master key hash and dedicated external Orchard
+    /// address, derived together so a restored slot can be checked before use.
+    pub fn shielded_tip_address(
+        &self,
+        wallet: &WalletId,
+        index: u32,
+    ) -> Result<([u8; 20], [u8; 43]), crate::VaultError> {
+        use platform_wallet::wallet::identity::network::{
+            MASTER_KEY_INDEX, derive_identity_auth_key_hash_from_master,
+        };
+        let account = platform_wallet::shielded_identity_account_index(index)
+            .map_err(|e| crate::VaultError::Internal(e.to_string()))?;
+        let signer = self.prompt_free_signer(wallet, SignerScope::ShieldedView)?;
+        let network = signer.network();
+        signer
+            .with_seed(|seed| {
+                let master = key_wallet::bip32::ExtendedPrivKey::new_master(network, seed)
+                    .map_err(|e| SignerError::Derivation(e.to_string()))?;
+                let hash = derive_identity_auth_key_hash_from_master(
+                    &master,
+                    network,
+                    index,
+                    MASTER_KEY_INDEX,
+                )
+                .map_err(|e| SignerError::Derivation(e.to_string()))?;
+                Ok((
+                    hash,
+                    orchard_keys(seed, network, account)?
+                        .default_address
+                        .to_raw_address_bytes(),
+                ))
+            })
+            .map_err(|e| match e {
+                SignerError::Locked => crate::VaultError::Locked,
+                e => crate::VaultError::Internal(e.to_string()),
+            })
+    }
+
     /// The [`ShieldedSpendKey`] of `wallet`, authorized by a redeemed
     /// `PlatformOp` grant for that wallet whose `max_credits` is not 0 (a
     /// spend's quote is in credits); any other grant is

@@ -1175,6 +1175,11 @@ fn every_shipped_dashpay_contract_passes_the_guard() {
         let profile = contract.document_type_for_name("profile").unwrap();
         let live = schema_of(profile.properties());
         assert_eq!(check_contract(Some(&live)), Ok(()), "protocol {v}");
+        assert_eq!(
+            super::tips::supported(Some(&live)).is_ok(),
+            v >= 14,
+            "protocol {v}"
+        );
     }
     assert_eq!(
         dashpay.into_iter().collect::<Vec<_>>(),
@@ -1211,4 +1216,149 @@ fn a_profile_platform_would_shape_otherwise_is_not_written() {
     *f.net.profile_schema.lock().unwrap() = Some(Some(fewer));
     f.update(edit(Some("Al"), None), &grant).unwrap();
     assert_eq!(f.document().unwrap().revision, 4);
+}
+
+#[test]
+fn profile_edits_never_sign_unverified_tip_fields() {
+    let f = fixture();
+    let grant = f.grant(DOCUMENT_10K_CREDITS);
+    f.net.profile_unverified.store(true, Ordering::SeqCst);
+    for name in [
+        "corePaymentAddress",
+        "platformPaymentAddress",
+        "shieldedAddress",
+    ] {
+        f.publish(properties([(name, Value::Bytes(vec![1; 20]))]), 3);
+        assert!(matches!(
+            f.update(edit(Some("Alice"), None), &grant),
+            Err(PlatformError::ProofInvalid)
+        ));
+        assert!(f.unused(&grant));
+        assert_eq!(f.document().unwrap().revision, 3);
+    }
+    f.publish(properties([("displayName", text("Al"))]), 3);
+    f.update(edit(Some("Alice"), None), &grant).unwrap();
+    assert_eq!(f.document().unwrap().revision, 4);
+}
+
+#[test]
+fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
+    use super::{TipChange, TipKind};
+    let f = fixture();
+    let network = f.s.vault.network();
+    let read = || super::tips::addresses(f.document().as_ref(), network);
+    let change = |kind, revision: String, address: Option<String>| {
+        let (net, wallet_id, grant) = (Arc::clone(&f.net), f.wallet, f.grant(DOCUMENT_10K_CREDITS));
+        let dp = f.s.dashpay(f.wallet);
+        f.engine.block_on(dp.on_wallet(move |s, _, w| async move {
+            update(
+                &*net,
+                &s,
+                &w,
+                (wallet_id, &b58(&id(ME))),
+                TipChange {
+                    revision,
+                    kind,
+                    address,
+                },
+                grant,
+            )
+            .await
+        }))
+    };
+    let address = f
+        .engine
+        .block_on(f.s.current_receiving_address(f.wallet, &Default::default()))
+        .unwrap()
+        .to_string();
+    f.publish(
+        properties([
+            ("displayName", text("Alice")),
+            ("shieldedAddress", Value::Bytes(vec![1; 2])),
+        ]),
+        3,
+    );
+    let initial = read();
+    assert!(initial.shielded.is_none());
+    f.net.profile_unverified.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        change(
+            TipKind::Core,
+            initial.revision.clone(),
+            Some(address.clone())
+        ),
+        Err(PlatformError::ProofInvalid)
+    ));
+    f.net.profile_unverified.store(false, Ordering::SeqCst);
+    assert!(matches!(
+        change(
+            TipKind::Core,
+            initial.revision.clone(),
+            Some("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf".into())
+        ),
+        Err(PlatformError::InvalidArgument { .. })
+    ));
+    change(
+        TipKind::Core,
+        initial.revision.clone(),
+        Some(address.clone()),
+    )
+    .unwrap();
+    assert_eq!(read().core, Some(address.clone()));
+    assert!(change(TipKind::Core, initial.revision, None).is_err());
+    assert_eq!(
+        f.document().unwrap().properties["displayName"],
+        text("Alice")
+    );
+    let dp = f.s.dashpay(f.wallet);
+    let platform = f
+        .engine
+        .block_on(dp.on_wallet(|s, _, w| async move {
+            super::platform_moves::next_receive_address(&s, &w, s.vault.network()).await
+        }))
+        .unwrap()
+        .address;
+    change(TipKind::Platform, read().revision, Some(platform.clone())).unwrap();
+    f.engine
+        .block_on(super::shielded_pool::on_pool(
+            &f.s,
+            f.wallet,
+            |_, lib| async move {
+                use super::shielded_pool::ShieldedLib;
+                assert!(lib.bind().await?.is_bound());
+                Ok(())
+            },
+        ))
+        .unwrap();
+    let shielded = |index| {
+        platform_wallet::profile_payment_address_to_string(
+            platform_wallet::ProfilePaymentAddressKind::Shielded,
+            &f.s.vault
+                .shielded_tip_address(&f.wallet.0, index)
+                .unwrap()
+                .1,
+            network,
+        )
+        .unwrap()
+    };
+    assert!(matches!(
+        change(TipKind::Shielded, read().revision, Some(shielded(1))),
+        Err(PlatformError::InvalidArgument { .. })
+    ));
+    change(TipKind::Shielded, read().revision, Some(shielded(0))).unwrap();
+    f.update(edit(Some("Edited"), None), &f.grant(DOCUMENT_10K_CREDITS))
+        .unwrap();
+    assert_eq!(read().core, Some(address));
+    change(TipKind::Core, read().revision, None).unwrap();
+    assert_eq!(read().core, None);
+    assert_eq!(read().platform, Some(platform));
+    assert_eq!(read().shielded, Some(shielded(0)));
+    change(TipKind::Platform, read().revision, None).unwrap();
+    change(TipKind::Shielded, read().revision, None).unwrap();
+    assert_eq!(read().platform, None);
+    assert_eq!(read().shielded, None);
+    assert_eq!(
+        f.document().unwrap().properties["displayName"],
+        text("Edited")
+    );
 }

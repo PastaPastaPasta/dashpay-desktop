@@ -719,6 +719,8 @@ pub enum CreditsError {
     /// and the grant is unredeemed: quote it again and review it.
     #[error("the balances changed since this send was quoted; quote it again")]
     QuoteChanged,
+    #[error("could not verify the tip recipient again")]
+    TipChanged,
     /// An earlier "Add from Dash wallet" of the wallet is not applied yet:
     /// its lock `txid` waits for its proof or for `resume_platform_fund`,
     /// and a new one would fund a second lock while it pends.
@@ -783,6 +785,7 @@ impl CreditsError {
             Self::RecipientInvalid { .. } => "credits.recipient_invalid",
             Self::SendOutOfRange { .. } => "credits.send_out_of_range",
             Self::QuoteChanged => "credits.quote_changed",
+            Self::TipChanged => "credits.tip_changed",
             Self::FundPending { .. } => "credits.fund_pending",
             Self::TooManyInputs { .. } => "credits.too_many_inputs",
             Self::CoinsChanged => "credits.coins_changed",
@@ -876,6 +879,8 @@ pub enum ShieldedError {
         "a shielded payment from before the restart may still go through; confirm to send anyway"
     )]
     UnrecordedSpend,
+    #[error("wait for the earlier shielded spend to settle before tipping")]
+    TipPending,
     /// A send or unshield was refused before anything was sent: the
     /// engine's check of the spend the library was about to send did not
     /// pass (the session is closing, its notes are not the account's or
@@ -933,6 +938,7 @@ impl ShieldedError {
             Self::TooManyInputs { .. } => "shielded.too_many_inputs",
             Self::TooManyNotes { .. } => "shielded.too_many_notes",
             Self::UnrecordedSpend => "shielded.unrecorded_spend",
+            Self::TipPending => "shielded.tip_pending",
             Self::SpendRefused => "shielded.spend_refused",
             Self::MixingActive => "shielded.mixing_active",
             Self::NothingToMove => "shielded.nothing_to_move",

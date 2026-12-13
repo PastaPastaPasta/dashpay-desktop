@@ -312,6 +312,12 @@ pub struct PendingShield {
     pub consumption_unknown: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShieldedSendOptions {
+    pub confirm_unrecorded: bool,
+    pub tip: bool,
+}
+
 /// What a spend of `credits` from the pool costs: a shielded send or an
 /// unshield to Core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -881,13 +887,20 @@ impl DashPay {
         credits: u64,
         memo: Option<String>,
         grant: String,
-        confirm_unrecorded: bool,
+        options: ShieldedSendOptions,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            let what = (to.as_str(), credits);
-            let (memo, confirmed) = (memo.as_deref(), confirm_unrecorded);
-            pool::send(&session, wallet, &lib, what, memo, &grant, confirmed).await
+            pool::send(
+                &session,
+                wallet,
+                &lib,
+                (&to, credits),
+                memo.as_deref(),
+                &grant,
+                options,
+            )
+            .await
         })
         .await
     }

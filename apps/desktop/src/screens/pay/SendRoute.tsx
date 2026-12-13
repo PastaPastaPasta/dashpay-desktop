@@ -1,3 +1,4 @@
+import type { TipRecipient } from "../../dashpay/tips";
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
@@ -24,7 +25,8 @@ function Row({ label, testId, children, address }: { label: string; testId: stri
   );
 }
 
-export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
+export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
+  tip?: TipRecipient;
   quote: PaymentQuote;
   walletId: string;
   network: NetworkInfo;
@@ -46,7 +48,7 @@ export function RouteConfirmSheet({ quote, walletId, network, onClose }: {
   };
   const refused = flow.error !== null && flow.error.id === null ? routeErrorText(flow.error.error, flow.error.call, { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit }, quote.source) : null;
   const start = async () => {
-    const view = await flow.start(quote, warning);
+    const view = await flow.start(quote, warning, tip);
     void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
     if (view === null) return;
     if (view === "unknown") setResult("unknown");

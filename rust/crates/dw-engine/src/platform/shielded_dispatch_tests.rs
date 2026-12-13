@@ -49,6 +49,7 @@ fn wait_until(what: impl Fn() -> bool, why: &str) {
 /// configures the coordinator and sets the hook), with a hook over the
 /// same session and coordinator.
 struct Hooked {
+    account: u32,
     f: topup_tests::Fixture,
     coordinator: Arc<NetworkShieldedCoordinator>,
     hook: Arc<EngineDispatch>,
@@ -65,6 +66,7 @@ impl Hooked {
         let coordinator = (f.engine.block_on(manager.shielded_coordinator())).unwrap();
         let hook = Arc::new(EngineDispatch::new(&f.session, &coordinator));
         Self {
+            account: SHIELDED_ACCOUNT,
             f,
             coordinator,
             hook,
@@ -73,7 +75,7 @@ impl Hooked {
     }
 
     fn subwallet(&self) -> SubwalletId {
-        SubwalletId::new(self.f.wallet.0, SHIELDED_ACCOUNT)
+        SubwalletId::new(self.f.wallet.0, self.account)
     }
 
     /// Gives the account the notes at `positions`.
@@ -141,7 +143,7 @@ impl Hooked {
         ShieldedDispatchPayload {
             kind,
             wallet_id: self.f.wallet.0,
-            account_index: SHIELDED_ACCOUNT,
+            account_index: self.account,
             activity_id: [n; 32],
             st_hash: self.st_hash(n),
             st_bytes: self.st_bytes(n),
@@ -830,6 +832,7 @@ fn admit_refuses_an_imported_row() {
         (2, ArtifactOrigin::ImportedMarker),
     ] {
         let imported = NewShieldedArtifact {
+            source_account: 0,
             activity: [n; 32],
             origin,
             st_hash: Some(h.st_hash(n)),
@@ -1069,6 +1072,7 @@ fn a_pass_is_held_without_the_lease_while_a_spend_predates_the_hook() {
             .record_shielded_artifact(
                 wallet,
                 NewShieldedArtifact {
+                    source_account: 0,
                     activity: [10; 32],
                     origin: ArtifactOrigin::Dispatched,
                     st_hash: Some(Sha256::digest(b"hooked transition").into()),
@@ -1675,7 +1679,16 @@ fn every_spend_through_the_library_is_unavailable_while_key_set_spends_are_off()
                 let code = match route {
                     "send" => {
                         let to = (super::payee_text(), NOTE);
-                        (pool::send(&s, wallet, &lib, (&to.0, to.1), None, "unknown", false).await)
+                        (pool::send(
+                            &s,
+                            wallet,
+                            &lib,
+                            (&to.0, to.1),
+                            None,
+                            "unknown",
+                            Default::default(),
+                        )
+                        .await)
                             .map(|_| ())
                     }
                     "withdraw" => (pool::unshield(&s, wallet, &lib, NOTE, None, "unknown", false)
@@ -2087,6 +2100,7 @@ fn an_unshield_refused_before_its_arming_is_settled_and_a_stopped_one_is_armed_a
         ..records[0].clone()
     };
     let stopped = dw_appdb::dispatch::NewShieldedArtifact {
+        source_account: 0,
         activity: [3; 32],
         origin: dw_appdb::dispatch::ArtifactOrigin::Dispatched,
         st_hash: Some(stopped_hash),
@@ -2120,6 +2134,7 @@ fn an_unshield_refused_before_its_arming_is_settled_and_a_stopped_one_is_armed_a
     let before = h.records().len();
     let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
     let legacy = dw_appdb::dispatch::NewShieldedArtifact {
+        source_account: 0,
         activity: [2; 32],
         origin: dw_appdb::dispatch::ArtifactOrigin::Dispatched,
         st_hash: Some([0x22; 32]),
@@ -2203,6 +2218,7 @@ fn unshield_resend_is_admitted_only_once_its_record_is_armed() {
 
     let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
     let legacy = dw_appdb::dispatch::NewShieldedArtifact {
+        source_account: 0,
         activity: [2; 32],
         origin: dw_appdb::dispatch::ArtifactOrigin::Dispatched,
         st_hash: Some([0x22; 32]),
@@ -3810,6 +3826,7 @@ fn a_create_refused_after_its_naming_is_unsent_not_signed_again() {
     let payload = h.staged_create(10, &[10], bytes, id);
     let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
     let earlier = dw_appdb::dispatch::NewShieldedArtifact {
+        source_account: 0,
         activity: payload.activity_id,
         origin: dw_appdb::dispatch::ArtifactOrigin::Dispatched,
         st_hash: Some([0x33; 32]),
@@ -4097,4 +4114,118 @@ fn the_start_mark_stands_only_until_the_artifact_is_written() {
     set(Some("1"));
     assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, payload.st_hash), Ok(()));
     assert_eq!(h.setting(mark), None, "gone before the re-send");
+}
+
+#[test]
+fn a_tip_collection_only_redrives_from_its_own_account() {
+    let mut h = Hooked::new();
+    h.account = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    h.lease();
+    assert_eq!(h.dispatch(h.staged(1, &[1])), Ok(()));
+    assert_eq!(h.artifact(1).unwrap().source_account, h.account);
+    assert_eq!(h.admit(h.account, 1, h.st_hash(1)), Ok(()));
+    assert!(h.admit(SHIELDED_ACCOUNT, 1, h.st_hash(1)).is_err());
+    assert!(h.admit(h.account + 1, 1, h.st_hash(1)).is_err());
+    assert!(
+        h.dispatch(h.staged_as(2, &[2], ShieldedDispatchKind::Withdraw))
+            .is_err()
+    );
+}
+
+#[test]
+fn a_collected_tip_is_a_receipt_in_main_history() {
+    let mut h = Hooked::new();
+    h.account = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    h.lease();
+    let wallet = h.f.wallet;
+    let account = h.account;
+    let payload = h.staged(1, &[1]);
+    let details = pool::dispatch_activity_key(payload.st_hash);
+    let from = h.subwallet();
+    let main = SubwalletId::new(wallet.0, SHIELDED_ACCOUNT);
+    let coordinator = &h.coordinator;
+    let session = &h.f.session;
+    let receipt = note(2, NOTE - 7);
+    let mut outgoing = ShieldedActivityEntry {
+        id: [1; 32],
+        fee: Some(7),
+        spent_nullifiers: nullifiers(&[1]),
+        note_cmxs: vec![receipt.cmx],
+        created_at_ms: 123,
+        ..super::entry(
+            ShieldedActivityKind::Sent,
+            receipt.value,
+            ShieldedActivityStatus::Pending,
+        )
+    };
+    h.f.engine.block_on(async {
+        coordinator
+            .store()
+            .write()
+            .await
+            .save_activity(from, &outgoing)
+            .unwrap();
+    });
+    assert_eq!(h.dispatch(payload), Ok(()));
+    assert!(h.setting(details).is_some());
+    h.f.engine.block_on(async {
+        let mut store = coordinator.store().write().await;
+        store.clear_redrive(from, &outgoing.id).unwrap();
+        store
+            .clear_pending(from, &outgoing.spent_nullifiers[0])
+            .unwrap();
+        drop(store);
+        assert!(
+            pool::journal_pending(session, wallet, account)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !pool::journal_pending(session, wallet, SHIELDED_ACCOUNT)
+                .await
+                .unwrap()
+        );
+        let holds = session
+            .leases
+            .shielded_dispatch_holds(wallet)
+            .await
+            .unwrap();
+        assert!(holds[&account].contains(&outgoing.spent_nullifiers[0]));
+        assert!(!holds.contains_key(&SHIELDED_ACCOUNT));
+        outgoing.status = ShieldedActivityStatus::Confirmed;
+        outgoing.block_height = Some(101);
+        let mut store = coordinator.store().write().await;
+        store.save_activity(from, &outgoing).unwrap();
+        store.save_note(main, &receipt).unwrap();
+        store
+            .save_activity(
+                main,
+                &ShieldedActivityEntry {
+                    id: [2; 32],
+                    direction: ShieldedDirection::In,
+                    note_cmxs: vec![receipt.cmx],
+                    ..super::entry(
+                        ShieldedActivityKind::Received,
+                        receipt.value,
+                        ShieldedActivityStatus::Confirmed,
+                    )
+                },
+            )
+            .unwrap();
+        drop(store);
+        pool::settle_outcomes(session, coordinator, wallet).await;
+        assert!(
+            !pool::journal_pending(session, wallet, account)
+                .await
+                .unwrap()
+        );
+    });
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
+    let history =
+        h.f.engine
+            .block_on(session.dashpay(wallet).shielded_history(0, 10))
+            .unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].kind, super::ShieldedActivityKind::Received);
+    assert_eq!(history[0].credits, receipt.value);
 }

@@ -3930,6 +3930,7 @@ select.verbatim,
   margin-bottom: 0;
 }
 
+.pay-found .pay-banner > .dash-button,
 .pay-banner.is-updating > .dash-button {
   flex-shrink: 0;
 }
@@ -7860,6 +7861,25 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   overflow-wrap: anywhere;
+}
+
+.tip-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-field-fill);
+}
+
+.tip-address h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.tip-address .sheet-actions:empty {
+  display: none;
 }
 
 .profile-edit {

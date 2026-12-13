@@ -650,6 +650,7 @@ fn admit_refuses_a_transition_a_drained_disposition_names() {
                 .record_shielded_artifact(
                     main_wallet(),
                     NewShieldedArtifact {
+                        source_account: 0,
                         activity: [st; 32],
                         origin: ArtifactOrigin::Dispatched,
                         st_hash: Some([st; 32]),

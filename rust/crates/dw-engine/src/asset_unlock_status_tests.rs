@@ -342,6 +342,7 @@ fn let_go(engine: &Engine, session: &Arc<NetworkSession>, wallet: WalletId, id: 
         .block_on(session.leases.record_shielded_artifact(
             wallet,
             NewShieldedArtifact {
+                source_account: 0,
                 activity: [id; 32],
                 origin: ArtifactOrigin::Dispatched,
                 st_hash: Some([id; 32]),

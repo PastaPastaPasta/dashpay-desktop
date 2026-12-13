@@ -147,6 +147,21 @@ describe("two-step payment words", () => {
 });
 
 describe("SendRouteFlow", () => {
+  it("refuses a Core-funded Shielded tip before authorizing a resumable payment", async () => {
+    const { api, calls } = fakeVault({ encrypted: false });
+    const shieldPayment = vi.fn();
+    const flow = new SendRouteFlow({ ...api, shieldPayment } as unknown as SendRouteApi, "wallet");
+    const recipient = "tdash1z...";
+    const outcome = await flow.start(
+      { source: "core", recipient, amountDuffs: 1000, totalDuffs: 2000, paymentPlan: "ab".repeat(32), grant: { maxDuffs: 2000, maxCredits: "0" } },
+      false, { walletId: "wallet", identity: "alice", username: "alice", kind: "shielded", address: recipient },
+    );
+    expect(outcome).toBeNull();
+    expect(flow.error?.call).toBe("start");
+    expect(shieldPayment).not.toHaveBeenCalled();
+    expect(calls.revoked).toEqual([]);
+  });
+
   it("does not offer a second payment when a Core to Shielded reply is lost", async () => {
     const { api, calls } = fakeVault({ encrypted: false });
     const shieldPayment = vi.fn().mockRejectedValue(new Error("connection lost"));

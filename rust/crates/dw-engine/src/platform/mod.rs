@@ -83,6 +83,8 @@ mod profile;
 #[cfg(test)]
 mod profile_tests;
 mod profiles;
+mod tips;
+pub use tips::{TipAddresses, TipBalance, TipBinding, TipChange, TipKind};
 pub(crate) mod protocol;
 pub(crate) mod provenance;
 mod recovery;
@@ -222,10 +224,10 @@ pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
     ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
-    ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSpendOutcome,
-    ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, ShieldedStoreClosed, ShieldedSyncInfo,
-    ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend, UnresolvedSpend,
-    UnshieldToPlatformOutcome,
+    ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSendOptions,
+    ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus,
+    ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend,
+    UnresolvedSpend, UnshieldToPlatformOutcome,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,
