@@ -1079,6 +1079,26 @@
   opacity: 1;
 }
 
+/* One rule for a row whose figures take two lines: its label sits on the row's centre line, with its
+   icon. A label alone spans both lines and centres; a label with a caption keeps the two together,
+   meeting on that line. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title {
+  align-self: end;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-subtitle {
+  align-self: start;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:has(> .breakdown-subtitle:empty) > .breakdown-subtitle {
+  display: none;
+}
+
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts,
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-amount {
   grid-row: 1 / span 2;
@@ -1961,7 +1981,9 @@
     align-items: flex-start;
   }
 
-  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-title {
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title,
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+    align-self: auto;
     grid-row: 1;
     grid-column: 3;
     font-size: 0;
