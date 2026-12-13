@@ -502,9 +502,10 @@ test.describe("PSBT", () => {
     await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
     expect(await copied(page)).toBeUndefined();
     await expect(page.getByTestId("tools-tabs")).toHaveCount(0);
-    // Review again opens the review with the new plan; its Create Unsigned copies that one.
     await page.getByTestId("pay-result-review").click();
-    await expect(page.getByTestId("pay-confirm-unsigned")).toBeEnabled();
+    await page.getByTestId("pay-confirm-unsigned").click();
+    await expect(page.getByTestId("tools-tabs")).toBeVisible();
+    expect(await copied(page)).toBeDefined();
   });
 
   test("QT076_D37: Create Unsigned copies nothing when its PSBT cannot be checked", async ({ page }) => {
@@ -518,7 +519,8 @@ test.describe("PSBT", () => {
     await page.evaluate(() => window.__dwFixture!.fail("analyze_psbt", "call"));
     await page.getByTestId("pay-confirm-unsigned").click();
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
+    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed. Review it again.");
+    await expect(page.getByTestId("pay-result-review")).toHaveCount(0);
     expect(await copied(page)).toBeUndefined();
     await expect(page.getByTestId("tools-tabs")).toHaveCount(0);
   });

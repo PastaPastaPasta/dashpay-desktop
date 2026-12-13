@@ -122,6 +122,8 @@ test("a payment seen past the hold taps once when it locks, not before", async (
   });
   await expect(moment).toHaveAttribute("data-state", "received");
   await expect.poll(successes).toBe(1);
+  await expect(page.getByTestId("receive-moment")).toHaveCount(0, { timeout: 15_000 });
+  expect(await successes()).toBe(1);
 });
 
 test("a batch with one payment double-spent: the toast says the other once it locks", async ({ page }) => {

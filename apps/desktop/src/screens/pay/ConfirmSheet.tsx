@@ -556,7 +556,8 @@ export function ConfirmSheet({
     const analysis = await b.analyzePsbt(walletId, psbt).catch(() => null);
     if (!mounted.current) return;
     if (analysis === null || !unsignedKeepsPromise(confirmed, analysis)) {
-      onOutcome({ kind: "failed", text: t("pay.result.changed"), review: true });
+      // One that cannot be checked would be refused again: no Review again for it.
+      onOutcome(analysis === null ? { kind: "failed", text: t("pay.error.changed") } : { kind: "failed", text: t("pay.result.changed"), review: true });
       return;
     }
     const copied = await navigator.clipboard.writeText(psbt).then(
