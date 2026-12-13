@@ -371,3 +371,14 @@ test("A-23: the explorer link and Details are rows of one card, one height and o
   for (const r of rows) expect(r).toEqual({ ...rows[0], h: expect.closeTo(rows[0].h, 0) });
   await expect(links.getByTestId("tx-detail-technical")).toBeVisible();
 });
+
+test("D-16: with nothing to show, the filters' bright button is Done, not a recommendation", async ({ page }) => {
+  await openPhone(page);
+  await openActivity(page);
+  await page.getByTestId("tx-search").fill("xyzabc999");
+  await expect(page.getByTestId("tx-empty")).toBeVisible();
+  await page.getByTestId("tx-filter-open").tap();
+  await expect(page.getByTestId("tx-filter-done")).toHaveText("Done");
+  await page.getByTestId("tx-filter-done").tap();
+  await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
+});

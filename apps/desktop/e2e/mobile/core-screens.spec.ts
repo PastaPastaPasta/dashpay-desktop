@@ -25,7 +25,7 @@ test("Activity: one search line; the filters live in a sheet and show as chips t
   await expect(page.getByTestId("tx-filter-sheet")).toBeVisible();
   await page.getByTestId("tx-filter-type-received").check();
   await page.getByTestId("tx-filter-date-thisYear").check();
-  await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^No matches$/);
+  await expect(page.getByTestId("tx-filter-done")).toHaveText(/^Show \d+ transactions?$|^Done$/);
   await page.getByTestId("tx-filter-done").tap();
   await expect(page.getByTestId("tx-filter-sheet")).toHaveCount(0);
 
