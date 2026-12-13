@@ -1428,6 +1428,8 @@ struct FakeNames {
     names: BTreeMap<Identifier, Vec<&'static str>>,
     /// Names held beyond the first page `usernames` answers.
     more: BTreeMap<Identifier, Vec<&'static str>>,
+    /// `holds` fails.
+    holds_down: bool,
     hold: Option<tokio::sync::Semaphore>,
     asked: Mutex<Vec<Identifier>>,
     answered: AtomicUsize,
@@ -1464,7 +1466,13 @@ impl NameSource for FakeNames {
         .flatten()
         .find(|n| n.eq_ignore_ascii_case(&label))
         .map(|n| (*n).to_owned());
-        Box::pin(async move { Ok(held) })
+        let down = self.holds_down;
+        Box::pin(async move {
+            if down {
+                return Err(PlatformError::Unavailable);
+            }
+            Ok(held)
+        })
     }
 }
 
@@ -1792,6 +1800,35 @@ fn a_name_chosen_during_its_fetch_still_shows() {
         names.shown(&f.wallet, &id(BOB)).as_deref() == Some("dash-evo-tool-11")
     });
     assert_eq!(guard(&fake.asked).len(), 2);
+}
+
+/// A chosen name that could not be looked up: the page still lands, and
+/// the names are asked again soon, as after a failed fetch.
+#[test]
+fn a_chosen_name_lookup_that_fails_keeps_the_page_and_retries_soon() {
+    let f = Fixture::new(false);
+    f.give_me();
+    f.with_me(|m, _| m.apply_established_contact(established_contact(BOB, 1_000, 2_000)));
+    let names = &f.s.platform.contacts.names;
+    let fake = FakeNames {
+        names: BTreeMap::from([(id(BOB), vec!["0934580934", "123"])]),
+        more: BTreeMap::from([(id(BOB), vec!["dash-evo-tool-11"])]),
+        holds_down: true,
+        ..Default::default()
+    };
+    *guard(&names.source) = Some(Arc::new(fake) as Arc<dyn NameSource>);
+    names.choose(f.wallet, id(BOB), "dash-evo-tool-11".into());
+    f.page();
+    wait_for("the page", Duration::from_secs(10), || {
+        !names.in_flight(&id(BOB)) && !names.labels(&id(BOB)).is_empty()
+    });
+    wait_for("a retry soon", Duration::from_secs(10), || {
+        names.failed(&id(BOB))
+    });
+    assert_eq!(
+        names.shown(&f.wallet, &id(BOB)).as_deref(),
+        Some("0934580934")
+    );
 }
 
 /// `send_request`'s `username`: a name DPNS could not hold is refused

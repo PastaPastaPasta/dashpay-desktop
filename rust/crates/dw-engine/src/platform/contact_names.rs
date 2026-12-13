@@ -151,7 +151,9 @@ struct NameState {
     /// When the last fetch answered, and whether it failed.
     checked: Option<(Instant, bool)>,
     in_flight: bool,
-    /// A chosen name came while the fetch flew: it lands due again.
+    /// The fetch in flight has read the chosen names.
+    read_chosen: bool,
+    /// A name was chosen after that read: the fetch lands due again.
     recheck: bool,
     /// The identities whose reads showed this contact since the fetch was
     /// queued: each gets a `Contacts` signal when it lands.
@@ -220,8 +222,10 @@ impl ContactNames {
         contact: Identifier,
         name: String,
     ) -> Option<String> {
+        let before =
+            (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name.clone());
         self.refetch_unless_held(contact, &name);
-        (guard(&self.chosen).entry(wallet).or_default().names).insert(contact, name)
+        before
     }
 
     /// The names any wallet chose for `contact`.
@@ -229,6 +233,25 @@ impl ContactNames {
         (guard(&self.chosen).values())
             .filter_map(|c| c.names.get(contact).cloned())
             .collect()
+    }
+
+    /// [`Self::chosen_for`], read by `contact`'s fetch in flight.
+    fn chosen_for_fetch(&self, contact: &Identifier) -> Vec<String> {
+        if let Some(state) = guard(&self.states).get_mut(contact) {
+            state.read_chosen = true;
+        }
+        self.chosen_for(contact)
+    }
+
+    /// Asks again after `RETRY` for a fetch that landed its names but could
+    /// not look up a chosen one.
+    fn retry_soon(&self, contact: &Identifier) {
+        if let Some(state) = guard(&self.states).get_mut(contact)
+            && !state.in_flight
+            && let Some((at, _)) = state.checked
+        {
+            state.checked = Some((at, true));
+        }
     }
 
     /// Makes `contact`'s names due again when its fetched names lack the
@@ -240,7 +263,7 @@ impl ContactNames {
             && !(state.labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == name)
         {
             if state.in_flight {
-                state.recheck = true;
+                state.recheck |= state.read_chosen;
             } else {
                 state.checked = None;
             }
@@ -335,6 +358,14 @@ impl ContactNames {
             .is_some_and(|s| s.in_flight)
     }
 
+    /// Tests: whether `identity`'s last fetch counts as failed.
+    #[cfg(test)]
+    pub(super) fn failed(&self, identity: &Identifier) -> bool {
+        guard(&self.states)
+            .get(identity)
+            .is_some_and(|s| s.checked.is_some_and(|(_, failed)| failed))
+    }
+
     /// Tests: makes `identity`'s name due again.
     #[cfg(test)]
     pub(super) fn expire(&self, identity: &Identifier) {
@@ -380,6 +411,7 @@ impl ContactNames {
         let mut states = guard(&self.states);
         let state = states.entry(id).or_default();
         state.in_flight = false;
+        state.read_chosen = false;
         let recheck = std::mem::take(&mut state.recheck);
         let waiters = std::mem::take(&mut state.waiters);
         match answer.map(ordered) {
@@ -469,15 +501,18 @@ impl NetworkSession {
         };
         (self.platform.contacts).spawn(&self.rt, async move {
             while let Some(&contact) = owed.ids.front() {
-                let chosen = owed.names.chosen_for(&contact);
+                let chosen = owed.names.chosen_for_fetch(&contact);
+                let mut partial = false;
                 let fetch = async {
                     let mut labels = source.usernames(contact).await?;
                     for name in chosen {
                         let safe = convert_to_homograph_safe_chars(&name);
-                        if !(labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == safe)
-                            && let Some(spelled) = source.holds(contact, name).await.ok().flatten()
-                        {
-                            labels.push(spelled);
+                        if !(labels.iter()).any(|l| convert_to_homograph_safe_chars(l) == safe) {
+                            match source.holds(contact, name).await {
+                                Ok(Some(spelled)) => labels.push(spelled),
+                                Ok(None) => {}
+                                Err(_) => partial = true,
+                            }
                         }
                     }
                     Ok(labels)
@@ -489,6 +524,9 @@ impl NetworkSession {
                 let publish = |c, labels: &[String]| provenance.show_labels(c, labels);
                 for (wallet, identity) in owed.names.land(contact, answer, &publish) {
                     (hub.pump).mark_platform(wallet, [PlatformChange::Contacts { identity }]);
+                }
+                if partial {
+                    owed.names.retry_soon(&contact);
                 }
             }
         });
