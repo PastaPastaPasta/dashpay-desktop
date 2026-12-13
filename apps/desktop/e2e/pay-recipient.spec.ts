@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { IDENTITY } from "../src/fixture/dashpay";
 import { MARKER_SCRIPT } from "../e2e-tauri/atspi-marker";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, openPaySection } from "./helpers";
@@ -152,6 +153,38 @@ test("an invalid address reports the existing inline error without moving the fo
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   expect(await amount.boundingBox()).toEqual(before);
 });
+
+const BOB_LINK = `dashpay://user?id=${IDENTITY.bob}&username=bob`;
+
+test("a wallet without an identity can join DashPay from a username or user link", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-no-identity", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  const field = page.getByTestId("pay-address");
+  const join = page.getByTestId("pay-scan").getByRole("button", { name: "Join DashPay" });
+  for (const value of ["mallory", "@mallory", BOB_LINK]) {
+    await field.fill(value);
+    await expect(field).toHaveAccessibleDescription(/This wallet hasn't joined DashPay\. Join to pay by username\./);
+    await expect(join).toBeVisible();
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+  }
+  await join.click();
+  await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
+});
+
+for (const [scenario, message] of [
+  ["dashpay-starting", "Your DashPay identity is not available. Try again once DashPay has synced."],
+  ["dashpay-waiting-for-sync", "You can join DashPay once the wallet has synced."],
+  ["dashpay-watch-only", "A watch-only wallet cannot pay contacts."],
+]) {
+  test(`a user link gives the reason joining is unavailable (${scenario})`, async ({ page }) => {
+    await page.goto(fixtureUrl(scenario, "light"));
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByTestId("pay-address");
+    await field.fill(BOB_LINK);
+    await expect(field).toHaveAccessibleDescription(message);
+    await expect(page.getByTestId("pay-contact-join")).toHaveCount(0);
+  });
+}
 
 test("a DashPay user link resolves to the verified contact identity", async ({ page }) => {
   const field = await pay(page);

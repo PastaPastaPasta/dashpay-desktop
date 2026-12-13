@@ -4022,6 +4022,14 @@ select.verbatim,
   overflow: auto;
 }
 
+.pay-recipient-feedback:has(> .dash-button) {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-height: calc(2 * var(--dw-type-footnote-line));
+  height: auto;
+}
+
 .pay-recipient:not(:focus-within) .pay-scan-hint.is-resting,
 .pay-recipient:has(.pay-recipient-popover) .pay-scan-hint.is-resting {
   opacity: 0;

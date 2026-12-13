@@ -3,7 +3,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { AppError, ContactDetailInfo, ContactRecipient, ContactSummaryInfo, GrantPurposeSpec, PreparedTxSummary } from "../../api/generated/types";
-import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, type AcceptApi, type BannerInput } from "./contact";
+import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, usernameProblem, type AcceptApi, type BannerInput } from "./contact";
+import { contactsOwner } from "../../contacts/model";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
 import { broadcastFailure, confirmedOf, isContact, keepsPromise, sendErrorText, subtractsFee, unsignedKeepsPromise } from "./model";
 
@@ -50,6 +51,22 @@ describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
   it("names the payee as Contacts does, with its initials", () => {
     expect(payeeOf(summary())).toEqual({ contact: BOB, name: "Bob Builder", sub: "@bob", letters: "BB" });
     expect(payeeOf(summary({ displayName: null }))).toMatchObject({ name: "bob", sub: null, letters: "B" });
+  });
+
+  it("offers to join only after DashPay confirms the wallet has no identity and can register", () => {
+    expect(usernameProblem(contactsOwner({ kind: "noIdentity", reason: null }))).toEqual({
+      text: "This wallet hasn't joined DashPay. Join to pay by username.",
+      join: true,
+    });
+    expect(usernameProblem(contactsOwner({ kind: "noIdentity", reason: "waitingForSync" }))).toEqual({ text: "You can join DashPay once the wallet has synced.", join: false });
+    expect(usernameProblem(contactsOwner({ kind: "noIdentity", reason: "watchOnly" }))).toEqual({ text: "A watch-only wallet cannot pay contacts.", join: false });
+    expect(usernameProblem(contactsOwner({ kind: "ready", main: ME }))).toBeNull();
+  });
+
+  it("keeps the sync message while identity discovery is unsettled", () => {
+    const syncing = { text: "Your DashPay identity is not available. Try again once DashPay has synced.", join: false };
+    expect(usernameProblem(contactsOwner(undefined))).toEqual(syncing);
+    expect(usernameProblem(contactsOwner({ kind: "startupIncomplete", startup: "starting" }))).toEqual(syncing);
   });
 
   it("says why there is no one to pay without a main identity", () => {

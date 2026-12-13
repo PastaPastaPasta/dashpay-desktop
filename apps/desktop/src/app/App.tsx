@@ -8,6 +8,7 @@ import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
 import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
 import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBoundary } from "../components/ErrorBoundary";
@@ -515,6 +516,9 @@ function Shell() {
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
   const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);
+  useLayoutEffect(() => {
+    if (wallet?.walletId) showSyncForWallet(backend, wallet.walletId);
+  }, [backend, wallet?.walletId]);
   useEffect(() => {
     if (!wallet?.walletId) return;
     setLastWalletId(wallet.walletId);
