@@ -8,10 +8,11 @@ import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
 import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
+import { useUsernameCheck } from "../../dashpay/queries";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
-import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, type Payee } from "./contact";
+import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, usernameProblem, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
 import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
@@ -175,12 +176,14 @@ export function RecipientField({
     hits: networkHits?.count ?? 0,
     none: namesFinished && prefix !== null && saved.length === 0 ? "anyone" : null,
   });
-  const contactLinkNeedsOwner = parsed.kind === "userLink" && identity === null;
+  const unmatched = search !== "" && saved.length === 0 && !savedBook.isPending;
+  const username = useUsernameCheck(identity === null && unmatched ? search.replace(/^@/, "") : "");
+  const problem = parsed.kind === "userLink" || username.data?.valid ? usernameProblem(owner) : null;
   const invalid = fallbackMatched ? null
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
-    : contactLinkNeedsOwner ? t("pay.error.noIdentity")
-    : namesFinished && saved.length === 0 && !savedBook.isPending ? t("pay.error.invalidAddress")
+    : problem ? problem.text
+    : namesFinished && unmatched && !username.isLoading ? t("pay.error.invalidAddress")
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
@@ -220,6 +223,11 @@ export function RecipientField({
   const title = t("pay.toAddress.payTo");
   const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
+  const joinButton = (
+    <DashButton variant="tintedBlue" size="small" data-testid="pay-contact-join" onClick={() => navigate("joinDashPay")}>
+      {t("pay.contact.join")}
+    </DashButton>
+  );
   const groupLabels = {
     recent: t("pay.recipient.recent"),
     contacts: t("pay.contact.groups.contacts"),
@@ -369,7 +377,7 @@ export function RecipientField({
                 <div data-testid="pay-contact-none">
                   <p>{ownerNote?.next === "join" ? t("pay.contact.joinLine") : ownerNote?.message ?? ownerNote?.title}</p>
                   {owner.kind === "error" && <DashButton variant="tintedBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}
-                  {owner.kind === "join" && owner.reason === null && <DashButton variant="tintedBlue" size="small" data-testid="pay-contact-join" onClick={() => navigate("joinDashPay")}>{t("pay.contact.join")}</DashButton>}
+                  {ownerNote?.next === "join" && joinButton}
                 </div>
               )
             ) : (
@@ -401,7 +409,12 @@ export function RecipientField({
       </div>
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
-        {error ? <span className="field-error">{error}</span> : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
+        {error ? (
+          <>
+            <span className="field-error">{error}</span>
+            {problem?.join && !addressError && !open && !disabled && joinButton}
+          </>
+        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (
