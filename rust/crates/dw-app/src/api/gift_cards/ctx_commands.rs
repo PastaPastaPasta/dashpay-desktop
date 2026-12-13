@@ -721,18 +721,16 @@ pub(super) async fn ctx_order_details(
         && view.expires_at > 0)
         .then(|| ctx_invoice_problem(&data, &view, network, &transport))
         .flatten();
-    let payment_unacknowledged = match stored {
-        Some(stored) => request::retry_pending_payment(state, &context, stored, &status, view.txid.as_deref()).await,
-        None => false,
-    };
-    // A retry rewrote the stored order: what follows updates the latest.
-    let orders = context.read_ctx_orders().await?;
-    let stored = orders.iter().find(|o| o.view.id == order_id);
+    let mut pending = stored.and_then(|s| s.pending_payment.clone());
     if let Some(stored) = stored {
         let mut updated = stored.clone();
         let mut invoice_changed = false;
         if !matches!(status, CtxOrderStatus::Unknown) {
             updated.view.status = status.clone();
+        }
+        if matches!(status, CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled) {
+            updated.pending_payment = None;
+            pending = None;
         }
         if updated.view.invoice.is_none() && view.invoice.is_some() {
             updated.view.invoice = view.invoice.clone();
@@ -742,7 +740,7 @@ pub(super) async fn ctx_order_details(
             updated.view.request = view.request.clone();
             invoice_changed = true;
         }
-        if updated.view != stored.view {
+        if updated.view != stored.view || updated.pending_payment != stored.pending_payment {
             if invoice_changed {
                 context.save_ctx_order(&updated).await?;
             } else {
@@ -751,6 +749,15 @@ pub(super) async fn ctx_order_details(
         }
     }
     check_ctx_enabled(state, &context.session)?;
+    drop(context);
+    if matches!(status, CtxOrderStatus::Unpaid)
+        && view.txid.is_some()
+        && let Some(p) = pending.as_mut()
+        && let Some((_, posts)) = request::post_pending(state, wallet_id, &order_id).await
+    {
+        p.posts = posts;
+    }
+    let payment_unacknowledged = request::untold(pending.as_ref(), &status, view.txid.as_deref());
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
         data.card_number.clone()
     } else {
@@ -1811,11 +1818,14 @@ mod tests {
 
     /// A loopback server answering connections in order; the request
     /// lines and bodies it saw.
-    fn serve(answers: Vec<Answer>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>) {
+    /// The request lines and bodies a server saw.
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+
+    fn serve(answers: Vec<Answer>) -> (String, Seen) {
         serve_on("127.0.0.1", answers)
     }
 
-    fn serve_on(ip: &str, answers: Vec<Answer>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>) {
+    fn serve_on(ip: &str, answers: Vec<Answer>) -> (String, Seen) {
         let listener = TcpListener::bind(format!("{ip}:0")).unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -2124,6 +2134,7 @@ mod tests {
         let id = opened["request"]["id"].as_str().unwrap().to_owned();
         let (draft, prepared, txid) = prepare(&demo, wallet, &id);
         let plain = demo.call("bip70_broadcast", json!({ "requestId": id, "draft": draft, "prepared": prepared })).unwrap_err();
+        assert_eq!(plain["code"], "uri.payment_request_changed", "{plain}");
         assert_eq!(bound(&demo, key), None, "{plain}");
         broadcast(&demo, &id, draft, prepared).unwrap();
         assert_eq!(bound(&demo, key).as_deref(), Some(txid.as_str()));
@@ -2131,10 +2142,22 @@ mod tests {
         assert_eq!(again["code"], "uri.payment_request_paid", "{again}");
     }
 
+    /// Lets the order's pending `Payment` go again now.
+    fn due_now(demo: &Demo, wallet: WalletId) {
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+            stored.pending_payment.as_mut().unwrap().next_at = 0;
+            context.save_ctx_order(&stored).await.unwrap();
+        });
+    }
+
     /// CTX never acknowledges: the payment stays sent, its `Payment` is
-    /// kept with the order and posted again on later reads while CTX shows
-    /// the order unpaid, then the order says CTX was never told; once CTX
-    /// shows it paid, the `Payment` is forgotten.
+    /// kept with the order and posted again on later reads, each only once
+    /// its interval passed, while CTX shows the order unpaid; after the last
+    /// post (or once CTX gives up on the order) it says CTX was never told;
+    /// once CTX shows it paid, the `Payment` is forgotten.
     #[test]
     fn an_unacknowledged_ctx_payment_is_kept_retried_and_reported() {
         let pki = TestPki::new("CTX");
@@ -2144,8 +2167,10 @@ mod tests {
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let link = format!("dash:?r={pr_base}/pr/1");
         let unpaid = request_order_json("unpaid", &link, "0.0015");
-        let paid = request_order_json("paid", &link, "0.0015");
-        let (ctx, _server) = mock_ctx(vec![unpaid, unpaid, unpaid, unpaid, unpaid, paid]);
+        let mut reads = vec![unpaid; 9];
+        reads.push(request_order_json("expired", &link, "0.0015"));
+        reads.push(request_order_json("paid", &link, "0.0015"));
+        let (ctx, _server) = mock_ctx(reads);
         let (demo, wallet, key) = request_wallet(ctx, &pki);
         let opened = open_request(&demo, wallet).unwrap();
         let id = opened["request"]["id"].as_str().unwrap().to_owned();
@@ -2153,21 +2178,177 @@ mod tests {
         let sent = broadcast(&demo, &id, draft, prepared).unwrap();
         assert_eq!(sent["ack"]["kind"], "notAcknowledged", "{sent}");
         assert_eq!(bound(&demo, key).as_deref(), Some(txid.as_str()), "sent, never unpaid");
-        assert_eq!(posted.lock().unwrap().len(), 3);
+        let posts = || posted.lock().unwrap().len();
+        assert_eq!(posts(), 1);
         let kept = stored_order(&demo, wallet).pending_payment.expect("the Payment is kept");
-        assert_eq!(kept.posts, 3);
+        assert_eq!(kept.posts, 1);
+        assert!(kept.next_at > super::super::now(), "the next post waits");
+        // Not due yet: a read does not post.
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (1, json!(false)));
+        assert_eq!(details["order"]["txid"], txid.as_str());
+        for post in 2..=6 {
+            due_now(&demo, wallet);
+            let details = details_json(&demo, wallet).unwrap();
+            assert_eq!(posts(), post);
+            assert_eq!(details["paymentUnacknowledged"], post == 6, "post {post}: {details}");
+        }
         let bodies: Vec<Vec<u8>> = posted.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
         assert!(bodies.windows(2).all(|w| w[0] == w[1]), "the same Payment each time");
-        for read in 0..3 {
-            let details = details_json(&demo, wallet).unwrap();
-            assert_eq!(details["order"]["txid"], txid.as_str());
-            assert_eq!(details["paymentUnacknowledged"], read == 2, "read {read}: {details}");
-        }
-        assert_eq!(posted.lock().unwrap().len(), 6);
-        assert_eq!(stored_order(&demo, wallet).pending_payment.unwrap().posts, 6);
+        due_now(&demo, wallet);
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (6, json!(true)), "no post past the last");
+        // CTX gave up on the order: still untold, nothing posted.
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!((posts(), details["paymentUnacknowledged"].clone()), (6, json!(true)), "{details}");
+        // CTX saw the payment after all.
         let details = details_json(&demo, wallet).unwrap();
         assert_eq!(details["paymentUnacknowledged"], false, "{details}");
         assert!(stored_order(&demo, wallet).pending_payment.is_none(), "CTX shows it paid");
-        assert_eq!(posted.lock().unwrap().len(), 6);
+        assert_eq!(posts(), 6);
+    }
+
+    /// A request order is never paid through the plain invoice draft.
+    #[test]
+    fn a_ctx_request_order_has_no_plain_draft() {
+        let pki = TestPki::new("CTX");
+        let (ctx, _server) = mock_ctx(vec![]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let state = demo.state();
+        assert!(tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into())).is_err());
+    }
+
+    /// Opens the order's request (CTX answering `open_read` first) and
+    /// prepares its payment, with `then_read` as CTX's answer at broadcast.
+    fn opened_then(then_read: &'static str, link_path: &str) -> (Demo, WalletId, [u8; 32], String, u64, u64) {
+        let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let open_read = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let then_read = then_read.replace("{PR}", &format!("{pr_base}{link_path}")).leak();
+        let (ctx, _server) = mock_ctx(vec![open_read, then_read]);
+        let (demo, wallet, key) = request_wallet(ctx, &pki);
+        let opened = open_request(&demo, wallet).unwrap();
+        let id = opened["request"]["id"].as_str().unwrap().to_owned();
+        let (draft, prepared, _) = prepare(&demo, wallet, &id);
+        (demo, wallet, key, id, draft, prepared)
+    }
+
+    /// Between the open and the broadcast CTX repriced the order, saw it
+    /// paid, or named another request: nothing is sent.
+    #[test]
+    fn a_ctx_order_changed_after_its_request_was_opened_is_not_paid() {
+        for (read, path, refusal) in [
+            (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.002","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "price"),
+            (r#"{"id":"order-1","status":"paid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "no longer awaiting payment"),
+            (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/2", "payment request"),
+        ] {
+            let (demo, _, key, id, draft, prepared) = opened_then(read, path);
+            let refused = broadcast(&demo, &id, draft, prepared).unwrap_err();
+            assert!(refused["message"].as_str().unwrap().contains(refusal), "{refusal}: {refused}");
+            assert_eq!(bound(&demo, key), None);
+        }
+    }
+
+    /// The order's quote window closed after the request was opened.
+    #[test]
+    fn a_ctx_request_past_the_quote_window_is_not_sent() {
+        let read = r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#;
+        let (demo, _, key, id, draft, prepared) = opened_then(read, "/pr/1");
+        demo.state().gift_cards.forget_quote(&key);
+        let refused = broadcast(&demo, &id, draft, prepared).unwrap_err();
+        assert!(refused["message"].as_str().unwrap().contains("quote expired"), "{refused}");
+        assert_eq!(bound(&demo, key), None);
+    }
+
+    /// A request whose payment URL is off CTX's domains is not opened.
+    #[test]
+    fn a_ctx_request_telling_another_host_is_refused() {
+        let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some("https://pay.example/ack"));
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![order]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let opened = open_request(&demo, wallet).unwrap();
+        assert_eq!(opened, json!({ "kind": "failed", "reason": { "kind": "insecureUrl" }, "fallback": null }));
+    }
+
+    /// A read of an order stored without a payment step adopts CTX's
+    /// request; a repriced one reads as changed, one off CTX's domains as
+    /// one this wallet can't pay.
+    #[test]
+    fn a_ctx_order_read_adopts_checks_and_explains_its_request() {
+        let pki = TestPki::new("CTX");
+        let ok_link = "dash:?r=http://127.0.0.1:9/pr/1";
+        let (ctx, _server) = mock_ctx(vec![
+            request_order_json("unpaid", ok_link, "0.0015"),
+            request_order_json("unpaid", ok_link, "0.002"),
+            request_order_json("unpaid", "dash:?r=https://pay.example/pr/1", "0.0015"),
+        ]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+            stored.view.request = None;
+            context.save_ctx_order(&stored).await.unwrap();
+        });
+        let adopted = details_json(&demo, wallet).unwrap();
+        assert_eq!(adopted["order"]["request"], json!({ "duffs": PRICE, "host": "127.0.0.1" }), "{adopted}");
+        assert_eq!(adopted["invoiceVerifiable"], true);
+        assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE), "kept");
+        let repriced = details_json(&demo, wallet).unwrap();
+        assert_eq!((repriced["invoiceVerifiable"].clone(), repriced["invoiceProblem"].clone()), (json!(false), json!("changed")));
+        let elsewhere = details_json(&demo, wallet).unwrap();
+        assert_eq!(elsewhere["invoiceProblem"], "unreadable", "{elsewhere}");
+    }
+
+    /// A purchase CTX answers with a request keeps the order's DASH price.
+    #[test]
+    fn a_ctx_purchase_answered_with_a_request_keeps_its_price() {
+        let pki = TestPki::new("CTX");
+        let (ctx, _server) = mock_ctx(vec![request_order_json("unpaid", "dash:?r=http://127.0.0.1:9/pr/1", "0.0015")]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let state = demo.state();
+        let order = tauri::async_runtime::block_on(ctx_purchase(&state, &wallet.to_string(), "merchant-1".into(), 2500)).unwrap();
+        assert_eq!(order.request, Some(super::super::CtxPaymentRequest { duffs: PRICE, host: "127.0.0.1".into() }));
+        assert!(order.invoice.is_none());
+        assert_eq!(stored_order(&demo, wallet).view.request.map(|r| r.duffs), Some(PRICE));
+    }
+
+    /// A DASH amount reads exactly, or not at all.
+    #[test]
+    fn dash_amounts_read_exactly() {
+        use super::super::ctx::dash_text_to_duffs as duffs;
+        assert_eq!(duffs("0.0015"), Some(150_000));
+        assert_eq!(duffs("1"), Some(100_000_000));
+        assert_eq!(duffs("1."), Some(100_000_000));
+        assert_eq!(duffs("12.34567891"), Some(1_234_567_891));
+        for refused in ["", "0", "0.000000000", "1e-5", "-1", "+1", " 1", "1.123456789", ".5", "1,5", "0x1"] {
+            assert_eq!(duffs(refused), None, "{refused:?}");
+        }
+    }
+
+    /// The link's own address and amount are read, whatever the request's
+    /// URL: a link whose amount or address cannot be read is not paid.
+    #[test]
+    fn a_ctx_links_own_address_and_amount_must_be_readable() {
+        let transport = crate::api::bip70::transport::Transport::guarded(dw_bip70::UrlPolicy::HttpsOnly, request::CTX_REQUEST_DOMAINS);
+        let network = dashcore::Network::Regtest;
+        let read = |link: &str| request::request_link(link, network, &transport);
+        let plain = read("dash:?amount=0.0015&r=https://pay.ctx.com/i/1").unwrap().unwrap();
+        assert_eq!((plain.address, plain.duffs), (None, Some(PRICE)));
+        let with_address = read(&format!("dash:{REGTEST_ADDR}?amount=0.0015&r=https://pay.ctx.com/i/1")).unwrap().unwrap();
+        assert_eq!(with_address.address.as_deref(), Some(REGTEST_ADDR));
+        for unreadable in [
+            "dash:?amount=1e-5&r=https://pay.ctx.com/i/1",
+            "dash:?amount=0.1&amount=0.2&r=https://pay.ctx.com/i/1",
+            "dash:XpESxaUmonkq8RaLLp46Brx2K39ggQe226?amount=0.0015&r=https://pay.ctx.com/i/1",
+            "dash:notanaddress?r=https://pay.ctx.com/i/1",
+        ] {
+            assert!(read(unreadable).is_err(), "{unreadable}");
+        }
+        assert!(matches!(read(&format!("dash:{REGTEST_ADDR}?amount=0.1")), Ok(None)), "no request: the plain path");
     }
 }

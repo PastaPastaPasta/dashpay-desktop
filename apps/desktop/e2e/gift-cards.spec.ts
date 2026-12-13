@@ -652,7 +652,7 @@ async function ctxRequestOrder(page: Page, ack: "acknowledged" | "notAcknowledge
   await page.getByTestId("gift-quote-submit").click();
 }
 
-test("a CTX order paid through its payment request: the request's outputs are paid once and CTX is told", async ({ page }) => {
+test("a CTX order paid through its payment request: the request's outputs are paid and CTX is told", async ({ page }) => {
   await ctxRequestOrder(page, "acknowledged");
   const checkout = page.getByTestId("ctx-request-checkout");
   await expect(checkout).toContainText("0.12345678");
@@ -684,6 +684,7 @@ test("a CTX order this wallet can't pay says so, with no new price to buy", asyn
   const state = page.getByTestId("ctx-invoice-unverifiable");
   await expect(state).toContainText("CTX asks for a payment this wallet can't make. Nothing was paid.");
   await expect(page.getByTestId("ctx-new-price")).toHaveCount(0);
+  await expect(state.getByTestId("gift-other-store")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
 });
 

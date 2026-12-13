@@ -570,7 +570,7 @@ fn the_signed_outputs_must_be_the_requests() {
         key: [0; 32],
         network: Network::Regtest,
         request,
-        provider: false,
+        provider: None,
     };
     let change = out(Some("yChange"), 5_000, true, true);
     let pa = out(Some(REGTEST_A), 150_000, false, false);

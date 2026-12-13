@@ -9,32 +9,31 @@
 //! carries an address or amount, exactly that. It is paid through the
 //! request draft (`bip70_draft`, prepared with exactly its outputs) under the
 //! order's invoice key, so an order has one payment at most; CTX is read
-//! again (still unpaid, same price) before the broadcast, which must reach
-//! the network inside the order's quote window and the request's expiry.
-//! Then the `Payment` is posted. A `Payment` CTX did not acknowledge is kept
-//! with the order and posted again (a few times at once, then once each time
-//! the order is read while CTX still shows it unpaid) until CTX shows the
-//! order paid.
-
-use std::time::Duration;
+//! again before the broadcast (still unpaid, same price, the same request),
+//! which must reach the network inside the order's quote window and the
+//! request's expiry. Then the `Payment` is posted. One CTX did not
+//! acknowledge is kept with the order and posted again on later reads of
+//! the order, at growing intervals, until CTX acknowledges it or shows the
+//! order paid; after the last post an order CTX still shows unpaid (or
+//! gave up on) says to contact CTX with the order and the transaction.
 
 use dw_engine::WalletId;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::api::bip70::transport::{FetchFailure, Transport};
-use crate::api::bip70::{self, Bip70Ack, Bip70Failure, Bip70Open, Bip70Payment};
 use super::super::CtxPaymentRequest;
 use super::*;
+use crate::api::bip70::transport::{FetchFailure, Transport};
+use crate::api::bip70::{self, Bip70Ack, Bip70Failure, Bip70Open, Bip70Payment};
 
 /// The domains a CTX payment request may be served from (and its `Payment`
 /// posted to): CTX's own.
 pub(super) const CTX_REQUEST_DOMAINS: &[&str] = &["ctx.com"];
 
-/// Posts of a `Payment` right after its broadcast, and the pauses between.
-const FIRST_POSTS: &[Duration] = &[Duration::ZERO, Duration::from_secs(2), Duration::from_secs(5)];
-/// Posts in all, after which an order CTX still shows unpaid says so.
-pub(super) const MAX_POSTS: u32 = 6;
+/// Seconds after each unacknowledged post before the next may go.
+const RETRY_AFTER: &[u64] = &[30, 120, 600, 1_800, 7_200];
+/// Posts in all: the one right after the broadcast and the retries.
+pub(super) const MAX_POSTS: u32 = RETRY_AFTER.len() as u32 + 1;
 
 /// A `Payment` CTX has not acknowledged yet, kept with its order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +43,9 @@ pub(in super::super) struct PendingPayment {
     /// merchant data and a refund address. Nothing secret.
     pub body: String,
     pub posts: u32,
+    /// UNIX seconds before which it is not posted again.
+    #[serde(default)]
+    pub next_at: u64,
 }
 
 /// A CTX `DASH.DASH` link that names a payment request.
@@ -63,21 +65,43 @@ fn names_request(uri: &str) -> bool {
 }
 
 /// The payment request `uri` names: `Ok(None)` for a link without one (a
-/// plain address and amount), `Err` for one this wallet does not fetch.
+/// plain address and amount), `Err` for one this wallet does not fetch or
+/// whose own address or amount it cannot read.
 pub(super) fn request_link(uri: &str, network: dashcore::Network, transport: &Transport) -> Result<Option<RequestLink>, ()> {
+    let uri = uri.trim();
     if !names_request(uri) {
         return Ok(None);
     }
-    let (r, fallback) = crate::api::send::uri::request_uri(network, uri.trim()).ok_or(())?;
+    let (r, _) = crate::api::send::uri::request_uri(network, uri).ok_or(())?;
     let url = Url::parse(&r).map_err(|_| ())?;
     if !transport.allows(&url) {
         return Err(());
     }
-    Ok(Some(RequestLink {
-        url,
-        address: fallback.as_ref().map(|f| f.address.clone()),
-        duffs: fallback.and_then(|f| f.amount),
-    }))
+    let rest = uri
+        .get(..5)
+        .filter(|p| p.eq_ignore_ascii_case("dash:"))
+        .map(|_| &uri[5..])
+        .ok_or(())?;
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let address = match path {
+        "" => None,
+        a => {
+            let checked = a.parse::<dashcore::Address<_>>().map_err(|_| ())?;
+            checked.require_network(network).map_err(|_| ())?;
+            Some(a.to_owned())
+        }
+    };
+    let mut duffs = None;
+    for pair in query.split('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if key.eq_ignore_ascii_case("amount") || key.eq_ignore_ascii_case("req-amount") {
+            if duffs.is_some() {
+                return Err(());
+            }
+            duffs = Some(super::super::ctx::dash_text_to_duffs(value).ok_or(())?);
+        }
+    }
+    Ok(Some(RequestLink { url, address, duffs }))
 }
 
 /// What CTX's answer asks to be paid through a request: `Ok(None)` for no
@@ -127,11 +151,13 @@ fn transport(state: &AppState) -> Transport {
 
 /// The request's outputs pay the order as the link and CTX's price say.
 fn pays_the_order(request: &dw_bip70::VerifiedRequest, quoted: &CtxPaymentRequest, link: &RequestLink) -> bool {
-    request.total == quoted.duffs
-        && link.duffs.is_none_or(|d| d == request.total)
-        && link.address.as_deref().is_none_or(|a| {
-            request.outputs.len() == 1 && request.outputs[0].address.to_string() == a
-        })
+    let total_is_the_price = request.total == quoted.duffs;
+    let amount_is_the_links = link.duffs.is_none_or(|d| d == request.total);
+    let address_is_the_links = link
+        .address
+        .as_deref()
+        .is_none_or(|a| request.outputs.len() == 1 && request.outputs[0].address.to_string() == a);
+    total_is_the_price && amount_is_the_links && address_is_the_links
 }
 
 /// Fetches and verifies the payment request of a CTX order inside its quote
@@ -182,16 +208,16 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
     if (request.payment_url.as_ref()).is_some_and(|u| !transport.allows(u)) {
         return failed(Bip70Failure::InsecureUrl);
     }
-    let id = state.bip70.insert_for_provider(key, network, request);
+    let id = state.bip70.insert_for_provider(key, network, request, link.url.to_string());
     let open = state.bip70.get(&id)?;
     let host = served_by.host_str().unwrap_or_default().to_owned();
     Ok(Bip70Open::Ready { request: bip70::dto(&open, host, None) })
 }
 
 /// Broadcasts a CTX order's request payment (CTX read again first: still
-/// unpaid, same price; inside the quote window and the request's expiry),
-/// then posts the `Payment`, keeping it with the order until CTX
-/// acknowledges it.
+/// unpaid, same price, the same request; inside the quote window and the
+/// request's expiry), keeps its `Payment` with the order, then posts it
+/// once, outside the order lock.
 pub(in super::super) async fn ctx_request_broadcast(
     state: &AppState,
     order_id: String,
@@ -201,107 +227,111 @@ pub(in super::super) async fn ctx_request_broadcast(
 ) -> Result<Bip70Payment, AppError> {
     checked_id(&order_id)?;
     let key = ctx_invoice_key(&order_id);
-    let open = state.bip70.get(&request_id)?;
-    if open.key() != key {
-        return Err(bip70::changed());
-    }
     let wallet: WalletId = state.sends.for_payment(draft, Some(key))?.wallet_id();
-    let context = CtxContext::open_wallet(state, wallet).await?;
-    let orders = context.read_ctx_orders().await?;
-    let stored = orders
-        .iter()
-        .find(|o| o.view.id == order_id)
-        .cloned()
-        .ok_or_else(|| fail("This CTX order is unavailable."))?;
-    let quoted = stored
-        .view
-        .request
-        .clone()
-        .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
-    let previous = context.session.invoice_payment(key).await?;
-    // A retry of the transaction already handed over spends nothing new.
-    if previous.is_none() {
-        let data = context.order_status(&order_id).await?;
-        current_link(&data, context.session.network().core_network(), &transport(state), &quoted)?;
-    }
-    let cap = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
-    check_ctx_enabled(state, &context.session)?;
-    let (outcome, session, wallet, raw) = bip70::broadcast_request(state, &open, &request_id, draft, prepared, cap).await?;
-    let ack = match bip70::payment_body(&session, &open, wallet, raw).await {
-        None => Bip70Ack::NoPaymentUrl,
-        Some((url, body)) => {
-            let mut kept = stored;
+    let outcome = {
+        let context = CtxContext::open_wallet(state, wallet).await?;
+        let open = state.bip70.get(&request_id)?;
+        if open.key() != key {
+            return Err(bip70::changed());
+        }
+        let orders = context.read_ctx_orders().await?;
+        let stored = orders
+            .iter()
+            .find(|o| o.view.id == order_id)
+            .cloned()
+            .ok_or_else(|| fail("This CTX order is unavailable."))?;
+        let quoted = stored
+            .view
+            .request
+            .clone()
+            .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
+        let previous = context.session.invoice_payment(key).await?;
+        // A retry of the transaction already handed over spends nothing new.
+        if previous.is_none() {
+            let data = context.order_status(&order_id).await?;
+            let link = current_link(&data, context.session.network().core_network(), &transport(state), &quoted)?;
+            if open.provider_link() != Some(link.url.as_str()) {
+                return Err(fail("CTX changed this order's payment request. Open the order again."));
+            }
+        }
+        let cap = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
+        check_ctx_enabled(state, &context.session)?;
+        let sent = bip70::broadcast_request(state, &open, &request_id, draft, prepared, cap).await?;
+        let Some((url, body)) = bip70::payment_body(&sent.session, &open, sent.wallet, sent.transaction).await else {
+            return Ok(Bip70Payment { outcome: sent.outcome, ack: Bip70Ack::NoPaymentUrl });
+        };
+        let body = hex::encode(&body);
+        let mut kept = stored;
+        if kept.pending_payment.as_ref().is_none_or(|p| p.body != body) {
             kept.pending_payment = Some(PendingPayment {
                 url: url.to_string(),
-                body: hex::encode(&body),
+                body,
                 posts: 0,
+                next_at: 0,
             });
             if let Err(e) = context.save_ctx_order(&kept).await {
                 tracing::warn!(code = e.code_str(), "a CTX Payment could not be kept for a later post");
             }
-            post_until_acknowledged(state, &context, kept, FIRST_POSTS).await
         }
+        sent.outcome
     };
+    let ack = post_pending(state, &wallet.to_string(), &order_id)
+        .await
+        .map_or(Bip70Ack::NotAcknowledged, |(ack, _)| ack);
     Ok(Bip70Payment { outcome, ack })
 }
 
-/// Posts `stored`'s pending `Payment` after each pause in `pauses`, until
-/// CTX acknowledges it (the order then forgets it) or the posts run out.
-async fn post_until_acknowledged(state: &AppState, context: &CtxContext<'_>, mut stored: CtxStoredOrder, pauses: &[Duration]) -> Bip70Ack {
-    let Some(pending) = stored.pending_payment.clone() else {
-        return Bip70Ack::NoPaymentUrl;
+/// Posts the order's pending `Payment` once when it is due, outside the
+/// order lock, and records the answer: an acknowledged one is forgotten,
+/// another waits for the next interval. The answer and the posts made so
+/// far; none when nothing was due.
+pub(super) async fn post_pending(state: &AppState, wallet_id: &str, order_id: &str) -> Option<(Bip70Ack, u32)> {
+    let pending = {
+        let context = CtxContext::open(state, wallet_id).await.ok()?;
+        let orders = context.read_ctx_orders().await.ok()?;
+        orders.into_iter().find(|o| o.view.id == order_id)?.pending_payment?
     };
+    if pending.posts >= MAX_POSTS || super::super::now() < pending.next_at {
+        return None;
+    }
     let (Ok(url), Ok(body)) = (Url::parse(&pending.url), hex::decode(&pending.body)) else {
-        return Bip70Ack::NotAcknowledged;
+        return None;
     };
-    let mut posts = pending.posts;
-    let mut ack = Bip70Ack::NotAcknowledged;
-    for pause in pauses {
-        if posts >= MAX_POSTS {
-            break;
-        }
-        tokio::time::sleep(*pause).await;
-        posts += 1;
-        ack = bip70::post_payment(transport(state), &url, body.clone()).await;
-        if matches!(ack, Bip70Ack::Acknowledged { .. }) {
-            break;
+    let ack = bip70::post_payment(transport(state), &url, body).await;
+    let posts = pending.posts + 1;
+    let context = CtxContext::open(state, wallet_id).await.ok()?;
+    let orders = context.read_ctx_orders().await.ok()?;
+    let mut stored = orders.into_iter().find(|o| o.view.id == order_id)?;
+    if stored.pending_payment.as_ref().is_some_and(|p| p.body == pending.body) {
+        stored.pending_payment = match ack {
+            Bip70Ack::Acknowledged { .. } => None,
+            _ => {
+                let wait = RETRY_AFTER[(pending.posts as usize).min(RETRY_AFTER.len() - 1)];
+                Some(PendingPayment {
+                    posts,
+                    next_at: super::super::now() + wait,
+                    ..pending
+                })
+            }
+        };
+        if let Err(e) = context.save_ctx_order(&stored).await {
+            tracing::warn!(code = e.code_str(), "a CTX Payment's answer could not be kept");
         }
     }
-    stored.pending_payment = match ack {
-        Bip70Ack::Acknowledged { .. } => None,
-        _ => Some(PendingPayment { posts, ..pending }),
-    };
-    if let Err(e) = context.save_ctx_order(&stored).await {
-        tracing::warn!(code = e.code_str(), "a CTX Payment's post count could not be kept");
-    }
-    ack
+    Some((ack, posts))
 }
 
-/// On a read of an order with a `Payment` CTX has not acknowledged: forgets
-/// it once CTX shows the order paid; posts it once more while CTX shows it
-/// unpaid and posts remain. Returns whether CTX was never told after every
-/// post.
-pub(super) async fn retry_pending_payment(state: &AppState, context: &CtxContext<'_>, stored: &CtxStoredOrder, status: &CtxOrderStatus, paid_txid: Option<&str>) -> bool {
-    let Some(pending) = stored.pending_payment.as_ref() else {
+/// Whether an order with a broadcast payment still waits on CTX being told
+/// with no post left to try: CTX shows it unpaid after the last post, or
+/// gave up on it (expired or rejected) without one acknowledged.
+pub(super) fn untold(pending: Option<&PendingPayment>, status: &CtxOrderStatus, paid_txid: Option<&str>) -> bool {
+    let Some(pending) = pending else {
         return false;
     };
-    match status {
-        CtxOrderStatus::Unpaid if paid_txid.is_some() => {
-            let pending_posts = pending.posts;
-            if pending_posts < MAX_POSTS {
-                let ack = post_until_acknowledged(state, context, stored.clone(), &[Duration::ZERO]).await;
-                return !matches!(ack, Bip70Ack::Acknowledged { .. }) && pending_posts + 1 >= MAX_POSTS;
-            }
-            true
+    paid_txid.is_some()
+        && match status {
+            CtxOrderStatus::Unpaid => pending.posts >= MAX_POSTS,
+            CtxOrderStatus::Rejected => true,
+            _ => false,
         }
-        CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled => {
-            let mut done = stored.clone();
-            done.pending_payment = None;
-            if let Err(e) = context.save_ctx_order(&done).await {
-                tracing::warn!(code = e.code_str(), "a CTX order's acknowledged Payment could not be forgotten");
-            }
-            false
-        }
-        _ => false,
-    }
 }

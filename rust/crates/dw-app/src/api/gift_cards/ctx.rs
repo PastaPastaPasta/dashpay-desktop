@@ -247,7 +247,7 @@ pub(in crate::api) struct GiftCardResponse {
     pub redeem_url_challenge: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
-    /// What the order costs in `payment_crypto_currency`.
+    /// The order's price in `payment_crypto_currency`.
     #[serde(default, deserialize_with = "opt_decimal_text")]
     pub payment_crypto_amount: Option<String>,
     #[serde(default)]

@@ -801,9 +801,9 @@ function CtxOrderPane({
                         ? t("giftCards.ctx.invoiceMissing")
                         : t("giftCards.ctx.invoicePending")}
                 </p>
-                {details.invoiceProblem !== null && details.invoiceProblem !== "unreadable" && (
+                {details.invoiceProblem !== null && (
                 <OrderNextStep
-                  merchantKey={matchedMerchant?.key}
+                  merchantKey={details.invoiceProblem === "unreadable" ? undefined : matchedMerchant?.key}
                   label={t("giftCards.newPrice")}
                   onBuyAgain={onBuyAgain}
                   onOtherStore={onOtherStore}
@@ -823,6 +823,7 @@ function CtxOrderPane({
           {!inGraceWindow &&
             details.order.status === "unpaid" &&
             details.order.invoice === null &&
+            details.order.request === null &&
             details.order.txid === null &&
             !hadRecentSend &&
             isExpiredUnpaid && (
@@ -831,7 +832,7 @@ function CtxOrderPane({
               <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
+          {!inGraceWindow && (details.order.invoice !== null || details.order.request !== null) && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
           {details.order.status === "fulfilled" &&

@@ -178,14 +178,18 @@ pub(crate) struct OpenRequest {
     key: [u8; 32],
     network: Network,
     request: VerifiedRequest,
-    /// Opened for a provider's order (a CTX gift card): sent only through
-    /// that provider's broadcast, which reads the order first.
-    provider: bool,
+    /// The link a provider's order named it by (a CTX gift card's): sent
+    /// only through that provider's broadcast, which reads the order first.
+    provider: Option<String>,
 }
 
 impl OpenRequest {
     pub(crate) fn key(&self) -> [u8; 32] {
         self.key
+    }
+
+    pub(crate) fn provider_link(&self) -> Option<&str> {
+        self.provider.as_deref()
     }
 
     fn recipients(&self) -> Vec<Recipient> {
@@ -247,15 +251,16 @@ impl Bip70State {
     }
 
     pub(crate) fn insert(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
-        self.insert_as(key, network, request, false)
+        self.insert_as(key, network, request, None)
     }
 
-    /// Opens a request for a provider's order, under that order's key.
-    pub(crate) fn insert_for_provider(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
-        self.insert_as(key, network, request, true)
+    /// Opens a request for a provider's order, under that order's key, with
+    /// the link the order named it by.
+    pub(crate) fn insert_for_provider(&self, key: [u8; 32], network: Network, request: VerifiedRequest, link: String) -> String {
+        self.insert_as(key, network, request, Some(link))
     }
 
-    fn insert_as(&self, key: [u8; 32], network: Network, request: VerifiedRequest, provider: bool) -> String {
+    fn insert_as(&self, key: [u8; 32], network: Network, request: VerifiedRequest, provider: Option<String>) -> String {
         let mut open = self.lock();
         open.0 += 1;
         let id = format!("r{}", open.0);
@@ -533,10 +538,17 @@ pub(crate) async fn post_payment(transport: Transport, url: &Url, body: Vec<u8>)
     }
 }
 
+/// What `broadcast_request` handed to the network, for the `Payment`.
+pub(crate) struct SentRequest {
+    pub outcome: BroadcastOutcome,
+    pub session: Arc<NetworkSession>,
+    pub wallet: dw_engine::WalletId,
+    pub transaction: Vec<u8>,
+}
+
 /// Broadcasts a request's prepared transaction for its order, at most one
 /// per order, before the request expires (and before `cap`, when given),
-/// after checking it pays exactly the request's outputs. Returns the
-/// outcome, the wallet and the raw transaction, for the `Payment`.
+/// after checking it pays exactly the request's outputs.
 pub(crate) async fn broadcast_request(
     state: &AppState,
     open: &OpenRequest,
@@ -544,7 +556,7 @@ pub(crate) async fn broadcast_request(
     draft: u64,
     prepared: u64,
     cap: Option<tokio::time::Instant>,
-) -> Result<(BroadcastOutcome, Arc<NetworkSession>, dw_engine::WalletId, Vec<u8>), AppError> {
+) -> Result<SentRequest, AppError> {
     if state.sends.invoice_key(draft)? != Some(open.key)
         || state.bip70.draft_request(draft).as_deref() != Some(request_id)
     {
@@ -570,7 +582,12 @@ pub(crate) async fn broadcast_request(
         Some(deadline) => send::broadcast_before(state, d, tx, prepared, open.key, deadline).await?,
         None => send::broadcast(state, d, tx, prepared, Some(open.key)).await?,
     };
-    Ok((outcome.into(), session, wallet, raw))
+    Ok(SentRequest {
+        outcome: outcome.into(),
+        session,
+        wallet,
+        transaction: raw,
+    })
 }
 
 crate::ipc::commands! {
@@ -665,12 +682,12 @@ crate::ipc::commands! {
     )]
     fn bip70_broadcast(state, request_id: String, draft: u64, prepared: u64) -> Bip70Payment {
         let open = state.bip70.get(&request_id)?;
-        if open.provider {
+        if open.provider.is_some() {
             return Err(changed());
         }
-        let (outcome, session, wallet, raw) = broadcast_request(&state, &open, &request_id, draft, prepared, None).await?;
-        let ack = notify(&state, &session, &open, wallet, raw).await;
-        Ok(Bip70Payment { outcome, ack })
+        let sent = broadcast_request(&state, &open, &request_id, draft, prepared, None).await?;
+        let ack = notify(&state, &sent.session, &open, sent.wallet, sent.transaction).await;
+        Ok(Bip70Payment { outcome: sent.outcome, ack })
     }
 }
 

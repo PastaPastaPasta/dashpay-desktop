@@ -121,7 +121,7 @@ function requestOf(o: Open, paidTxid: string | null): Bip70Request {
 type SendHandlers = Required<Pick<Handlers, "new_tx_draft" | "draft_set_recipients" | "draft_broadcast">>;
 
 /** Opens a provider order's payment request (a CTX gift card's), keyed by `order`: drafted with
- * `bip70_draft` and sent with `broadcastProviderRequest`. */
+ * `bip70_draft` and sent by the provider's broadcast (`ctx_gift_card_request_broadcast`). */
 export function openProviderRequest(world: World, order: string, shownHost: string, name: string, outputs: Bip70Output[], ack: Template["ack"]): Bip70Request {
   const state = stateOf(world);
   for (const [id, o] of state.open) if (o.host === order) state.open.delete(id);

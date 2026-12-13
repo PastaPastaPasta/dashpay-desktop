@@ -127,7 +127,6 @@ impl Transport {
             None => redirect::Policy::none(),
         };
         let builder = match self.guarded_strictly() {
-            // The guard's resolver decides where a name connects: no proxy.
             true => crate::https::client_builder().dns_resolver(PublicOnly).no_proxy(),
             false => crate::https::client_builder(),
         };
@@ -232,11 +231,13 @@ impl Resolve for PublicOnly {
 }
 
 /// An address on the public internet: not loopback, private, link-local,
-/// shared (CGNAT), unspecified, multicast, documentation or reserved.
+/// shared (CGNAT), benchmarking, unspecified, multicast, documentation or
+/// reserved, nor one of those inside an IPv6 form (mapped, compatible,
+/// NAT64, 6to4).
 pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => {
-            let [o0, o1, ..] = a.octets();
+            let [o0, o1, o2, _] = a.octets();
             !(a.is_loopback()
                 || a.is_private()
                 || a.is_link_local()
@@ -247,19 +248,29 @@ pub(crate) fn is_public(ip: IpAddr) -> bool {
                 || o0 == 0
                 || o0 >= 240
                 || (o0 == 100 && (o1 & 0xc0) == 64)
-                || (o0 == 192 && o1 == 0))
+                || (o0 == 192 && o1 == 0 && o2 == 0)
+                || (o0 == 192 && o1 == 88 && o2 == 99)
+                || (o0 == 198 && (o1 & 0xfe) == 18))
         }
         IpAddr::V6(a) => {
+            let s = a.segments();
+            let embedded = |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
             if let Some(v4) = a.to_ipv4_mapped() {
                 return is_public(IpAddr::V4(v4));
             }
-            let s0 = a.segments()[0];
-            !(a.is_loopback()
-                || a.is_unspecified()
-                || a.is_multicast()
-                || (s0 & 0xfe00) == 0xfc00
-                || (s0 & 0xffc0) == 0xfe80
-                || s0 == 0x2001 && a.segments()[1] == 0x0db8)
+            if s[..6] == [0; 6] {
+                return !a.is_unspecified() && !a.is_loopback() && is_public(IpAddr::V4(embedded(s[6], s[7])));
+            }
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public(IpAddr::V4(embedded(s[6], s[7])));
+            }
+            if s[0] == 0x2002 {
+                return is_public(IpAddr::V4(embedded(s[1], s[2])));
+            }
+            !(a.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0x0db8))
         }
     }
 }
