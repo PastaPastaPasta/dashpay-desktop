@@ -2137,6 +2137,13 @@ export type HistoryRows = { rows: Array<TxRow>, nextCursor: string | null, total
 
 export type HistorySortName = "newestFirst" | "oldestFirst" | "amountDescending" | "amountAscending";
 
+/**
+ * Home's last Shielded and Platform figures of a wallet, in duffs: what a
+ * cold start counts while those pools are read again. Kept in the app's
+ * data folder (per network, out of backups, deleted with the wallet).
+ */
+export type HomePools = { shielded: number | null, platform: number | null, };
+
 export type IdentityCode = "identity.not_found" | "identity.keys_missing";
 
 export type IdentityDetail = { summary: IdentitySummary, revision: number | null, publicKeys: Array<IdentityKeyInfo>, };

@@ -45,6 +45,7 @@ pub mod governance;
 mod held_writes;
 pub mod history;
 mod history_ops;
+mod home_pools;
 mod input_authorization;
 mod keys;
 #[cfg(test)]
@@ -131,6 +132,7 @@ pub use history::{
     TxCategory, TxDetail, TxDrop, TxInputDetail, TxOutputDetail, TxRecord, TxStatus, TxStatusKind,
     TxType, WatchOnlyFilter,
 };
+pub use home_pools::HomePools;
 pub use keys::{CORE_COMPAT_LOOKAHEAD, ImportOptions, MAX_LOOKAHEAD, PaymentAuthentication};
 pub use labels::{BookEntryInfo, LabelsFailure, MAX_TX_NOTE_CHARS};
 pub use masternode_keys::{

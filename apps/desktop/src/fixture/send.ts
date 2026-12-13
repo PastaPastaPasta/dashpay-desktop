@@ -7,12 +7,15 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome } from "../api/generated/types";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
 import { abandonFee } from "./shared";
 import { BASE58, FIXTURE_NOW, makeIds, prng, secs, TIP, txDetails, type HistoryVariant } from "./wallet";
+
+/** Where the fixture keeps a wallet's Home figures (the app's database stands in): per network and wallet. */
+export const fixtureHomePoolsKey = (world: World, walletId: string) => `dw-fixture.home-pools:${world.launch.network.dirName}:${walletId}`;
 
 const fail = (code: AppError["code"], message: string, data: AppError["data"] = null): AppError => ({ code, message, data });
 
@@ -1064,6 +1067,28 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       const text = label?.trim() || null;
       w.rows = w.rows.map((r) => (r.txid === txid ? { ...r, label: text } : r));
       ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [txid] });
+      return null;
+    },
+
+    // Home's last Shielded and Platform figures (dw-appdb `local:` setting `home.last_pools`): kept in
+    // the fixture page's own storage, as the app keeps them across launches; none at all forgets them.
+    home_pools: ({ walletId }, { world }) => {
+      wallet(world, walletId);
+      try {
+        const raw = JSON.parse(localStorage.getItem(fixtureHomePoolsKey(world, walletId)) ?? "{}") as Partial<HomePools>;
+        return { shielded: raw.shielded ?? null, platform: raw.platform ?? null };
+      } catch {
+        return { shielded: null, platform: null };
+      }
+    },
+    set_home_pools: ({ walletId, pools }, { world }) => {
+      wallet(world, walletId);
+      try {
+        if (pools.shielded === null && pools.platform === null) localStorage.removeItem(fixtureHomePoolsKey(world, walletId));
+        else localStorage.setItem(fixtureHomePoolsKey(world, walletId), JSON.stringify(pools));
+      } catch {
+        // A fixture page without storage keeps nothing.
+      }
       return null;
     },
 

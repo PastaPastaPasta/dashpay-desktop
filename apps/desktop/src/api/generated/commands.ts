@@ -135,6 +135,7 @@ import type {
   HistoryRequest,
   HistoryRows,
   HistorySortName,
+  HomePools,
   IdentityDetail,
   IdentityRefresh,
   IdentitySummary,
@@ -1345,6 +1346,22 @@ export function txLabel(walletId: string, txid: string): Promise<string | null> 
  */
 export function txNotes(walletId: string): Promise<Array<TxNote>> {
   return invoke<Array<TxNote>>("tx_notes", { walletId });
+}
+
+/**
+ * Home's last Shielded and Platform figures for the wallet (none where
+ * there are none). Refused while locked, as every wallet read.
+ */
+export function homePools(walletId: string): Promise<HomePools> {
+  return invoke<HomePools>("home_pools", { walletId });
+}
+
+/**
+ * Keeps Home's last Shielded and Platform figures for the wallet; none
+ * at all forgets them.
+ */
+export function setHomePools(walletId: string, pools: HomePools): Promise<null> {
+  return invoke<null>("set_home_pools", { walletId, pools });
 }
 
 /**
@@ -5359,6 +5376,8 @@ export type CommandArgs = {
   set_tx_label: { walletId: string; txid: string; label: string | null };
   tx_label: { walletId: string; txid: string };
   tx_notes: { walletId: string };
+  home_pools: { walletId: string };
+  set_home_pools: { walletId: string; pools: HomePools };
   set_tx_note: { walletId: string; txid: string; note: string | null };
   set_tx_tax_category: { walletId: string; txid: string; category: TaxCategoryName | null };
   import_tx_notes: { walletId: string; notes: Array<TxNoteImport> };
@@ -5958,6 +5977,8 @@ export type CommandResults = {
   set_tx_label: null;
   tx_label: string | null;
   tx_notes: Array<TxNote>;
+  home_pools: HomePools;
+  set_home_pools: null;
   set_tx_note: null;
   set_tx_tax_category: null;
   import_tx_notes: Array<TxNoteImportOutcome>;
@@ -6559,6 +6580,8 @@ export const COMMANDS: Record<CommandName, string> = {
   set_tx_label: "wallets",
   tx_label: "wallets",
   tx_notes: "wallets",
+  home_pools: "wallets",
+  set_home_pools: "wallets",
   set_tx_note: "wallets",
   set_tx_tax_category: "wallets",
   import_tx_notes: "wallets",

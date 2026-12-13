@@ -236,8 +236,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // shortened balance's every decimal is in its pool's sheet: a balance row's, or a long press on
   // the balance where Dash is the only one.
   // The total is drawn with the Dash balance: Shielded and Platform count with their last figure, or
-  // not yet. What is on its way between them is waited for briefly, so the total does not jump.
-  const settling = useSettling(walletId, !!home && !hero.offline && incomingRead.isPending);
+  // not yet. Those kept figures and what is on its way between balances are waited for briefly (one
+  // second at most), so the total does not jump.
+  const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);

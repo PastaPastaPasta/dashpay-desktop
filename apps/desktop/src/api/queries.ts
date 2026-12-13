@@ -33,6 +33,8 @@ export function useBackend(): Backend {
 
 export const keys = {
   network: ["network"] as const,
+  /** Home's last Shielded and Platform figures of a wallet (app/lastPools.ts). */
+  homePools: (walletId: string) => ["homePools", walletId] as const,
   /** The network's `restored` (storeOpen.ts): seeded by the open, read again while it is `true`. */
   restored: ["restored"] as const,
   /** What RESTORED still waits for, read while it is set and again on each sync. */

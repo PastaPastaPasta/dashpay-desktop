@@ -35,6 +35,7 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
     const unconfirmed = pending ? 10_000_000 : 0;
     client.setQueryData(keys.balance(walletId), { ...balances, unconfirmed, total: balances.confirmed + unconfirmed });
     client.setQueryData([...keys.balance(walletId), "incoming"], []);
+    client.setQueryData(keys.homePools(walletId), { shielded: null, platform: null });
     client.setQueryData(keys.shieldedStatus(walletId), { ...shielded, balance: "0", pending: pending ? "49609190000" : "0" });
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, home)));
   };

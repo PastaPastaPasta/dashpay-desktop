@@ -24,15 +24,25 @@ async function heroAtDash(page: Page) {
   );
 }
 
-/** Opens `funded` once to learn its wallet and network, then sets what an earlier session left. */
-async function seedLastPools(page: Page, last: { shielded?: number; platform?: number }) {
+/** Opens `funded` once to learn its wallet and network, then sets what an earlier session kept: in
+ * the app's store (the fixture's stand-in), or (`legacy`) where an earlier build kept it, the web
+ * view's storage. */
+async function seedLastPools(page: Page, last: { shielded?: number; platform?: number }, legacy = false) {
   await openPhone(page, "funded");
   await settle(page);
-  await page.evaluate((last) => {
-    const f = window.__dwFixture!;
-    localStorage.setItem(`dashpay.last-pools:${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`, JSON.stringify(last));
-  }, last);
+  await page.evaluate(
+    ({ last, legacy }) => {
+      const f = window.__dwFixture!;
+      const where = `${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`;
+      localStorage.removeItem(`dw-fixture.home-pools:${where}`);
+      localStorage.setItem(legacy ? `dashpay.last-pools:${where}` : `dw-fixture.home-pools:${where}`, JSON.stringify({ shielded: null, platform: null, ...last }));
+    },
+    { last, legacy },
+  );
 }
+
+/** Every key of the page's web storage. */
+const storageKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage));
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 
@@ -122,4 +132,25 @@ test("a Shielded account that cannot be read until a full unlock (or ever, watch
     await expect(row, scenario).not.toHaveAttribute("data-syncing");
     await expect(row, scenario).toContainText("Not in the total yet");
   }
+});
+
+test("figures an earlier build kept in the web view's storage move to the app's store once, and leave web storage", async ({ page }) => {
+  await seedLastPools(page, { shielded: 100_000_000, platform: 40_000_000 }, true);
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const first = await heroAtDash(page);
+  expect(first.text).toMatch(/31\.79/);
+  await expect(page.getByTestId("breakdown-shielded")).toContainText("1.00");
+  expect((await storageKeys(page)).filter((k) => k.startsWith("dashpay.last-pools:"))).toEqual([]);
+  const kept = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    return JSON.parse(localStorage.getItem(`dw-fixture.home-pools:${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`) ?? "null");
+  });
+  expect(kept).toEqual({ shielded: 100_000_000, platform: 40_000_000 });
+});
+
+test("the figures are kept in the app's store, never in the web view's storage", async ({ page }) => {
+  await openPhone(page, "funded");
+  await settle(page);
+  await page.getByTestId("breakdown-shielded").waitFor();
+  expect((await storageKeys(page)).filter((k) => k.startsWith("dashpay.last-pools:"))).toEqual([]);
 });

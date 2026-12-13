@@ -806,11 +806,14 @@ async fn pin_secret(
             // The seal is gone: its biometric item goes with it, but only on a
             // backed-up wallet. While a phrase was never backed up it may be the
             // last way in. An invalidated key (`app.pin_invalidated`) leaves it too.
-            if e.code_str() == AppCode::PinDestroyed.as_str()
-                && cap == crate::pin_unlock::Cap::Destroys
-                && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
-            {
-                tracing::warn!(error = %f, "the PIN's biometric item was not removed");
+            if e.code_str() == AppCode::PinDestroyed.as_str() && cap == crate::pin_unlock::Cap::Destroys {
+                if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
+                    tracing::warn!(error = %f, "the PIN's biometric item was not removed");
+                }
+                // Home's last figures were behind that PIN too.
+                if let Err(f) = session.clear_home_pools().await {
+                    tracing::warn!(error = %f, "Home's last figures were not removed");
+                }
             }
             Err(e)
         }

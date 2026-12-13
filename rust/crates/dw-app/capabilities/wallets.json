@@ -46,6 +46,8 @@
     "allow-set-tx-note",
     "allow-set-tx-tax-category",
     "allow-import-tx-notes",
+    "allow-home-pools",
+    "allow-set-home-pools",
     "allow-tx-message"
   ]
 }

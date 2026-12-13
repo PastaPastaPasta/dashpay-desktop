@@ -3,8 +3,8 @@
 //! signing and verification.
 
 use dw_engine::{
-    AddressChain, BookEntryInfo, BookPurpose, NoteImport, ReceivePool as EnginePool, TaxCategory,
-    TxNoteRow, WalletLoadState,
+    AddressChain, BookEntryInfo, BookPurpose, HomePools as EngineHomePools, NoteImport,
+    ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletLoadState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -14,7 +14,10 @@ use crate::dto::{Balances, WalletSummary, mirror_enum};
 use crate::ipc::commands;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
+    "NetworkSession::clear_home_pools",
+    "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
+)];
 
 /// A wallet made by `createWallet`. The phrase is secret: the UI shows it
 /// once and checks the user wrote it down (QT-103, IOS-004).
@@ -327,6 +330,28 @@ impl From<TxNoteRow> for TxNote {
             category: category.map(Into::into),
             updated_at,
         }
+    }
+}
+
+/// Home's last Shielded and Platform figures of a wallet, in duffs: what a
+/// cold start counts while those pools are read again. Kept in the app's
+/// data folder (per network, out of backups, deleted with the wallet).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HomePools {
+    pub shielded: Option<u64>,
+    pub platform: Option<u64>,
+}
+
+impl From<EngineHomePools> for HomePools {
+    fn from(p: EngineHomePools) -> Self {
+        HomePools { shielded: p.shielded, platform: p.platform }
+    }
+}
+
+impl From<HomePools> for EngineHomePools {
+    fn from(p: HomePools) -> Self {
+        EngineHomePools { shielded: p.shielded, platform: p.platform }
     }
 }
 
@@ -857,6 +882,22 @@ commands! {
         let id = parse_wallet_id(&wallet_id)?;
         let rows = state.session().await?.tx_notes(id).await?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Home's last Shielded and Platform figures for the wallet (none where
+    /// there are none). Refused while locked, as every wallet read.
+    #[facade("NetworkSession::home_pools")]
+    fn home_pools(state, wallet_id: String) -> HomePools {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.home_pools(id).await?.into())
+    }
+
+    /// Keeps Home's last Shielded and Platform figures for the wallet; none
+    /// at all forgets them.
+    #[facade("NetworkSession::set_home_pools")]
+    fn set_home_pools(state, wallet_id: String, pools: HomePools) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.set_home_pools(id, pools.into()).await?)
     }
 
     /// Sets, or clears (`null` or blank), a transaction's private note; at
