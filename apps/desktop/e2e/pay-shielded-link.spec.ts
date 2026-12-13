@@ -50,8 +50,7 @@ test("a link opened from Open URI fills Pay from Shielded with its memo, and sen
   await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED);
   await expect(page.getByTestId("shielded-quote-memo")).toHaveText(MEMO);
   expect(await sends(page)).toBe(0);
-  await page.getByTestId("shielded-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("shielded-go"));
   await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
   await expect
     .poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0]))

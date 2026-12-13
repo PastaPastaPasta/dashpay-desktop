@@ -129,7 +129,7 @@ export function Onboarding({
           </span>
           <span className="onboarding-brand">
             <DashLogo className="onboarding-logo" />
-            <NetworkCapsule network={network} />
+            <NetworkCapsule network={network} testId="onboarding-network-capsule" />
           </span>
           <span className="onboarding-header-side" />
           <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />

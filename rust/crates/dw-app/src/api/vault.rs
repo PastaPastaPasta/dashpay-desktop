@@ -71,6 +71,14 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the app requires the sleep watcher's beats for every vault it opens",
     ),
     (
+        "Vault::keep_signing_window_until_locked",
+        "internal: a phone's app keeps the window until the lock for every vault it opens (shell::vault_lock::window_lasts)",
+    ),
+    (
+        "Vault::signing_window_until_locked",
+        "internal: `quick_unlock_policy` reports it as `signingWindowSecs` 0",
+    ),
+    (
         "Vault::signing_window_heartbeat",
         "internal: the process sleep watcher beats on every tick it saw no sleep in",
     ),
@@ -1339,7 +1347,8 @@ pub struct QuickUnlockPolicy {
     /// Duff still authorizable from the open window. Absent when it is
     /// closed or the sealed policy does not authenticate.
     pub signing_window_remaining_duffs: Option<u64>,
-    /// How long that window lasts, in seconds.
+    /// How long that window lasts after an unlock, in seconds; 0 on a phone,
+    /// where it lasts until the wallet locks or the user leaves the app.
     pub signing_window_secs: u64,
     /// The sealed spending limit can't be read (it no longer authenticates):
     /// `spendLimitDuffs` is 0, every payment asks and quick unlock is off
@@ -1357,7 +1366,11 @@ impl QuickUnlockPolicy {
             last_passphrase_at: p.last_passphrase_at,
             signing_window_open: vault.signing_window_open(),
             signing_window_remaining_duffs: vault.signing_window_remaining(),
-            signing_window_secs: dw_vault::SIGNING_WINDOW_SECS,
+            signing_window_secs: if vault.signing_window_until_locked() {
+                0
+            } else {
+                dw_vault::SIGNING_WINDOW_SECS
+            },
             spend_limit_unreadable: p.limit_unreadable,
         }
     }

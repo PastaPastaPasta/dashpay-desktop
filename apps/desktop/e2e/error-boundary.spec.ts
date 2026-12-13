@@ -425,8 +425,7 @@ test.describe("React error boundaries", () => {
     await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
     await quoted(page);
 
-    await page.getByTestId("connect-approve").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("connect-approve"));
     await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
     await expect(page.getByTestId("connect-steps")).toBeVisible();
 
@@ -510,8 +509,7 @@ test.describe("React error boundaries", () => {
     await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
     await quoted(page);
 
-    await page.getByTestId("connect-approve").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("connect-approve"));
     await expect(page.getByTestId("connect-send-failed")).toBeVisible();
 
     const releaseRetry = await hold(page, "app_connect_retry_send");
@@ -566,8 +564,7 @@ test.describe("React error boundaries", () => {
     await page.locator("[data-testid=connect-body]:not([data-phase=loading])").waitFor();
     await quoted(page);
 
-    await page.getByTestId("connect-approve").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("connect-approve"));
     await expect(page.getByTestId("connect-body")).toHaveAttribute("data-phase", "approving");
     await releaseOwner();
 
@@ -602,8 +599,7 @@ test.describe("React error boundaries", () => {
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("1");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-fund-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-fund-go"));
 
     // Wait until platform_fund handler has pushed the settled activity row, then corrupt `estimated`
     // (read only by PlatformFundSheet's settled Outcome, not Home's History list) so rendering the
@@ -654,8 +650,7 @@ test.describe("React error boundaries", () => {
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("1");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-fund-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-fund-go"));
 
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity[0]?.id?.startsWith("fund-") ?? false)).toBe(true);
     await page.evaluate(() => {

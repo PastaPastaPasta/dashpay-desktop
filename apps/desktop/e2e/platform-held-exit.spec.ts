@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The way out of a held Platform item, on the fixture backend: a payment that may still go through
 // is moved to the Dash wallet instead (only one of the two goes through), and a held move or contact
@@ -62,6 +62,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       });
       await expect.poll(() => calls(page, "platform_activity")).toBeGreaterThan(reads + 1);
       await expect(page.getByTestId("platform-move-quote")).toBeVisible();
+      await armed(page.getByTestId("platform-move-go"));
       await expect(page.getByTestId("platform-move-go")).toBeDisabled();
       await fontsReady(page);
       await page.screenshot({ path: artifactPath(info, `exit-confirm-checking-${theme}.png`) });
@@ -81,8 +82,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
       await page.getByTestId("source-detail-move-to-core").click();
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       await expect.poll(() => calls(page, "platform_move_to_core")).toBe(1);
       const activity = await page.evaluate(() => {
         const p = window.__dwFixture!.world.pending.platform!;
@@ -109,8 +109,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
     await details(page, "platform-send-failed-may-land", "platform:send:ps-held:mayland");
     await page.getByTestId("source-detail-move-to-core").click();
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. tdash1kq7r3m…8p0s2a4d6f8h wasn't paid.");
     expect(await calls(page, "platform_move_to_core")).toBe(1);
@@ -122,8 +121,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
     await page.getByTestId("source-detail-move-to-core").click();
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through first, so tdash1kq7r3m…8p0s2a4d6f8h was paid. The move wasn't charged.");
   });
@@ -160,8 +158,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
   test("a cancel that goes through keeps the amount on Platform, and Activity names it", async ({ page }) => {
     await details(page, "platform-move-failed-may-land", "platform:moveToCore:pm-held:mayland");
     await page.getByTestId("source-detail-cancel").click();
-    await page.getByTestId("platform-cancel-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "done");
     await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Move cancelled. The amount is in your Platform balance, minus the fee.");
     expect(await calls(page, "platform_cancel")).toBe(1);
@@ -176,8 +173,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await details(page, "platform-move-failed-may-land", "platform:moveToCore:pm-held:mayland");
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
     await page.getByTestId("source-detail-cancel").click();
-    await page.getByTestId("platform-cancel-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "lost");
     await expect(page.getByTestId("platform-cancel-outcome")).toContainText("The move went through first, so the amount is in your Dash wallet. The cancel wasn't charged.");
   });
@@ -186,8 +182,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await details(page, "platform-move-failed-may-land", "platform:moveToCore:pm-held:mayland");
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await page.getByTestId("source-detail-cancel").click();
-    await page.getByTestId("platform-cancel-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "pending");
     await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Cancelling. Waiting to see which one went through.");
   });
@@ -198,8 +193,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await expect(page.getByTestId("platform-cancel-confirm")).toContainText("Cancel this payment?");
     await expect(page.getByTestId("platform-cancel-body")).toContainText("this payment of 0.04000000 tDASH to Bob Builder will go through");
     await expect(page.getByTestId("source-detail-to").locator("bdi[title]")).toHaveAttribute("title", "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
-    await page.getByTestId("platform-cancel-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Payment cancelled. Bob Builder wasn't paid, and the amount is in your Platform balance, minus the fee.");
   });
 });
@@ -248,8 +242,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
   test("the move goes through: neither the cancel nor the earlier move did", async ({ page }) => {
     await details(page, "platform-cancel-failed-may-land", CANCEL);
     await moveFromDetails(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to Dash wallet. The cancel and the earlier move didn't go through.");
     const rows = await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.id === "pm-held" || a.id === "pc-held"));
@@ -263,8 +256,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await details(page, "platform-cancel-failed-may-land", CANCEL);
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lostToCancel"));
     await moveFromDetails(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The cancel went through first, so the amount is in your Platform balance, minus its fee. The move wasn't charged.");
   });
@@ -274,8 +266,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
     await moveFromDetails(page);
     await expect(page.getByTestId("platform-move-exit-send")).toContainText("This cancel of 0.04000000 tDASH, and the payment to Bob Builder it cancels, may still go through.");
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through first, so Bob Builder was paid. The move wasn't charged.");
   });
 
@@ -283,13 +274,11 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await details(page, "platform-cancel-failed-may-land", "platform:moveToCore:pm-held:mayland");
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.cancelPreCheck = "rulesUnsupported"));
     await page.getByTestId("source-detail-cancel").click();
-    await page.getByTestId("platform-cancel-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-refused")).toContainText("Dash Platform's rules changed");
     await moveFromDetails(page);
     await expect(page.getByTestId("platform-move-exit-send")).toHaveAttribute("data-exit", "cancel");
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to Dash wallet. The cancel and the earlier move didn't go through.");
   });
 
@@ -299,8 +288,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await expect(page.getByTestId("platform-cancel-quote-error")).toContainText("This payment of 0.00015000 tDASH to Bob Builder is too small to cancel.");
     await moveFromDetails(page);
     await expect(page.getByTestId("platform-move-exit-send")).toContainText("This payment of 0.00015000 tDASH to Bob Builder may still go through.");
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. Bob Builder wasn't paid.");
   });
 });
@@ -312,8 +300,7 @@ test.describe("A cancel's result, reopened after Move to Dash wallet went throug
       const errors = await details(page, "platform-payout-failed-may-land", "platform:contactPayment:cp-held:mayland", theme);
       await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
       await page.getByTestId("source-detail-cancel").click();
-      await page.getByTestId("platform-cancel-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-cancel-go"));
       await expect(page.getByTestId("platform-cancel-outcome")).toHaveAttribute("data-result", "pending");
       // Leaving the details keeps the cancel's result for when the payment is shown again.
       await page.keyboard.press("Escape");
@@ -330,8 +317,7 @@ test.describe("A cancel's result, reopened after Move to Dash wallet went throug
       await page.locator(`button[data-txid="platform:cancelPayment:${cancel}:mayland"]`).click();
       await page.getByTestId("source-detail-move-to-core").click();
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. Bob Builder wasn't paid.");
       await page.getByTestId("platform-move-done").click();
       await page.getByTestId("sidebar-activity").click();

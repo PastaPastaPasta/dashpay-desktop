@@ -267,7 +267,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
             {needsDash ? t("dashpay.topUp.shortfall.receive") : t("dashpay.topUp.shortfall.refresh")}
           </DashButton>
         ) : (
-          <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.pay(q.grant)}>
+          <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.pay(q.grant)}>
             {TOPUP_COPY.confirm.pay}
           </DashButton>
         )}
@@ -335,7 +335,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.payFromPlatform(q)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromPlatform(q)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>
@@ -399,7 +399,7 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>
@@ -483,7 +483,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                   </DashButton>
                 )}
                 {row && (
-                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}

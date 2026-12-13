@@ -68,8 +68,7 @@ for (const theme of THEMES) {
       await moveFromPlatform(page);
       const before = await platformState(page);
       await refuseNext(page, kind);
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       const refusal = page.getByTestId("platform-move-refusal");
       await expect(refusal).toHaveText(line);
       await expect(refusal).not.toHaveText(RAW);
@@ -89,8 +88,7 @@ for (const theme of THEMES) {
       await page.getByTestId("pay-continue").click();
       const before = await platformState(page);
       await refuseNext(page, kind);
-      await page.getByTestId("platform-send-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-send-go"));
       const refusal = page.getByTestId("platform-send-refusal");
       await expect(refusal).toHaveText(line);
       await expect(refusal).not.toHaveText(RAW);
@@ -110,8 +108,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId("topup-quote")).toBeVisible();
       const before = await platformState(page);
       await refuseNext(page, kind);
-      await page.getByTestId("topup-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("topup-pay"));
       const refusal = page.getByTestId("topup-refusal");
       await expect(refusal).toHaveText(line);
       await expect(refusal).not.toHaveText(RAW);
@@ -131,8 +128,7 @@ for (const theme of THEMES) {
       await page.getByTestId("pay-continue").click();
       const before = await platformState(page);
       await refuseNext(page, kind);
-      await page.getByTestId("platform-send-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-send-go"));
       const refusal = page.getByTestId("platform-send-refusal");
       await expect(refusal).toHaveText(retry);
       await expect(refusal).not.toHaveText(RAW);
@@ -150,8 +146,7 @@ for (const theme of THEMES) {
       await page.getByTestId("profile-top-up").click();
       await page.getByTestId("topup-source-platform").click();
       await page.getByTestId("topup-next").click();
-      await page.getByTestId("topup-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("topup-pay"));
       await page.getByTestId("topup-move-to-core").click();
       await expect(page.getByTestId("transfer-sheet")).toBeVisible();
       await page.getByTestId("transfer-continue").click();
@@ -159,8 +154,7 @@ for (const theme of THEMES) {
       const held = await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.find((a) => a.kind === "toIdentity" && a.mayLand)!.id);
       const before = await platformState(page);
       await refuseNext(page, kind);
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       const refusal = page.getByTestId("platform-move-refusal");
       await expect(refusal).toHaveText(topUp);
       await expect(refusal).not.toHaveText(RAW);

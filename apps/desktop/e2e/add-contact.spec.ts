@@ -95,7 +95,7 @@ test("IOS-073 finds a user by username and sends a contact request under a passp
   await send.click();
   await expect(send).toHaveText("Sending…");
   await expect(page.getByTestId("grant-sheet")).toContainText("authorize this Dash Platform operation");
-  await authorize(page);
+  await authorize(page, "pending");
   await expect(page.locator(".toast-host")).toHaveText("Contact request sent to Mallory.");
   await expect(page.getByTestId("add-contact-line")).toHaveText("Contact request sent.");
   await expect(show).toBeFocused();
@@ -186,8 +186,7 @@ test("IOS-073 without DashPay keys the card offers Enable, not Send", async ({ p
   const send = page.getByTestId("add-contact-send");
   await fontsReady(page);
   const box = await enable.boundingBox();
-  await enable.click();
-  await authorize(page);
+  await authorize(page, enable);
   await expect(send).toBeFocused();
   expect(await send.boundingBox()).toEqual(box);
 });
@@ -299,8 +298,7 @@ test("IOS-073 D7 an auto-accept code says so, and its send carries the claim onc
   // D16: the key went to verification only: not on the page, in its storage or in its URL.
   const kept = await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href].filter((t) => t.includes("dapk")));
   expect(kept).toEqual([]);
-  await page.getByTestId("add-contact-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("add-contact-send"));
   await expect(page.locator(".toast-host")).toHaveText("Contact request sent to Mallory.");
   // The send carried the claim: the fixture spent it.
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.scans.map((s) => s.spent))).toEqual([true]);

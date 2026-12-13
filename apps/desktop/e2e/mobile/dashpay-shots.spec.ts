@@ -106,8 +106,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-no-identity",
     go: async (p) => {
       await toFeeStep(p, ORDINARY);
-      await p.getByTestId("registration-pay").tap();
-      await authorize(p);
+      await authorize(p, p.getByTestId("registration-pay"));
       await p.getByTestId("registration-screen").waitFor();
     },
   },
@@ -116,8 +115,7 @@ const SHOTS: Shot[] = [
     scenario: "dashpay-no-identity",
     go: async (p) => {
       await toFeeStep(p, ORDINARY);
-      await p.getByTestId("registration-pay").tap();
-      await authorize(p);
+      await authorize(p, p.getByTestId("registration-pay"));
       await p.getByTestId("registration-screen").waitFor();
       await p.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;

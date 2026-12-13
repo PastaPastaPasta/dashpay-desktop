@@ -265,8 +265,8 @@ test("welcome on a phone: light status-bar icons on its blue; a first run's Adva
   await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
   await expect(page.locator("html")).toHaveAttribute("data-status-bar", "light");
   await page.getByTestId("onboarding-advanced").tap();
-  await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "false");
   // The default is pressed already: tapping it opens nothing.
   await page.getByTestId("onboarding-network-mainnet").tap();
   await expect(page.getByTestId("network-switching")).toHaveCount(0);
@@ -287,6 +287,22 @@ test("onboarding: a brand welcome with one primary action, the network under Adv
   await expect(page.getByTestId("onboarding-network")).toBeVisible();
   // A phone's picker cannot hand back a readable file yet: no restore from a file, never a typed path.
   await expect(page.getByTestId("onboarding-restore-file")).toHaveCount(0);
+});
+
+test("I4: Welcome shows the network once it is not Mainnet, the switch is a labelled radio group, and the recovery field is named by its label", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveCount(0);
+  await openPhone(page, "no-wallet", "light", "", "android");
+  await expect(page.getByTestId("onboarding-network-capsule")).toBeVisible();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  await page.getByTestId("onboarding-advanced").tap();
+  const group = page.getByRole("radiogroup", { name: "Network" });
+  await expect(group).toBeVisible();
+  await expect(group.getByRole("radio", { name: "Mainnet" })).toHaveAttribute("aria-checked", "false");
+  await expect(group.getByRole("radio", { name: "Testnet" })).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("onboarding-advanced-sheet").locator(".sheet-close").tap();
+  await page.getByTestId("onboarding-restore").tap();
+  await expect(page.getByRole("textbox", { name: "Recovery phrase", exact: true })).toBeVisible();
 });
 
 test("a phone whose shell picks files restores from one with Choose File and no path field", async ({ page }) => {

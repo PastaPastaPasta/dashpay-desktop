@@ -290,7 +290,7 @@ function Form({ m, letters, username }: { m: EditProfileModel; letters: string; 
         <DashButton variant="tintedGray" size="large" data-testid="edit-profile-cancel" disabled={busy} onClick={() => m.requestClose()}>
           {C.cancel}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="edit-profile-save" disabled={!m.canSave} onClick={() => void m.save()}>
+        <DashButton variant="filledBlue" size="large" data-testid="edit-profile-save" arm disabled={!m.canSave} onClick={() => void m.save()}>
           {C.save}
         </DashButton>
       </div>

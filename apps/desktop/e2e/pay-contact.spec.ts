@@ -263,8 +263,7 @@ test("an unfunded accept-and-pay offers a top-up and keeps the payment for revie
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("pay-confirm-error")).toHaveText("The passphrase you entered was incorrect.");
   await send(page);
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
-import { authorize, finishFromBalance, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
+import { armed, authorize, finishFromBalance, fixtureUrl, fontsReady, openTransfer, pressAsItShows, trackPageErrors } from "./helpers";
 import { amountsInClear, breakdownInPlace, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, reconciles, release, TRANSFER_STATES } from "./transfer";
 
 /** A Shielded address of the fixture's network, for Pay from Shielded. */
@@ -223,8 +223,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.evaluate(() => { window.__dwFixture!.world.pending.platform!.nextMove = "broadcast"; });
     await openTransfer(page, "platformToCore");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
 
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveText("Sent");
@@ -253,8 +252,7 @@ test.describe("Live transfer steps", () => {
         await openTransfer(page, route);
         if (route === "coreToPlatform") await page.getByTestId("transfer-amount").fill("0.5");
         await page.getByTestId("transfer-continue").click();
-        await page.getByTestId(`${prefix}-go`).click();
-        await authorize(page);
+        await authorize(page, page.getByTestId(`${prefix}-go`));
 
         const list = page.getByTestId(`${prefix}-progress`);
         await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
@@ -271,8 +269,7 @@ test.describe("Live transfer steps", () => {
       await openTransfer(page, route);
       if (route === "coreToPlatform") await page.getByTestId("transfer-amount").fill("0.5");
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId(`${prefix}-go`).click();
-      await authorize(page);
+      await authorize(page, page.getByTestId(`${prefix}-go`));
 
       const list = page.getByTestId(`${prefix}-progress`);
       const failed = list.locator('[data-state="failed"]');
@@ -287,8 +284,7 @@ test.describe("Live transfer steps", () => {
     test(`Finish reports ${stage} on the existing lock`, async ({ page }) => {
       await open(page, "home-pending-fund-ask");
       await hold(page, "resume_platform_fund", stage);
-      await finishFromBalance(page, "platform");
-      await authorize(page);
+      await authorize(page, () => finishFromBalance(page, "platform"));
       const list = page.getByTestId("platform-fund-progress");
       await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
       await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveCount(0);
@@ -330,8 +326,7 @@ test.describe("Live transfer steps", () => {
     await openTransfer(page, "coreToShielded");
     await page.getByTestId("transfer-amount").fill("0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     const list = page.getByTestId("shielded-progress");
     await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveAttribute("data-state", "waiting");
     await expect(list.locator('[data-stage="shieldedProof"]')).toHaveAttribute("data-state", "upcoming");
@@ -413,7 +408,7 @@ async function grantOf(page: Page, go: string) {
   await page.getByTestId(go).click();
   await expect(page.getByTestId("grant-sheet")).toBeVisible();
   await expect(page.getByTestId("grant-sheet")).toContainText("Enter your passphrase to authorize this payment.");
-  await authorize(page);
+  await authorize(page, "pending");
   return lastGrant(page);
 }
 
@@ -466,7 +461,7 @@ test.describe("Transfer grants", () => {
         const coin = w.coins.find((c) => c.confirmations > 0 && !c.coinjoinDenominated)!;
         coin.outpoint = { ...coin.outpoint, vout: coin.outpoint.vout + 100 };
       });
-      await authorize(page);
+      await authorize(page, "pending");
       await expect(page.getByTestId(refused)).toContainText("Your Dash wallet changed since this was worked out. Review the amount again.");
     });
   }
@@ -520,7 +515,7 @@ test.describe("Transfer grants", () => {
     await finishFromBalance(page, "shielded");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "coreToShielded");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "steps");
-    await authorize(page);
+    await authorize(page, "pending");
     expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 1, maxCredits: "0" });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
@@ -693,8 +688,7 @@ test.describe("Transfer quotes", () => {
     await hold(page, "platform_move_to_core");
     await openTransfer(page, "platformToCore");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     const dialog = page.getByTestId("transfer-sheet");
     const close = dialog.getByRole("button", { name: "Close" });
     await expect(dialog.getByTestId("platform-move-progress")).toHaveCount(1);
@@ -732,8 +726,7 @@ test.describe("Transfer quotes", () => {
     await hold(page, "platform_move_to_core");
     await openTransfer(page, "platformToCore");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     // Closed while it runs: its result waits on the card.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -750,13 +743,13 @@ test.describe("Transfer quotes", () => {
     await openTransfer(page, "shieldedToPlatform");
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await release(page);
     await expect(page.getByTestId("shielded-unseen")).toBeVisible();
     await page.getByTestId("breakdown-shielded").click();
+    await armed(page.getByTestId("pending-finish"));
     await expect(page.getByTestId("pending-finish")).toBeDisabled();
     await expect(page.getByTestId("balance-info-sheet").locator(".dash-button-why")).toHaveText("Your Shielded move has an update.");
     await page.keyboard.press("Escape");
@@ -902,8 +895,7 @@ for (const [route, quote, go, prefix, done] of [
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId(go)).toBeEnabled();
     const confirmed = await page.getByTestId(quote).locator(".review-summary-fees dd bdi").first().textContent();
-    await page.getByTestId(go).click();
-    await authorize(page);
+    await authorize(page, page.getByTestId(go));
     await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
     await expect(page.locator(".transfer-outcome-title")).toHaveCount(1);
     // The result is its mark, its words and Done: the fees are under Details, as the confirm showed them.
@@ -933,8 +925,7 @@ for (const [route, quote, go, prefix, done] of [
     await breakdownInPlace(page, quote, page.getByTestId(go));
     await expect(page.getByTestId(quote)).toBeVisible();
 
-    await page.getByTestId(go).click();
-    await authorize(page);
+    await authorize(page, page.getByTestId(go));
     await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
     await expect(page.getByTestId(done)).toBeVisible();
     // The done dialog's fees are under Details, which opens over the rows above it.
@@ -959,4 +950,18 @@ test("the reported Dash wallet → Shielded Max confirm has no Amount beside its
   await expect(review.locator("dt").filter({ hasText: /^Amount$/ })).toHaveCount(0);
   await expect(page.getByTestId("core-max-confirm").locator("p").filter({ hasText: /fee/i })).toHaveCount(0);
   await reconciles(review);
+});
+
+test("a second click that lands as the review comes up does not confirm it (QT-059)", async ({ page }) => {
+  await open(page, "funded");
+  await openTransfer(page, "coreToShielded");
+  await page.getByTestId("transfer-amount").fill("0.01");
+  const after = await pressAsItShows(page, "shielded-go", () => page.getByTestId("transfer-continue").click(), (go) => go.click({ force: true }));
+  expect(after).toBeLessThan(600);
+  const go = page.getByTestId("shielded-go");
+  await armed(go);
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirm");
+  await go.click();
+  await expect(page.getByTestId("transfer-sheet").getByTestId("grant-sheet")).toBeVisible();
 });

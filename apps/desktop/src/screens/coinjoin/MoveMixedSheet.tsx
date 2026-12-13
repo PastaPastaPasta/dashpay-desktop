@@ -96,7 +96,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
       <DashButton variant="tintedGray" size="large" data-testid="move-mixed-cancel" disabled={flow.running} onClick={() => flow.close()}>
         {MOVE_COPY.confirm.cancel}
       </DashButton>
-      <DashButton variant="filledBlue" size="large" data-testid={testId} disabled={flow.running} onClick={onGo}>
+      <DashButton variant="filledBlue" size="large" data-testid={testId} arm disabled={flow.running} onClick={onGo}>
         {go}
       </DashButton>
     </div>

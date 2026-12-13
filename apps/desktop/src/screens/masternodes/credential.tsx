@@ -45,7 +45,7 @@ export interface Credential {
   error: string | null;
   setError: (e: string | null) => void;
   waitSecs: number;
-  /** The PIN's attempts left once few remain, before the last one destroys it (the phone's). */
+  /** The PIN's attempts left from the first wrong one, before the last one destroys it (the phone's). */
   attemptsLeft: number | null;
   /** A grant for `purpose`, or `null` after a refusal it showed (the field asks again). Throws
    * what is not the vault's credential refusal. */

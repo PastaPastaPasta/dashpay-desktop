@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { trackPageErrors } from "../helpers";
+import { armed, trackPageErrors } from "../helpers";
 import { fromMore, giftSignInOnPhone, horizontalOverflow, openGiftOnPhone, openPhone, settle, tab } from "./phone";
 
 // Everything behind More on a phone: tables as tappable lists (DataList), Settings as a grouped list
@@ -76,6 +76,7 @@ test("Coin Selection: a checkbox per row, sorting in a sheet, Send pinned", asyn
   await expect(list).toHaveJSProperty("tagName", "UL");
   await noSideways(page);
   const pay = page.getByTestId("coins-pay");
+  await armed(pay);
   await expect(pay).toBeDisabled();
   await expect(page.locator(".action-bar").filter({ has: pay })).toHaveCSS("position", "fixed");
   const first = list.locator("li").first();

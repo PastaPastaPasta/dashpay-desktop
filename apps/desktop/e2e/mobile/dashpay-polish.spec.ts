@@ -74,8 +74,7 @@ test.describe("joining", () => {
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
     await toFee(page, "satoshi42");
-    await page.getByTestId("registration-pay").tap();
-    await authorize(page);
+    await authorize(page, page.getByTestId("registration-pay"));
     const screen = page.getByTestId("registration-screen");
     await expect(page.getByTestId("registration-stepper")).toBeVisible();
     await expect(screen).not.toContainText("Waiting for the network to confirm the payment.");
@@ -260,8 +259,7 @@ test.describe("accepting a request", () => {
       const before = await boxes(page, "Grace Hopper");
       const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_accept_request"));
       const accept = row.locator("..").getByTestId("contact-row-accept");
-      await accept.tap();
-      await authorize(page);
+      await authorize(page, accept);
       await expect(accept).toHaveAttribute("data-phase", "accepting");
       await expect(row.locator("..").getByTestId("contact-row-ignore")).toBeDisabled();
       expect(await boxes(page, "Grace Hopper")).toEqual(before);
@@ -295,8 +293,7 @@ test.describe("accepting a request", () => {
     });
     const before = (await requests.boundingBox())!.height;
     expect(before).toBeGreaterThan(60);
-    await requests.getByTestId("contact-row-accept").tap();
-    await authorize(page);
+    await authorize(page, requests.getByTestId("contact-row-accept"));
     await expect(requests).toHaveCount(0);
     const animated = await page.evaluate(() => (window as unknown as { __animated: { testId: string | null; to: string | undefined }[] }).__animated);
     expect(animated).toContainEqual({ testId: "contacts-group-requests", to: "0px" });
@@ -308,8 +305,7 @@ test.describe("accepting a request", () => {
     await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "feature"));
     const row = page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
     const accept = row.locator("..").getByTestId("contact-row-accept");
-    await accept.tap();
-    await authorize(page);
+    await authorize(page, accept);
     await expect(page.getByRole("alert").filter({ hasText: "platform.feature_off" })).toBeVisible();
     await expect(accept).toHaveAttribute("data-phase", "idle");
     await expect(accept).toBeEnabled();
@@ -323,8 +319,7 @@ test.describe("accepting a request", () => {
     for (const name of ["Grace Hopper", "heidi"]) {
       const accept = requests.getByTestId("contact-row").filter({ hasText: name }).locator("..").getByTestId("contact-row-accept");
       await expect(accept).toHaveAttribute("data-phase", "idle");
-      await accept.tap();
-      await authorize(page);
+      await authorize(page, accept);
       await expect(accept).toHaveAttribute("data-phase", "done");
     }
     await expect(requests).toHaveCount(0);
@@ -444,8 +439,7 @@ test.describe("overlays stay on the screen", () => {
   test("the toast after accepting a request", async ({ page }) => {
     await openPhone(page, "dashpay-registered");
     await tab(page, "contacts");
-    await page.getByTestId("contacts-group-requests").getByTestId("contact-row-accept").first().tap();
-    await authorize(page);
+    await authorize(page, page.getByTestId("contacts-group-requests").getByTestId("contact-row-accept").first());
     await expectInViewport(page, page.locator(".toast").first());
   });
 });

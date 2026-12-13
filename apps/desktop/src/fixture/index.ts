@@ -8,6 +8,7 @@
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
 import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
@@ -133,6 +134,8 @@ export interface FixtureHandle {
   setPromptAnswers(answers: PromptAnswer[]): void;
   /** Ends a held system prompt (`prompt=hold`). */
   answerPrompt(answer: Exclude<PromptAnswer, "hold">): void;
+  /** Grants asked for and ended so far (`tools/grant.ts`'s `grantActivity`). */
+  grants(): { asked: number; settled: number };
   readonly scenario: ScenarioName;
   readonly world: World;
   /** Sends an engine event, as dw-app's bridge would. */
@@ -449,6 +452,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       if (world.phone) world.phone.answers = answers.length > 0 ? answers : ["ok"];
     },
     answerPrompt,
+    grants: () => ({ ...grantActivity }),
     scenario: opts.scenario,
     world,
     emit: ctx.emit,

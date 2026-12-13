@@ -869,8 +869,8 @@ export function retryAfterSecs(e: unknown): number {
   return 0;
 }
 
-/** `app.pin_wrong`'s attempts left before the PIN is destroyed; `null` while more than three remain
- * (or for any other error). */
+/** `app.pin_wrong`'s attempts left before the PIN is destroyed, from the first wrong one; `null` on a
+ * wallet whose last attempt destroys nothing (or for any other error). */
 export function pinAttemptsLeft(e: unknown): number | null {
   return isAppError(e) && e.data?.kind === "pinWrong" ? e.data.attemptsLeft : null;
 }

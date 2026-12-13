@@ -89,8 +89,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
       await shot(page, `${theme}-transfer-add-on`);
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-fund-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-fund-go"));
       await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
       expect(await callsOf(page, "platform_fund")).toBe(1);
       await done(page, errors);
@@ -119,8 +118,7 @@ for (const theme of ["light", "dark"] as const) {
       await shot(page, `${theme}-topup-sources`);
       await page.getByTestId("topup-preset-5000000").click();
       await page.getByTestId("topup-next").click();
-      await page.getByTestId("topup-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("topup-pay"));
       await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
       expect(await callsOf(page, "credits_top_up_from_platform")).toBe(1);
       await done(page, errors);
@@ -163,8 +161,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
       await shot(page, `${theme}-transfer-held-exit`);
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
       expect(await callsOf(page, "platform_move_to_core")).toBe(1);
       await done(page, errors);

@@ -394,7 +394,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("no-wallet-mainnet", theme));
     await page.getByTestId("onboarding-network-mainnet").click();
     await page.getByTestId("toolbar").waitFor();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     // The first list read succeeded and was empty. The refresh after the save fails.
     await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));

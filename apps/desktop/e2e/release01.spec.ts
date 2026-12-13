@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -293,7 +293,7 @@ test.describe("network choice", () => {
   for (const theme of THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
       await setKnobs(page, { damaged: "testnet" });
       const testnet = page.getByTestId("onboarding-network-testnet");
       await testnet.click();
@@ -305,7 +305,7 @@ test.describe("network choice", () => {
 
       await refusal.getByRole("button", { name: "Back", exact: true }).click();
       // Still a first run: nothing was chosen, so no network is pressed or open.
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
       await expect(page.getByTestId("onboarding-create")).toBeDisabled();
       await testnet.click();
       await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
@@ -322,7 +322,7 @@ test.describe("network choice", () => {
 
   test("Welcome offers the choice, mainnet or testnet", async ({ page }) => {
     await open(page, "no-wallet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     await shot(page, "light-onboarding-welcome");
   });
@@ -330,15 +330,15 @@ test.describe("network choice", () => {
   test("a testnet launch selects the network in use and explains the next start", async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", "light", "&network=testnet"));
     await page.getByTestId("onboarding-welcome").waitFor();
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("onboarding-network-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
 
     await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
     await page.getByTestId("hero").waitFor();
     await toSettings(page);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
   });
 
@@ -347,8 +347,8 @@ test.describe("network choice", () => {
     // #1867: nothing is open, so nothing syncs, until a network is chosen; no segment is pressed and
     // neither way to add a wallet goes on.
     await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("onboarding-create")).toBeDisabled();
     await expect(page.getByTestId("onboarding-restore")).toBeDisabled();
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
@@ -365,7 +365,7 @@ test.describe("network choice", () => {
     await shot(page, "light-onboarding-network-switching");
     await release.evaluate((r) => (r as () => void)());
     await expect.poll(() => activeNetwork(page)).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled, held reply included)", description: String(Date.now() - started) });
     await expect(page.getByTestId("onboarding-restore")).toBeEnabled();
@@ -388,7 +388,7 @@ test.describe("network choice", () => {
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
     await expect.poll(() => activeNetwork(page), { intervals: [20] }).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     const ms = Date.now() - started;
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled)", description: String(ms) });
@@ -398,7 +398,7 @@ test.describe("network choice", () => {
   test("Settings asks first on a network with a wallet, then switches the window, and back", async ({ page }) => {
     const errors = await open(page, "funded");
     await toSettings(page);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("settings-network-choice-mainnet").click();
     const sheet = page.getByTestId("network-switch-sheet");
     await expect(sheet).toContainText("Switch to Mainnet?");
@@ -413,7 +413,7 @@ test.describe("network choice", () => {
     await page.getByTestId("network-switch-confirm").click();
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     // This data directory has no mainnet wallet: Welcome, on Mainnet, and Create goes on.
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
     // Back to Testnet (no wallet here, so no confirmation): its wallet is there, locked.
@@ -451,7 +451,7 @@ test.describe("network choice", () => {
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "true");
     expect(await activeNetwork(page)).toBe("testnet");
     await shot(page, "light-settings-network-busy");
     await setKnobs(page, { busy: { flows: [], mixing: true, broadcast: false } });
@@ -568,6 +568,7 @@ test.describe("network choice", () => {
     await page.evaluate(() => window.__dwFixture!.fail("credits_pending_top_ups", "none"));
     await page.getByTestId("settings-network-choice-mainnet").click();
     await expect(checking).toHaveText("Checking for pending transfers…");
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await releaseRead.evaluate((r) => r());
     await expect(page.getByTestId("network-switch-pending")).toBeVisible();
@@ -584,6 +585,7 @@ test.describe("network choice", () => {
     const checking = page.getByTestId("network-switch-checking");
     const switched = () => page.evaluate(() => window.__dwFixture!.calls.includes("switch_network"));
     await expect(checking).toHaveText("Checking for pending transfers…");
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await confirm.click({ force: true });
     // The list arrives; one transfer read is still out.
@@ -591,6 +593,7 @@ test.describe("network choice", () => {
     await page.evaluate(() => window.__dwFixture!.release("list_wallets"));
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("unfinished_transfers"))).toBe(true);
     await expect(checking).toBeVisible();
+    await armed(confirm);
     await expect(confirm).toBeDisabled();
     await confirm.click({ force: true });
     await page.waitForTimeout(200);
@@ -654,11 +657,11 @@ test.describe("network choice", () => {
     await open(page, "network-pinned");
     await toSettings(page);
     await expect(page.getByTestId("settings-network-choice-pinned")).toContainText("Regtest is in use now. Mainnet is used from the next start.");
-    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-mainnet")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "false");
     await page.getByTestId("settings-network-choice-testnet").click();
     // Saved for the next start, no confirmation and no switch.
-    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("settings-network-choice-testnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("network-switch-sheet")).toHaveCount(0);
     expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
     expect(await activeNetwork(page)).toBe("regtest");
@@ -936,7 +939,7 @@ test.describe("Move to Dash wallet", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
@@ -964,8 +967,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("platform-card")).toHaveCount(0);
@@ -1002,8 +1004,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Activity settles the move after the sheet closes.
@@ -1026,8 +1027,7 @@ test.describe("Move to Dash wallet", () => {
     await page.getByTestId("hero").waitFor();
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "refused"));
     await moveFromPlatform(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-refusal")).toContainText("Dash Platform did not answer");
     await page.getByTestId("platform-move-close").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -1123,8 +1123,7 @@ test.describe("Shielded", () => {
       (await amountOf("shielded-quote-fee")) + (await amountOf("shielded-quote-pool-fee")) + (await amountOf("shielded-quote-gain")),
     );
     await shot(page, "light-shielded-add-quote");
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     // 1.25 plus the lock less the pool's fee, DASH.
@@ -1137,8 +1136,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.shield = "proofWaiting")`);
     await amountStep(page, "add", "0.001");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Pending on Shielded's row, no card; once its proof is in, the sheet's Finish asks (every payment asks here).
@@ -1148,8 +1146,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.pendingShields = s.pendingShields.map((p) => ({ ...p, proved: true })))`);
     await page.evaluate(() => window.__dwFixture!.emit({ kind: "eventsOverflowed" }));
     await page.getByTestId("breakdown-shielded").click();
-    await page.getByTestId("pending-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pending-finish"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(caption).not.toHaveText(/pending/);
@@ -1172,8 +1169,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-slow")).toContainText("This takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-home").click();
@@ -1218,7 +1214,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-go").click();
     // What the prompt says for money moving (DEC-1058 #8).
     await expect(page.getByTestId("grant-sheet")).toContainText("Enter your passphrase to authorize this payment.");
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("On its way");
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-activity").click();
@@ -1231,8 +1227,7 @@ test.describe("Shielded", () => {
     await open(page, "shielded-pool-small");
     await amountStep(page, "out", "0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-refusal")).toHaveText("Not enough people use Shielded yet for this. Try again later.");
     await shot(page, "light-shielded-pool-small");
   });
@@ -1279,8 +1274,7 @@ test.describe("Shielded", () => {
     await shielded(page, `(s) => (s.next = "unknown")`);
     await amountStep(page, "out", "0.5");
     await page.getByTestId("transfer-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Home has no card for it while the engine lists the spend: Activity shows it pending.

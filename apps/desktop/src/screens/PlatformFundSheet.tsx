@@ -103,7 +103,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
         <DashButton
           variant="filledBlue"
           size="large"
-          data-testid="platform-fund-go"
+          data-testid="platform-fund-go" arm
           why={quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting}
           disabled={!q || quote.isError || quote.isFetching || flow.running}
           onClick={() => q && void flow.run(q.grant, q.max?.coinSet)}
@@ -169,7 +169,7 @@ function Outcome({ flow, fmt, pending, network }: { flow: PlatformFundFlow; fmt:
       <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text", id: `${outcomeId}-text` } : undefined} />
       <div className="sheet-actions">
         {ended && (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" onClick={() => void flow.resume(o.txid)}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" arm onClick={() => void flow.resume(o.txid)}>
             {C.approvalEnded.finish}
           </DashButton>
         )}
@@ -203,7 +203,7 @@ export function FundBody({ flow, walletId, network }: { flow: PlatformFundFlow; 
           {!failed && <p className="form-problem" role="alert" data-testid="platform-fund-refusal">{refusal}</p>}
           <div className="sheet-actions">
             {retry && (
-              <DashButton variant="filledBlue" size="large" data-testid="platform-fund-refused-finish" onClick={() => void flow.resume(retry.txid)}>
+              <DashButton variant="filledBlue" size="large" data-testid="platform-fund-refused-finish" arm onClick={() => void flow.resume(retry.txid)}>
                 {retry.action === "finish" ? C.approvalEnded.finish : C.approvalEnded.checkAgain}
               </DashButton>
             )}

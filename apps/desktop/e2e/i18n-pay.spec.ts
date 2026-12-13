@@ -219,8 +219,7 @@ const STATES: State[] = [
     open: async (page, theme, lang) => {
       await platform(page, theme, lang);
       await page.getByTestId("pay-continue").click();
-      await page.getByTestId("platform-send-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-send-go"));
       await page.getByTestId("platform-send-outcome-title").waitFor();
     },
   },

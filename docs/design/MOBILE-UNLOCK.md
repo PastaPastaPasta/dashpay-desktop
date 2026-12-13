@@ -197,14 +197,23 @@ wrap key that seals the data key. The passphrase is never stored anywhere.
   ends biometric unlock. The prompt's button is "Use passphrase".
 - **Unlocking.** `unlock_with_biometrics(mixing_only, prompt)` reads the key
   behind the prompt and calls `Vault::unlock_quick`. A full unlock opens the
-  payment signing window, as a typed unlock does, so payments up to the
-  sealed spending limit need no second prompt for 5 minutes, unless "Ask for
-  my passphrase for every payment" is on. The window is bounded by the same
-  limit and the 7-day passphrase age as slot B grants. It stays open through
-  the app's own prompts and the system surfaces opened from inside it (the
-  biometric prompt, permission alerts, the share sheet, Paste, the photo
-  picker, the camera) and ends when the user leaves the app (`away`), at a
-  lock, or after 5 minutes.
+  payment signing window, as a typed unlock and a PIN unlock do, so payments
+  up to the sealed spending limit, in total, need no second prompt, unless
+  "Ask for my passphrase for every payment" is on. On a phone the window has
+  no deadline (`Vault::keep_signing_window_until_locked`, set by
+  `shell/vault_lock.rs` `window_lasts` for every session): it stays open
+  through the app's own prompts and the system surfaces opened from inside it
+  (the biometric prompt, permission alerts, the share sheet, Paste, the photo
+  picker, the camera, Control Center, the in-app browser within its
+  allowance) and ends when the user leaves the app (`away`), at a lock (a
+  cover or the browser past its allowance locks), at a sleep or a stale
+  heartbeat, at a passphrase change, a lower limit or "Confirm every payment"
+  turned on (a Change PIN only reseals: the window stays). A computer keeps
+  the 5-minute deadline (`SIGNING_WINDOW_SECS`). Every full unlock on a phone
+  opens it the same way: the PIN, a PIN wallet's biometric, a typed or
+  biometric passphrase, and a device-protected wallet's phone lock
+  (`unlock_with_device` → `Vault::unlock`). Settings ▸ Security says the rule
+  under the limit: "In total, until you lock or leave the app."
 - **A refused key turns it off.** If the key was invalidated (a new
   enrollment), or no longer opens slot B, dw-app removes slot B and the stored
   key and answers `vault.quick_unlock_unavailable`. It does so under the change

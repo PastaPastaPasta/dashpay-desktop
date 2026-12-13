@@ -86,8 +86,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "sent", counterparty: SHIELDED_ADDRESS, memo: "Lunch" });
     // A sent payment clears the form once its result is seen.
@@ -138,8 +137,7 @@ test.describe("a Dash address paid from Shielded", () => {
     await expect(page.getByTestId("pay-route-warning")).toHaveCount(0);
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-to")).toHaveText(DASH_ADDRESS);
-    await page.getByTestId("pay-route-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pay-route-go"));
     await expect(page.getByTestId("route-sheet-facts")).toHaveAttribute("data-auto", "armed");
     const withdrawal = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0]);
     expect(withdrawal.kind).toBe("withdrawal");

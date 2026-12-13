@@ -25,8 +25,7 @@ for (const theme of THEMES) {
   test(`#1298 accepting a private request says why it can't be accepted here; Ignore dismisses it (${theme})`, async ({ page }, info) => {
     const errors = await openContacts(page, theme);
     await row(page, "Grace Hopper").click();
-    await page.getByTestId("contact-accept").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("contact-accept"));
     await expect(page.getByText(PRIVATE)).toBeVisible();
     await expect(page.getByTestId("contact-accept")).toHaveText("Accept");
     await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
@@ -44,8 +43,7 @@ for (const theme of THEMES) {
 test("#1298 a public request from someone else is still accepted", async ({ page }) => {
   const errors = await openContacts(page, "light");
   await row(page, "heidi").click();
-  await page.getByTestId("contact-accept").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("contact-accept"));
   await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
   expect(errors).toEqual([]);
 });

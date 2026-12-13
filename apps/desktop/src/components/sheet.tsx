@@ -54,8 +54,9 @@ export function notePress(el: Element, at = performance.now()) {
   lastPress = { el, at, taken: false };
 }
 if (typeof document !== "undefined") {
-  // Before React's own handler: the press is known when the action it starts asks.
-  document.addEventListener("click", (e) => e.target instanceof Element && notePress(e.target), true);
+  // Before React's own handler: the press is known when the action it starts asks. A press on an
+  // action still arming (`DashButton`'s `arm`) does nothing, so it asks nothing either.
+  document.addEventListener("click", (e) => e.target instanceof Element && !e.target.closest("[data-arming]") && notePress(e.target), true);
 }
 
 /** How long a press in a review stays the one that asked (a Platform read can run in between). */
@@ -403,6 +404,7 @@ export function QuestionSheet({
   confirmTestId,
   onConfirm,
   onClose,
+  arm = false,
 }: {
   title: string;
   text: string;
@@ -411,6 +413,8 @@ export function QuestionSheet({
   confirmTestId: string;
   onConfirm: () => void;
   onClose: () => void;
+  /** Its confirm asks for a grant: it takes no press while it arms (`DashButton`'s `arm`). */
+  arm?: boolean;
 }) {
   const t = useT();
   return (
@@ -423,6 +427,7 @@ export function QuestionSheet({
         <DashButton
           variant="filledBlue"
           data-testid={confirmTestId}
+          arm={arm}
           onClick={() => {
             onClose();
             onConfirm();

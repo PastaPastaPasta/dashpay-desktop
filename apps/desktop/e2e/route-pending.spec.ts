@@ -27,8 +27,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     await expect(row.locator(".address-line")).toHaveCount(1);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("breakdown-core").click();
-    await page.getByTestId("balance-info-sheet").getByTestId("route-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("route-finish"));
     await expect(row).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "send_route_finish").length)).toBe(1);
     expect(errors).toEqual([]);
@@ -76,11 +75,8 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     await page.getByTestId("route-refused-action").click();
     const sheet = page.getByTestId("route-sheet");
     await expect(sheet.getByTestId("route-sheet-refused")).toHaveText("Couldn't send automatically. The network rejected the transaction. The payment was not sent.");
-    await sheet.getByTestId("route-sheet-finish").click();
     // Only where the vault asks: the prompt, else the result.
-    const sent = sheet.getByTestId("route-sheet-text");
-    await expect(page.getByTestId("grant-sheet").or(sent).first()).toBeVisible();
-    if (await page.getByTestId("grant-sheet").isVisible()) await authorize(page);
+    await authorize(page, sheet.getByTestId("route-sheet-finish"));
     await expect(sheet.getByTestId("route-sheet-text")).toHaveText("Payment sent.");
     await sheet.getByTestId("route-sheet-dismiss").click();
     await expect(sheet).toHaveCount(0);
@@ -104,8 +100,7 @@ test.describe("a two-step payment is one pending payment on Home", () => {
     // Less arrived than it pays: Home says so in one line, and its sheet's Finish draws on other coins.
     await expect(page.getByTestId("route-short")).toHaveText(/^Not enough arrived to send 0\.25/);
     await page.getByTestId("route-short-action").click();
-    await page.getByTestId("route-sheet-finish").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("route-sheet-finish"));
     await expect(page.getByTestId("route-sheet-refused")).toHaveText("Add funds to your Dash wallet to resume this payment, or cancel it.");
     expect(errors).toEqual([]);
   });

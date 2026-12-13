@@ -519,6 +519,9 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         </select>
       </div>
       </ChoiceOnPhone>
+      {/* A phone's window opens at every full unlock (PIN, passphrase, biometric, the phone's lock)
+          and lasts until the lock or the user leaves; a computer keeps its five minutes. */}
+      {device.info.mobile && !limit.unreadable && <Hint testId="settings-spend-limit-rule">{t("settings.security.limitRule")}</Hint>}
       {limit.unreadable && (
         <div className="settings-row" role="status" data-testid="settings-spend-limit-unreadable">
           <span className="form-problem">{pinWallet ? t("settings.security.pin.spendLimitUnreadable") : t("settings.security.spendLimitUnreadable")}</span>

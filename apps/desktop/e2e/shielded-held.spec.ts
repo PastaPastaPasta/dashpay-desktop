@@ -118,8 +118,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       await openTransfer(page, "shieldedToCore");
       await page.getByTestId("transfer-amount").fill("0.1");
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("shielded-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("shielded-go"));
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Shielded pool too small");
       await expect(page.getByTestId("shielded-outcome-text")).toContainText("Not enough people use Shielded yet for this.");
       await expect(page.getByTestId("shielded-outcome-text")).toContainText("returns to Shielded once it's safe");
@@ -143,8 +142,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
     await page.getByTestId("pay-amount").fill("0.1");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("shielded-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
     // It may still go through: Pay's form clears, so Review can't send it again as it stood.
