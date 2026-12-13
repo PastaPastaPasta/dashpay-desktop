@@ -36,3 +36,37 @@ fn bundled_roots() -> Option<rustls::ClientConfig> {
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Some(config)
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every HTTPS client a phone can reach takes [`super::client_builder`]:
+    /// a bare reqwest builder verifies through the OS, which panics on
+    /// Android's first request. `updates.rs` builds its own, desktop only
+    /// (a phone has no update feed).
+    #[test]
+    fn phone_reachable_clients_take_the_app_tls() {
+        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if name.ends_with(".rs")
+                    && !name.ends_with("tests.rs")
+                    && !matches!(name.as_str(), "https.rs" | "updates.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if text.contains("Client::builder()") || text.contains("Client::new()") {
+                        found.push(path.display().to_string());
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        assert!(found.is_empty(), "a bare reqwest client: {found:?}");
+    }
+}

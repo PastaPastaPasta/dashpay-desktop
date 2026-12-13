@@ -1012,10 +1012,11 @@ export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockSta
 
 /**
  * Change PIN: the current PIN (counted as any attempt), then the same
- * secret sealed under `newPin`. The vault does not change.
+ * secret sealed under `newPin`. The vault does not change. `null`: the
+ * new PIN is in force, but the status could not be read after it.
  */
-export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("change_pin", { oldPin, newPin });
 }
 
 /**
@@ -6008,7 +6009,7 @@ export type CommandResults = {
   remove_biometric_unlock: DeviceUnlockStatus;
   create_vault_with_pin: LockStatus;
   unlock_with_pin: LockStatus;
-  change_pin: DeviceUnlockStatus;
+  change_pin: DeviceUnlockStatus | null;
   reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;

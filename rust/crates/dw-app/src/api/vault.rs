@@ -2396,9 +2396,10 @@ commands! {
     }
 
     /// Change PIN: the current PIN (counted as any attempt), then the same
-    /// secret sealed under `newPin`. The vault does not change.
+    /// secret sealed under `newPin`. The vault does not change. `null`: the
+    /// new PIN is in force, but the status could not be read after it.
     #[facade("NetworkSession::vault", "Vault::status")]
-    fn change_pin(state, old_pin: String, new_pin: String) -> DeviceUnlockStatus {
+    fn change_pin(state, old_pin: String, new_pin: String) -> Option<DeviceUnlockStatus> {
         let old = Zeroizing::new(old_pin);
         let new = Zeroizing::new(new_pin);
         check_new_pin(&new)?;
@@ -2407,7 +2408,10 @@ commands! {
         let (secret, slot) = pin_secret(&state, &session, old).await?;
         state.device.reseal_pin(&slot, &secret, &new).await?;
         drop(secret);
-        device_unlock_status_of(&state, &session).await
+        Ok(device_unlock_status_of(&state, &session)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "the status after a PIN change was not read"))
+            .ok())
     }
 
     /// A new PIN for a wallet whose PIN can no longer open it (the store

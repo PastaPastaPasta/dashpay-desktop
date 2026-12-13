@@ -1672,6 +1672,8 @@ pub(crate) mod fake {
         /// next one) is written.
         #[allow(clippy::type_complexity)]
         pub after_bound_write: Mutex<Option<(usize, Box<dyn FnOnce() + Send>)>>,
+        /// Becomes `state_error` once a device-bound write has gone through.
+        pub state_error_after_put_bound: Mutex<Option<DeviceStoreError>>,
     }
 
     impl FakeStore {
@@ -1836,6 +1838,9 @@ pub(crate) mod fake {
                 .lock()
                 .unwrap()
                 .insert(label.to_owned(), Zeroizing::new(bytes.to_vec()));
+            if let Some(e) = self.state_error_after_put_bound.lock().unwrap().take() {
+                *self.state_error.lock().unwrap() = Some(e);
+            }
             let then = {
                 let mut after = self.after_bound_write.lock().unwrap();
                 match after.as_mut() {
