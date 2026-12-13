@@ -172,11 +172,11 @@ export function PhraseCopy({ words }: { words: string[] }) {
   );
 }
 
-/** A textarea for a recovery phrase with the engine's verdict, the word suggestions (click, or
- * Tab for the first) and the Dash Core-only note. The text lives in the caller (`text`). */
 /** A tapped suggestion leaves the focus, and a phone's keyboard, on the phrase field. */
 const keepFieldFocus = (e: { preventDefault(): void }) => e.preventDefault();
 
+/** A textarea for a recovery phrase with the engine's verdict, the word suggestions (click, or
+ * Tab for the first) and the Dash Core-only note. The text lives in the caller (`text`). */
 export function PhraseInput({
   testId,
   entry,

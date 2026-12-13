@@ -151,6 +151,27 @@ describe("watchReturnCover", () => {
     }
   });
 
+  it("stops asking for an unread lock status once stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      let asked = 0;
+      let listener: (event: ShellEvent) => void = () => {};
+      const stop = watchReturnCover(
+        { onShellEvent: (l) => ((listener = l), Promise.resolve(() => {})), lockStatus: () => (asked++, Promise.reject(new Error("busy"))) },
+        { closed: () => false, subscribe: () => () => {} },
+        vi.fn(),
+        () => {},
+      );
+      listener(front);
+      await vi.advanceTimersByTimeAsync(0);
+      stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("puts a pending return back to away when it is left for a prompt or another app", async () => {
     let listener: (event: ShellEvent) => void = () => {};
     const marks: string[] = [];
