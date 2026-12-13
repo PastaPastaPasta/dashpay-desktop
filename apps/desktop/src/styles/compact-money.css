@@ -447,10 +447,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-layout="compact"] .amount-display[data-size="m"] {
-  font-size: 38px;
-}
-
 [data-layout="compact"] .amount-display[data-size="s"] {
   font-size: 30px;
 }

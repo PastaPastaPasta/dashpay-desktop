@@ -20,6 +20,7 @@ import "./styles/compact-advanced.css";
 import "./styles/compact-design.css";
 import "./styles/compact-rows.css";
 import "./styles/compact-list.css";
+import "./styles/compact-amount.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useRef, useSyncExternalStore } from "react";
