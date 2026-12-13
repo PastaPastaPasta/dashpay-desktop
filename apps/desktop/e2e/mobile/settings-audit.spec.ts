@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { fixtureUrl } from "../helpers";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
-import { fromMore, openPhone, settle, tab } from "./phone";
+import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
@@ -206,6 +206,7 @@ test("C-35: Report a problem's kind is a row of a group; its menu still drops ov
   expectGroupedRows(await groupedRows(page.getByTestId("contact-support")));
   await trigger.tap();
   await page.getByTestId("contact-support-kind-menu").waitFor();
+  expect(await horizontalOverflow(page), "the open menu stays inside the sheet").toEqual([]);
 });
 
 for (const theme of ["light", "dark"] as const)
