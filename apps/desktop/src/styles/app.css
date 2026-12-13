@@ -11394,13 +11394,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* A PIN wallet's credential step (masternodes/credential.tsx `PinStep`): the sheet's body and its
-   actions give way to the pad, which fills the sheet under its title, Back under the keys. The pad's
-   place is sized for the lock screen's keys (four rows of `--cred-step-key`), so a pad of that size
-   is whole on screen without a scroll; the sheet never gets shorter for it. */
-.sheet {
-  --cred-step-key: clamp(48px, 8.4svh, 76px);
-}
-
+   actions give way to the pad (a sheet's pad, pin.css), low in the sheet under its title, Back under
+   the keys; the sheet never gets shorter for it. */
 .sheet[data-pin-step] > .sheet-body > :not(.sheet-credential) {
   display: none;
 }
@@ -11429,8 +11424,6 @@ details[open]:not(.row-menu) > summary::before,
   flex: 1 0 auto;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: calc(4 * var(--cred-step-key) + 3 * var(--dw-space-sm) + var(--cred-step-head));
-  --cred-step-head: calc(var(--dw-type-headline-line) + var(--dw-type-footnote-line) + 14px + 3 * var(--dw-space-xs));
 }
 
 .cred-step-back {
