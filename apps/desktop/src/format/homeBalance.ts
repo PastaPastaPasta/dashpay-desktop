@@ -294,10 +294,14 @@ export function breakdownRows(pools: HomeBalance["pools"], busy: Partial<Record<
 
 /**
  * The hero amount as the mobile wallets draw it: the whole part and the first two decimals at full
- * size, the remaining decimals smaller. Nothing is rounded; the text is split, not changed.
+ * size, the remaining decimals smaller. Nothing is rounded; the text is split, not changed. An amount
+ * whose significant digits come later (under 0.01: "−0.00100226") is one size whole: its large part
+ * would read as zero. The rule for every amount drawn this way (Home's balance, a transaction's details).
  */
 export function heroDigits(text: string, major = 2): { major: string; minor: string } {
   const dot = text.indexOf(".");
   if (dot < 0) return { major: text, minor: "" };
-  return { major: text.slice(0, dot + 1 + major), minor: text.slice(dot + 1 + major) };
+  const head = text.slice(0, dot + 1 + major);
+  if (!/[1-9]/.test(head)) return { major: text, minor: "" };
+  return { major: head, minor: text.slice(dot + 1 + major) };
 }

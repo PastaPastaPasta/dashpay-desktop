@@ -236,6 +236,11 @@ describe("the hero's digits", () => {
   it("keeps two decimals at full size and the rest smaller, without rounding", () => {
     expect(heroDigits(compact(3_204_698_287, false))).toEqual({ major: "32.04", minor: "698287" });
     expect(heroDigits(compact(125_000_000, false))).toEqual({ major: "1.25", minor: "" });
+    // Significant digits only past the second decimal: one size whole, never a large "−0.00".
+    expect(heroDigits("-0.00100226")).toEqual({ major: "-0.00100226", minor: "" });
+    expect(heroDigits("−0.00100226")).toEqual({ major: "−0.00100226", minor: "" });
+    expect(heroDigits("0.0004")).toEqual({ major: "0.0004", minor: "" });
+    expect(heroDigits("0.05123")).toEqual({ major: "0.05", minor: "123" });
     expect(heroDigits(compact(100_000_001, false))).toEqual({ major: "1.00", minor: "000001" });
     expect(heroDigits(compact(0, false))).toEqual({ major: "0.00", minor: "" });
   });
