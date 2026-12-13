@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { TEST_VECTOR_WIF } from "../src/fixture/masternodes";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Masternode keys (IOS-083, MG-10 §1.5): opened from Masternodes ▸ More, segments per role, "Show
 // more" paging, rows matched to known masternodes, and a reveal behind the passphrase that is
@@ -212,7 +212,7 @@ test("a wallet without its seed lists public keys and offers no Reveal", async (
   await expect(sheet.getByTestId("mn-key-0-reveal")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Masternode keys, ${theme}`, async ({ page }, info) => {
     await open(page, theme);
     const sheet = page.getByTestId("mn-keys");

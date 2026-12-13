@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fontsReady, THEMES } from "./helpers";
+import { fontsReady, FUNCTIONAL_THEMES } from "./helpers";
 import { openIdentities, toAdvanced } from "./identities";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { SPARE_IDENTITY, WORK_IDENTITY } from "../src/fixture/identities";
@@ -67,7 +67,7 @@ const STATES: Record<string, { scenario: string; extra?: string; go?: (page: Pag
   },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, go, ready }] of Object.entries(STATES)) {
     test(`IOS-071 Identities ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openIdentities(page, scenario, theme, extra);

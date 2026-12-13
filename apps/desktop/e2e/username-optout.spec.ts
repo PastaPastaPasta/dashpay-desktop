@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
 import type { ShellCommand } from "../src/api/generated/types";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP3-03b: Settings ▸ General ▸ Privacy, "Include my username in payment requests" (default off),
 // and the Receive QR and requests with and without `user=`, on the fixture backend
@@ -46,7 +46,7 @@ async function generalSettings(page: Page) {
 
 const optedIn = (page: Page) => page.evaluate(() => window.__dwFixture!.world.wallets[0].receive.usernameInRequests);
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`the wallet default controls the Receive QR while a request keeps its explicit opt-in, ${theme}`, async ({ page }) => {
     // Three axe passes and two Receive visits: WebKit under load needs more than 30 s.
     test.setTimeout(60_000);
@@ -217,7 +217,7 @@ test("while turning it on is under way, a re-read of the setting or a new reques
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const included of [false, true])
     test(`a request waits for the ${included ? "on" : "off"} username preference, ${theme}`, async ({ page }) => {
       const errors = await open(page, "dashpay-registered", theme);

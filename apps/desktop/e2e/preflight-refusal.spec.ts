@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, moveFromPlatform, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, moveFromPlatform, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // #773: Platform's structure pre-check refuses a move to the Dash wallet, a send to a Platform address
 // and a top-up from Platform before anything is signed. Each says nothing was sent and the balance is
@@ -61,7 +61,7 @@ const platformState = (page: Page) =>
 const stillHeld = (page: Page, id: string) =>
   page.evaluate((i) => window.__dwFixture!.world.pending.platform!.activity.some((a) => a.id === i && a.mayLand), id);
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const { kind, line, retry, topUp } of KINDS) {
     test(`a move to the Dash wallet the pre-check refuses: ${kind} (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);

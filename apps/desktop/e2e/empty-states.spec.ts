@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { CREATED_12 } from "../src/fixture/vault";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { fillSearch, fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fillSearch, fixtureUrl, fontsReady, openToolsTab as tools, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 const WALLET = "a1".repeat(32);
 
@@ -49,7 +49,7 @@ async function expectUnsettled(page: Page, historyTitle: string, coinsTitle: str
   await expect(page.getByTestId("coins-empty-receive")).toHaveCount(0);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`home history empty offers Receive (${theme})`, async ({ page }) => {
     const errors = await open(page, "empty-activity", theme);
     const empty = page.getByTestId("history-empty");

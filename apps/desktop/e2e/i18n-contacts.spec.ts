@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO } from "./pseudo";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { checkArea, PSEUDO_LONG } from "./pseudo";
 
 // Localization (MP-14): Contacts under the two pseudo-locales (./pseudo.ts): the list with
 // contacts and empty, a contact's and a request's pane, and Add contact's search, found user, no
@@ -143,8 +143,8 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
   },
 };
 
-for (const theme of THEMES)
-  for (const pseudo of PSEUDO)
+for (const theme of FUNCTIONAL_THEMES)
+  for (const pseudo of PSEUDO_LONG)
     for (const [name, state] of Object.entries(STATES))
       test(`Contacts ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

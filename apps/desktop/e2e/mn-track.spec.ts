@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { CLUB, FRIEND, KEY_OTHER, KEY_VOTING } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-10 S1 tracking on the fixture: Track a masternode, Add keys (a voting key too: MG-00 D13
 // amended for 1.0), Keys you added with Remove, Stop tracking, and a tracked masternode voting on
@@ -32,7 +32,7 @@ async function addKey(page: Page, key: string) {
   await sheet.getByTestId("mn-add-key-submit").click();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`add a voting key to a tracked masternode ${theme}: checked, listed, then it can vote; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "mn-track", theme);
     await expect(page.getByTestId(`mn-row-${CLUB}`)).toHaveAttribute("aria-current", "true");

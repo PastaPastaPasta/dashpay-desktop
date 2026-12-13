@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 const TAB = { dash: "receive-select-dash", platform: "platform-receive-toggle", shielded: "shielded-receive-open" } as const;
 type Tab = keyof typeof TAB;
 type Box = { x: number; y: number; width: number; height: number };
 
-async function open(page: Page, theme: (typeof THEMES)[number]) {
+async function open(page: Page, theme: (typeof FUNCTIONAL_THEMES)[number]) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("funded", theme));
   await page.getByTestId("hero").waitFor();
@@ -34,7 +34,7 @@ function same(a: Box, b: Box, what: string) {
   for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(a[k] - b[k]), `${what} ${k}: ${a[k]} vs ${b[k]}`).toBeLessThanOrEqual(1);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`a failed unlock leaves keyboard focus inside Quick Receive (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&hold=unlock"));
     await page.getByTestId("toolbar-lock").click();
@@ -78,7 +78,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the request column keeps its place and size on every tab, both ways (${theme})`, async ({ page }) => {
     const errors = await open(page, theme);
     const first = await pick(page, "dash");
@@ -97,7 +97,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`#67 a payment that arrived says so with a tick and text that meet AA contrast (${theme})`, async ({ page }, info) => {
     const errors = await open(page, theme);
     const address = page.getByTestId("receive-address");
@@ -155,7 +155,7 @@ for (const pool of ["platform", "shielded"] as const) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Shielded Receive polls for new notes only while showing the address (${theme})`, async ({ page }, info) => {
     await page.clock.install();
     const errors = await open(page, theme);

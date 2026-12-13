@@ -2,11 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-09: Masternodes ▸ Governance on the fixture: the list, the pane, the vote sheet, Mine, and
-// the states (sync off, syncing, failed, no voting key, watch-only), in light and dark with 0
-// serious axe issues. The fixture's chain times are FIXTURE_NOW's, so the clock is pinned to it.
+// the states (sync off, syncing, failed, no voting key, watch-only), with 0
+// serious axe issues. Theme-specific checks are centralized in a11y.spec.ts. The fixture's chain times are FIXTURE_NOW's, so the clock is pinned to it.
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
 
@@ -20,7 +20,7 @@ async function open(page: Page, scenario: string, theme: "light" | "dark" = "lig
   return errors;
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`governance list ${theme}: clock, budget, rows and pane; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "governance", theme);
     await expect(page.getByTestId("governance-clock-title")).toHaveText("About 1 day 7 hours left to vote for the Oct 10 payout");
@@ -221,7 +221,7 @@ test("Show Masternodes On shows the sidebar item and offers governance data", as
   await expect(page.getByTestId("sidebar-masternodes")).toBeVisible();
 });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`Show Masternodes Auto ${theme}: a registration in progress shows the sidebar item`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await page.clock.setFixedTime(FIXTURE_NOW);
@@ -233,7 +233,7 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`create ${theme}: details, payments, review, then pay; Mine shows it`, async ({ page }) => {
     const errors = await open(page, "governance", theme);
     await page.getByTestId("governance-create").click();
@@ -298,7 +298,7 @@ async function toReview(page: Page, name = "desktop-translations") {
   await expect(page.getByTestId("create-review")).toBeVisible();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`proposal review keeps actions visible and credentials reachable (${theme})`, async ({ page }) => {
     await open(page, "governance", theme);
     await toReview(page);
@@ -322,7 +322,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`create waits for the payment amount parse, ${theme}`, async ({ page }) => {
     await open(page, "governance", theme);
     await page.getByTestId("governance-create").click();

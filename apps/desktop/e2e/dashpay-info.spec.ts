@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP6-03: Tools ▸ Information's DashPay card (DASHPAY F23) on the fixture backend: each state from
 // its scenario, Sync now (`dashpay_sync_soon`, D3), a failed read, no wallet, and axe in light and
@@ -225,7 +225,7 @@ const AXE: [label: string, scenario: string, extra: string][] = [
   ["toggle unread", "dashpay-registered", "&fail=trusted_quorums_only:none"],
 ];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [label, scenario, extra] of AXE) {
     test(`axe: the DashPay card, ${label}, ${theme}`, async ({ page }) => {
       const { c } = await card(page, scenario, theme, extra);

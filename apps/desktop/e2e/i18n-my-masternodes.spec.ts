@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { CLUB, HOME, OLD } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO, readFirst } from "./pseudo";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { checkArea, PSEUDO_LONG, readFirst } from "./pseudo";
 
 // Localization (MP-14): Masternodes ▸ My masternodes under the two pseudo-locales (./pseudo.ts): the
 // summary, the groups and rows, the pane (facts, payouts, keys, the registrar line), rename and the
@@ -77,8 +77,8 @@ export const STATES: Record<string, State> = {
   locked: { scenario: "mn-locked", roots: PAGE, go: async (p) => (await select(p, CLUB), await expect(p.getByTestId("mn-unlock")).toBeVisible()) },
 };
 
-for (const theme of THEMES)
-  for (const pseudo of PSEUDO)
+for (const theme of FUNCTIONAL_THEMES)
+  for (const pseudo of PSEUDO_LONG)
     for (const [name, s] of Object.entries(STATES))
       test(`My masternodes ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

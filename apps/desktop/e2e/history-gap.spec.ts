@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // #172: an open wallet whose history starts before the block data this install keeps. Home says its
 // older payments aren't shown and offers Repair's reset; "Not now" hides it until the next start.
@@ -22,7 +22,7 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: `${shots}/${name}.png` });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home says a wallet's older payments aren't shown yet (${theme})`, async ({ page }) => {
     const errors = await open(page, "history-gap", theme);
     const notice = page.getByTestId("history-gap-notice");

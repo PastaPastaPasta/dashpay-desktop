@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, selectWallet, THEMES, type Theme } from "./helpers";
+import { fixtureUrl, selectWallet, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
@@ -34,7 +34,7 @@ async function quote(page: Page, theme: Theme, cents = 2500) {
   await page.getByTestId("gift-quote-submit").click();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`catalog distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     const groceries = page.getByTestId("gift-merchant-fixture groceries");
@@ -59,7 +59,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`unified CTX and PiggyCards catalog picks the better discount automatically (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     await page.getByTestId("sidebar-settings").click();
@@ -141,7 +141,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`both providers' offers sit side by side, and the quote, order and confirmation name the provider paid (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     await page.getByTestId("sidebar-settings").click();
@@ -199,7 +199,7 @@ async function send(page: Page) {
   await page.getByTestId("pay-confirm-send").click();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`gift cards are opt-in and use the normal Pay confirmation (${theme})`, async ({ page }) => {
     await quote(page, theme);
     await openConfirmation(page);
@@ -242,7 +242,7 @@ async function pickGroceries(page: Page, cents: number) {
   await page.getByTestId(`gift-amount-${cents}`).click();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`a card the Dash wallet can't afford is refused before any order is placed (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     await lowBalance(page);
@@ -288,7 +288,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   expect(kept).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`an unconfirmed quote shows one Refresh and turns payable once PiggyCards confirms it (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     await page.evaluate(() => (window.__dwFixture!.world.giftCardQuoteUnconfirmed = true));

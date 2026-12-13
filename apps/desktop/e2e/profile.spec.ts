@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { authorize, fixtureUrl, fontsReady, openProfileFromHeader, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openProfileFromHeader, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-10: My Profile, the username request card, the credits block and the top-up sheet on the
 // fixture backend, by parity ID: IOS-068 (the username request status: tallies, deadline,
@@ -47,7 +47,7 @@ const STATES: Record<string, { scenario: string; extra?: string; ready: (page: P
   R6: { scenario: "dashpay-contest-pending", extra: "&fail=contest_status:none", ready: (p) => expect(p.getByTestId("profile-request-failed")).toBeVisible() },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, ready }] of Object.entries(STATES)) {
     test(`IOS-068 / IOS-069 My Profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openProfile(page, scenario, theme, extra);

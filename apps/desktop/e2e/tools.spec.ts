@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, openToolsTab as tools, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, openToolsTab as tools, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-05: Tools ▸ Information, Console, Peers, Repair, Address Book, Sign/Verify, PSBT and Coin
@@ -627,7 +627,7 @@ test.describe("Coin Selection", () => {
   });
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const tab of TABS) {
     test(`axe: Tools ▸ ${tab}, ${theme}`, async ({ page }) => {
       await open(page, "tools-stuck-funding", theme);

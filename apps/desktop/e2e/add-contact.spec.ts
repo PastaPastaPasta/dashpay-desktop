@@ -3,7 +3,7 @@ import type { LinkRoute } from "../src/api/generated/types";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP2-08: Add Contact in the Contacts detail slot on the fixture backend, whose eligibility,
 // send, verification and scan commands refuse as the engine's do (src/fixture/addContact.test.ts).
@@ -459,7 +459,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
   },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [name, { scenario, go }] of Object.entries(STATES)) {
     test(`add contact ${name} ${theme}: 0 serious axe issues`, async ({ page }, info) => {
       const errors = await openContacts(page, scenario, theme);

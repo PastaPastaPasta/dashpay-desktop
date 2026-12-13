@@ -6,7 +6,7 @@ import { abandonFee, SH_TEXT } from "../src/fixture/shared";
 const CHARGE = abandonFee(1);
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Shared masternodes (MG-10b S5, S5b) on the fixture: Start or join, the coordinator's setup to its
 // invitation, the session sheet's stages, a pasted invitation joined, Close offering Discard only
@@ -44,7 +44,7 @@ const shot = async (page: Page, name: string, theme: Theme) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` });
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`shared masternode ${theme}: setup to invitation, then the session sheet`, async ({ page }, info) => {
     const errors = await open(page, "sh-capability-active", theme);
     await page.getByTestId("mn-shared").click();

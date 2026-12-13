@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { SCENARIO_NAMES } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // U-07: every fixture scenario boots on the fixture backend alone, and each state screen the
-// scenarios reach renders in light and dark with 0 serious or critical axe issues.
+// Scenarios exercise the functional states once. Theme-specific accessibility lives in a11y.spec.ts.
 
 /** A state screen: the scenario (and URL extras) that reach it, then what proves it is up. */
 interface State {
@@ -55,7 +55,7 @@ const STATES: State[] = [
   },
 ];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const state of STATES) {
     test(`${state.name} ${theme}: renders, 0 serious axe issues`, async ({ page }, info) => {
       const errors = trackPageErrors(page);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Issue 809: a Shielded payment Platform refused at broadcast may still go through, so its notes
 // stay held, out of the balance. Home's Shielded row, Pay from Shielded and Activity say so, and
@@ -36,7 +36,7 @@ async function open(page: Page, scenario: string, theme: Theme) {
 const heldRow = (page: Page, n: number) => page.locator(`button.tx-row[data-txid="shielded:sent:sh-held-${n}:mayland"]`);
 
 test.describe("Shielded funds held for a payment that may still go through", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Home, Pay from Shielded and Activity explain one hold (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-held", theme);
       const row = page.getByTestId("breakdown-shielded");
@@ -109,7 +109,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
     await expect(page.getByTestId("breakdown-shielded").locator("[role=tooltip]")).toHaveCount(0);
   });
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`a held pool-floor refusal explains the pool floor and hold instead of generic pending (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);
       await page.evaluate(() => {

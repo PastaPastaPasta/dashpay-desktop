@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf } from "./transfer";
 
 // Where this build cannot spend from Shielded (`ShieldedStatus.spendsAvailable` false): Pay from
@@ -55,7 +55,7 @@ async function toShieldedConfirm(page: Page) {
 }
 
 test.describe("Shielded spends off", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`every spend from Shielded and every way into it waits with its reason (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-spends-off", theme);
       await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
@@ -119,7 +119,7 @@ test.describe("Shielded spends off", () => {
     });
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Tools ▸ Repair names no move into Shielded again (${theme})`, async ({ page }) => {
       const errors = await open(page, "repair-shield-spends-off", theme);
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));

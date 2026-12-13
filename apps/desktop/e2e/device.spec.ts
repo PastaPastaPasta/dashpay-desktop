@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, lockEnrolled, openPaySection, openToolsTab, THEMES, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, lockEnrolled, openPaySection, openToolsTab, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 async function capture(page: Page, theme: Theme, id: string, state = id) {
@@ -67,7 +67,7 @@ async function review(page: Page) {
   await page.getByTestId("pay-confirm-passphrase").waitFor();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const provider of ["Touch ID", "Windows Hello"] as const) {
     test(`${provider} enrollment, unlock and capped send, ${theme}`, async ({ page }) => {
       const name = provider === "Touch ID" ? "mac" : "windows";

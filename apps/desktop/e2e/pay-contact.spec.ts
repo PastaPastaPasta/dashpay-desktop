@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -134,7 +134,7 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`IOS-050 #82 a wallet that turns watch-only while the contact sheet is open keeps the confirm wording and says why Send went (${theme})`, async ({ page }, info) => {
     const errors = await openPay(page, "dashpay-registered", theme);
     await page.getByTestId("pay-frequent-chip").first().click();
@@ -404,7 +404,7 @@ const STATES: Record<string, { scenario?: string; go: (page: Page) => Promise<un
   none: { scenario: "dashpay-no-identity", go: (page) => page.getByTestId("pay-contact-none").waitFor() },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [name, { scenario, go }] of Object.entries(STATES)) {
     test(`pay-contact ${name} ${theme}: 0 serious axe issues`, async ({ page }, info) => {
       const errors = await openPay(page, scenario, theme);
@@ -508,7 +508,7 @@ test("ROW73 a payment of all the normal funds shows no refusal behind its result
   expect((await calls()).filter((c) => c === "draft_prepare" || c === "draft_broadcast")).toEqual(["draft_prepare", "draft_broadcast"]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`private request cannot be paid (${theme})`, async ({ page }, info) => {
     await openPay(page, "dashpay-private-request", theme);
     await pickerRow(page, GRACE).click();

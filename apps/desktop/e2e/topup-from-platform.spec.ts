@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // C-routes D-C3 (C3-8): the top-up sheet's "Pay with" on the fixture backend. Dash wallet is
 // chosen every time; Platform pays from the wallet's Platform addresses with Max, its confirm
@@ -93,7 +93,7 @@ const topUpLands = (page: Page) =>
     p.addresses = p.addresses.filter((a) => !inputs.includes(a.address));
   });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Pay with: Platform is not offered on a network without address funds transitions yet (${theme})`, async ({ page }) => {
     const errors = await openTopUp(page, theme, undefined, false);
     await expect(page.getByTestId("topup-source-platform")).toContainText("Not available on this network yet.");

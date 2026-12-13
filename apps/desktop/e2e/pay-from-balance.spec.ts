@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { PAYEE } from "./wallet";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ To a contact ▸ From (C-funding D-C5, P13–P16) on the fixture backend
 // (src/fixture/payFromBalance.test.ts): the Dash wallet each time, each source with its balance or
@@ -299,7 +299,7 @@ test("PAY-FROM an unknown payment locks the contact with the Platform banner", a
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`PAY-FROM screenshots ${theme}`, async ({ page }, info) => {
     await openBob(page, theme);
     await fontsReady(page);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artifactPath, fixtureUrl, THEMES } from "./helpers";
+import { artifactPath, fixtureUrl, FUNCTIONAL_THEMES } from "./helpers";
 
 /** Coins a dropped payment holds, set on the fixture's first wallet: `valued` duffs summed, and
  * `unvalued` coins of unknown value; `kind` patches the engine's facts about that wallet, and
@@ -30,7 +30,7 @@ const STATES = [
   { name: "unvalued", valued: 0, unvalued: 3, line: "3 coins held by an unfinished payment" },
 ] as const;
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home has no held line while nothing is held (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("hero-amount")).toBeVisible();

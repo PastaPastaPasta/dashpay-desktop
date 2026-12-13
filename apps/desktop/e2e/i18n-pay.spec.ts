@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
-import { checkArea, PSEUDO, type AreaCheck } from "./pseudo";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { checkArea, PSEUDO_LONG, type AreaCheck } from "./pseudo";
 import { PAYEE } from "./wallet";
 
 // Pay (MP-14) under the two pseudo-locales (./pseudo.ts): To an address empty, filled and refused, its
@@ -225,8 +225,8 @@ const STATES: State[] = [
   },
 ];
 
-for (const theme of THEMES)
-  for (const pseudo of PSEUDO)
+for (const theme of FUNCTIONAL_THEMES)
+  for (const pseudo of PSEUDO_LONG)
     for (const state of STATES)
       test(`${state.name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

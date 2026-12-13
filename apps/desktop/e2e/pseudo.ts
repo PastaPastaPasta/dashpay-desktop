@@ -14,6 +14,11 @@ export const PSEUDO = [
   ["ar-XB", "rtl"],
 ] as const;
 
+// The area suites verify catalog extraction and fitting. RTL behavior has a
+// dedicated matrix in i18n.spec.ts, so repeating it for every area adds cost
+// without exercising a different code path.
+export const PSEUDO_LONG = [PSEUDO[0]] as const;
+
 export const SIZES = [
   { width: 1280, height: 820 },
   // The window's minimum (dw-app tauri.conf.json).

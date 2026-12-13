@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { CLUB, HOME, OFFICE } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-10 S1: Masternodes ▸ My masternodes on the fixture: the list, the read-only pane, rename and
 // copy, the payout headings into Activity's filters, the states, and the unlock re-read.
@@ -23,7 +23,7 @@ async function open(page: Page, scenario: string, theme: "light" | "dark" = "lig
 const row = (page: Page, hash: string) => page.getByTestId(`mn-row-${hash}`);
 const pane = (page: Page) => page.getByTestId("mn-pane");
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`My masternodes keeps its header actions together at both window sizes, ${theme}`, async ({ page }) => {
     await open(page, "mn-list", theme);
     await fontsReady(page);

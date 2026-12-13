@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // P15 on the fixture backend: Pay ▸ To an address holds Advanced ▸ Unsigned transaction (PSBT),
@@ -57,7 +57,7 @@ async function landsInPsbt(page: Page, from: number) {
   expect(await seriousAxeViolations(page)).toEqual([]);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`P15 ${theme}: Advanced's unsigned transaction reviews the payment as a PSBT and opens it to copy or save`, async ({ page }) => {
     const errors = await open(page, "funded", theme);
     const advanced = page.getByTestId("pay-advanced-psbt");
@@ -181,7 +181,7 @@ test("P15: closing the unsigned review gives the focus back to Advanced, and Ret
   await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`P15 ${theme}: with an address of another network, Create unsigned names the address's problem`, async ({ page }) => {
     await open(page, "funded", theme);
     await openPaySection(page, "pay-more-options");

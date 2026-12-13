@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, counted, PSEUDO, readFirst } from "./pseudo";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { checkArea, counted, PSEUDO_LONG, readFirst } from "./pseudo";
 
 // Localization (MP-14): Masternodes ▸ Username voting under the two pseudo-locales (./pseudo.ts): the
 // list, search and sort, the pane's tally and voters, the vote sheet and its result, and the tab's
@@ -127,8 +127,8 @@ export const STATES: Record<string, State> = {
   partial: { scenario: "names-partial", roots: PAGE, go: (p) => expect(p.getByTestId("name-partial")).toBeVisible() },
 };
 
-for (const theme of THEMES)
-  for (const pseudo of PSEUDO)
+for (const theme of FUNCTIONAL_THEMES)
+  for (const pseudo of PSEUDO_LONG)
     for (const [name, s] of Object.entries(STATES))
       test(`Username voting ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

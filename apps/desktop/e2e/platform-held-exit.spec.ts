@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The way out of a held Platform item, on the fixture backend: a payment that may still go through
 // is moved to the Dash wallet instead (only one of the two goes through), and a held move or contact
@@ -24,7 +24,7 @@ async function details(page: Page, scenario: string, txid: string, theme: Theme 
 const calls = (page: Page, name: string) => page.evaluate((n) => window.__dwFixture!.calls.filter((c) => c === n).length, name);
 
 test.describe("A held payment from Platform: Move to Dash wallet", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`its details offer the move, whose Confirm names the payment it replaces (${theme})`, async ({ page }) => {
       const errors = await details(page, "platform-send-failed-may-land", "platform:send:ps-held:mayland", theme);
       await expect(page.getByTestId("source-detail-status")).toHaveText("May still go through");
@@ -139,7 +139,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
 });
 
 test.describe("A held move or contact payment from Platform: Cancel", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`a held move's Cancel names its amount and fee, and Keep waiting runs nothing (${theme})`, async ({ page }) => {
       const errors = await details(page, "platform-move-failed-may-land", "platform:moveToCore:pm-held:mayland", theme);
       await expect(page.getByTestId("source-detail-move-to-core")).toHaveCount(0);
@@ -214,7 +214,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await page.getByTestId("transfer-continue").click();
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`a held cancel's details offer the move, whose Confirm names the cancel and the move it cancels (${theme})`, async ({ page }) => {
       const errors = await details(page, "platform-cancel-failed-may-land", CANCEL, theme);
       await expect(page.getByTestId("source-detail-cancel")).toHaveCount(0);
@@ -306,7 +306,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
 });
 
 test.describe("A cancel's result, reopened after Move to Dash wallet went through in its place", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`says the move went through and the contact wasn't paid (${theme})`, async ({ page }) => {
       await page.clock.install({ time: FIXTURE_NOW });
       const errors = await details(page, "platform-payout-failed-may-land", "platform:contactPayment:cp-held:mayland", theme);

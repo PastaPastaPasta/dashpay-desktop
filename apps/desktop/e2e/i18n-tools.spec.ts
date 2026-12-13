@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ToolsTab } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { authorize, fixtureUrl, openToolsTab, THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, counted, PSEUDO, readFirst } from "./pseudo";
+import { authorize, fixtureUrl, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { checkArea, counted, PSEUDO_LONG, readFirst } from "./pseudo";
 
 // Localization (MP-14): Tools under the two pseudo-locales (./pseudo.ts): all eight tabs,
 // Information's warning banner and DashPay card, Repair's confirmation and GrantSheet, Address
@@ -243,8 +243,8 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
   },
 };
 
-for (const theme of THEMES)
-  for (const pseudo of PSEUDO)
+for (const theme of FUNCTIONAL_THEMES)
+  for (const pseudo of PSEUDO_LONG)
     for (const [name, state] of Object.entries(STATES))
       test(`Tools ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

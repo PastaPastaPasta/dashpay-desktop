@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
-import { fixtureUrl, selectWallet, THEMES } from "./helpers";
+import { fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
 
@@ -80,7 +80,7 @@ test("another wallet shown, even briefly, cancels a dismissed Swap authorization
   expect(await calls("dex_record_sell_order")).toBe(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Swap portal, Sell flow, and Buy deposit QR work cleanly (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await expect(page.getByTestId("sidebar-swap")).toBeVisible();
@@ -317,7 +317,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Sell shows an estimate for an amount above the balance and keeps Continue disabled (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -353,7 +353,7 @@ test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`A swap whose order record fails to save says it was sent and offers no second payment (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -383,7 +383,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`A swap whose broadcast outcome is unknown leaves Review and offers no new quote (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -543,7 +543,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Buy below the swap minimum shows it in BTC and keeps Continue off (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -569,7 +569,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Sell keeps Continue off while the quote for the amount fails (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1360 });
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -588,7 +588,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`A failed status refresh clears once a later status check succeeds (${theme})`, async ({ page }) => {
     await page.clock.install();
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -621,7 +621,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Swap amount fields say what is wrong with the amount (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -682,7 +682,7 @@ const GTUSDCP = "dex-asset-ETH.GTUSDCP-0x000000000000000000000000000000000000f1c
 
 const top = async (l: Locator) => (await l.boundingBox())!.y;
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Swap step 1 picks the token first, names the amount by it, and marks lookalike tokens (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();

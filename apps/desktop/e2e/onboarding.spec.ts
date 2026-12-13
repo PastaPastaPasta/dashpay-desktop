@@ -3,11 +3,12 @@ import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, SECOND_WALLET_ID, type World } from "../src/fixture/scenarios";
 import { CORE_ONLY_PHRASE, CREATED_12, CREATED_24, MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // U-02 on the fixture backend: create with verify, restore with live checks, the vault
 // passphrase, the lock screen's lockout, For mixing only and the unlock sheet, Forgot passphrase,
-// Show Recovery Phrase and Add Wallet; every step with 0 serious axe issues in light and dark.
+// Show Recovery Phrase and Add Wallet. Functional onboarding runs once, while
+// the accessibility suite covers both themes.
 
 async function open(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -60,7 +61,7 @@ async function choosePassphrase(page: Page, passphrase: string, repeat = passphr
   await page.getByTestId("onboarding-passphrase-submit").click();
 }
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`create: the optional BIP39 passphrase is acknowledged, typed twice and never shown back (${theme})`, async ({ page }) => {
     const errors = await open(page, "no-wallet", theme);
     await page.getByTestId("onboarding-create").click();
@@ -761,7 +762,7 @@ const AXE_SURFACES: Record<string, (page: Page, theme: Theme) => Promise<void>> 
   },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [surface, run] of Object.entries(AXE_SURFACES)) {
     test(`axe ${theme}: ${surface}, 0 serious issues`, async ({ page }) => {
       await run(page, theme);

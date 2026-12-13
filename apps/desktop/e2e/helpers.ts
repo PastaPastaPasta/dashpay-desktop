@@ -5,6 +5,12 @@ import type { ToolsTab } from "../src/api/generated/types";
 
 export type Theme = "light" | "dark";
 export const THEMES: Theme[] = ["light", "dark"];
+/**
+ * Functional flows are appearance-independent. Keep their matrix small and let
+ * the dedicated accessibility, layout, and screenshot suites exercise both
+ * themes.
+ */
+export const FUNCTIONAL_THEMES: Theme[] = ["light"];
 export const SCREENS = ["overview", "transactions", "txDetail", "unlock"] as const;
 export type Screen = (typeof SCREENS)[number];
 

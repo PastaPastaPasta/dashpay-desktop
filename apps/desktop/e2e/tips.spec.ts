@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sendTerms } from "../src/fixture/pending";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 async function open(page: Page, route: "contacts" | "profile" | "pay", theme: Theme) {
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -24,7 +24,7 @@ async function shot(page: Page, theme: Theme, name: string) {
   if (process.env.DW_ROUTE_SHOTS) await page.screenshot({ path: `${process.env.DW_ROUTE_SHOTS}/${name}-${theme}.png`, animations: "disabled" });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`publish, remove and collect tips · ${theme}`, async ({ page }) => {
     await open(page, "profile", theme);
     await shot(page, theme, "profile");
@@ -89,7 +89,7 @@ for (const theme of THEMES) {
   }
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`a new receiving address requires a new preview · ${theme}`, async ({ page }) => {
     await open(page, "profile", theme);
     await page.getByTestId("profile-tips").click();
@@ -384,7 +384,7 @@ test("retrying a Platform tip still verifies the original tip address", async ({
   expect(await page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_send"))).toHaveLength(1);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`retrying a stored tip checks its original owner even when the current profile has the same address · ${theme}`, async ({ page }) => {
     await open(page, "pay", theme);
     const address = await page.evaluate(id => window.__dwFixture!.world.dashpay.tips![id].platform!, IDENTITY.mallory);

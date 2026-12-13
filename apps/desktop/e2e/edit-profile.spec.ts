@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { fileDialogAnswers, ROTATED_JPEG, WIDE_PNG } from "./editProfile";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP4-03: Edit Profile over My Profile on the fixture backend, by parity ID: IOS-076 (edit the
 // display name, about text and picture), Android's AND-095 (the counters and the unsaved-changes
@@ -89,7 +89,7 @@ const STATES: Record<string, { scenario?: string; extra?: string; reach: (page: 
   },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, reach }] of Object.entries(STATES)) {
     test(`IOS-076 / AND-095…097 Edit Profile ${state} ${theme}: renders, 0 serious axe issues`, async ({ page }) => {
       const errors = await openEditor(page, scenario, theme, extra);

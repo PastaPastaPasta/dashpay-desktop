@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openProfile(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -109,7 +109,7 @@ test("extra username registration and primary-name chooser: availability, credit
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`extra username flow steps (${theme}): 0 serious axe issues`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-one-username", theme);
     await page.getByTestId("profile-add-username").waitFor();

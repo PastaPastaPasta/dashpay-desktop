@@ -1,14 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES } from "./helpers";
 
 const ROUTE_SHOTS = process.env.DW_ROUTE_SHOTS;
 
 const VALID_WC_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
 const wcToggle = (page: Page) => page.getByTestId("settings-walletconnect-toggle");
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`WalletConnect testnet pair, proposal approval, session list and disconnect (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
     await expect(page.getByTestId("sidebar-home")).toBeVisible();
@@ -153,7 +153,7 @@ test("WalletConnect shows a load failure with a retry instead of the setup hint"
 });
 
 for (const status of ["domainMismatch", "scam"] as const) {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`WalletConnect proposal sheet shows warning alert for ${status} (${theme})`, async ({ page }) => {
       await page.goto(fixtureUrl("funded", theme, `&network=testnet&wcVerify=${status}`));
       await page.getByTestId("sidebar-settings").click();

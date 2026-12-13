@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO } from "./pseudo";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { checkArea, PSEUDO_LONG } from "./pseudo";
 
 // Localization (MP-14) for the notifications area: the bell popover and Notifications page
 // (Payments, Contact requests, New, Earlier, empty, no-identity and error states) under the
-// two pseudo-locales, light and dark, at 1280×820 and 920×600, with axe.
+// the long pseudo-locale at 1280×820 and 920×600, with axe. RTL is covered by
+// the central localization suite.
 
 /** Text in the notifications views that is data, not copy: fixture contact names and two-letter
  * initials (`Grace Hopper`, `heidi`, `GH`, `BB`, …). */
@@ -32,8 +33,8 @@ async function openPage(page: Page) {
 
 const receivePayment = (page: Page, duffs: number) => page.evaluate(`window.__dwFixture.receivePayment(${duffs})`) as Promise<string>;
 
-for (const theme of THEMES) {
-  for (const pseudo of PSEUDO) {
+for (const theme of FUNCTIONAL_THEMES) {
+  for (const pseudo of PSEUDO_LONG) {
     const [lang] = pseudo;
 
     test(`bell popover (payments, requests, new) under ${lang}, ${theme}`, async ({ page }, info) => {

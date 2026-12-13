@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { payFromDashWallet } from "./dashpay";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // PRODUCT #4, the DashPay welcome moment: a registration's success (R9) congratulates the new
 // @username and offers three next steps, each leading to its place, and a quiet Go to wallet.
@@ -38,7 +38,7 @@ async function expectJoined(page: Page) {
   await expect(page.getByTestId("join-joined")).toContainText(`@${LABEL}`);
 }
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`the welcome names the new username and offers three next steps (${theme})`, async ({ page }) => {
     const errors = await toWelcome(page, theme);
     await expect(screen(page).locator("h2")).toHaveText(`Welcome to DashPay, @${LABEL}`);
