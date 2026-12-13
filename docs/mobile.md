@@ -489,8 +489,9 @@ size by itself. It is read at start.
   phones' covers stay up until a `front`: each lifts by itself only for a
   page that heard that return's `front` (8 s once drawn if its uncover was
   lost, 64 s while still drawing) and logs while none came; Android also
-  refuses the renderer's own uncover before that `front` (`Privacy.kt`
-  `fronted`). The signing window ends at `Suspended` the same way, never
+  refuses the renderer's own uncover before the plugin sent that return's
+  `front` (`Privacy.kt` `fronted`), and does not take a page reloading
+  under the cover for a drawn one (`data-dw-return-watch`). The signing window ends at `Suspended` the same way, never
   skipped for a busy slot.
 - Nothing waits for `RunEvent::Exit`, which Android rarely sends. The engine
   persists as it goes (SQLite).

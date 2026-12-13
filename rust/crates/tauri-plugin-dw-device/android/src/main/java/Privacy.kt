@@ -27,14 +27,17 @@ import androidx.lifecycle.LifecycleOwner
  *   the return ([uncover]): the lock screen when Auto-Lock locked, else the app. So the frame from
  *   before leaving never shows again. The cover lifts on its own only for a page that heard this
  *   return's `front` (the shell was told it, [fronted]) and lost the call to lift: its root has no
- *   `data-dw-return` left (drawn) once this cover's "away" is known to have landed, or still reads
- *   "pending" after [STUCK_MS]. Before `front` (the shell holds it back while it locks) the page
+ *   `data-dw-return` left (drawn) once this cover's "away" is known to have landed and while the
+ *   renderer's watcher runs (`data-dw-return-watch`: not a page reloading under the cover), or
+ *   still reads "pending" after [STUCK_MS]. Before `front` (the shell holds it back while it locks) the page
  *   reads "away" and the cover stays, whatever the page asks: a safe failure, said in the log.
  */
 object Privacy {
   private const val TAG = "dw-privacy"
   private const val REVEAL_WAIT_MS = 8_000L
   private const val STUCK_MS = 64_000L
+  private const val READ_RETURN =
+    "(function(d){return d.dwReturn || (d.dwReturnWatch ? 'idle' : 'unwatched')})(document.documentElement.dataset)"
 
   private val main = Handler(Looper.getMainLooper())
   private var activity: Activity? = null
@@ -56,6 +59,9 @@ object Privacy {
   /** How long the late checks of this return have waited. */
   private var waited = 0L
 
+  /** Bumped by each new loop of late checks (and by a stop): an answer for an older loop is dropped. */
+  private var checks = 0L
+
   /** A secret screen asked for FLAG_SECURE (the phrase, the keys). */
   @Volatile
   private var secureScreen = false
@@ -64,8 +70,9 @@ object Privacy {
     override fun run() {
       val view = webView ?: return
       if (cover == null) return
-      view.evaluateJavascript("document.documentElement.dataset.dwReturn || 'idle'") { answer ->
-        if (cover == null) return@evaluateJavascript
+      val mine = checks
+      view.evaluateJavascript(READ_RETURN) { answer ->
+        if (cover == null || mine != checks) return@evaluateJavascript
         val read = answer?.trim('"')?.takeUnless { it == "null" } ?: "no answer"
         waited += REVEAL_WAIT_MS
         val heardFront = frontedEpoch == epoch && (read == "pending" || (read == "idle" && awayMarkedEpoch == epoch))
@@ -118,6 +125,7 @@ object Privacy {
     main.post {
       val host = activity ?: return@post
       epoch++
+      checks++
       lastRead = null
       main.removeCallbacks(revealLate)
       matchTaskColour(host)
@@ -142,6 +150,7 @@ object Privacy {
   fun returned() {
     main.post {
       main.removeCallbacks(revealLate)
+      checks++
       waited = 0
       if (cover != null) main.postDelayed(revealLate, REVEAL_WAIT_MS)
     }

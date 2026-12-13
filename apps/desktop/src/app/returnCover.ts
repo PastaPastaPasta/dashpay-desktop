@@ -13,7 +13,8 @@ import { device } from "./device";
 type Gate = { closed(): boolean; subscribe(listener: () => void): () => void };
 /** Where the shell can see a return (the root's `data-dw-return`): "away" until this page hears
  * `front`, "pending" while it draws it, no mark once drawn. Each shell lifts its cover by itself
- * only for a page that heard that return's `front`. */
+ * only for a page that heard that return's `front`. `data-dw-return-watch` says a watcher runs, so
+ * no mark on a page still loading (reloaded under the cover) does not read as drawn. */
 type Mark = (state: "away" | "pending" | "drawn") => void;
 
 /** "drawn" removes only this page's own "pending": an "away" laid since (the shell covered the app) stays. */
@@ -103,10 +104,15 @@ export function useReturnCover(backend: Pick<Backend, "onShellEvent" | "lockStat
     // has heard no `front` yet: it must not read as drawn.
     const root = document.documentElement.dataset;
     if (root.dwReturn === undefined) root.dwReturn = "away";
-    return watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, (current) =>
+    root.dwReturnWatch = "on";
+    const stop = watchReturnCover(backend, { closed: walletGateClosed, subscribe: subscribeWalletGate }, (current) =>
       afterCommit(() => {
         if (current()) device.uncover();
       }),
     );
+    return () => {
+      stop();
+      delete root.dwReturnWatch;
+    };
   }, [backend]);
 }
