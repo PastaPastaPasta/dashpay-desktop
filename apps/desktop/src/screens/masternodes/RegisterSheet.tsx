@@ -77,9 +77,10 @@ export function RegisterSheet({
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Register's re-read of the figures, before the grant is asked for: the sheet may be left (or Back
-  // pressed), and the press then stops at the read's end.
+  // pressed) meanwhile, which ends the press. `phase` and `presses` are read in the same tick as a press.
   const [rereading, setRereading] = useState(false);
-  const stopped = useRef(false);
+  const phase = useRef<"idle" | "reread" | "write">("idle");
+  const presses = useRef(0);
   const [askDiscard, setAskDiscard] = useState(false);
   /** The figures the review shows: the first read, then only Register's own re-read moves them (D5). */
   const [reviewed, setReviewed] = useState<{ key: string; p: MnRegistrationPreview } | null>(null);
@@ -195,14 +196,17 @@ export function RegisterSheet({
     const confirmed = figures;
     if (busy || !confirmed || !credential.ready) return;
     const departed = pressGuard();
+    const mine = ++presses.current;
     setBusy(true);
-    stopped.current = false;
+    phase.current = "reread";
     setRereading(true);
     let granted: string | null = null;
     try {
       const r = await preview.refetch();
+      if (presses.current !== mine) return;
+      phase.current = "write";
       if (mounted.current) setRereading(false);
-      if (stopped.current || departed() || r.isError || !r.data || shownKey.current !== requestKey) return;
+      if (departed() || r.isError || !r.data || shownKey.current !== requestKey) return;
       if (!samePreview(r.data, confirmed)) {
         setReviewed({ key: requestKey, p: r.data });
         setChanged(true);
@@ -232,14 +236,31 @@ export function RegisterSheet({
       }
       if (!refuse(e)) credential.setError(errorText(e));
     } finally {
-      sendingKeys.current = null;
-      if (mounted.current) {
-        setRereading(false);
-        setSending(false);
-        setBusy(false);
+      if (presses.current === mine) {
+        phase.current = "idle";
+        sendingKeys.current = null;
+        if (mounted.current) {
+          setRereading(false);
+          setSending(false);
+          setBusy(false);
+        }
       }
     }
   };
+  /** Ends Register's re-read if one runs, its press then asking for nothing; `false` once that press's
+   * grant is asked for, or while another call holds the sheet. */
+  const leaveReread = () => {
+    if (phase.current === "write") return false;
+    if (phase.current === "reread") {
+      phase.current = "idle";
+      presses.current += 1;
+      setRereading(false);
+      setBusy(false);
+      return true;
+    }
+    return !busy;
+  };
+
 
   /** Prove's [Register], and Sent's [Try again]: a grant capped at the saved operation's `debit`. */
   const submitOrResend = async () => {
@@ -308,8 +329,7 @@ export function RegisterSheet({
   };
 
   const close = () => {
-    if (busy && !rereading) return;
-    stopped.current = true;
+    if (!leaveReread()) return;
     // Nothing was sent before Prove; a prepared External is saved, and Sent is done.
     if (step !== "type" && step !== "prove" && step !== "done" && !askDiscard) return setAskDiscard(true);
     onClose();
@@ -712,7 +732,7 @@ export function RegisterSheet({
                       {t(`${R}.cancel`)}
                     </DashButton>
                   ) : (
-                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={(busy && !rereading) || proving} onClick={() => { stopped.current = true; goBack(); }}>
+                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={(busy && !rereading) || proving} onClick={() => leaveReread() && goBack()}>
                       {t(`${R}.back`)}
                     </DashButton>
                   )}

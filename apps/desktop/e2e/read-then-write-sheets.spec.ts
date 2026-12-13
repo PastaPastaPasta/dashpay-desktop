@@ -184,6 +184,24 @@ test.describe("register a masternode", () => {
     expect(errors).toEqual([]);
   });
 
+  test("closing during Register's re-read asks to discard; Keep editing finds the press ended", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "mn_preview_registration");
+    await page.getByTestId("reg-register").click();
+    await expect.poll(() => asked(page, "mn_preview_registration")).toBeGreaterThan(1);
+    await close(page, "reg-sheet").click();
+    await expect(page.getByTestId("reg-discard")).toBeVisible();
+    await page.getByTestId("reg-keep").click();
+    await expect(page.getByTestId("reg-review")).toBeVisible();
+    await expect(page.getByTestId("reg-register")).toHaveText("Register");
+    await expect(page.getByTestId("reg-register")).toBeEnabled();
+    await release(page, "mn_preview_registration");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test("the registration (write): once the grant is asked for, the sheet is held until it is sent", async ({ page }) => {
     const errors = await toReview(page);
     await hold(page, "mn_register");
@@ -231,6 +249,22 @@ test.describe("create a proposal", () => {
     await page.getByTestId("create-pay").click();
     await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toBeVisible();
     expect(await asked(page, "authorize")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Back during Pay's re-read goes back and the press asks for nothing", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "governance_preview_proposal");
+    await page.getByTestId("create-pay").click();
+    await expect.poll(() => asked(page, "governance_preview_proposal")).toBeGreaterThan(1);
+    await page.getByTestId("create-back").click();
+    await expect(page.getByTestId("create-step-2")).toBeVisible();
+    await release(page, "governance_preview_proposal");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "governance_create_proposal")).toBe(0);
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-pay")).toBeEnabled();
     expect(errors).toEqual([]);
   });
 
