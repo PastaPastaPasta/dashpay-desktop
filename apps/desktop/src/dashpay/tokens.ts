@@ -5,6 +5,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../api/backend";
+import { creditsToDuffs } from "../api/pending";
+import type { Display } from "../format/display";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { formatLocale, t } from "../i18n";
@@ -87,6 +89,38 @@ export function addProblem(text: string, rows: readonly TokenBalance[]): string 
 export function addErrorText(e: unknown): string {
   if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.failed");
   return e.message.includes("at most") ? t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.notFound");
+}
+
+export type SendSource = "identity" | "shielded";
+export type SendProblem = "invalidAmount" | "insufficient" | "invalidRecipient" | "longNote" | "unavailableSource";
+
+const IDENTITY_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const SHIELDED_ADDRESS = /^t?dash1[a-z0-9]{70,}$/i;
+const MAX_NOTE_BYTES = 2048;
+
+/** Why the send form cannot go to review yet, or `null`. */
+export function sendProblem(f: { source: SendSource; recipient: string; amount: string; note: string; token: TokenInfo; row: TokenBalance; identity: string | null }): SendProblem | null {
+  if (f.source === "identity" ? f.identity === null : !f.token.hasShieldedPool) return "unavailableSource";
+  if (!(f.source === "identity" ? IDENTITY_ID : SHIELDED_ADDRESS).test(f.recipient)) return "invalidRecipient";
+  const raw = tokenUnits(f.amount, f.token.decimals);
+  if (raw === null) return "invalidAmount";
+  const available = f.source === "shielded" ? BigInt(f.row.shieldedBalance ?? "0") - BigInt(f.row.shieldedReserved) : BigInt(f.row.balance ?? "0");
+  if (BigInt(raw) > available) return "insufficient";
+  if (new TextEncoder().encode(f.note).length > MAX_NOTE_BYTES) return "longNote";
+  return null;
+}
+
+/** A Platform fee shown in the user's Dash display unit, as the Shielded sheets show theirs. */
+export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, discreet: boolean): (credits: string) => string {
+  return (credits) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(credits))} ${shown.name}`);
+}
+
+/** What a failed quote or send says. Engine detail text is never shown. */
+export function sendErrorText(e: unknown, step: "quote" | "send"): string {
+  if (step === "quote") return t("tokens.detail.sendSheet.unavailable");
+  if (hasCode(e, "platform.insufficient_credits")) return t("tokens.detail.sendSheet.lowIdentityBalance");
+  if (hasCode(e, "platform.grant_exceeded")) return t("tokens.detail.sendSheet.feeChanged");
+  return t("tokens.detail.sendSheet.failed");
 }
 
 export const tokenKeys = {

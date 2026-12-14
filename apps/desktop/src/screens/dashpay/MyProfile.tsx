@@ -39,6 +39,7 @@ import { ShareSheet, useCanShareUsername } from "./ShareSheet";
 import { CheckTransfers } from "./IdentityTransfer";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
+import { feeInDash } from "../../dashpay/tokens";
 import { TokensCard } from "./TokensCard";
 
 /** Opens DP1-09's credits path for `identity` on the Join page; `instant` refuses a contested
@@ -528,7 +529,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
         }}
       />
       <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
-      <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date }} />
+      <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date, credits: feeInDash(shown, inputs.discreet) }} />
       <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
       <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
       <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />

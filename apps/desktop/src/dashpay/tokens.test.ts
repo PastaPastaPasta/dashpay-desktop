@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
-import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
+import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, sendErrorText, sendProblem, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
@@ -103,5 +103,27 @@ describe("tokenUnits", () => {
   });
   it("never rounds or accepts ambiguous amounts", () => {
     for (const input of ["1,000", "0", "-1", "1e3", "0.001", "18446744073709551616"]) expect(tokenUnits(input, 2)).toBeNull();
+  });
+});
+
+describe("sending", () => {
+  const shielded = row(null, { hasShieldedPool: true });
+  const ready = { source: "shielded" as const, recipient: "tdash1" + "q".repeat(70), amount: "1", note: "", token: shielded.token!, row: { ...shielded, shieldedBalance: "300000000", shieldedReserved: "100000000" }, identity: null };
+  it("checks the source, recipient, amount, spendable balance and note in turn", () => {
+    expect(sendProblem(ready)).toBeNull();
+    expect(sendProblem({ ...ready, source: "identity" })).toBe("unavailableSource");
+    expect(sendProblem({ ...ready, recipient: "XnotShielded" })).toBe("invalidRecipient");
+    expect(sendProblem({ ...ready, amount: "1,5" })).toBe("invalidAmount");
+    expect(sendProblem({ ...ready, amount: "2.5" })).toBe("insufficient");
+    expect(sendProblem({ ...ready, note: "x".repeat(2049) })).toBe("longNote");
+  });
+  it("never shows engine text for a failed send", () => {
+    const err = (code: string) => ({ code, message: "needed 10000000 credits", data: null });
+    expect(sendErrorText(err("platform.insufficient_credits"), "send")).toMatch(/identity balance is too low/);
+    expect(sendErrorText(err("platform.grant_exceeded"), "send")).toMatch(/fee changed/);
+    for (const e of [err("platform.unavailable"), err("invalid_argument"), new Error("boom")]) {
+      expect(sendErrorText(e, "send")).not.toMatch(/credit|boom/i);
+      expect(sendErrorText(e, "quote")).not.toMatch(/credit|boom/i);
+    }
   });
 });

@@ -8,13 +8,15 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
+import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
 export interface TokenShow {
   discreet: boolean;
   masked: string;
   date: (secs: number) => string;
+  /** A Platform fee in the user's Dash display unit. */
+  credits: (credits: string) => string;
 }
 
 export function WalletTokens({ walletId, network, receive = false }: { walletId: string; network: NetworkInfo; receive?: boolean }) {
@@ -49,7 +51,7 @@ function WalletTokensSheet({ walletId, network, onClose }: { walletId: string; n
           </select>
         </label>
       )}
-      <TokensCard key={identity} walletId={walletId} identity={identity} show={{ discreet, masked: shown.masked(), date }} embedded />
+      <TokensCard key={identity} walletId={walletId} identity={identity} show={{ discreet, masked: shown.masked(), date, credits: feeInDash(shown, discreet) }} embedded />
     </Sheet>
   );
 }
@@ -187,7 +189,7 @@ function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeo
 function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: string; identity: string | null; row: TokenBalance; show: TokenShow; onClose: () => void }) {
   const t = useT();
   const token = row.token;
-  const history = useTokenHistory(walletId, identity ?? "", token ? token.tokenId : null);
+  const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
   const remove = useRemoveToken(walletId);
   const [sending, setSending] = useState<TokenBalance | null>(null);
   const name = rowName(row);
@@ -198,7 +200,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         onClose();
       },
     });
-  if (sending?.token) return <TokenSendSheet walletId={walletId} identity={identity} row={sending} token={sending.token} onClose={() => setSending(null)} />;
+  if (sending?.token) return <TokenSendSheet walletId={walletId} identity={identity} row={sending} token={sending.token} show={show} onClose={() => setSending(null)} />;
   return (
     <Sheet title={name} width="medium" testId="token-sheet" onClose={onClose}>
       <dl className="detail-list">

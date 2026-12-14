@@ -35,7 +35,7 @@ const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ token
 
 const render = (current: Read, discreet = false) => {
   read.current = current;
-  return renderToStaticMarkup(createElement(TokensCard, { walletId: "w", identity: "me", show: { discreet, masked: "•••", date: () => "Nov 1" } }));
+  return renderToStaticMarkup(createElement(TokensCard, { walletId: "w", identity: "me", show: { discreet, masked: "•••", date: () => "Nov 1", credits: (c: string) => c } }));
 };
 const ok = (data: TokenBalance[]): Read => ({ data, isPending: false, isError: false, isSuccess: true });
 
