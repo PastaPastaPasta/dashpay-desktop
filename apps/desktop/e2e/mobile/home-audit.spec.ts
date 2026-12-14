@@ -10,7 +10,14 @@ import { expectRowsCentred, rowCentres } from "./rowGeometry";
 
 async function home(page: Page, scenario: string, extra = "", theme: "light" | "dark" = "light") {
   await openPhone(page, scenario, theme, `&safeTop=47&safeBottom=34${extra}`);
+  // Home as a reader sees it: nothing under the band still kept unseen, the total settled, History
+  // drawn (its first row, or the state it shows instead) and no DashPay card still being looked up.
   await page.getByTestId("hero-amount").waitFor();
+  await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling");
+  await expect(page.getByTestId("shortcut-card")).toBeVisible();
+  await page.locator('.page-overview :is(.tx-row, [data-testid="history-syncing"], [data-testid="history-empty"], [data-testid="history-hidden"])').first().waitFor();
+  await expect(page.getByTestId("home-looking-row")).toHaveCount(0);
   await settle(page);
 }
 
@@ -35,6 +42,7 @@ function historyCard(page: Page, root: string) {
 
 test("A-05, A-06, A-33: Home and Activity draw one History card and one day heading", async ({ page }) => {
   await home(page, "funded");
+  await page.locator(".page-overview .tx-group-rows").first().waitFor();
   const onHome = await historyCard(page, ".page-overview");
   await openActivity(page);
   await page.locator(".page-activity .tx-group-rows").first().waitFor();
@@ -134,6 +142,7 @@ test("A-34: the four shortcuts are peers: one disc treatment", async ({ page }) 
 
 test("A-32, A-72: a row's title and amount are its primary line, and a dropped row reads quiet in both", async ({ page }) => {
   await home(page, "dropped-several");
+  await page.locator(".page-overview .tx-row").first().waitFor();
   const m = await page.evaluate(() => {
     const size = (el: Element | null) => (el ? getComputedStyle(el).fontSize : null);
     const row = document.querySelector(".page-overview .tx-row")!;
@@ -176,6 +185,7 @@ test("A-65: a day this year is named without the year", async ({ page }) => {
 
 test("A-36: frequent contacts fill their card's width", async ({ page }) => {
   await home(page, "dashpay-frequent-many");
+  await page.locator(".page-overview .home-frequent .pay-frequent-chip").first().waitFor();
   const m = await page.evaluate(() => {
     const card = document.querySelector(".page-overview .home-frequent .pay-frequent-chips")!.getBoundingClientRect();
     const chips = [...document.querySelectorAll(".page-overview .home-frequent .pay-frequent-chip")].map((c) => c.getBoundingClientRect()).filter((r) => r.right <= card.right + 1);
