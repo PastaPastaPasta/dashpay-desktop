@@ -131,6 +131,7 @@ describe("sending", () => {
     const err = (code: string) => ({ code, message: "needed 10000000 credits", data: null });
     expect(sendErrorText(err("platform.insufficient_credits"), "send")).toMatch(/identity balance is too low/);
     expect(sendErrorText(err("platform.grant_exceeded"), "send")).toMatch(/fee changed/);
+    expect(sendErrorText(err("platform.timeout"), "quote")).toBe("That took too long. Try again.");
     for (const e of [err("platform.unavailable"), err("invalid_argument"), new Error("boom")]) {
       expect(sendErrorText(e, "send")).not.toMatch(/credit|boom/i);
       expect(sendErrorText(e, "quote")).not.toMatch(/credit|boom/i);

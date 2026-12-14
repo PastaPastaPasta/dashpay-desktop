@@ -124,6 +124,7 @@ export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, disc
 
 /** What a failed quote or send says. Engine detail text is never shown. */
 export function sendErrorText(e: unknown, step: "quote" | "send"): string {
+  if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
   if (step === "quote") return t("tokens.detail.sendSheet.unavailable");
   if (hasCode(e, "platform.insufficient_credits")) return t("tokens.detail.sendSheet.lowIdentityBalance");
   if (hasCode(e, "platform.grant_exceeded")) return t("tokens.detail.sendSheet.feeChanged");
