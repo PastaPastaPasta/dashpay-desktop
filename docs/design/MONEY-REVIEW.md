@@ -24,6 +24,8 @@ What every phone screen that shows or confirms money follows. The acceptance hel
     the grant is exact, "Total, up to" with the cap when the grant is a cap.
   - Where Platform may take more than the cap (its metered fee has none, as on Platform to Shielded and Top
     Up from Platform), the Total is the estimate ("Total, about"), unmarked (`.review-summary-sum`).
+  - Send that also accepts a contact request is unmarked too (`.review-summary-sum`): a second grant, for
+    Platform, rides along with the payment's.
 - **Rounding.** What leaves rounds up to the duff, so a Total never reads below what is signed. What arrives
   rounds down, and the fees take the difference, so the rows add up.
 - **Headlines.** A headline never hedges an exact figure, and always hedges an estimate ("about") or a
