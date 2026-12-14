@@ -739,13 +739,17 @@ test("a sent CTX order CTX was not told of yet moves on when My gift cards is re
   await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
   const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
   await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
+  // A fresh read of My gift cards, well before the next retry is due (30 s): it alone moves the order on.
+  if (await page.getByTestId("explore-my-cards-back").isVisible()) await page.getByTestId("explore-my-cards-back").click();
   await openMyCards(page);
   const row = page.getByTestId("gift-order-ctx-order-1");
   await expect(row).not.toContainText("Awaiting payment");
+  const start = await page.evaluate(() => Date.now());
   await expect(async () => {
-    await page.clock.runFor(500);
+    await page.clock.runFor(200);
     await expect(row).toContainText("Processing", { timeout: 200 });
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
+  expect(await page.evaluate((t) => Date.now() - t, start)).toBeLessThan(25_000);
   await expect(row).not.toContainText("Awaiting payment");
   expect(await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0)).toBeGreaterThan(before);
   expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
