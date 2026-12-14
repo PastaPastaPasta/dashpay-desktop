@@ -79,6 +79,9 @@
   --ph-tab-label-tracking: 0.1px;
   --ph-money-size: 46px;
   --ph-sheet-radius: 30px; /* iOS 26's sheet, close to the screen's own corner */
+  /* The touch target around small art: 44 pt on iOS, 48 dp on Android. A target larger than its
+     art grows into the space around it, never over another target. */
+  --ph-target: 44px;
 }
 
 /* Android: Material's short navigation bar (the selected glyph in a pill), 12 sp labels, a 52 dp
@@ -98,6 +101,7 @@
   --ph-tab-idle: var(--dw-role-text-secondary);
   --ph-money-size: 52px;
   --ph-sheet-radius: 28px;
+  --ph-target: 48px;
   --ph-large-title-size: calc(28rem / 16);
   --ph-large-title-line: calc(34rem / 16);
 }
@@ -113,8 +117,9 @@
   --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
   --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
   --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-  --ph-segment-thumb-shadow: none;
+  /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+  --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+  --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
   --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
   --ph-toast-text: var(--dw-role-text-primary);
   --ph-tab-active: var(--dw-role-text-link);
@@ -131,8 +136,9 @@
     --ph-tint-button-pressed: color-mix(in srgb, var(--dw-role-text-link) 22%, transparent);
     --ph-tint-button-text: color-mix(in srgb, var(--dw-role-text-link) 65%, var(--dw-role-text-on-hero));
     --ph-segment-track: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
-    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 22%, var(--dw-role-card));
-    --ph-segment-thumb-shadow: none;
+    /* Dark: the selected segment stands clear of its track (audit C-58), as the OS's own does. */
+    --ph-segment-thumb: color-mix(in srgb, var(--dw-role-text-primary) 36%, var(--dw-role-card));
+    --ph-segment-thumb-shadow: 0 1px 2px color-mix(in srgb, black 40%, transparent);
     --ph-toast-fill: color-mix(in srgb, var(--dw-role-text-primary) 18%, var(--dw-role-card));
     --ph-toast-text: var(--dw-role-text-primary);
     --ph-tab-active: var(--dw-role-text-link);
@@ -312,6 +318,31 @@
   font-weight: var(--ph-weight-semibold);
 }
 
+/* A segment's press reaches the platform's target above and below its track (D-25). */
+[data-layout="compact"] .segmented > .segment {
+  position: relative;
+}
+
+[data-layout="compact"] .segmented > .segment::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((100% - var(--ph-target)) / 2)) 0;
+}
+
+/* A copy button beside a value: its glyph as drawn, its press the platform's target (D-24). The
+   box grows past the value's end into the row's own padding, not over the value. */
+[data-layout="compact"] .copy-value > .copy-button {
+  min-width: var(--ph-target);
+  min-height: var(--ph-target);
+  margin-block: calc((20px - var(--ph-target)) / 2);
+  margin-inline-end: calc((20px - var(--ph-target)) / 2);
+}
+
+/* "Advanced" under a setup step: a footnote link with the platform's target, in the flow (D-29). */
+[data-layout="compact"] .advanced-link {
+  min-height: var(--ph-target);
+}
+
 /* ------------------------------------------------------------------ cards */
 
 [data-layout="compact"] .card-l1 {
@@ -335,10 +366,14 @@
   background: color-mix(in srgb, var(--dw-role-text-tertiary) 40%, transparent);
 }
 
+/* A title too long for one line wraps to lines of even length (Android's title-large size wraps most
+   often); the sheet keeps its last two words together (components/sheetTitle.ts), so no word is left
+   alone on the last line. */
 [data-layout="compact"] .sheet-title {
   font-size: var(--ph-headline-size);
   font-weight: var(--ph-weight-semibold);
   line-height: var(--ph-headline-line);
+  text-wrap: balance;
 }
 
 /* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
@@ -358,13 +393,31 @@
 [data-layout="compact"] .sheet-close::after {
   content: "";
   position: absolute;
-  inset: -7px;
+  inset: calc((30px - var(--ph-target)) / 2);
 }
 
 [data-layout="compact"] .sheet-close svg {
   width: 13px;
   height: 13px;
   stroke-width: 2.6;
+}
+
+/* Android: Material's sheet heading, at the start of the content's column in its title-large size,
+   as the pushed pages' bar; the handle stays centred above it and the × at the end (D-65). */
+[data-layout="compact"][data-os="android"] .sheet-header {
+  grid-template-columns: 0 minmax(0, 1fr) 44px;
+  /* The larger title grows the header from its 52, never up into the grabber's band. */
+  height: auto;
+  min-height: 52px;
+  padding-top: 12px;
+}
+
+[data-layout="compact"][data-os="android"] .sheet-title {
+  padding-inline-start: calc(var(--compact-gutter-start) - var(--dw-space-xs));
+  font-size: calc(22rem / 16);
+  font-weight: var(--ph-weight-regular);
+  line-height: calc(28rem / 16);
+  text-align: start;
 }
 
 [data-layout="compact"] .sheet-close[data-pressed] {
@@ -696,6 +749,12 @@
 
 /* A history still arriving shows its shape, not an illustration or words: three placeholder rows at
    a list's height. The hero already says the wallet is syncing; the words stay for screen readers. */
+/* A list that could not be read says so with an alert in the warning colour, not the list's own
+   drawing (A-58). */
+[data-layout="compact"] .empty-state[data-art="error"] .empty-state-art {
+  color: var(--dw-role-warning);
+}
+
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) {
   display: grid;
   gap: var(--dw-space-xxs);
@@ -782,17 +841,21 @@
    row pattern. */
 [data-layout="compact"] .compact-topbar .wallet-menu {
   gap: 0;
-  padding-top: var(--dw-space-xl);
+  padding-top: 0;
   border-radius: var(--ph-sheet-radius) var(--ph-sheet-radius) 0 0;
 }
 
+/* Its header is every sheet's (components/sheet.tsx): the grabber, the centred title, the ×. */
+[data-layout="compact"] .compact-topbar .wallet-menu::before {
+  content: none;
+}
+
+[data-layout="compact"] .compact-topbar .wallet-menu-header {
+  margin-inline: calc(-1 * max(var(--dw-space-s), var(--safe-left))) calc(-1 * max(var(--dw-space-s), var(--safe-right)));
+}
+
 [data-layout="compact"] .wallet-menu-title {
-  padding: var(--dw-space-xxs) var(--dw-space-m) var(--dw-space-s);
   color: var(--dw-role-text-primary);
-  font-size: var(--ph-headline-size);
-  font-weight: var(--ph-weight-semibold);
-  line-height: var(--ph-headline-line);
-  text-align: center;
 }
 
 [data-layout="compact"] .compact-topbar .wallet-menu-item {

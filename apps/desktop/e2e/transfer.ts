@@ -97,7 +97,7 @@ export async function reconciles(review: Locator) {
   await expect(review.locator(".review-summary-amount")).toHaveCount(1);
   const received = shownDuffs(await review.locator(".review-summary-amount").innerText());
   const fees = shownDuffs(await review.locator(".review-summary-fees > dd").innerText());
-  const total = shownDuffs(await review.locator(".review-summary-total dd").innerText());
+  const total = shownDuffs(await review.locator(":is(.review-summary-total, .review-summary-sum) dd").innerText());
   expect(total - fees, "Total less the fees is what arrives").toBe(received);
   await expect(review.locator(".review-summary-note")).toHaveCount(0);
   await expect(review.locator(":scope > p")).toHaveCount(0);
@@ -189,7 +189,8 @@ async function maxConfirm(page: Page, route: "coreToShielded" | "coreToPlatform"
   const review = MAX_REVIEW[route];
   const quote = page.getByTestId(review.testId);
   await expect(quote.locator(".review-summary-caption")).toHaveText(review.caption);
-  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total, up to"]);
+  // The Max's grant is exactly its debit: its Total is exact.
+  await expect(quote.locator("dt")).toHaveText(["From", "To", "Fees, up to", "Network fee, up to", review.secondFee, "Total"]);
   await reconciles(quote);
   await expect(page.getByTestId("core-max-note")).toHaveText(notes);
   await expect(page.getByTestId(GO[route])).toBeEnabled();

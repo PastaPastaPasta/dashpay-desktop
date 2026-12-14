@@ -15,7 +15,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { brief, briefAt, briefDuffs, briefKeep, compact, floorDuffs, formatWithUnit, full, masked, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
+import { briefAt, briefKeep, compact, drawn, exact, floorDuffs, formatWithUnit, full, isolated, masked, short, shortDuffs, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -36,8 +36,12 @@ export interface Display {
   name: string;
   full(duffs: number, signed?: boolean): string;
   compact(duffs: number, signed?: boolean): string;
-  /** A balance as a list or a hero shows it: shortened on a phone, `compact` in a window. */
+  /** The short form (lists, rows, captions, balances): shortened on a phone, `compact` in a window. */
   brief(duffs: number, signed?: boolean): string;
+  /** The short form and the unit's name: a window's trimmed figure and name ("1.00 tDASH"). */
+  briefWithUnit(duffs: number): string;
+  /** The short form and the unit's name on a phone; a window keeps dash-qt's whole `withUnit`. */
+  briefLine(duffs: number): string;
   /** A payment's amount (confirm, sent): every duff, trailing zeros trimmed on a phone; `full` in a window. */
   exact(duffs: number, signed?: boolean): string;
   /** The amount `brief` shows, in duffs: what a figure beside it (its value in a currency) is of. */
@@ -74,24 +78,28 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   const chain = chainOf(network);
   const duffs = prefs.unit === "duffs";
   const places = decimalPlaces(prefs.decimalDigits);
-  const shorten = (amount: number, signed = false) => brief(amount, signed, unit, places > 2 ? places : null);
-  const short = (amount: number, signed = false) => compact(amount, signed, unit, places);
-  const whole = (amount: number, signed = false) => full(amount, signed, unit);
+  const chosen = places > 2 ? places : null;
+  const shorten = (amount: number, signed = false) => short(amount, signed, unit, chosen);
+  const trimmed = (amount: number, signed = false) => drawn(compact(amount, signed, unit, places));
+  const whole = (amount: number, signed = false) => drawn(full(amount, signed, unit));
+  const named = phone ? (amount: number) => `${exact(amount, false, unit)} ${unitName(unit, chain)}` : (amount: number) => drawn(formatWithUnit(unit, amount, false, "standard", chain));
   return {
-    brief: phone ? shorten : short,
-    shownDuffs: phone ? (amount) => briefDuffs(amount, unit, places > 2 ? places : null) : (amount) => amount,
+    brief: phone ? shorten : trimmed,
+    briefWithUnit: (amount) => `${phone ? shorten(amount) : trimmed(amount)} ${unitName(unit, chain)}`,
+    briefLine: phone ? (amount) => `${shorten(amount)} ${unitName(unit, chain)}` : named,
+    shownDuffs: phone ? (amount) => shortDuffs(amount, unit, chosen) : (amount) => amount,
     briefParts: (total, parts) => {
-      if (!phone) return { total: { text: short(total), duffs: total }, parts: parts.map((p) => ({ text: short(p), duffs: p })) };
-      const keep = briefKeep(total, unit, places > 2 ? places : null);
+      if (!phone) return { total: { text: trimmed(total), duffs: total }, parts: parts.map((p) => ({ text: trimmed(p), duffs: p })) };
+      const keep = briefKeep(total, unit, chosen);
       const step = 10 ** Math.max(0, unitDecimals(unit) - keep);
       const shownParts = parts.map((p) => {
         const duffs = floorDuffs(p, unit, keep);
-        return duffs === 0 && p > 0 ? { text: `<${briefAt(step, false, unit, keep)}`, duffs: 0 } : { text: briefAt(duffs, false, unit, keep), duffs };
+        return duffs === 0 && p > 0 ? { text: isolated(`<${briefAt(step, false, unit, keep)}`), duffs: 0 } : { text: briefAt(duffs, false, unit, keep), duffs };
       });
       const sum = shownParts.reduce((n, p) => n + p.duffs, 0);
       return { total: { text: briefAt(sum, false, unit, keep), duffs: sum }, parts: shownParts };
     },
-    exact: phone ? (amount, signed = false) => compact(amount, signed, unit, 2) : whole,
+    exact: phone ? (amount, signed = false) => exact(amount, signed, unit) : whole,
     shortens: phone && places < 8 && unitDecimals(unit) > 2,
     phone,
     unit: prefs.unit,
@@ -99,11 +107,11 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     chain,
     name: unitName(unit, chain),
     full: whole,
-    compact: short,
+    compact: trimmed,
     // A phone hides an amount as the OS wallets do, with dots; a window keeps dash-qt's "#.##".
     masked: () => (phone ? PHONE_MASK : masked(undefined, unit)),
     // A phone keeps every duff but no padding zeros ("0.20 tDASH", never "0.20000000 tDASH"); a window, dash-qt's.
-    withUnit: phone ? (amount) => `${compact(amount, false, unit, 2)} ${unitName(unit, chain)}` : (amount) => formatWithUnit(unit, amount, false, "standard", chain),
+    withUnit: named,
     placeholder: duffs ? "0" : "0.00",
     get invalidAmount() {
       return t("common.invalidAmount", { unit: UNIT_LABEL[prefs.unit], example: duffs ? "25000" : "0.25" });

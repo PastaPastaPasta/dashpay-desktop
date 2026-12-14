@@ -16,7 +16,7 @@ import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBou
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
-import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { focusIsLost, SheetLayer, useLayeredSheet } from "../components/sheet";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
@@ -550,7 +550,7 @@ function Shell() {
     if (locked && lockShown) backFromLock.current = true;
     else if (!locked && backFromLock.current && wallet) {
       backFromLock.current = false;
-      if (document.activeElement === null || document.activeElement === document.body) focusPage();
+      if (focusIsLost()) focusPage();
     }
   }, [locked, lockShown, wallet]);
 

@@ -226,7 +226,21 @@ Tauri's config does not reach:
   keyboard. The page's visual viewport then says nothing, so the plugin marks
   `data-keyboard` on `<html>` while a keyboard is up, and the phone layout's
   keyboard rules (the tab bar stepping aside, the lock screen hiding its
-  logo) key on it as well as on `--keyboard-inset`. The web form accessory
+  logo) key on it as well as on `--keyboard-inset`. The shell is the one owner
+  of room for the system keyboard: iOS ends the web view at the keyboard, and
+  Android pads its content view by the IME inset (Android sets no
+  `data-keyboard`, so the rules above do not apply there). The page never
+  subtracts a keyboard of its own. As the window shrinks, `app/layout.ts` sets
+  the focused field's own scroller so that the field and its label show above
+  what is pinned over the scroller's foot (WebKit's `scrollIntoView` does not
+  move a scroller inside a fixed sheet), again when the keyboard changes height
+  or focus moves to another field. Once the window is back to its height with
+  no keyboard, those scrollers go back to where they were just before the
+  keyboard came, unless the user scrolled by hand meanwhile.
+  `--keyboard-inset` is the app's own amount keypad only. (A guess of the
+  keyboard's height on focus, subtracted on top of the shell's resize, left a
+  band of page under a sheet cut short and the field under its header.)
+  The web form accessory
   bar (⌃ ⌄ ✓) is removed (`Keyboard.swift`: the content view answers no input
   accessory view): a keyboard, a decimal pad included, closes with a tap
   outside the field (WebKit blurs it), a field's own return key where the page

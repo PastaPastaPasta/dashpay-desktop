@@ -53,12 +53,14 @@ function shieldFigures(q: ShieldQuote) {
   return { taken: BigInt(q.totalDuffs) * CREDITS_PER_DUFF, fees: [BigInt(q.feeDuffs) * CREDITS_PER_DUFF, BigInt(q.poolFeeCredits)], received: BigInt(q.credits) };
 }
 
-export function ShieldedReview({ quote: q, request, fmt, flow }: {
+export function ShieldedReview({ quote: q, request, fmt, flow, balance }: {
   quote: ShieldedQuoteView;
   request: ShieldedFlow["request"];
   fmt: Pick<ReturnType<typeof useFormats>, "duffs" | "credits">;
   /** Keeps the fees line for this flow's result. */
   flow?: ShieldedFlow;
+  /** The Shielded balance a spend comes from, in credits: its Total never reads above it. */
+  balance?: string;
 }) {
   const remember = flow ? { owner: flow, key: request } : undefined;
   const t = useT();
@@ -77,7 +79,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
         receivedBound="about"
         taken={taken}
         takenId="shielded-quote-total"
-        takenBound="atMost"
+        takenBound={quote.max ? "exact" : "atMost"}
         duffs={duffs}
         fees={[
           { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee", bound: "atMost" },
@@ -106,6 +108,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
       receivedId={unshield ? "shielded-quote-receive" : "shielded-quote-amount"}
       receivedBound={unshield ? "about" : "exact"}
       taken={BigInt(quote.totalCredits)}
+      takenFrom={balance !== undefined ? BigInt(balance) : undefined}
       takenId="shielded-quote-total"
       duffs={duffs}
       fees={[
@@ -144,7 +147,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
           {C.confirm.quoting}
         </p>
       ) : (
-        <ShieldedReview quote={q} request={flow.request} fmt={fmt} flow={flow} />
+        <ShieldedReview quote={q} request={flow.request} fmt={fmt} flow={flow} balance={status?.active && status.ready ? status.balance : undefined} />
       )}
       {notes.length > 0 && (
         <div className="core-max-confirm" data-testid="core-max-confirm">

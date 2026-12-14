@@ -546,7 +546,7 @@ export function AmountFields({
                   {pending > 0 && (
                     <span className="pay-available-pending">
                       <span className="pay-available-dot"> · </span>
-                      {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
+                      {t("common.pendingAmount", { amount: shown.briefLine(pending) })}
                     </span>
                   )}
                 </>
@@ -594,11 +594,11 @@ function AvailableInfo({ shown, available, pending }: { shown: Shown; available:
   return (
     <InfoTip label={t("pay.form.availableInfo.open")} title={t("pay.form.availableInfo.title")} testId="pay-available-info">
       <p className="sheet-text" data-testid="pay-available-exact">
-        {t("pay.form.availableInfo.available", { amount: shown.withUnit(available) })}
+        {t("pay.form.availableInfo.available", { amount: shown.briefLine(available) })}
       </p>
       {pending > 0 && (
         <p className="sheet-text" data-testid="pay-available-pending">
-          {t("pay.form.availableInfo.pending", { amount: shown.withUnit(pending) })}
+          {t("pay.form.availableInfo.pending", { amount: shown.briefLine(pending) })}
         </p>
       )}
     </InfoTip>
@@ -668,7 +668,7 @@ export function PayFooter({
             {offer && (
               <span className="form-problem" data-testid="pay-offer">
                 {" "}
-                {t.rich("pay.form.offer", { amount: <AmountText text={shown.full(offer.amount)} unitName={shown.name} glyph={false} /> })}{" "}
+                {t.rich("pay.form.offer", { amount: <AmountText text={shown.exact(offer.amount)} unitName={shown.name} glyph={false} /> })}{" "}
                 <DashButton variant="tintedBlue" size="small" data-testid="pay-subtract-offer" onClick={offer.accept}>
                   {t("pay.form.turnOnSubtractFee")}
                 </DashButton>
@@ -682,11 +682,11 @@ export function PayFooter({
             <span className="pay-fee-line" data-testid="pay-fee-line">
               {shown.phone
                 ? t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })
-                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.exact(fee)} unitName={shown.name} glyph={false} /> })}
             </span>
             {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
-                {t.rich("pay.form.total", { amount: <AmountText text={shown.full(total)} unitName={shown.name} glyph={false} /> })}
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.exact(total)} unitName={shown.name} glyph={false} /> })}
               </span>
             )}
           </span>

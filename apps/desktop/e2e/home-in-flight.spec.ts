@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { HERO_FIRST_READ_MS } from "../src/format/homeBalance";
 import { authorize, fixtureUrl, openTransfer } from "./helpers";
 import { run } from "./transfer";
@@ -68,11 +68,23 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
   });
 }
 
+/** Pauses the page's clock 100 ms past its own time. A loaded page can take longer than that to take the call, its
+ * clock already past the point ("Cannot fast-forward to the past"): then 100 ms past its time again. */
+async function pauseSoon(page: Page) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+    } catch (e) {
+      if (attempt >= 5 || !String(e).includes("fast-forward to the past")) throw e;
+    }
+  }
+}
+
 test("the total waits a second at most for its first reading of what is on its way, so a quick one never jumps", async ({ page }) => {
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(Date.now() + 100);
+  await pauseSoon(page);
   // Settling, as while a balance is read: no figure, and never "unavailable".
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
@@ -102,7 +114,7 @@ test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, n
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await pauseSoon(page);
   const amount = page.getByTestId("hero-amount");
   await expect(amount).toHaveAttribute("data-settling", "");
   await page.clock.runFor(2_000);
@@ -123,7 +135,7 @@ test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows una
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await pauseSoon(page);
   await page.clock.runFor(3_000);
   await page.evaluate(() => window.__dwFixture!.release("balance"));
   for (let step = 0; step < 40; step++) {
@@ -138,7 +150,7 @@ test("a slow reading of what is on its way holds the total one second, no more",
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(Date.now() + 100);
+  await pauseSoon(page);
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");

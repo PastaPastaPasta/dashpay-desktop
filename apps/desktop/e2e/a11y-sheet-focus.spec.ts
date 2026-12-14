@@ -344,3 +344,24 @@ test("keyboard: Close that becomes a result's only action takes the focus its pr
   await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("keyboard: a focused control that goes disabled leaves focus on the sheet: Escape closes it, Tab stays in it", async ({ page }) => {
+  const errors = await open(page, "funded");
+  await page.getByTestId("sidebar-activity").click();
+  await page.locator("[data-txid]").first().click();
+  const sheet = page.getByTestId("tx-detail");
+  await expect(sheet).toBeVisible();
+  const button = sheet.getByTestId("tx-detail-explorer");
+  await button.focus();
+  await expect(button).toBeFocused();
+  // As a primary does while its action runs ("Checking…"): the browser drops focus to <body>.
+  await button.evaluate((el) => ((el as HTMLButtonElement).disabled = true));
+  await expect.poll(() => focusIn(sheet)).toBe("dialog");
+  await page.keyboard.press("Tab");
+  expect(await focusIn(sheet)).not.toMatch(/^outside/);
+  await page.keyboard.press("Shift+Tab");
+  expect(await focusIn(sheet)).not.toMatch(/^outside/);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

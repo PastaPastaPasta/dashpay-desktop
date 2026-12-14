@@ -36,7 +36,7 @@ function NameCard({ name, network, selected, yours, onSelect }: { name: Marketpl
         </span>
         {priced ? (
           <span className="marketplace-card-price">
-            {fmt.compact(creditsToDuffs(name.price!))} {fmt.name}
+            {fmt.brief(creditsToDuffs(name.price!))} {fmt.name}
           </span>
         ) : (
           <span className="marketplace-card-note">{t("marketplace.notForSale")}</span>
