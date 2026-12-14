@@ -1032,6 +1032,19 @@ async fn forget_device(state: &AppState, session: &NetworkSession, kinds: &[Slot
 
 const ALL_SLOTS: &[SlotKind] = &[SlotKind::Device, SlotKind::Biometric, SlotKind::Pin, SlotKind::PinBiometric];
 
+/// Wipe, a new vault, a recovery: every slot goes, and every device slot set aside.
+async fn forget_every_slot(state: &AppState, session: &NetworkSession) {
+    forget_device(state, session, ALL_SLOTS).await;
+    forget_set_aside(state, session).await;
+}
+
+/// The device slots set aside hold secrets of an earlier vault: a wipe or a new vault keeps none.
+async fn forget_set_aside(state: &AppState, session: &NetworkSession) {
+    if let Err(e) = state.device.forget_set_aside(session.data_dir()).await {
+        tracing::warn!(error = %e, "a set-aside device slot was not removed");
+    }
+}
+
 /// Biometric unlock is off: slot B goes from the vault and its key from the
 /// store. The caller holds `state.device.changes()`.
 async fn biometric_off(state: &AppState, session: &Arc<NetworkSession>) {
@@ -1637,7 +1650,7 @@ commands! {
         let status = session
             .vault_op(move |v| v.create(passphrase.as_ref().map(|p| &p[..])))
             .await?;
-        forget_device(&state, &session, ALL_SLOTS).await;
+        forget_every_slot(&state, &session).await;
         if let Err(e) = session.adopt_signing_window_default().await {
             tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
         }
@@ -1983,7 +1996,7 @@ commands! {
         let lost = session
             .recover_vault(id.0, mnemonic, bip39_passphrase, new_passphrase)
             .await?;
-        forget_device(&state, &session, ALL_SLOTS).await;
+        forget_every_slot(&state, &session).await;
         restored_from_phrase(&session, &id);
         Ok(VaultRecovery {
             status: session.vault().status().into(),
@@ -2012,7 +2025,7 @@ commands! {
             (Err(e), Some(slot)) => return Err(stale_device_slot(&state, &session, &slot, e.into()).await),
             (Err(e), None) => return Err(e.into()),
         };
-        forget_device(&state, &session, ALL_SLOTS).await;
+        forget_every_slot(&state, &session).await;
         Ok(status.into())
     }
 
@@ -2053,6 +2066,7 @@ commands! {
         let status = match (created, session.vault().vault_id()) {
             (result, Some(vault_id)) => {
                 state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
+                forget_set_aside(&state, &session).await;
                 result?
             }
             (Err(e), None) if may_have_written(&e) => {
@@ -2206,6 +2220,7 @@ commands! {
             (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
                 state.device.commit(&dir, SlotKind::Device, label, vault_id).await;
                 forget_device(&state, &session, &[SlotKind::Biometric, SlotKind::Pin, SlotKind::PinBiometric]).await;
+                forget_set_aside(&state, &session).await;
                 result?
             }
             (Err(e), _) if may_have_written(&e) => {
@@ -2390,6 +2405,7 @@ commands! {
         let status = match (created, session.vault().vault_id()) {
             (result, Some(vault_id)) => {
                 state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
+                forget_set_aside(&state, &session).await;
                 result?
             }
             (Err(e), None) if may_have_written(&e) => {
@@ -2489,10 +2505,19 @@ commands! {
         state.device.settled(&session)?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
+        // A "Set a PIN" that never committed: its secret is shown to open the vault before its
+        // mark loses the device origin, so no mark is ever cleared over a refused secret.
+        let mark = state.device.pin_mark(&dir, &slot).await?;
+        if mark == PinMark::FromDevice
+            && let Err(e) = check_opens(&session, old.clone()).await
+        {
+            return Err(stale_device_slot(&state, &session, &slot, e).await);
+        }
         // A PIN wallet keeps no device slot: one left by a "Set a PIN" that never committed holds
-        // the secret about to stop opening the vault, so it goes while the PIN still opens it.
+        // the secret about to stop opening the vault, so it goes while the PIN still opens it, and
+        // before the mark is made plain: the device origin only kept a fallback to that slot away.
         state.device.forget(&dir, SlotKind::Device).await?;
-        let was_marked = state.device.mark_superseding(&dir, SlotKind::Pin, &slot, true).await?;
+        state.device.mark_superseding(&dir, SlotKind::Pin, &slot, true).await?;
         let mut status = match session.change_passphrase(old, new).await {
             Ok(status) => status,
             Err(e) => {
@@ -2501,7 +2526,9 @@ commands! {
                     state.device.hold_unsettled(&session);
                     return Err(e);
                 }
-                if !was_marked
+                // Refused without a write: the PIN's secret still opens the vault, so this
+                // change's mark goes, and so does one a "Set a PIN" left.
+                if mark != PinMark::Superseding
                     && let Err(u) = state.device.mark_superseding(&dir, SlotKind::Pin, &slot, false).await
                 {
                     tracing::warn!(error = %u, "the PIN slot stays marked");
@@ -2646,6 +2673,7 @@ commands! {
             (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
                 state.device.commit(&dir, SlotKind::Pin, label, vault_id).await;
                 forget_device(&state, &session, &[SlotKind::Device, SlotKind::Biometric, SlotKind::PinBiometric]).await;
+                forget_set_aside(&state, &session).await;
                 result?
             }
             (Err(e), _) if may_have_written(&e) => {

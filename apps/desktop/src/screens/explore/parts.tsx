@@ -222,7 +222,7 @@ export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void 
     setMode("locate");
     // No this time: the next press asks again, nothing to say.
     if (found.kind === "dismissed") return;
-    setProblem(t(found.kind === "denied" ? "explore.location.denied" : "explore.location.unavailable"));
+    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
   };
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">

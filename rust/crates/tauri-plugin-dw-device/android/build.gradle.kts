@@ -34,4 +34,5 @@ dependencies {
     // Buy Dash providers open in a Custom Tab over the app (openInApp).
     implementation("androidx.browser:browser:1.8.0")
     implementation(project(":tauri-android"))
+    testImplementation("junit:junit:4.13.2")
 }
