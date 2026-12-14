@@ -8,9 +8,9 @@
 // one Platform gave no proved answer for.
 
 import type { AppError } from "../api/generated/commands";
-import type { TokenBalance, TokenInfo, TokenTransfer, TokenUnreadableName } from "../api/generated/types";
+import type { TokenBalance, TokenInfo, TokenTransfer, TokenTransferOutcome, TokenUnreadableName } from "../api/generated/types";
 import { IDENTITY } from "./dashpay";
-import type { Handlers } from "./handlers";
+import { checkGrant, useGrant, type Handlers } from "./handlers";
 import type { World } from "./scenarios";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -40,6 +40,8 @@ export interface TokenWorld {
   /** The user's tokens per wallet, oldest first. */
   added: Record<string, string[]>;
   /** identity → token → balance in the smallest unit. */
+  shielded: Record<string, Record<string, string>>;
+  reserved: Record<string, Record<string, string>>;
   balances: Record<string, Record<string, string>>;
   /** Tokens Platform gives no proved balance for. */
   unproved: string[];
@@ -71,6 +73,8 @@ const known = (tokenId: string, name: string, plural: string, decimals: number, 
   pluralName: plural,
   decimals,
   keepsTransferHistory: kept,
+  hasShieldedPool: tokenId === TOKEN.gem,
+  transferable: true,
 });
 
 const transfer = (n: number, direction: TokenTransfer["direction"], counterparty: string, amount: string, daysAgo: number, publicNote: string | null = null): TokenTransfer => ({
@@ -93,6 +97,8 @@ export function tokenWorld(): TokenWorld {
     },
     defaults: [],
     added: {},
+    shielded: {},
+    reserved: {},
     balances: {},
     unproved: [],
     unverified: [],
@@ -105,6 +111,7 @@ export function heldTokens(identity: string, walletId: string): TokenWorld {
   const w = tokenWorld();
   w.defaults = [TOKEN.gem, TOKEN.ticket];
   w.added = { [walletId]: [TOKEN.loyalty] };
+  w.shielded = { [walletId]: { [TOKEN.gem]: "76525000000" } };
   w.balances = { [identity]: { [TOKEN.gem]: "1250000000000", [TOKEN.loyalty]: "4250" } };
   w.history = {
     [`${identity} ${TOKEN.gem}`]: [
@@ -149,6 +156,22 @@ export function tokenHandlers(d: Deps): Handlers {
     if (!BASE58.test(token.trim())) throw d.fail("invalid_argument", "token is not a base58 identifier");
     return token.trim();
   };
+  const quote = (world: World, walletId: string, token: string, amount: string, recipient: string) => {
+    d.wallet(world, walletId);
+    const info = list(world, walletId).find((x) => x.tokenId === token)?.info;
+    if (!info?.hasShieldedPool || !info.transferable || !/^[1-9]\d*$/.test(amount)) throw d.fail("invalid_argument", "invalid shielded token transfer");
+    const hrp = world.launch.network.kind === "mainnet" ? "dash1" : "tdash1";
+    if (!recipient.toLowerCase().startsWith(hrp) || !/^t?dash1[a-z0-9]{70,}$/i.test(recipient)) throw d.fail("shielded.invalid_address", "invalid shielded address");
+    if (BigInt(amount) > BigInt(tokens(world).shielded[walletId]?.[token] ?? "0")) throw d.fail("invalid_argument", "insufficient shielded tokens");
+    const fee = "20000000";
+    return { credits: "0", feeCredits: fee, totalCredits: fee, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: fee } };
+  };
+  const authorize = (world: World, walletId: string, grant: string, fee: string) => {
+    const purpose = checkGrant(world, grant, walletId, ["platformOp"])?.grant.purpose;
+    if (purpose?.kind !== "platformOp") throw d.fail("platform.grant_invalid", "invalid grant");
+    if (BigInt(purpose.maxCredits) < BigInt(fee)) throw d.fail("platform.grant_exceeded", "fee exceeds grant");
+    useGrant(world, grant);
+  };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
   const checking = new Set<{ walletId: string; addId: string; drop: () => void }>();
   const added = (world: World, walletId: string, id: string): TokenInfo => {
@@ -162,7 +185,7 @@ export function tokenHandlers(d: Deps): Handlers {
   return {
     token_balances: ({ walletId, identity }, { world }) => {
       d.wallet(world, walletId);
-      d.identityOf(world, walletId, identity);
+      if (identity !== null) d.identityOf(world, walletId, identity);
       const t = tokens(world);
       if (t.failBalances) throw unavailable();
       return list(world, walletId).map(
@@ -171,7 +194,9 @@ export function tokenHandlers(d: Deps): Handlers {
           source,
           token: info,
           unreadable,
-          balance: info === null || t.unproved.includes(tokenId) ? null : (t.balances[identity]?.[tokenId] ?? "0"),
+          shieldedBalance: info?.hasShieldedPool ? t.shielded[walletId]?.[tokenId] ?? "0" : null,
+          shieldedReserved: t.reserved[walletId]?.[tokenId] ?? "0",
+          balance: identity === null || info === null || t.unproved.includes(tokenId) ? null : (t.balances[identity]?.[tokenId] ?? "0"),
         }),
       );
     },
@@ -240,6 +265,50 @@ export function tokenHandlers(d: Deps): Handlers {
       if (t.defaults.includes(id)) throw d.fail("invalid_argument", "a default token cannot be removed");
       t.added[walletId] = (t.added[walletId] ?? []).filter((x) => x !== id);
       return null;
+    },
+    shielded_token_quote: (({ walletId, token, amount, recipient }: { walletId: string; token: string; amount: string; recipient: string }, { world }: { world: World }) => quote(world, walletId, token, amount, recipient)) as never,
+    token_transfer: ({ walletId, identity, token, amount, recipient, source, note, grant }, { world }) => {
+      d.wallet(world, walletId);
+      if (source === "shielded") {
+        if (identity !== null || note !== null) throw d.fail("invalid_argument", "shielded transfers have no identity or public note");
+        const q = quote(world, walletId, token, amount, recipient);
+        authorize(world, walletId, grant, q.feeCredits);
+        const t = tokens(world);
+        const held = (t.reserved[walletId] ??= {});
+        held[token] = String(BigInt(held[token] ?? "0") + BigInt(amount));
+        t.shielded[walletId][token] = String(BigInt(t.shielded[walletId][token]) - BigInt(amount));
+        return { state: "pending", source, tokenId: token, recipient, amount, id: "" } satisfies TokenTransferOutcome;
+      }
+      if (!identity || identity === recipient || !BASE58.test(recipient)) throw d.fail("invalid_argument", "invalid identity");
+
+      d.identityOf(world, walletId, identity);
+      const id = tokenArg(token);
+      const listed = list(world, walletId).find((x) => x.tokenId === id);
+      if (!listed?.info) throw d.fail("invalid_argument", "the token is not readable on this wallet");
+      if (!/^[1-9]\d*$/.test(amount) || BigInt(amount) >= 1n << 48n || !listed.info.transferable || (note !== null && (!listed.info.keepsTransferHistory || new TextEncoder().encode(note).length > 2048))) throw d.fail("invalid_argument", "amount must be a positive integer");
+      if (recipient.trim() === "") throw d.fail("invalid_argument", "recipient is empty");
+      const t = tokens(world);
+      const current = BigInt(t.balances[identity]?.[id] ?? "0");
+      const value = BigInt(amount);
+      if (value > current) throw d.fail("platform.insufficient_credits", "insufficient token balance");
+      authorize(world, walletId, grant, "300000000");
+      t.balances[identity] = { ...(t.balances[identity] ?? {}), [id]: String(current - value) };
+      const next = (t.history[`${identity} ${id}`] ?? []).length + 1;
+      if (listed.info.keepsTransferHistory) {
+        t.history[`${identity} ${id}`] = [
+          transfer(next, "sent", recipient.trim(), amount, 0, note),
+          ...(t.history[`${identity} ${id}`] ?? []),
+        ];
+      }
+      const outcome: TokenTransferOutcome = {
+        id: `TT${String(next).padStart(3, "0")}`.padEnd(43, "1"),
+        tokenId: id,
+        amount,
+        source,
+        recipient: recipient.trim(),
+        state: "done",
+      };
+      return outcome;
     },
   };
 }
