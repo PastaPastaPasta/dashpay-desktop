@@ -61,6 +61,7 @@ async function openExternalPayWithMixing(page: Page) {
     const fixture = window.__dwFixture!;
     const walletId = fixture.world.wallets[0].summary.walletId;
     fixture.world.coinjoin.settings.targetAmountDash = 2;
+    fixture.world.coinjoin.settings.enabled = true;
     fixture.world.coinjoin.mixers[walletId] = {
       state: "mixing",
       stopReason: null,
