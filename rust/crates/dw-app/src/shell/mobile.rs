@@ -782,6 +782,8 @@ impl NativeDevice for Phone {
                 // iOS only: Android reads the clipboard without asking.
                 paste_button: cfg!(target_os = "ios").then_some(true),
                 app_settings: Some(true),
+                // iOS has no public way to its Location Services page.
+                location_settings: cfg!(target_os = "android").then_some(true),
                 screen_bright: Some(true),
                 locate: Some(true),
                 ..DeviceCapabilities::default()
@@ -893,6 +895,14 @@ impl NativeDevice for Phone {
 
     fn open_app_settings(&self) -> DeviceResult<()> {
         match self.app.dw_device().open_app_settings() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(failed("the settings did not open")),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    fn open_location_settings(&self) -> DeviceResult<()> {
+        match self.app.dw_device().open_location_settings() {
             Ok(true) => Ok(()),
             Ok(false) => Err(failed("the settings did not open")),
             Err(e) => Err(failed(e)),

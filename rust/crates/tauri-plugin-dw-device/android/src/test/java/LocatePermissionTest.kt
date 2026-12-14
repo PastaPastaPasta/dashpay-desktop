@@ -85,10 +85,21 @@ class LocatePermissionTest {
   }
 
   @Test
-  fun aDialogClosedAfterAResetToAskOpensSettingsOnce() {
-    // The accepted cost: "Don't allow", then Settings' "Ask every time", then the dialog closed
-    // without a choice reads as for good; the press after Settings asks again.
+  fun aDialogClosedAfterAResetToAskOffersSettingsUntilAGrant() {
+    // The accepted cost (#2308): "Don't allow", then Settings' "Ask every time", then each dialog
+    // closed without a choice reads as for good, as the OS answers it like a slow refusal for good.
     assertFalse(refused(askedAgainBefore = false, askAgainAfter = true, ms = 2_000))
-    assertTrue(refused(askedAgainBefore = false, askAgainAfter = false, ms = 2_000))
+    repeat(3) { assertTrue(refused(askedAgainBefore = false, askAgainAfter = false, ms = 2_000)) }
+    request.granted()
+    assertFalse(refused(askedAgainBefore = false, askAgainAfter = false, ms = 2_000))
+  }
+
+  @Test
+  fun aCloseAndASlowRefusalForGoodLookTheSame() {
+    // What the app reads in both: no "ask again" before or after, the flag set, and only the time,
+    // which overlaps (a quick close, a slow refusal for good): both read as for good.
+    memory.askAgainSeen = true
+    assertTrue(refused(askedAgainBefore = false, askAgainAfter = false, ms = 443))
+    assertTrue(refused(askedAgainBefore = false, askAgainAfter = false, ms = 790))
   }
 }
