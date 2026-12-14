@@ -149,6 +149,30 @@ The owner makes one small real CTX purchase with the switch on:
 - **CTX refuses a `Payment` whose transaction is already on the network:** build "tell CTX first"
   (the four gaps above) before CTX request orders ship on mainnet.
 
+## Before the mainnet switch is turned on
+
+`DW_CTX_REQUEST_PAY_MAINNET` is the code gate. Nobody sets it, in a build or in a launch
+environment, until all of these are true:
+
+- **The real purchase above** shows that CTX accepts a `Payment` for a transaction already on the
+  network.
+- **Retries keep running while the wallet stays open.** Today the app reads the CTX orders once
+  after unlock. A `Payment` that comes due later is posted only when the order list or the order is
+  read again.
+- **A paid order that CTX reports rejected is still polled** until CTX fulfils or refunds it.
+  Today polling stops at "rejected", so a later refund shows only when the order is opened again.
+- **Send refuses a CTX order's own `r=` link** ("Known limits" below). Until then, an order paid
+  from its order screen can be paid a second time through Send.
+- **A slow `Payment` POST counts against the retry limit.** The attempt is recorded before the
+  POST. Today it is counted only after the POST returns, and the order list stops waiting after
+  5 s, so a slow CTX could be posted to past the six-post limit.
+- **Reopening checkout fetches the request again.** Today a request cached in the renderer is
+  reused for up to 60 s, even after the order read showed that CTX now names another request. That
+  request can't be paid (it is refused before signing), but reopening doesn't recover.
+- **The request's expiry reaches the signer.** Today an expired request is refused before
+  preparing and at broadcast, but a request that expires during preparation is still signed. The
+  signed transaction is then discarded.
+
 ## What an order shows
 
 | # | Order state | What the app shows | What a press does |
@@ -160,7 +184,7 @@ The owner makes one small real CTX purchase with the switch on:
 | 3c | Request refused: off CTX's domains, a signature that fails, an untrusted certificate, malformed, wrong network, an unsupported output, too large | The reason | "Choose another store" |
 | 4a | Refused before signing: CTX out of reach, or CTX now names another request | "Payment not sent": "Can't reach CTX. Nothing was paid." or "CTX changed this order's payment request. Open the order again." | "Try again" on the result |
 | 4b | The request shown expired before it was signed | The expiry; nothing is signed | "Get a new price" |
-| 5 | CTX's link can't be paid here (paying requests off on this network included) | "CTX asks for a payment this wallet can't make. Nothing was paid." | "Choose another store" |
+| 5 | CTX's link can't be paid here (paying requests off on this network, or a request with no payment URL to send the `Payment` to, included) | "CTX asks for a payment this wallet can't make. Nothing was paid." | "Choose another store" |
 | 6 | CTX repriced the order | "CTX changed this order's price." | "Get a new price" |
 | 7 | Quote expired unpaid | "This price expired." | "Buy again" |
 | 8 | Marked sent, CTX not told yet (posts left), or the outcome unknown | Chip "Payment submitted". "Your payment may have been sent and could still reach CTX. Check Activity or contact support@ctx.com with order {id}." The list shows "Payment submitted". | Refresh. No Pay, no Delete. |
