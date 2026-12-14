@@ -644,7 +644,8 @@ impl DashPay {
             )
             .await
         });
-        let pools = bounded_unaborted::<_, ShieldedError, _>(read_budget(&self.session), read).await;
+        let pools =
+            bounded_unaborted::<_, ShieldedError, _>(read_budget(&self.session), read).await;
         Ok(with_pools(rows, pools.unwrap_or_default()))
     }
 
