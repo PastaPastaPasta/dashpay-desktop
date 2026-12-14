@@ -83,6 +83,26 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent on a phon
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
 });
 
+// The retry tells CTX of a sent order when My gift cards is read: it moves on, never reading as unpaid.
+test("a sent CTX order CTX was not told of yet moves on from My gift cards on a phone", async ({ page }) => {
+  await page.clock.install();
+  await payCtxRequestOnPhone(page, "notYetAcknowledged");
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
+  await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.locator('[data-testid="compact-topbar"]').waitFor();
+  await fromMore(page, "explore");
+  await page.getByTestId("explore-my-cards").tap();
+  const row = page.getByTestId("gift-order-ctx-order-1");
+  await expect(row).not.toContainText("Awaiting payment");
+  await expect(async () => {
+    await page.clock.runFor(500);
+    await expect(row).toContainText("Processing", { timeout: 200 });
+  }).toPass();
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
 // A star on a Stores row and on the merchant's purchase is one favorite: it leads the list, stays
 // after a relaunch of the screen, and the row keeps its size whichever way the star is.
 test("a favorite store leads Stores on a phone, starred from its row or its purchase", async ({ page }) => {

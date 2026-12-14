@@ -209,7 +209,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
               {result && <p role="status" className="sheet-text">{result}</p>}
               {problem && <p role="alert" className="form-problem">{problem}</p>}
               {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
-              {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : "dashpay.tips.failed")}</p>}
+              {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && own && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
               {list && !own && (!compact || !kinds.some(k => list[k])) && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
               {list && kinds.map(kind => {

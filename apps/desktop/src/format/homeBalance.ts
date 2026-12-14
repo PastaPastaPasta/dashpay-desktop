@@ -63,6 +63,10 @@ export interface HeroReading {
  * balances (`incoming_transfers`): never drawn without it then jumping, nor held while it is slow. */
 export const HERO_SETTLE_MS = 1_000;
 
+/** How long Home's total keeps its place for the Dash balance's first read, from Home's mount: past it, a
+ * read still out says the balance is unavailable; an answer then shows it. */
+export const HERO_FIRST_READ_MS = 5_000;
+
 /** How long SPV may run with no peer before the hero says there is no connection. */
 export const NO_PEERS_MS = 15_000;
 

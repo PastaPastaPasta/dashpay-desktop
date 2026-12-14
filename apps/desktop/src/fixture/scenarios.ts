@@ -253,6 +253,14 @@ export interface World {
    * unpaid (posts left), with `"notAcknowledged"` it never does (no post left) (giftCards.ts).
    * Unset: a plain invoice. */
   ctxPaymentRequest?: "acknowledged" | "notYetAcknowledged" | "notAcknowledged";
+  /** The wallet's next CTX `Payment` retry is acknowledged: a sent order CTX was not told of yet
+   * reads paid after it (giftCards.ts). */
+  ctxRetryAcknowledges?: boolean;
+  /** dw-app's refusal of a CTX request draft's prepare, read from CTX before signing (giftCards.ts):
+   * the message it refuses with. */
+  ctxPrepareRefusal?: string;
+  /** Calls of the CTX `Payment` retry so far (giftCards.ts). */
+  ctxRetryCalls?: number;
   /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
   ctxRequestFailure?: Bip70Failure;
   /** Seconds CTX's payment request stays valid once opened (giftCards.ts); unset: 15 minutes. */

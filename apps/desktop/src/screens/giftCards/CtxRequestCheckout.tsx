@@ -100,6 +100,10 @@ export function CtxRequestCheckout({
     refresh();
   });
   const { phase, cancel, inFlight } = sheets;
+  const refused = phase.kind === "result" && phase.outcome.kind === "failed";
+  useEffect(() => {
+    if (refused) void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "account"] });
+  }, [refused, client, walletId]);
   const handledSent = useRef<string | null>(null);
   useEffect(() => {
     if (phase.kind !== "result" || !paymentSent(phase.outcome)) return;

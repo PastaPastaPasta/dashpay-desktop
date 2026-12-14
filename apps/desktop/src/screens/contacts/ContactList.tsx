@@ -150,6 +150,7 @@ function ContactGroup({
  * included), so nothing moves when it arrives. */
 export function NetworkResults({
   state,
+  slow,
   shown,
   more,
   onRetry,
@@ -157,6 +158,8 @@ export function NetworkResults({
   onMore,
 }: {
   state: "loading" | "error" | "done";
+  /** The error is the engine's deadline (`platform.timeout`). */
+  slow: boolean;
   shown: UserHit[];
   more: boolean;
   onRetry: () => void;
@@ -205,7 +208,7 @@ export function NetworkResults({
       )}
       {state === "error" && (
         <p className="contacts-network-note" role="alert" data-testid="contacts-network-error">
-          {t("contacts.searchFailed")}{" "}
+          {t(slow ? "common.tookTooLong" : "contacts.searchFailed")}{" "}
           <DashButton variant="tintedBlue" size="small" onClick={onRetry}>
             {t("contacts.tryAgain")}
           </DashButton>

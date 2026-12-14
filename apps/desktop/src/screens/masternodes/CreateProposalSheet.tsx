@@ -12,7 +12,7 @@ import { isAppError } from "../../api/backend";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { MyProposal, NetworkInfo, ProposalDraft, ProposalFieldName, ProposalPreview, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -563,6 +563,8 @@ export function CreateProposalSheet({
     );
 
   const current = STEPS.find((s) => s.n === step)!;
+  const tryAgain = t("masternodes.governance.tryAgain");
+  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` });
   return (
     <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
       <form
@@ -623,8 +625,8 @@ export function CreateProposalSheet({
                 {t("masternodes.governance.createSheet.continue")}
               </DashButton>
             ) : (
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)}>
-                {busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` })}
+              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)} arm armKey={figures}>
+                <SlotLabel label={readAgain ? tryAgain : payLabel} other={readAgain ? payLabel : tryAgain} />
               </DashButton>
             )}
           </span>
