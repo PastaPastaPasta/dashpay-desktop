@@ -4,6 +4,7 @@ import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
 import { compact, masked } from "./amount";
 import {
+  bandLayout,
   breakdownRows,
   coreDetails,
   corePools,
@@ -25,7 +26,6 @@ import {
   POOL_ROWS,
   poolsAwaitingFigure,
   poolsUnread,
-  roomRows,
   rowFigures,
   rowsWithFigures,
   shieldedDetails,
@@ -33,6 +33,7 @@ import {
   type HeroReading,
   type HeroSync,
   type HeroWatch,
+  type Pool,
   type PoolReading,
 } from "./homeBalance";
 
@@ -567,20 +568,65 @@ describe("a phone's balance rows while balances are still read", () => {
     expect(poolsAwaitingFigure({ ...pools(1, 2), mixing: "loading" })).toEqual(["mixing"]);
   });
 
-  it("keeps room for every row still to come, Dash's own with the first, until nothing is awaited", () => {
-    // A fresh restore: only Dash has a figure, no strip; room for Dash, Shielded and Platform.
-    expect(roomRows(0, 2, 0)).toBe(3);
-    // Shielded arrives: the strip holds Dash and Shielded; the room stays three.
-    expect(roomRows(2, 1, 3)).toBe(3);
-    // Platform reads zero and gets no row: the room left for it goes.
-    expect(roomRows(2, 0, 3)).toBe(2);
-    expect(roomRows(2, 0, 0)).toBe(2);
-    // A wallet that turns out to hold one balance: no strip, no room.
-    expect(roomRows(0, 0, 3)).toBe(0);
-    // Nothing to await and no strip: no room.
-    expect(roomRows(0, 0, 0)).toBe(0);
-    // Rows that go with nothing awaited (discreet mode put away, a pool no longer busy) keep no room.
-    expect(roomRows(3, 0, 0)).toBe(3);
-    expect(roomRows(0, 0, 0)).toBe(0);
+  it("leaves a Shielded account that cannot be read out of the balances awaited", () => {
+    expect(poolsAwaitingFigure(pools("loading", 40_000_000), false)).toEqual([]);
+    expect(poolsAwaitingFigure(pools("loading", "loading"), false)).toEqual(["platform"]);
+    expect(poolsAwaitingFigure(pools("loading", "loading"), true)).toEqual(["shielded", "platform"]);
+  });
+
+  it("draws each held balance's slot as a row: a skeleton while its first read is out, its row once read", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    // A fresh start: only Dash has a figure; Shielded and Platform are skeleton rows in their own slots.
+    expect(bandLayout(["core"], held, pools("loading", "loading"), true, 0)).toEqual({
+      strip: [{ pool: "core", kind: "row" }, { pool: "shielded", kind: "pending" }, { pool: "platform", kind: "pending" }],
+      room: 0,
+      slots: 3,
+    });
+    // Platform reads first: Shielded's skeleton stays between Dash and Platform.
+    expect(bandLayout(["core", "platform"], held, pools("loading", 40_000_000), false, 3).strip).toEqual([
+      { pool: "core", kind: "row" },
+      { pool: "shielded", kind: "pending" },
+      { pool: "platform", kind: "row" },
+    ]);
+    // A read that failed keeps its slot, as a row with no figure.
+    expect(bandLayout(["core", "shielded"], held, pools(125_000_000, "failed"), false, 3).strip[2]).toEqual({ pool: "platform", kind: "failed" });
+  });
+
+  it("a held balance that reads zero is a zero row, wherever it sits, and one balance's slots stay rows", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    expect(bandLayout(["core", "platform"], held, pools(0, 40_000_000), false, 3).strip).toEqual([
+      { pool: "core", kind: "row" },
+      { pool: "shielded", kind: "zero" },
+      { pool: "platform", kind: "row" },
+    ]);
+    expect(bandLayout(["core", "shielded"], held, pools(125_000_000, 0), false, 3).strip.at(-1)).toEqual({ pool: "platform", kind: "zero" });
+    // One balance with a held view: Dash at zero and Platform at zero are drawn as zero rows; the band keeps its rows.
+    expect(bandLayout(["shielded"], held, { ...pools(125_000_000, 0), core: 0 }, true, 3)).toEqual({
+      strip: [{ pool: "core", kind: "zero" }, { pool: "shielded", kind: "row" }, { pool: "platform", kind: "zero" }],
+      room: 0,
+      slots: 3,
+    });
+  });
+
+  it("a balance the rows leave out keeps its own figure: a positive Dash balance is never drawn as zero", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    // Dash alone with nothing pending has no row of its own, but its slot shows what it holds.
+    const dashAlone = { ...pools(0, 0), core: 3_039_000_000 };
+    expect(bandLayout([], held, dashAlone, true, 0).strip).toEqual([
+      { pool: "core", kind: "figure" },
+      { pool: "shielded", kind: "zero" },
+      { pool: "platform", kind: "zero" },
+    ]);
+    // Only a reading of exactly zero is a zero row.
+    expect(bandLayout([], held, { ...dashAlone, core: 0 }, true, 0).strip[0]).toEqual({ pool: "core", kind: "zero" });
+  });
+
+  it("with nothing held, the strip is its rows, and one balance draws none and keeps no room", () => {
+    expect(bandLayout(["core", "shielded"], new Set(), pools(125_000_000, 0), false, 0)).toEqual({
+      strip: [{ pool: "core", kind: "row" }, { pool: "shielded", kind: "row" }],
+      room: 0,
+      slots: 2,
+    });
+    expect(bandLayout(["shielded"], new Set(), pools(125_000_000, 0), true, 0)).toEqual({ strip: [], room: 0, slots: 0 });
   });
 });

@@ -2,7 +2,7 @@
 // one-line title, an optional one-line caption, then a chevron when the row opens something and ×
 // when it can be put away. What a notice has to say beyond its title is in the sheet it opens.
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
@@ -31,12 +31,13 @@ export type NoticeRowProps = {
 export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, problem, problemTestId }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  const titleId = useId();
   const opens = onOpen ?? (details ? () => setOpen(true) : undefined);
   const body = (
     <>
       <VectorBadge name={icon} look="tint" tone={tone} size={32} />
       <span className="home-notice-text">
-        <span className="home-join-title" data-testid={titleTestId}>
+        <span className="home-join-title" data-testid={titleTestId} id={titleId}>
           {title}
         </span>
         {caption && <span className="home-notice-caption">{caption}</span>}
@@ -45,9 +46,13 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     </>
   );
   return (
-    <section className="home-join-row home-notice card-l1" data-testid={testId} role="status">
+    <section className="home-join-row home-notice card-l1" data-testid={testId}>
+      {/* Announced once, the title only: a button's contents are not announced as a region. */}
+      <span className="sr-only" role="status">
+        {title}
+      </span>
       {opens ? (
-        <button type="button" className="home-join-open" data-testid={openTestId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
+        <button type="button" className="home-join-open" data-testid={openTestId} aria-labelledby={titleId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
           {body}
         </button>
       ) : (
