@@ -66,6 +66,7 @@ const ALLOWED_PLAIN_RED = new Set([
   "screens/giftCards/OrderPane.tsx\0gift-order-delete-confirm",
   "screens/giftCards/OrderPane.tsx\0gift-order-delete",
   "screens/dashpay/TokensCard.tsx\0token-remove",
+  "screens/dashpay/TipAddresses.tsx\0tip-confirm",
   "screens/dashpay/EditProfileSheet.tsx\0edit-profile-remove",
   "screens/TxDetailSheet.tsx\0tx-abandon-confirm",
   "screens/TxDetailSheet.tsx\0tx-abandon",

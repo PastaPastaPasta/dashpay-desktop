@@ -1023,28 +1023,6 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct TipBalance {
-    pub address: String,
-    pub pending: bool,
-    #[ts(type = "string")]
-    #[serde(with = "crate::dto::credits")]
-    pub spendable: u64,
-    pub quote: Option<ShieldedSpendQuote>,
-}
-
-impl From<engine::TipBalance> for TipBalance {
-    fn from(b: engine::TipBalance) -> Self {
-        Self {
-            address: b.address,
-            pending: b.pending,
-            spendable: b.spendable,
-            quote: b.quote.map(Into::into),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;

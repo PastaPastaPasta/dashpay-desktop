@@ -161,11 +161,13 @@ commands! {
         native(state.shell.device(), move |d| d.paste_button(place)).await
     }
 
-    /// Copies a secret (an operator or Platform node key) to the clipboard on
-    /// a phone, marked sensitive so the system's clipboard preview and the
-    /// keyboard's suggestions leave it out (Android 13+), and clears it after
-    /// a minute if the clipboard still holds it (at the app's next focus when
-    /// it is away then). Elsewhere unsupported: the
+    /// Copies a secret (a key, the recovery words) to the clipboard. On a
+    /// phone it is marked sensitive so the system's clipboard preview and the
+    /// keyboard's suggestions leave it out (Android 13+), and cleared after a
+    /// minute if the clipboard still holds it (at the app's next focus when it
+    /// is away then). On Windows and macOS it is kept out of clipboard history,
+    /// the cloud clipboard and other devices, and cleared at the next lock or
+    /// quit if the clipboard still holds it. Elsewhere unsupported: the
     /// renderer writes through the web clipboard.
     #[facade()]
     fn device_copy_secret(state, text: String) -> () {

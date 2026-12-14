@@ -253,6 +253,53 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
     }
 }
 
+/// #2225 (2): the rows a Shielded payment of 50 credits to `[9; 43]` may
+/// find added while it applied. Only its own row is labelled Sent: not
+/// another install's shield to this wallet (an own note), nor its payment
+/// to someone else or of another value (outgoing notes), nor a shield of
+/// another amount; and nothing when two rows could be it.
+#[test]
+fn a_shielded_payment_labels_only_its_own_new_row() {
+    use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
+    let to = [9; 43];
+    let row = |cmx: u8, amount| ShieldedActivityEntry {
+        id: [cmx; 32],
+        direction: Direction::In,
+        note_cmxs: vec![[cmx; 32]],
+        ..entry(Kind::ShieldFromAssetLock, amount, Status::Confirmed)
+    };
+    let sent = |cmx: u8, recipient: [u8; 43], value| ShieldedOutgoingNote {
+        cmx: [cmx; 32],
+        recipient: recipient.to_vec(),
+        value,
+        memo: Vec::new(),
+        block_height: 1,
+    };
+    let own = [note(1, 50)];
+    let outgoing = [sent(2, [8; 43], 50), sent(3, to, 40), sent(5, to, 50)];
+    let pick = |added: Vec<ShieldedActivityEntry>| {
+        pool::payment_row(added, &own, &outgoing, &to, 50).map(|r| (r.id, r.kind, r.counterparty))
+    };
+    for unrelated in [row(1, 50), row(2, 50), row(3, 50), row(4, 60)] {
+        assert_eq!(pick(vec![unrelated.clone()]), None, "{:?}", unrelated.id);
+        assert_eq!(
+            pick(vec![unrelated, row(6, 50)]),
+            Some(([6; 32], Kind::Sent, Some(to.to_vec())))
+        );
+    }
+    assert_eq!(
+        pick(vec![row(5, 50)]),
+        Some(([5; 32], Kind::Sent, Some(to.to_vec()))),
+        "a pass recovered the payment's note already"
+    );
+    assert_eq!(pick(vec![row(6, 50), row(7, 50)]), None);
+    let two_notes = ShieldedActivityEntry {
+        note_cmxs: vec![[6; 32], [7; 32]],
+        ..row(6, 50)
+    };
+    assert_eq!(pick(vec![two_notes]), None);
+}
+
 #[test]
 fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
     use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
@@ -1311,6 +1358,7 @@ impl ShieldedLib for FakeShielded {
     async fn transfer(
         &self,
         permit: &CallPermit,
+        _account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; 36],
@@ -1322,6 +1370,7 @@ impl ShieldedLib for FakeShielded {
     async fn withdraw(
         &self,
         permit: &CallPermit,
+        _account: u32,
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
@@ -1382,6 +1431,7 @@ impl ShieldedLib for FakeShielded {
     async fn unshield(
         &self,
         permit: &CallPermit,
+        _account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
@@ -4916,15 +4966,15 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 }
 
 #[test]
-fn tip_balance_quotes_only_the_selected_identity_after_fees() {
+fn a_tip_account_can_fund_a_payment_without_a_sweep() {
     use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
-    let f = Fixture::new(0);
+    let f = super::topup_tests::fixture(true);
+    add_identity(&f, f.wallet, 0);
     let wallet = f.wallet;
-    let dp = f.s.dashpay(wallet);
-    let me = super::journal_tests::b58(1);
     let tip = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    assert!(bound_address(&f.engine, &f.session, wallet).0.is_bound());
     f.engine
-        .block_on(on_pool(&f.s, wallet, move |s, lib| async move {
+        .block_on(on_pool(&f.session, wallet, move |s, lib| async move {
             assert!(lib.bind().await?.is_bound());
             let coordinator = pool::coordinator(&s, &s.manager().unwrap(), None)
                 .await
@@ -4938,49 +4988,40 @@ fn tip_balance_quotes_only_the_selected_identity_after_fees() {
             Ok(())
         }))
         .unwrap();
-    let balance = f.engine.block_on(dp.tip_balance(me.clone())).unwrap();
-    assert_ne!(
-        balance.address,
+    assert_eq!(
         f.engine
-            .block_on(dp.shielded_receive_address())
+            .block_on(f.session.dashpay(wallet).shielded_status())
             .unwrap()
-            .address
+            .balance,
+        3 * NOTE
     );
-    assert!(!balance.pending);
-    assert_eq!(balance.spendable, 2 * NOTE);
-    let quote = balance.quote.unwrap();
-    assert!(quote.fee_credits > 0);
-    assert_eq!(quote.credits + quote.fee_credits, 2 * NOTE);
-    f.engine
+    let quote = f
+        .engine
         .block_on(
-            f.s.leases
-                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[8; 32]]),
+            f.session.dashpay(wallet).shielded_send_quote(
+                f.engine
+                    .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                    .unwrap()
+                    .address,
+                NOTE,
+            ),
         )
         .unwrap();
-    let grant = f.grant(2 * NOTE);
-    let collect = |credits, confirmed| {
-        f.engine
-            .block_on(dp.collect_tips(me.clone(), credits, grant.clone(), confirmed))
-    };
+    assert!(quote.total_credits > NOTE && quote.total_credits < 2 * NOTE);
     assert!(matches!(
-        collect(quote.credits, false),
-        Err(ShieldedError::UnrecordedSpend)
+        f.engine.block_on(f.session.dashpay(wallet).shielded_send_quote(
+            f.engine
+                .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                .unwrap()
+                .address,
+            2 * NOTE,
+        )),
+        Err(ShieldedError::InsufficientFunds { available, .. }) if available == 2 * NOTE
     ));
-    assert!(f.unused(&grant));
-    assert!(matches!(
-        collect(0, true),
-        Err(ShieldedError::BelowMinimum { .. })
-    ));
-    assert!(f.unused(&grant));
-    assert!(
-        f.engine
-            .block_on(dp.tip_balance(super::journal_tests::b58(2)))
-            .is_err()
-    );
 }
 
 #[test]
-fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
+fn tip_receipts_join_wallet_history_and_balance_but_notes_stay_separate() {
     use platform_wallet::wallet::shielded::{
         ShieldedDispatch, ShieldedDispatchKind, ShieldedDispatchPayload, ShieldedStore, SubwalletId,
     };
@@ -5001,6 +5042,16 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                 store.save_note(primary, &note(1, NOTE)).unwrap();
                 store.set_last_synced_note_index(primary, 2).unwrap();
                 store.save_note(tip_wallet, &pending).unwrap();
+                store
+                    .save_activity(
+                        tip_wallet,
+                        &ShieldedActivityEntry {
+                            direction: Direction::In,
+                            created_at_ms: 1000,
+                            ..entry(Kind::Received, 10_000_000, Status::Confirmed)
+                        },
+                    )
+                    .unwrap();
                 store.save_note(tip_wallet, &note(3, 10_000_000)).unwrap();
                 store.set_last_synced_note_index(tip_wallet, 4).unwrap();
                 store
@@ -5011,7 +5062,10 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                     .set_pending_spend(tip_wallet, &pending.nullifier, [4; 32], [5; 32], None)
                     .unwrap();
             }
-            assert_eq!(lib.ledger().await.unwrap().unwrap().spendable, NOTE);
+            assert_eq!(
+                lib.ledger().await.unwrap().unwrap().spendable,
+                NOTE + 10_000_000
+            );
             assert_eq!(
                 lib.unspent()
                     .await
@@ -5021,20 +5075,17 @@ fn tip_notes_and_activity_stay_out_of_the_wallet_account() {
                     .collect::<Vec<_>>(),
                 [NOTE]
             );
-            assert_eq!(
-                lib.all_notes()
-                    .await
-                    .unwrap()
-                    .iter()
-                    .map(|n| n.value)
-                    .collect::<Vec<_>>(),
-                [NOTE]
-            );
-            assert!(lib.activity(0, 10).await.unwrap().is_empty());
-            assert!(lib.holds().await.unwrap().is_empty());
-            assert!(lib.reservations().await.unwrap().is_empty());
+            assert_eq!(lib.all_notes().await.unwrap().len(), 3);
+            assert_eq!(lib.activity(0, 1).await.unwrap()[0].status, Status::Pending);
+            let rows = pool::history(&lib, 1, 1).await.unwrap();
+            assert_eq!(rows[0].kind, ShieldedActivityKind::Received);
+            assert_eq!(rows[0].credits, 10_000_000);
+            assert_eq!(lib.reservations().await.unwrap().len(), 1);
             let status = pool::status(&lib).await.unwrap();
-            assert_eq!((status.balance, status.pending, status.held), (NOTE, 0, 0));
+            assert_eq!(
+                (status.balance, status.pending, status.held),
+                (NOTE + 10_000_000, 11, 9_000_000)
+            );
 
             let refused = pool::EngineDispatch::new(&s, &coordinator)
                 .dispatch(ShieldedDispatchPayload {
@@ -8225,60 +8276,4 @@ fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
         drop(held);
         s.platform.shielded_refreshes.end(ask);
     });
-}
-
-#[test]
-fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
-    let fx = Fixture::new(0);
-    let lib = Arc::new(FakeShielded::default());
-    let (_, quote) = run(&fx, &lib, |_, lib| async move {
-        pool::collection_quote(&*lib).await
-    })
-    .unwrap();
-    let quote = quote.unwrap();
-    assert!(quote.fee_credits > 0 && quote.credits > 0);
-    assert_eq!(quote.grant.max_credits, quote.fee_credits + quote.credits);
-    assert_eq!(quote.grant.max_duffs, 0);
-    *lib.notes_now.lock().unwrap() = Some(vec![note(0, 1)]);
-    let (_, quote) = run(&fx, &lib, |_, lib| async move {
-        pool::collection_quote(&*lib).await
-    })
-    .unwrap();
-    assert!(quote.is_none());
-}
-
-/// The tip sheet's balance (`tip_balance`) against a stuck read: the call
-/// ends `platform.timeout` at the read budget, the pool's task is not cut
-/// and runs on to its end, and a second call meanwhile ends within its own
-/// budget too.
-#[test]
-fn tip_balance_ends_at_the_budget_and_its_read_runs_on_to_its_end() {
-    use std::time::{Duration, Instant};
-    let f = Fixture::new(0);
-    let dp = f.s.dashpay(f.wallet);
-    let me = super::journal_tests::b58(1);
-    *f.s.platform.read_budget.lock().unwrap() = Some(Duration::from_millis(300));
-    let held = Arc::new(crate::coins::TestPause::default());
-    *f.s.platform.hold_tip_balance.lock().unwrap() = Some(Arc::clone(&held));
-    let call = || {
-        let started = Instant::now();
-        let ended = f.engine.block_on(async {
-            tokio::time::timeout(Duration::from_secs(20), dp.tip_balance(me.clone())).await
-        });
-        (ended, started.elapsed())
-    };
-    let (first, took) = call();
-    let reached = held.wait_reached(Duration::from_secs(5));
-    let (_, second) = call();
-    held.release.notify_one();
-    let first = first.expect("the call waited for the stuck read");
-    assert_eq!(first.unwrap_err().code(), "platform.timeout");
-    assert!(took < Duration::from_secs(5), "{took:?}");
-    assert!(reached, "the read was stuck");
-    assert!(second < Duration::from_secs(5), "{second:?}");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !held.done.load(std::sync::atomic::Ordering::SeqCst) {
-        assert!(Instant::now() < deadline, "the read was cut");
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }

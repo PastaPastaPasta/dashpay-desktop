@@ -4,7 +4,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
-import type { ActivityRow } from "../history/sourceRows";
+import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
 import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
@@ -48,7 +48,6 @@ import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
 import type { UsedIcon } from "./icons";
-import { isolated } from "../format/amount";
 
 const TX_ICON: Record<TxIcon, UsedIcon> = {
   received: "txReceived",
@@ -106,9 +105,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const type = figureType(row);
-  const shown = shownAmount(row.amount, type);
-  const belowDuff = (row as ActivityRow).belowDuff === true;
-  const amount = belowDuff ? (ctx.display.phone ? ctx.display.brief(1, false) : isolated(`< ${ctx.display.brief(1, false)}`)) : ctx.display.brief(shown.duffs, shown.signed);
+  const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
@@ -148,8 +145,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
-        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={amount} unitName={ctx.display.name} />}
-        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={belowDuff ? 1 : ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
+        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={figure.text} unitName={ctx.display.name} />}
+        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={figure.below ? 1 : ctx.display.shownDuffs(figure.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
   );
@@ -350,7 +347,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const shown = shownAmount(row.amount, figureType(row));
+            const figure = rowFigure(row, ctx.display.exact);
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>
@@ -367,11 +364,11 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{ctx.display.exact(shown.duffs, shown.signed)}</bdi>
+                  <bdi dir="ltr">{figure.text}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>
-                    {ctx.fiat.text(shown.duffs)}
+                    {ctx.fiat.text(figure.duffs) ?? (figure.duffs === 0 ? (ctx.fiat.zero ?? null) : null)}
                   </td>
                 )}
               </tr>

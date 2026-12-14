@@ -102,25 +102,25 @@ test.describe("tip addresses", () => {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
     await page.getByTestId("profile-tips").click();
-    await expect(page.getByTestId("tip-balance")).toContainText("available to move");
+    await expect(page.getByTestId("tip-platform")).toBeVisible();
     return errors;
   }
   const publish = (page: Page) => page.getByTestId("tip-platform").getByRole("button", { name: "Publish" });
 
   test("the address read (read): closable, a left read asks for no grant; no answer is one line", async ({ page }) => {
     const errors = await open(page);
-    await hold(page, "platform_receive_address");
+    await hold(page, "dashpay_preview_tip_address");
     await publish(page).click();
     await expect(close(page, "tip-sheet")).toBeEnabled();
     await close(page, "tip-sheet").click();
     await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
     const before = await asked(page, "grant_request");
-    await release(page, "platform_receive_address");
+    await release(page, "dashpay_preview_tip_address");
     await page.waitForTimeout(300);
     expect(await asked(page, "grant_request")).toBe(before);
 
     await page.getByTestId("profile-tips").click();
-    await timesOut(page, "platform_receive_address");
+    await timesOut(page, "dashpay_preview_tip_address");
     await publish(page).click();
     await expect(page.getByTestId("tip-sheet").getByRole("alert")).toHaveText(common.tookTooLong);
     await expect(publish(page)).toBeEnabled();

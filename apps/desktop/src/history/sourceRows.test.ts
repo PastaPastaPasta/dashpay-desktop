@@ -13,7 +13,10 @@ import type { NetworkInfo, TxPurpose, TxRow, PlatformActivity, ShieldedActivity,
 import { BackendContext, keys } from "../api/queries";
 import { namesAnyPayout, namesFrom } from "./payoutNames";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
+import { TxGroups, TxTable, type RowContext } from "../components/history";
+import { display } from "../format/display";
+import { DEFAULT_PREFS } from "../app/ui";
+import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
@@ -264,6 +267,51 @@ describe("platform activity rows", () => {
     expect(platformRow(act("d-7", { kind: "moveToCore", credits: "5000000", expectedDuffs: 0 }))).not.toHaveProperty("belowDuff");
     expect(shieldedRow({ ...shield("d-5"), credits: "999" })).toMatchObject({ amount: 0, belowDuff: true });
     expect(shieldedRow({ ...shield("d-6"), credits: "1000" })).not.toHaveProperty("belowDuff");
+  });
+
+  it("gives the list and the table one figure: a row worth less than a duff reads '< ' one duff, valued at one duff", () => {
+    const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${(duffs / 1e8).toFixed(8)}`;
+    expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt)).toEqual({ text: "\u2066< 0.00000001\u2069", duffs: 1, below: true });
+    expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt, true)).toEqual({ text: "\u2066< 0.00000001\u2069", duffs: 1, below: true });
+    expect(rowFigure(platformRow(act("d-2", { credits: "90000000" })), fmt)).toEqual({ text: "+0.00090000", duffs: 90_000, below: false });
+  });
+
+  it("on a phone, a row worth less than a duff never reads as exactly one duff, in any unit or precision", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const row = platformRow(act("d-1", { credits: "420" }));
+    const phoneList = (unit: "dash" | "milliDash" | "microDash" | "duffs", decimalDigits: number) => {
+      const shown = display({ unit, decimalDigits }, network, true);
+      return rowFigure(row, shown.brief, shown.phone).text;
+    };
+    expect(phoneList("dash", 2)).toBe("\u2066<0.0001\u2069");
+    expect(phoneList("microDash", 2)).toBe("\u2066< 0.01\u2069");
+    expect(phoneList("duffs", 2)).toBe("\u2066< 1\u2069");
+    expect(phoneList("dash", 8)).toBe("\u2066< 0.00000001\u2069");
+    expect(phoneList("milliDash", 5)).toBe("\u2066< 0.00001\u2069");
+  });
+
+  it("prints one figure for a row worth less than a duff in the list, the table and its sheet", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const record = act("sub-1", { credits: "420" });
+    const row = platformRow(record);
+    const shown = display(DEFAULT_PREFS, network);
+    const ctx: RowContext = { display: shown, locale: "en-US", now: new Date("2026-01-02T00:00:00Z"), discreet: false, fiat: { text: () => null, stale: false, shown: false, view: undefined, staleTitle: undefined } };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(keys.platformActivity("w1"), [record]);
+    const render = (el: ReturnType<typeof createElement>) =>
+      renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, el))).replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<");
+    const list = render(createElement(TxGroups, { rows: [row], ctx, onOpen: () => {}, testIdPrefix: "t" }));
+    const table = render(createElement(TxTable, { rows: [row], ctx, onOpen: () => {}, sort: "newestFirst", onSort: () => {} }));
+    const sheet = render(createElement(SourceDetailSheet, { walletId: "w1", txid: row.txid, network }));
+    expect(list).toContain(rowFigure(row, shown.brief, shown.phone).text);
+    expect(table).toContain(rowFigure(row, shown.exact).text);
+    expect(sheet).toContain(rowFigure(row, shown.exact).text);
+    expect(rowFigure(row, shown.exact).text).toMatch(/^\u2066< /);
+    const phoneShown = display(DEFAULT_PREFS, network, true);
+    const phoneList = render(createElement(TxGroups, { rows: [row], ctx: { ...ctx, display: phoneShown }, onOpen: () => {}, testIdPrefix: "t" }));
+    expect(rowFigure(row, phoneShown.brief, phoneShown.phone).text).toBe(phoneShown.brief(1, false));
+    expect(phoneShown.brief(1, false)).toContain("<");
+    expect(phoneList).toContain(rowFigure(row, phoneShown.brief, phoneShown.phone).text);
   });
 
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {

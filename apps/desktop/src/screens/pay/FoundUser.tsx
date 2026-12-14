@@ -106,7 +106,7 @@ export function FoundUser({
       <div className="contacts-hint card-l1 pay-banner" role="status" ref={status} data-testid="pay-found-status">
         <span data-testid="pay-found-line">{line === undefined ? t("pay.contact.checking") : line.text}</span>
         {button}
-        <TipButton walletId={walletId} identity={hit.identity} username={hit.username} network={network} />
+        <TipButton walletId={walletId} identity={hit.identity} username={hit.username} />
       </div>
       <Outcome ok={false} text={failed?.text ?? null} testId="pay-found-outcome" />
       <EnableFailure actions={actions} testId="pay-found-enable-outcome" />
