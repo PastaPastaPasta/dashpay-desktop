@@ -205,20 +205,53 @@ test("Send: the picked recipient is a row with its kind; its clear button is a r
   await expect(page.getByTestId("pay-recipient-chip")).toHaveCount(0);
 });
 
+/** The elided address line against whole characters of its own face: `whole` is n characters' box
+ * (one `nch` box, so one rounding to layout units, never n), `next` one character more, `advance`
+ * the face's true advance from the text metrics. */
+async function addressLineFit(page: Page) {
+  const line = page.locator(".page-receive .address-line").first();
+  await line.waitFor();
+  return line.evaluate((el) => {
+    const box = (chars: number) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${chars}ch`;
+      el.appendChild(probe);
+      const w = probe.getBoundingClientRect().width;
+      probe.remove();
+      return w;
+    };
+    const width = el.getBoundingClientRect().width;
+    const n = Math.floor((width + 0.05) / box(1));
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = getComputedStyle(el).font;
+    const head = el.firstElementChild as HTMLElement;
+    return { width, n, whole: box(n), next: box(n + 1), advance: ctx.measureText("0").width, half: 0.5 / devicePixelRatio, elided: head.scrollWidth > head.clientWidth };
+  });
+}
+
+/** Flush: the line is n whole characters and the hair the rule adds for rounding (0.5 px), within
+ * half a device pixel, and never a character more. */
+function expectFlush(fit: Awaited<ReturnType<typeof addressLineFit>>) {
+  expect(fit.elided).toBe(true);
+  expect(fit.n).toBeGreaterThan(10);
+  expect(fit.width - fit.whole, `${fit.width} against ${fit.n}ch = ${fit.whole}`).toBeGreaterThanOrEqual(-fit.half);
+  expect(fit.width - fit.whole, `${fit.width} against ${fit.n}ch = ${fit.whole}`).toBeLessThanOrEqual(0.5 + fit.half);
+  expect(fit.width).toBeLessThan(fit.next);
+}
+
 test("An elided address ends flush against its tail: the line is a whole number of characters wide", async ({ page }) => {
   await openReceive(page, "fiat-testnet");
   await page.getByTestId("platform-receive-toggle").tap();
-  const line = page.locator(".page-receive .address-line").first();
-  await line.waitFor();
-  const { width, ch, elided } = await line.evaluate((el) => {
-    const probe = document.createElement("span");
-    probe.style.cssText = "position:absolute;visibility:hidden;width:1ch";
-    el.appendChild(probe);
-    const ch = probe.getBoundingClientRect().width;
-    probe.remove();
-    const head = el.firstElementChild as HTMLElement;
-    return { width: el.getBoundingClientRect().width, ch, elided: head.scrollWidth > head.clientWidth };
-  });
-  expect(elided).toBe(true);
-  expect(Math.abs(width / ch - Math.round(width / ch))).toBeLessThan(0.1);
+  expectFlush(await addressLineFit(page));
+});
+
+test("the address line is flush in a face whose character is no whole number of layout units", async ({ page }) => {
+  await openReceive(page, "fiat-testnet");
+  await page.getByTestId("platform-receive-toggle").tap();
+  // Liberation Mono's 0.6 em advance is 7.95 px at 13.25 px: 0.88 of a 1/64 px over a layout unit, so a 1ch box
+  // falls short by more each character, as DejaVu Sans Mono's 7.83 px at 13 px does.
+  await page.addStyleTag({ content: '.page-receive .address-line { font-family: "Liberation Mono", "DejaVu Sans Mono", monospace !important; font-size: 13.25px !important; }' });
+  const fit = await addressLineFit(page);
+  expect(Math.abs(fit.advance * 64 - Math.round(fit.advance * 64)), `advance ${fit.advance} px`).toBeGreaterThan(0.01);
+  expectFlush(fit);
 });
