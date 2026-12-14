@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fromMore, keyboardHeight, openPhone, raiseKeyboard, settle } from "./phone";
+import { HOME } from "../../src/fixture/masternodes";
 
 // The system keyboard's reveal, measured in the first frame after the window shrinks, so the result does
 // not depend on how fast the machine draws: iPhone SE's height and Android's 360 × 740.
@@ -120,3 +121,78 @@ test("a scroller Android's keyboard inset pulls up a frame before the resize goe
   await expect.poll(async () => (await scroller())!.top).toBe(before!.top);
   expect(await field.boundingBox()).toEqual(at);
 });
+
+// The masternode sheets pin their footer (`.mg-sheet-footer`) to the sheet's foot: a field typed into comes above it
+// too, as above every bar stuck to the foot, whatever its class.
+
+const MN_FIELDS: { name: string; scenario: string; open: (page: Page) => Promise<void>; field: string }[] = [
+  { name: "Create proposal, its URL", scenario: "governance", field: "create-url", open: async (page) => {
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("governance-create").tap();
+  } },
+  { name: "Create proposal, its payment amount", scenario: "governance", field: "create-amount", open: async (page) => {
+    await fromMore(page, "masternodes");
+    await page.getByTestId("masternodes-tabs-governance").tap();
+    await page.getByTestId("governance-create").tap();
+    await page.getByTestId("create-name").fill("desktop-translations");
+    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+    await page.getByTestId("create-continue").tap();
+    await page.getByTestId("create-step-2").waitFor();
+  } },
+  { name: "Register, the operator's service address", scenario: "reg", field: "reg-service", open: async (page) => {
+    await fromMore(page, "masternodes");
+    await page.getByTestId("mn-set-up").tap();
+    await page.getByTestId("reg-continue").tap();
+    await page.getByTestId("reg-step-collateral").waitFor();
+    await page.getByTestId("reg-continue").tap();
+    await page.getByTestId("reg-step-operator").waitFor();
+  } },
+  { name: "Change keys, the payout address", scenario: "mn-list", field: "mn-change-payout-input", open: async (page) => {
+    await fromMore(page, "masternodes");
+    await page.getByTestId(`mn-row-${HOME}`).tap();
+    await page.getByTestId("mn-change-keys").tap();
+    await page.getByTestId("mn-change-payout-address").tap();
+  } },
+  { name: "Shared setup, a share's label", scenario: "sh-capability-active", field: "sh-setup-label-1", open: async (page) => {
+    await fromMore(page, "masternodes");
+    // A phone keeps Shared masternode in the page's More menu.
+    await page.getByTestId("mn-page-more").tap();
+    await page.getByRole("menuitem", { name: "Shared masternode" }).tap();
+    await expect(page.getByTestId("sh-start-continue")).toBeEnabled();
+    await page.getByTestId("sh-start-continue").tap();
+    await page.getByTestId("sh-setup-step-shares").waitFor();
+    await page.getByTestId("sh-setup-add").tap();
+  } },
+];
+
+for (const c of MN_FIELDS)
+  test(`${c.name}: the field typed into ends above the sheet's pinned footer with the keyboard up`, async ({ page }, info) => {
+    const s = size(info);
+    const full = { width: s.width, height: s.height };
+    await page.setViewportSize(full);
+    await openPhone(page, c.scenario, "light", s.insets, s.os);
+    await settle(page);
+    await c.open(page);
+    await settle(page);
+    const field = page.getByTestId(c.field);
+    await field.scrollIntoViewIfNeeded();
+    await field.tap();
+    await settle(page);
+    await raiseKeyboard(page, s.os, keyboardHeight(s.os, s.height), full);
+    await settle(page);
+    const m = await page.evaluate((id) => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+      const sheet = el.closest(".sheet")!;
+      const bars = [...sheet.querySelectorAll<HTMLElement>("*")].filter((p) => {
+        const st = getComputedStyle(p);
+        return st.position === "sticky" && st.bottom.endsWith("px") && p.getBoundingClientRect().height > 0 && !!(el.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      const f = el.getBoundingClientRect();
+      return { focused: document.activeElement === el, field: [f.top, f.bottom], bars: bars.map((b) => [b.className, b.getBoundingClientRect().top] as const), end: innerHeight };
+    }, c.field);
+    expect(m.focused).toBe(true);
+    expect(m.bars.some(([cls]) => String(cls).includes("mg-sheet-footer")), "the sheet pins its footer").toBe(true);
+    expect(m.field[1]).toBeLessThanOrEqual(m.end);
+    for (const [cls, top] of m.bars) expect(m.field[1], `${c.field} ends at ${m.field[1]}, ${cls} starts at ${top}`).toBeLessThanOrEqual(top + 0.5);
+  });

@@ -243,6 +243,27 @@ function restoreScrollers() {
   apply();
 }
 
+/** What is pinned over a scroller's foot after the focused field: every bar stuck to the foot (computed `position:
+ * sticky` with a bottom offset) whose own scroller is this one, whatever its class (a sheet's actions, a form's
+ * submit, a masternode sheet's footer). Read once for the frames of one reveal. */
+const feetRead = new WeakMap<Element, { until: number; field: Element; bars: Element[] }>();
+function stickyFeet(s: Element, field: Element, view: Window): Element[] {
+  const now = view.performance.now();
+  const read = feetRead.get(s);
+  if (read && read.field === field && read.until > now) return read.bars;
+  const bars: Element[] = [];
+  for (const p of s.querySelectorAll("*")) {
+    const style = view.getComputedStyle(p);
+    if (style.position !== "sticky" || !style.bottom.endsWith("px")) continue;
+    if (!(field.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    let up = p.parentElement;
+    while (up && up !== s && !/(auto|scroll)/.test(view.getComputedStyle(up).overflowY)) up = up.parentElement;
+    if (up === s) bars.push(p);
+  }
+  feetRead.set(s, { until: now + 500, field, bars });
+  return bars;
+}
+
 /** Brings the focused field and its label (its `.form-field`) into view by the least scrolling of
  * the scrollers around it, inside what each shows less what is pinned over its foot (a form sheet's
  * actions, a page's action bar) or its scroll padding; the field alone when both do not fit. An amount
@@ -279,7 +300,7 @@ function revealFocus(doc: Document) {
     const box = s.getBoundingClientRect();
     const pad = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
     let foot = box.bottom - pad(style.scrollPaddingBottom);
-    const pinned = [...s.querySelectorAll(".sheet-actions, form > .dash-button[type=\"submit\"]")].filter((p) => view.getComputedStyle(p).position === "sticky");
+    const pinned = stickyFeet(s, el, view);
     // A page's action bar is fixed above the keyboard, outside the page's scroller.
     if (!inSheet) pinned.push(...doc.querySelectorAll(".action-bar"));
     for (const p of pinned) {
