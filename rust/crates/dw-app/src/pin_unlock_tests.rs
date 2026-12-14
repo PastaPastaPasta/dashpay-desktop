@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tauri::Manager;
 use zeroize::Zeroizing;
 
-use crate::device_unlock::fake::{FakeStore, Outcome};
+use crate::device_unlock::fake::{FakeStore, HELD, Outcome};
 use crate::device_unlock::{
     DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark, PinProbe,
 };
@@ -2587,6 +2587,30 @@ fn a_seal_from_a_newer_build_is_kept_and_its_biometric_item_too() {
     }
 }
 
+/// Asks the PIN probe until it answers (at most 3 s): the answer, and the asks that said "unknown".
+fn probe_answer(demo: &Demo) -> (Value, usize) {
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut unknown = 0;
+    loop {
+        let answer = demo.ok("device_unlock_pin_probe", json!({}));
+        if answer["pinUnknown"] != true {
+            return (answer, unknown);
+        }
+        unknown += 1;
+        assert!(Instant::now() < until, "the probe never answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Waits (at most 3 s) until `done`.
+fn eventually(done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(3);
+    while !done() {
+        assert!(Instant::now() < until, "not in 3 s");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// A phone whose store can't keep a PIN's items (no secure hardware, as the Android emulator) says
 /// so before any PIN is asked for, whatever its lock screen: a screen lock would not help, and the
 /// device lock can't be offered either. The probe leaves nothing behind.
@@ -2596,13 +2620,15 @@ fn a_phone_without_secure_hardware_says_so_before_a_pin_is_asked() {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let demo = phone(&store, &clock);
         store.set_unavailable(lock);
-        let status = demo.ok("device_unlock_status", json!({}));
-        assert_eq!(status.get("pinReason"), None, "{lock:?}: {status}");
+        let (answer, _) = probe_answer(&demo);
+        assert_eq!(answer.get("pinReason"), None, "{lock:?}: {answer}");
         *store.no_bound_hardware.lock().unwrap() = true;
         demo.handle()
             .state::<AppState>()
             .device
             .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        let (answer, _) = probe_answer(&demo);
+        assert_eq!(answer["pinReason"], "noHardware", "{lock:?}: {answer}");
         let status = demo.ok("device_unlock_status", json!({}));
         assert_eq!(
             (
@@ -2618,7 +2644,7 @@ fn a_phone_without_secure_hardware_says_so_before_a_pin_is_asked() {
 }
 
 /// Only a lasting answer is kept: the probe meeting a locked keychain (which reads as no screen
-/// lock) or a store error says nothing, so the PIN stays on offer and the next status asks again;
+/// lock) or a store error says nothing, so the PIN stays on offer and the next request asks again;
 /// no secure hardware is kept for the process, with no second probe.
 #[test]
 fn only_a_lasting_probe_answer_is_kept() {
@@ -2632,158 +2658,154 @@ fn only_a_lasting_probe_answer_is_kept() {
         DeviceStoreError::Unavailable(DeviceUnavailableReason::NoHardware),
     ]);
     for asked in 1..=2 {
-        let status = demo.ok("device_unlock_status", json!({}));
-        assert_eq!(status.get("pinReason"), None, "{status}");
+        let (answer, _) = probe_answer(&demo);
+        assert_eq!(answer.get("pinReason"), None, "{answer}");
         assert_eq!(probes(), start + asked);
     }
     for _ in 0..2 {
-        let status = demo.ok("device_unlock_status", json!({}));
-        assert_eq!(status["pinReason"], "noHardware", "{status}");
+        let (answer, _) = probe_answer(&demo);
+        assert_eq!(answer["pinReason"], "noHardware", "{answer}");
         assert_eq!(probes(), start + 3);
     }
 }
 
 /// A probe whose item was kept but not deleted is a lasting "can": the PIN stays on offer, no item
-/// is written again (no new key each status), and each status deletes the item again until it goes.
+/// is written again (no new key each request), and each request deletes the item again, in the
+/// background on the probe's own worker, until it goes. A status deletes nothing.
 #[test]
 fn a_probe_item_left_behind_is_deleted_again_never_written_again() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
     let probe = crate::device_unlock::PIN_PROBE.to_owned();
     store.refuse_delete.lock().unwrap().push(probe.clone());
-    demo.handle()
-        .state::<AppState>()
-        .device
-        .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
     let probes = || *store.probes.lock().unwrap();
     let left = || store.entries.lock().unwrap().contains_key(&probe);
     let start = probes();
+    let (answer, _) = probe_answer(&demo);
+    assert_eq!(answer.get("pinReason"), None, "{answer}");
     for _ in 0..3 {
-        let status = demo.ok("device_unlock_status", json!({}));
-        assert_eq!(status.get("pinReason"), None, "{status}");
+        let answer = demo.ok("device_unlock_pin_probe", json!({}));
+        assert_eq!(
+            (&answer["pinUnknown"], answer.get("pinReason")),
+            (&json!(false), None),
+            "{answer}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
         assert!(left());
     }
     assert_eq!(probes(), start + 1);
     store.refuse_delete.lock().unwrap().clear();
     demo.ok("device_unlock_status", json!({}));
-    assert!(!left());
-    demo.ok("device_unlock_status", json!({}));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(left(), "a status deletes nothing");
+    demo.ok("device_unlock_pin_probe", json!({}));
+    eventually(|| !left());
+    demo.ok("device_unlock_pin_probe", json!({}));
     assert_eq!(probes(), start + 1);
 }
 
-/// A status read before the phone's store is installed (the shell installs it once the app is
+/// A probe asked before the phone's store is installed (the shell installs it once the app is
 /// ready) answers for the placeholder store, which is not a phone; once the store is installed the
-/// next status asks it, and a probe of the old store still out then keeps nothing.
+/// next request asks it, and a probe of the old store still out then keeps nothing.
 #[test]
 fn a_probe_of_a_replaced_store_keeps_nothing() {
-    tauri::async_runtime::block_on(async {
-        let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
-        assert_eq!(
-            device.pin_probe().await,
-            PinProbe::Cannot(DeviceUnavailableReason::NotSupported)
-        );
-        let phone = FakeStore::new();
-        device.install(Arc::clone(&phone) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-        assert_eq!(device.pin_probe().await, PinProbe::Can);
-        assert_eq!(*phone.probes.lock().unwrap(), 1);
-
-        // Installed while a probe of the old store is out: its "not a phone" is not kept.
-        let old = FakeStore::new();
-        old.probe_failures
-            .lock()
-            .unwrap()
-            .push_back(DeviceStoreError::Unavailable(
-                DeviceUnavailableReason::NotSupported,
-            ));
-        let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
-        device.install(Arc::clone(&old) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-        let new = FakeStore::new();
-        *old.during_probe.lock().unwrap() = Some(Box::new({
-            let (device, new) = (Arc::clone(&device), Arc::clone(&new));
-            move || device.install(new as Arc<dyn crate::device_unlock::DeviceSecretStore>)
-        }));
-        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
-        assert_eq!(device.pin_probe().await, PinProbe::Can);
-        assert_eq!(device.pin_probe().await, PinProbe::Can);
-        assert_eq!(*new.probes.lock().unwrap(), 1);
-    });
-}
-
-/// A probe slower than a status may wait: the first status answers "unknown" once the wait from
-/// the probe's start is over, any status after that answers at once, no second probe starts, and
-/// once the probe is in the next status reads its answer, kept.
-#[test]
-fn a_slow_probe_answers_unknown_then_its_own_answer() {
-    tauri::async_runtime::block_on(async {
-        let device = crate::device_unlock::DeviceUnlock::default();
-        *device.probe_wait.lock().unwrap() = Duration::from_millis(300);
-        let store = FakeStore::new();
-        *store.during_probe.lock().unwrap() =
-            Some(Box::new(|| std::thread::sleep(Duration::from_millis(900))));
-        device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-        let asked = Instant::now();
-        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
-        let first = asked.elapsed();
-        assert!(
-            first >= Duration::from_millis(250) && first < Duration::from_millis(800),
-            "{first:?}"
-        );
-        let again = Instant::now();
-        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
-        assert!(
-            again.elapsed() < Duration::from_millis(100),
-            "{:?}",
-            again.elapsed()
-        );
-        assert_eq!(*store.probes.lock().unwrap(), 1);
-        tokio::time::sleep(Duration::from_millis(900)).await;
-        assert_eq!(device.pin_probe().await, PinProbe::Can);
-        assert_eq!(*store.probes.lock().unwrap(), 1);
-    });
-}
-
-/// A probe that never returns: every status answers "unknown" in time (the first after the wait,
-/// the rest at once), and no other probe starts: a wedged store is not written again and again.
-#[test]
-fn a_probe_that_never_answers_holds_no_status() {
-    tauri::async_runtime::block_on(async {
-        let device = crate::device_unlock::DeviceUnlock::default();
-        *device.probe_wait.lock().unwrap() = Duration::from_millis(200);
-        let store = FakeStore::new();
-        *store.during_probe.lock().unwrap() =
-            Some(Box::new(|| std::thread::sleep(Duration::from_secs(4))));
-        device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-        for _ in 0..3 {
-            let asked = Instant::now();
-            assert_eq!(device.pin_probe().await, PinProbe::Unknown);
-            assert!(
-                asked.elapsed() < Duration::from_millis(600),
-                "{:?}",
-                asked.elapsed()
-            );
+    let answer = |device: &crate::device_unlock::DeviceUnlock| {
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            match device.pin_probe() {
+                PinProbe::Unknown => {
+                    assert!(Instant::now() < until, "the probe never answered");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                known => return known,
+            }
         }
-        assert_eq!(*store.probes.lock().unwrap(), 1);
-    });
+    };
+    let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
+    assert_eq!(
+        answer(&device),
+        PinProbe::Cannot(DeviceUnavailableReason::NotSupported)
+    );
+    let phone = FakeStore::new();
+    device.install(Arc::clone(&phone) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    assert_eq!(answer(&device), PinProbe::Can);
+    assert_eq!(*phone.probes.lock().unwrap(), 1);
+
+    // Installed while a probe of the old store is out: its "not a phone" is not kept.
+    let old = FakeStore::new();
+    old.probe_failures
+        .lock()
+        .unwrap()
+        .push_back(DeviceStoreError::Unavailable(
+            DeviceUnavailableReason::NotSupported,
+        ));
+    let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
+    device.install(Arc::clone(&old) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let new = FakeStore::new();
+    let (installed_tx, installed_rx) = std::sync::mpsc::channel();
+    *old.during_probe.lock().unwrap() = Some(Box::new({
+        let (device, new) = (Arc::clone(&device), Arc::clone(&new));
+        move || {
+            device.install(new as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+            installed_tx.send(()).unwrap();
+        }
+    }));
+    assert_eq!(device.pin_probe(), PinProbe::Unknown);
+    installed_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(answer(&device), PinProbe::Can);
+    assert_eq!(answer(&device), PinProbe::Can);
+    assert_eq!(*new.probes.lock().unwrap(), 1);
+}
+
+/// A probe that never returns: every request answers "unknown" at once, and no other probe starts:
+/// a wedged store is not written again and again.
+#[test]
+fn a_probe_that_never_answers_holds_no_request() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let _held = store.hold_probes();
+    for _ in 0..3 {
+        let asked = Instant::now();
+        let answer = demo.ok("device_unlock_pin_probe", json!({}));
+        assert_eq!(answer["pinUnknown"], true, "{answer}");
+        assert!(
+            asked.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            asked.elapsed()
+        );
+    }
+    assert_eq!(*store.probes.lock().unwrap(), 1);
 }
 
 /// The three answers reach the renderer apart: "unknown" (`pinUnknown`) while the probe is out,
-/// then "can" (neither field), and "cannot" (`pinReason`).
+/// then "can" (neither field), and "cannot" (`pinReason`). A status says only what the probe
+/// already answered.
 #[test]
-fn the_status_tells_unknown_can_and_cannot_apart() {
+fn the_probe_tells_unknown_can_and_cannot_apart() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
-    let device = &demo.handle().state::<AppState>().device;
-    *device.probe_wait.lock().unwrap() = Duration::from_millis(100);
-    *store.during_probe.lock().unwrap() =
-        Some(Box::new(|| std::thread::sleep(Duration::from_millis(500))));
-    device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(
         (&status["pinUnknown"], status.get("pinReason")),
         (&json!(true), None),
         "{status}"
     );
-    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(*store.probes.lock().unwrap(), 0, "a status starts no probe");
+    let held = store.hold_probes();
+    let answer = demo.ok("device_unlock_pin_probe", json!({}));
+    assert_eq!(
+        (&answer["pinUnknown"], answer.get("pinReason")),
+        (&json!(true), None),
+        "{answer}"
+    );
+    held.send(()).unwrap();
+    let (answer, _) = probe_answer(&demo);
+    assert_eq!(
+        (&answer["pinUnknown"], answer.get("pinReason")),
+        (&json!(false), None),
+        "{answer}"
+    );
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(
         (&status["pinUnknown"], status.get("pinReason")),
@@ -2791,12 +2813,15 @@ fn the_status_tells_unknown_can_and_cannot_apart() {
         "{status}"
     );
     *store.no_bound_hardware.lock().unwrap() = true;
-    device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-    let status = demo.ok("device_unlock_status", json!({}));
+    demo.handle()
+        .state::<AppState>()
+        .device
+        .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let (answer, _) = probe_answer(&demo);
     assert_eq!(
-        (&status["pinUnknown"], &status["pinReason"]),
+        (&answer["pinUnknown"], &answer["pinReason"]),
         (&json!(false), &json!("noHardware")),
-        "{status}"
+        "{answer}"
     );
 }
 
@@ -3327,4 +3352,92 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     assert_eq!(after["signingWindowOpen"], true);
     assert_eq!(after["signingWindowRemainingDuffs"], left);
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
+}
+
+/// Runs `f`, which must answer in 2 s: far under [`HELD`], how long a held probe holds its worker.
+fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    const BOUND: Duration = Duration::from_secs(2);
+    const { assert!(BOUND.as_secs() < HELD.as_secs()) };
+    let at = Instant::now();
+    let out = f();
+    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
+    out
+}
+
+/// A launch of a PIN wallet on a phone whose store holds a probe that never returns (a wedged
+/// secure store, every call on one worker as Android's and iOS's are): the lock screen's status
+/// answers at once with the pad's data and makes no probe write, and the PIN opens the wallet.
+#[test]
+fn a_pin_wallets_launch_never_waits_on_a_probe() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    demo.handle()
+        .state::<AppState>()
+        .device
+        .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let _held = store.hold_probes();
+    let probes = *store.probes.lock().unwrap();
+    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    assert_eq!(
+        *store.probes.lock().unwrap(),
+        probes,
+        "a launch writes no probe"
+    );
+}
+
+/// Forgot on a PIN wallet's lock screen starts a probe that never returns: while it is out, the
+/// pad's status, a wrong and a right PIN and the PIN's biometric prompt all complete, and Forgot's
+/// request keeps answering "unknown" at once (its screen then falls back to a passphrase), with no
+/// second probe.
+#[test]
+fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).expect("unlocked");
+    let status = demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+    demo.ok("lock", json!({}));
+    demo.handle()
+        .state::<AppState>()
+        .device
+        .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let _held = store.hold_probes();
+    let probes = *store.probes.lock().unwrap();
+    let answer = promptly("Forgot's probe", || {
+        demo.ok("device_unlock_pin_probe", json!({}))
+    });
+    assert_eq!(answer["pinUnknown"], true, "{answer}");
+    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    assert_eq!(
+        (&status["pin"], &status["biometricUnlock"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
+    let wrong = if PIN == "000000" { "111111" } else { "000000" };
+    promptly("a wrong PIN", || unlock_pin(&demo, wrong)).expect_err("a wrong PIN");
+    let unlocked = promptly("the biometric prompt", || {
+        demo.ok(
+            "unlock_with_biometrics",
+            json!({ "mixingOnly": false, "prompt": prompt() }),
+        )
+    });
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    demo.ok("lock", json!({}));
+    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    let answer = promptly("Forgot's probe again", || {
+        demo.ok("device_unlock_pin_probe", json!({}))
+    });
+    assert_eq!(answer["pinUnknown"], true, "{answer}");
+    assert_eq!(*store.probes.lock().unwrap(), probes + 1, "one probe");
 }
