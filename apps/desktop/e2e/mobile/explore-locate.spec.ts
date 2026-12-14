@@ -8,13 +8,18 @@ import { fromMore, openPhone } from "./phone";
 // "Use my location" in Spend & buy's "Where are you?" sheet asks the OS on every press, whatever it
 // said before (app/device.ts `fixtureLocate` plays the OS): not asked yet, its prompt; allowed with
 // Precise off, the precise prompt; allowed, a new fix. Refused where the OS asks no more, the same
-// button opens the app's settings, then asks again. Nothing in the sheet moves between its states.
+// button opens the app's settings, then asks again; with location off for the whole phone, it opens
+// the system's location switch where the shell can (Android). Nothing in the sheet moves between its
+// states.
 
 const osOf = (info: TestInfo) => (info.project.name.startsWith("android") ? "android" : "ios");
 const calls = (page: Page) => page.evaluate(() => (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate ?? []);
 /** Answers the fixture OS holds now (`&locateDelay`). */
 const held = (page: Page) => page.evaluate(() => (window as { __dwLocateHeld?: number }).__dwLocateHeld ?? 0);
 const settingsOpened = (page: Page) => page.evaluate(() => (window as { __dwAppSettingsOpened?: number }).__dwAppSettingsOpened ?? 0);
+const switchOpened = (page: Page) => page.evaluate(() => (window as { __dwLocationSettingsOpened?: number }).__dwLocationSettingsOpened ?? 0);
+/** The locate glyph's outer ring: the crosshair shows. */
+const crosshair = (page: Page) => page.getByTestId("explore-locate").locator('svg circle[r="6"]');
 
 async function openSheet(page: Page, info: TestInfo, extra: string) {
   await stubMapTiles(page);
@@ -77,11 +82,13 @@ test("refused: the button opens Settings once the OS asks no more, then asks aga
   }
   await expect(button).toHaveAttribute("data-mode", "settings");
   await expect(button).toHaveText("Allow location in Settings");
+  await expect(crosshair(page)).toHaveCount(0);
   await expect(page.getByTestId("explore-locate-problem")).toHaveText("");
   await button.tap();
   expect(await settingsOpened(page)).toBe(1);
   await expect(button).toHaveAttribute("data-mode", "locate");
   await expect(button).toHaveText("Use my location");
+  await expect(crosshair(page)).toHaveCount(1);
   // Back from Settings, a press asks the OS again.
   expect(await press(page)).toBe(false);
   expect(await calls(page)).toEqual([
@@ -215,6 +222,45 @@ test(`${name}, on one line${size.name}`, async ({ page }, info) => {
   }
   expect(await calls(page)).toEqual([{ asked: null, kind: state }]);
   expect(await settingsOpened(page)).toBe(0);
+});
+
+for (const size of SIZES)
+test(`Android, location off: the button opens the location switch, on one line, and nothing moves${size.name}`, async ({ page }, info) => {
+  test.skip(osOf(info) !== "android", "only Android's shell can open its location switch");
+  await openSheet(page, info, `&locate=off&locationSettings=1${size.extra}`);
+  await page.waitForTimeout(400);
+  const parts = ["explore-place-sheet", "explore-locate", "explore-locate-problem", "explore-place-input"];
+  const boxes = () => Promise.all(parts.map(async (id) => (await page.getByTestId(id).boundingBox())!));
+  const before = await boxes();
+  expect(await press(page)).toBe(false);
+  const button = page.getByTestId("explore-locate");
+  await expect(button).toHaveAttribute("data-mode", "turnOn");
+  (await boxes()).forEach((box, i) => {
+    expect(Math.abs(box.y - before[i].y), parts[i]).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.height - before[i].height), parts[i]).toBeLessThanOrEqual(0.5);
+  });
+  const problem = page.getByTestId("explore-locate-problem");
+  const lineHeight = await problem.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  expect((await problem.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 0.5);
+  if (size.extra.includes("lang=")) {
+    await expect(button).toHaveText(LONG.get("explore.location.turnOn") as string);
+    await expect(problem).toHaveText(LONG.get("explore.location.off") as string);
+  } else {
+    await expect(button).toHaveText("Turn on location");
+    await expect(problem).toHaveText("Location is off on this phone.");
+  }
+  await expect(crosshair(page)).toHaveCount(0);
+  await button.tap();
+  expect(await switchOpened(page)).toBe(1);
+  expect(await settingsOpened(page)).toBe(0);
+  await expect(button).toHaveAttribute("data-mode", "locate");
+  await expect(problem).toHaveText("");
+  // Back from the switch, a press asks the OS again.
+  expect(await press(page)).toBe(false);
+  expect(await calls(page)).toEqual([
+    { asked: null, kind: "off" },
+    { asked: null, kind: "off" },
+  ]);
 });
 
 for (const scale of ["", "&textScale=1.3"])

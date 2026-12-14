@@ -35,32 +35,46 @@ pub(crate) fn read_budget(session: &NetworkSession) -> Duration {
 
 /// `read`, or `platform.timeout` once `budget` passes, `abort` then aborting
 /// the read's body ([`abortable`]).
-pub(crate) async fn bounded<T, E, Fut>(
+/// The read and the body are boxed as they are wrapped, here and in
+/// [`bounded_unaborted`] and [`abortable`], so a caller's future holds a
+/// pointer, not the read (tests/future_sizes.rs).
+pub(crate) fn bounded<T, E, Fut>(
     budget: Duration,
     abort: &AbortHandle,
     read: Fut,
-) -> Result<T, E>
+) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    tokio::time::timeout(budget, read)
-        .await
-        .unwrap_or_else(|_| {
-            abort.abort();
-            Err(PlatformError::Timeout.into())
-        })
+    let read = Box::pin(read);
+    async move {
+        tokio::time::timeout(budget, read)
+            .await
+            .unwrap_or_else(|_| {
+                abort.abort();
+                Err(PlatformError::Timeout.into())
+            })
+    }
 }
 
-/// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted.
-pub(crate) async fn bounded_unaborted<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
+/// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted:
+/// a task the read started runs on to its end (for work that must, such as
+/// a first bind of the shielded accounts).
+pub(crate) fn bounded_unaborted<T, E, Fut>(
+    budget: Duration,
+    read: Fut,
+) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    tokio::time::timeout(budget, read)
-        .await
-        .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
+    let read = Box::pin(read);
+    async move {
+        tokio::time::timeout(budget, read)
+            .await
+            .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
+    }
 }
 
 /// `body`, ended `platform.cancelled` at its next await once its
@@ -73,7 +87,7 @@ where
     Fut: Future<Output = Result<T, E>> + Send,
     E: From<PlatformError>,
 {
-    Abortable::new(body, registration)
+    Abortable::new(Box::pin(body), registration)
         .map(|ended| ended.unwrap_or_else(|_| Err(PlatformError::Cancelled.into())))
 }
 

@@ -86,6 +86,10 @@ pub struct DeviceCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub app_settings: Option<bool>,
+    /// `device_open_location_settings` opens the system's location switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub location_settings: Option<bool>,
     /// `device_set_screen_bright` turns the screen to full and keeps it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -254,7 +258,9 @@ pub enum Located {
     Denied,
     /// The user said no this time; the next call asks again.
     Dismissed,
-    /// Location is off for the whole phone: no app setting turns it on.
+    /// Location is off for the whole phone: no app setting turns it on; the
+    /// system's location switch does (`device_open_location_settings`,
+    /// where the shell can open it).
     Off,
     /// No fix: location services off, no signal, or no answer in time.
     Unavailable,
@@ -376,6 +382,9 @@ pub trait NativeDevice: Send + Sync {
         unsupported()
     }
     fn open_app_settings(&self) -> DeviceResult<()> {
+        unsupported()
+    }
+    fn open_location_settings(&self) -> DeviceResult<()> {
         unsupported()
     }
     fn set_screen_bright(&self, _on: bool) -> DeviceResult<()> {

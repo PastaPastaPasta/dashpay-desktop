@@ -180,6 +180,13 @@ commands! {
         native(state.shell.device(), |d| d.open_app_settings()).await
     }
 
+    /// Opens the system's location switch (location off for the whole
+    /// phone). Android only.
+    #[facade()]
+    fn device_open_location_settings(state) -> () {
+        native(state.shell.device(), |d| d.open_location_settings()).await
+    }
+
     /// Full screen brightness, and the screen kept on, while `on` (a gift
     /// card's code at a till). The user's brightness returns with `off` and
     /// whenever the app leaves the front, and comes back on return. `on`

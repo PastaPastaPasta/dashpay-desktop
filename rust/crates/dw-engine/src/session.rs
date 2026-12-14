@@ -1513,25 +1513,32 @@ impl NetworkSession {
     }
 
     /// Runs `fut` on the engine runtime; a panic becomes `EngineError::Internal`.
-    pub(crate) async fn on_runtime<T, F>(&self, fut: F) -> Result<T, EngineError>
+    /// Boxed as it is called, so a caller's future holds a pointer, not `fut`.
+    pub(crate) fn on_runtime<T, F>(
+        &self,
+        fut: F,
+    ) -> impl Future<Output = Result<T, EngineError>> + Send + '_
     where
         F: Future<Output = Result<T, EngineError>> + Send + 'static,
         T: Send + 'static,
     {
-        // Tests: a held app.sqlite job and the gate's holds stay with the
-        // spawned task.
-        #[cfg(test)]
-        let fut = {
-            let mut fut: TestRun<T> = Box::pin(fut);
-            if let Ok(pause) = crate::coins::HOLD_APPDB_JOB.try_with(Arc::clone) {
-                fut = Box::pin(crate::coins::HOLD_APPDB_JOB.scope(pause, fut));
-            }
-            if let Ok(holds) = crate::coins::GATE_HOLDS.try_with(Arc::clone) {
-                fut = Box::pin(crate::coins::GATE_HOLDS.scope(holds, fut));
-            }
-            fut
-        };
-        self.rt.spawn(fut).await?
+        let fut = Box::pin(fut);
+        async move {
+            // Tests: a held app.sqlite job and the gate's holds stay with the
+            // spawned task.
+            #[cfg(test)]
+            let fut = {
+                let mut fut: TestRun<T> = fut;
+                if let Ok(pause) = crate::coins::HOLD_APPDB_JOB.try_with(Arc::clone) {
+                    fut = Box::pin(crate::coins::HOLD_APPDB_JOB.scope(pause, fut));
+                }
+                if let Ok(holds) = crate::coins::GATE_HOLDS.try_with(Arc::clone) {
+                    fut = Box::pin(crate::coins::GATE_HOLDS.scope(holds, fut));
+                }
+                fut
+            };
+            self.rt.spawn(fut).await?
+        }
     }
 
     /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.
