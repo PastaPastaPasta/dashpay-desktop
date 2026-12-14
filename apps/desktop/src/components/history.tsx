@@ -4,7 +4,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
-import type { ActivityRow } from "../history/sourceRows";
+import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
 import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
@@ -32,6 +32,7 @@ import {
   tableTypeTitle,
   timeOfDay,
   trailingStatus,
+  phoneChip,
   txChip,
   txIcon,
   txNoteLine,
@@ -100,13 +101,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const compact = useCompact();
   const title = decor?.title ?? txTitle(row, compact);
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
-  const chip = decor?.note ?? txChip(row.status);
+  const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const type = figureType(row);
-  const shown = shownAmount(row.amount, type);
-  const belowDuff = (row as ActivityRow).belowDuff === true;
-  const amount = belowDuff ? `< ${ctx.display.brief(1, false)}` : ctx.display.brief(shown.duffs, shown.signed);
+  const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
@@ -146,8 +145,8 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
-        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={amount} unitName={ctx.display.name} />}
-        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={belowDuff ? 1 : ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
+        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={figure.text} unitName={ctx.display.name} />}
+        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={figure.below ? 1 : ctx.display.shownDuffs(figure.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
   );
@@ -165,7 +164,8 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
   const [expanded, setExpanded] = useState(false);
   const membersId = useId();
   const first = group.rows[0];
-  const chip = groupChip(group.rows);
+  const compact = useCompact();
+  const chip = compact ? phoneChip(groupChip(group.rows)) : groupChip(group.rows);
   const amount = groupAmount(group.rows);
   const shown = amount === null ? null : shownAmount(amount, "coinJoinMixing");
   const testId = `tx-mixing-group-${first.txid.slice(0, 10)}-${first.recordIndex}`;
@@ -347,7 +347,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const shown = shownAmount(row.amount, figureType(row));
+            const figure = rowFigure(row, ctx.display.exact);
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>
@@ -364,11 +364,11 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{ctx.display.full(shown.duffs, shown.signed)}</bdi>
+                  <bdi dir="ltr">{figure.text}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>
-                    {ctx.fiat.text(shown.duffs)}
+                    {ctx.fiat.text(figure.duffs) ?? (figure.duffs === 0 ? (ctx.fiat.zero ?? null) : null)}
                   </td>
                 )}
               </tr>

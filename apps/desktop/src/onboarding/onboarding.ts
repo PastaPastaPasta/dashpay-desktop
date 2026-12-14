@@ -66,7 +66,7 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck" | "setHomePools">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
@@ -640,6 +640,9 @@ export class OnboardingModel extends Model {
             lookahead: null,
           });
       if (withBip39) noteBip39Restore(id);
+      // A wallet made here has no Shielded or Platform balance yet: Home counts them as zero from its
+      // first frame, with nothing to wait for (a restore reads them).
+      if (this.flow === "create") await this.api.setHomePools?.(id, { shielded: 0, platform: 0 }).catch(() => null);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();

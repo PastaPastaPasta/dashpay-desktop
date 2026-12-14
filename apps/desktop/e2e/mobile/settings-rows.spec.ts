@@ -116,15 +116,23 @@ test("General keeps how amounts look; the wallet's behaviour, gift cards and the
   await noSideways(page);
 });
 
-test("Reset options and CoinJoin's Restore defaults act at once: nothing irreversible to confirm", async ({ page }) => {
+test("Reset options asks first, as the window does, and leaves the user where they were; CoinJoin's Restore defaults acts at once", async ({ page }) => {
   await openPhone(page);
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-reset").tap();
+  // Nothing is reset until the sheet's Reset.
+  await expect(page.getByTestId("settings-reset-sheet")).toBeVisible();
+  await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
+  await page.getByTestId("settings-reset-sheet").getByRole("button", { name: "Cancel" }).tap();
+  await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("settings-reset-done")).toHaveCount(0);
+  await page.getByTestId("settings-reset").tap();
+  await page.getByTestId("settings-reset-confirm").tap();
   await expect(page.getByTestId("settings-reset-sheet")).toHaveCount(0);
   await expect(page.getByTestId("settings-reset-done")).toBeVisible();
-  // The early-release notice is one of the options reset.
-  const notice = page.getByRole("button", { name: "I understand" });
-  if (await notice.isVisible()) await notice.tap();
+  // The early-release notice once acknowledged stays acknowledged: Settings stays on screen.
+  await expect(page.getByRole("button", { name: "I understand" })).toHaveCount(0);
+  await expect(page.getByTestId("page-settings")).toBeVisible();
   await page.getByTestId("compact-back").tap();
   await fromMore(page, "settings-coinjoin");
   await page.getByTestId("settings-coinjoin-restore").tap();

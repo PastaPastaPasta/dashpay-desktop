@@ -19,7 +19,7 @@ describe("display unit", () => {
       `1${T}250${T}000.00`,
       `125${T}000${T}000`,
     ]);
-    expect(shown("milliDash").compact(-AMOUNT, true)).toBe("-1250.00");
+    expect(shown("milliDash").compact(-AMOUNT, true)).toBe("\u22121250.00");
     expect(["dash", "milliDash", "microDash", "duffs"].map((u) => shown(u as "dash").name)).toEqual(["tDASH", "mtDASH", "μtDASH", "tduffs"]);
     expect(display({ unit: "milliDash", decimalDigits: 2 }, MAINNET).withUnit(AMOUNT)).toBe("1250.00000 mDASH");
   });
@@ -82,7 +82,9 @@ describe("a phone's shortened amounts (W4)", () => {
 
   it("a phone shortens balances and keeps payments exact, trimmed", () => {
     expect(phone().brief(3_219_698_287)).toBe("32.19");
-    expect(phone().brief(-12_345_678, true)).toBe("-0.1234");
+    expect(phone().brief(-12_345_678, true)).toBe("\u22120.1234");
+    expect(phone().brief(-226, true)).toBe("\u2066\u2212\u2060<0.0001\u2069");
+    expect(phone().briefWithUnit(226)).toBe("\u2066<0.0001\u2069 tDASH");
     expect(phone().exact(25_000_000)).toBe("0.25");
     expect(phone().exact(25_000_226)).toBe("0.25000226");
     expect(phone().exact(226)).toBe("0.00000226");
@@ -134,7 +136,7 @@ describe("briefParts", () => {
     expect(phone.briefParts(165_010_000, [100_000, 125_000_000, 39_910_000])).toEqual({
       total: { text: "1.64", duffs: 164_000_000 },
       parts: [
-        { text: "<0.01", duffs: 0 },
+        { text: "\u2066<0.01\u2069", duffs: 0 },
         { text: "1.25", duffs: 125_000_000 },
         { text: "0.39", duffs: 39_000_000 },
       ],

@@ -147,7 +147,8 @@ export function FilterSheet({
   onClose: () => void;
 }) {
   const t = useT();
-  const done = count === null ? t("activity.list.done") : count === 0 ? t("activity.list.showNone") : t("activity.list.show", { count });
+  // Nothing to show is not a recommendation: the sheet closes on Done, and the list says it (D-16).
+  const done = count === null || count === 0 ? t("activity.list.done") : t("activity.list.show", { count });
   return (
     <Sheet title={t("activity.list.filterTitle")} width="small" testId="tx-filter-sheet" onClose={onClose}>
       <div className="filter-sheet">

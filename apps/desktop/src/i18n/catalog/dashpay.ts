@@ -1112,7 +1112,7 @@ export const dashpay = {
       refresh: "Refresh",
       checking: "Checking…",
       loading: "Checking connected apps on Dash Platform…",
-      empty: "No connected apps.",
+      empty: "No connected apps",
       loadError: "DashPay Desktop couldn't load connected apps from Dash Platform.",
       tryAgain: "Try again",
       returnsTo: "Returns to",

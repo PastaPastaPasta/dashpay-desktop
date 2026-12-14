@@ -881,6 +881,14 @@ pub enum ShieldedError {
     UnrecordedSpend,
     #[error("wait for the earlier shielded spend to settle before tipping")]
     TipPending,
+    /// A Shielded token send while an earlier Shielded spend of the wallet
+    /// has not settled (its notes held, its signed transition kept to send
+    /// again, or its dispatch journaled and not proved): it may still go
+    /// through, and another transfer would spend other notes. "An earlier
+    /// Shielded payment may still go through. Wait for it to settle before
+    /// sending again." Nothing was selected or signed.
+    #[error("wait for the earlier shielded spend to settle before sending again")]
+    SpendPending,
     /// A send or unshield was refused before anything was sent: the
     /// engine's check of the spend the library was about to send did not
     /// pass (the session is closing, its notes are not the account's or
@@ -939,6 +947,7 @@ impl ShieldedError {
             Self::TooManyNotes { .. } => "shielded.too_many_notes",
             Self::UnrecordedSpend => "shielded.unrecorded_spend",
             Self::TipPending => "shielded.tip_pending",
+            Self::SpendPending => "shielded.spend_pending",
             Self::SpendRefused => "shielded.spend_refused",
             Self::MixingActive => "shielded.mixing_active",
             Self::NothingToMove => "shielded.nothing_to_move",

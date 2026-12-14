@@ -51,6 +51,9 @@ export interface TokenWorld {
   history: Record<string, TokenTransfer[]>;
   /** The next balance or history read fails as Platform being unavailable. */
   failBalances?: boolean;
+  /** Shielded transfers end with their result unknown (`platform.broadcast_unknown`) once the grant
+   * is redeemed: the notes stay held, as the library holds them. */
+  sendUnknown?: boolean;
   failHistory?: boolean;
   /** How long Platform takes to answer an add's check, in ms; `null` never. Past
    * `TOKEN_READ_BUDGET_MS` the add fails with `platform.timeout`; a cancel while it checks drops it
@@ -173,6 +176,10 @@ export function tokenHandlers(d: Deps): Handlers {
     useGrant(world, grant);
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
+  /** `shielded.spend_pending` while an earlier Shielded token transfer of the wallet is held. */
+  const settled = (world: World, walletId: string) => {
+    if (Object.values(tokens(world).reserved[walletId] ?? {}).some((v) => v !== "0")) throw d.fail("shielded.spend_pending", "fixture: an earlier Shielded spend has not settled");
+  };
   const checking = new Set<{ walletId: string; addId: string; drop: () => void }>();
   const added = (world: World, walletId: string, id: string): TokenInfo => {
     const t = tokens(world);
@@ -266,17 +273,23 @@ export function tokenHandlers(d: Deps): Handlers {
       t.added[walletId] = (t.added[walletId] ?? []).filter((x) => x !== id);
       return null;
     },
-    shielded_token_quote: (({ walletId, token, amount, recipient }: { walletId: string; token: string; amount: string; recipient: string }, { world }: { world: World }) => quote(world, walletId, token, amount, recipient)) as never,
+    shielded_token_quote: (({ walletId, token, amount, recipient }: { walletId: string; token: string; amount: string; recipient: string }, { world }: { world: World }) => {
+      const q = quote(world, walletId, token, amount, recipient);
+      settled(world, walletId);
+      return q;
+    }) as never,
     token_transfer: ({ walletId, identity, token, amount, recipient, source, note, grant }, { world }) => {
       d.wallet(world, walletId);
       if (source === "shielded") {
         if (identity !== null || note !== null) throw d.fail("invalid_argument", "shielded transfers have no identity or public note");
-        const q = quote(world, walletId, token, amount, recipient);
-        authorize(world, walletId, grant, q.feeCredits);
         const t = tokens(world);
+        const q = quote(world, walletId, token, amount, recipient);
+        settled(world, walletId);
+        authorize(world, walletId, grant, q.feeCredits);
         const held = (t.reserved[walletId] ??= {});
         held[token] = String(BigInt(held[token] ?? "0") + BigInt(amount));
         t.shielded[walletId][token] = String(BigInt(t.shielded[walletId][token]) - BigInt(amount));
+        if (t.sendUnknown) throw d.fail("platform.broadcast_unknown", "fixture: the transfer's result is unknown", { kind: "artifact", artifact: "shielded token_transfer" });
         return { state: "pending", source, tokenId: token, recipient, amount, id: "" } satisfies TokenTransferOutcome;
       }
       if (!identity || identity === recipient || !BASE58.test(recipient)) throw d.fail("invalid_argument", "invalid identity");

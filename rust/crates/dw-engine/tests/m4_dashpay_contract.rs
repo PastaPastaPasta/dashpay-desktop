@@ -1283,6 +1283,7 @@ fn error_codes_match_the_contract() {
             },
             ShieldedError::UnrecordedSpend,
             ShieldedError::TipPending,
+            ShieldedError::SpendPending,
             ShieldedError::SpendRefused,
             ShieldedError::MixingActive,
             ShieldedError::NothingToMove,

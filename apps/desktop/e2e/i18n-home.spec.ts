@@ -8,7 +8,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 // and sheet. The history rows themselves are Activity's and stay out of these roots.
 
 /** Formatted Dash amounts ("0.50 tDASH", "30.19698287", "#.##"), and the sync line's empty state. */
-const DATA = [/^[+-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
+const DATA = [/^[+\u2212-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
 
 /** Engine text, not translated in 1.0 (`errorMessage`): the failed read's message. */
 const ENGINE = [/^fixture: /];

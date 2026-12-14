@@ -3,6 +3,7 @@
 // its ChainLock, the connected peers, and how long the sync has gone without progress.
 
 import { useEffect, useState } from "react";
+import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
@@ -70,16 +71,19 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const n = new Intl.NumberFormat(locale);
   const since = useSecondsSince(sync);
   const stalled = sync ? stalledMinutes(sync, since) : null;
+  const compact = useCompact();
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
         {stateLine(t, sync, items)}
       </p>
       {items.filter(Boolean).length > 1 && (
-        <section aria-labelledby="sync-items-title">
-          <h3 id="sync-items-title" className="mg-section-title">
-            {t("shell.sync.items.title")}
-          </h3>
+        <section aria-labelledby={compact ? undefined : "sync-items-title"} aria-label={compact ? t("shell.sync.items.title") : undefined}>
+          {!compact && (
+            <h3 id="sync-items-title" className="mg-section-title">
+              {t("shell.sync.items.title")}
+            </h3>
+          )}
           <dl className="detail-list card-l1" data-testid="sync-items">
             {items.map(
               (i) =>

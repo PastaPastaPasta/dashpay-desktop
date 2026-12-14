@@ -125,11 +125,16 @@ export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, disc
 /** What a failed quote or send says. Engine detail text is never shown. */
 export function sendErrorText(e: unknown, step: "quote" | "send"): string {
   if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (hasCode(e, "shielded.spend_pending")) return t("tokens.detail.sendSheet.earlierPending");
   if (step === "quote") return t("tokens.detail.sendSheet.unavailable");
   if (hasCode(e, "platform.insufficient_credits")) return t("tokens.detail.sendSheet.lowIdentityBalance");
   if (hasCode(e, "platform.grant_exceeded")) return t("tokens.detail.sendSheet.feeChanged");
   return t("tokens.detail.sendSheet.failed");
 }
+
+/** A send that failed with a result the engine can't tell may still go through: it ends as pending,
+ * and Confirm is not offered again. */
+export const sendMayHaveGone = (e: unknown): boolean => hasCode(e, "platform.broadcast_unknown") || hasCode(e, "platform.will_be_sent");
 
 export const tokenKeys = {
   all: (walletId: string) => ["tokens", walletId] as const,

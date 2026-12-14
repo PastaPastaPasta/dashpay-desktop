@@ -88,6 +88,7 @@ export const tokens = {
       unavailableSource: "This token can't be sent from here.",
       lowIdentityBalance: "Your identity balance is too low for the fee. Top it up and try again.",
       feeChanged: "The fee changed. Check the new fee and confirm again.",
+      earlierPending: "An earlier Shielded payment may still go through. Wait for it to settle before sending again.",
       cancel: "Cancel",
       review: "Review",
       confirm: "Send token",

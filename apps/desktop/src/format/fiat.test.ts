@@ -80,7 +80,7 @@ describe("the text", () => {
 
   it("never shows 0 and marks dust", () => {
     expect(plain(fiatText(0, "49.0967", "USD", "en-US"))).toBeNull();
-    expect(plain(fiatText(1, "49.0967", "USD", "en-US"))).toBe("< $0.01");
+    expect(plain(fiatText(1, "49.0967", "USD", "en-US"))).toBe("\u2066< $0.01\u2069");
     expect(plain(fiatText(100_000_000, "49.0967", "USD", "en-US"))).toBe("$49.10");
     expect(plain(fiatText(-100_000_000, "49.0967", "USD", "en-US"))).toBe("$49.10");
     expect(plain(fiatText(100_000_000, "bad", "USD", "en-US"))).toBeNull();
