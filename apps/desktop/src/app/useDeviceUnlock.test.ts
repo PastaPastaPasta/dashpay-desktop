@@ -51,6 +51,9 @@ function Probe() {
 const mount = (b: Backend) =>
   act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: b }, createElement(Probe)))));
 
+/** Lets an answer already given reach the render. */
+const settled = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
 const phone = () => installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
 
 beforeEach(() => {
@@ -92,6 +95,7 @@ it("a phone that answers it can't keep a PIN never offers one, before or after t
 
 it("a computer offers no PIN and never waits", async () => {
   await mount(backend(undefined));
+  await settled();
   expect(frames.length).toBeGreaterThan(0);
   expect(frames.every((f) => !f.available && f.offer === false)).toBe(true);
 });
@@ -99,5 +103,6 @@ it("a computer offers no PIN and never waits", async () => {
 it("a build that makes no PIN wallets offers none on a phone that could keep one", async () => {
   phone();
   await mount(backend(async () => STATUS, false));
+  await settled();
   expect(frames.at(-1)).toEqual({ available: false, offer: false });
 });
