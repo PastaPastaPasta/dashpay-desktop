@@ -111,6 +111,7 @@ describe("fixture tokens", () => {
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "0", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "99999999999999", IDENTITY.bob, "identity", null, "grant"))).toBe("platform.insufficient_credits");
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gone, "1", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
+  });
 
   it("ends an add Platform never answers at the engine's bound, adding nothing", async () => {
     vi.useFakeTimers();
