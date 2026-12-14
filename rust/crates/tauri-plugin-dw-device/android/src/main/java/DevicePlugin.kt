@@ -26,6 +26,7 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.os.Vibrator
@@ -508,8 +509,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       fresh && coarse -> fix(invoke)
       fresh -> invoke.resolve(JSObject().put("kind", "unavailable"))
       else -> {
-        askedAfterRefusal = shouldAskAgain()
-        askedAt = SystemClock.elapsedRealtime()
+        locationRequest.start(shouldAskAgain())
         requestPermissionForAlias("location", invoke, "locationPermission")
       }
     }
@@ -519,9 +519,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun shouldAskAgain() =
     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-  /** Before the last location request: whether it followed a refusal, and when it went out. */
-  private var askedAfterRefusal = false
-  private var askedAt = 0L
+  /** The location permission request out, if any (LocatePermission.kt). */
+  private val locationRequest = LocationRequest()
+
+  /** The permission dialog is a system activity over this one: it pauses the app's. */
+  override fun onPause(activity: AppCompatActivity) {
+    locationRequest.paused()
+  }
 
   @PermissionCallback
   private fun locationPermission(invoke: Invoke) {
@@ -529,8 +533,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       fix(invoke)
     } else {
       // Only a refusal for good leads to Settings (LocatePermission.kt).
-      val shown = SystemClock.elapsedRealtime() - askedAt >= DIALOG_SHOWN_MS
-      val forGood = refusedForGood(shouldAskAgain(), askedAfterRefusal, shown)
+      val forGood = locationRequest.refusedForGood(shouldAskAgain())
       invoke.resolve(JSObject().put("kind", if (forGood) "denied" else "dismissed"))
     }
   }
@@ -743,8 +746,6 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
     const val RECENT_FIX_NANOS = 120_000_000_000L
-    /** A permission request answered sooner than this showed no dialog (refused for good). */
-    const val DIALOG_SHOWN_MS = 400L
 
     /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
     const val TAB_CONNECT_MS = 3_000L

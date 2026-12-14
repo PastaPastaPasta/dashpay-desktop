@@ -10,6 +10,8 @@ import { fromMore, openPhone } from "./phone";
 
 const osOf = (info: TestInfo) => (info.project.name.startsWith("android") ? "android" : "ios");
 const calls = (page: Page) => page.evaluate(() => (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate ?? []);
+/** Answers the fixture OS holds now (`&locateDelay`). */
+const held = (page: Page) => page.evaluate(() => (window as { __dwLocateHeld?: number }).__dwLocateHeld ?? 0);
 const settingsOpened = (page: Page) => page.evaluate(() => (window as { __dwAppSettingsOpened?: number }).__dwAppSettingsOpened ?? 0);
 
 async function openSheet(page: Page, info: TestInfo, extra: string) {
@@ -142,10 +144,19 @@ test("a city chosen while the newer fix is on its way keeps its place", async ({
   await page.getByTestId("explore-place-input").fill("New");
   await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
   await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  const settled = page.locator('[data-testid="explore-merchants"][aria-busy="false"]');
+  await settled.waitFor();
   const chosen = await rowDistances(page);
+  // The city was chosen while the newer fix is still held.
+  expect(await held(page)).toBe(1);
+  expect(await calls(page)).toEqual([
+    { asked: null, kind: "found", recent: true },
+    { asked: null, kind: "found", fresh: true },
+  ]);
   // The late answer lands: it loses to the place the user chose after the press.
-  await page.waitForTimeout(5000);
-  expect((await calls(page)).length).toBe(2);
+  await expect.poll(() => held(page), { timeout: 8000 }).toBe(0);
+  await page.waitForTimeout(300);
+  await settled.waitFor();
   await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
   expect(await rowDistances(page)).toEqual(chosen);
 });
@@ -161,9 +172,20 @@ test("Precise allowed once is not asked for again", async ({ page }, info) => {
   ]);
 });
 
-for (const scale of ["", "&textScale=1.3"])
-test(`location off for the whole phone: the line says so, and no Settings button${scale ? " (large text)" : ""}`, async ({ page }, info) => {
-  await openSheet(page, info, `&locate=off${scale}`);
+const LINES = [
+  { state: "off", line: "Location is off on this phone.", name: "location off for the whole phone: the line says so, and no Settings button" },
+  { state: "unavailable", line: "Couldn't find your location.", name: "no fix: the line says so" },
+] as const;
+const SIZES = [
+  { extra: "", name: "" },
+  { extra: "&textScale=1.3", name: " (large text)" },
+  { extra: "&lang=en-XA", name: " (long pseudo-locale)" },
+];
+
+for (const { state, line, name } of LINES)
+for (const size of SIZES)
+test(`${name}, on one line${size.name}`, async ({ page }, info) => {
+  await openSheet(page, info, `&locate=${state}${size.extra}`);
   await page.waitForTimeout(400);
   // One line, in the room the sheet keeps for it: nothing moves (the sheet grows from its foot,
   // so a longer line would lift its top and button).
@@ -175,12 +197,20 @@ test(`location off for the whole phone: the line says so, and no Settings button
     expect(Math.abs(box.y - before[i].y)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(box.height - before[i].height)).toBeLessThanOrEqual(0.5);
   });
+  const problem = page.getByTestId("explore-locate-problem");
+  const lineHeight = await problem.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  expect((await problem.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 0.5);
   const button = page.getByTestId("explore-locate");
-  // The app's own Settings page cannot turn the phone's location back on.
+  // The app's own Settings page cannot turn the phone's location back on, nor find a fix.
   await expect(button).toHaveAttribute("data-mode", "locate");
-  await expect(button).toHaveText("Use my location");
-  await expect(page.getByTestId("explore-locate-problem")).toHaveText("Location is off on this phone.");
-  expect(await calls(page)).toEqual([{ asked: null, kind: "off" }]);
+  if (size.extra.includes("lang=")) {
+    // The whole pseudo-locale string, brackets and all: nothing cut off.
+    await expect(problem).toHaveText(/^⟦.+⟧$/);
+  } else {
+    await expect(button).toHaveText("Use my location");
+    await expect(problem).toHaveText(line);
+  }
+  expect(await calls(page)).toEqual([{ asked: null, kind: state }]);
   expect(await settingsOpened(page)).toBe(0);
 });
 
