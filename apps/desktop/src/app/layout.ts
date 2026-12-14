@@ -243,11 +243,18 @@ function restoreScrollers() {
   apply();
 }
 
+/** The bars a reveal keeps the field above: those stuck to the scroller's foot (read once and shared by the frames of
+ * one reveal) and, outside a sheet, the page's action bar, fixed above the keyboard outside the page's scroller.
+ * A new list each time: the shared one is never added to. */
+export function pinnedBars(feet: readonly Element[], actionBars: Iterable<Element>, inSheet: boolean): Element[] {
+  return inSheet ? [...feet] : [...feet, ...actionBars];
+}
+
 /** What is pinned over a scroller's foot after the focused field: every bar stuck to the foot (computed `position:
  * sticky` with a bottom offset) whose own scroller is this one, whatever its class (a sheet's actions, a form's
  * submit, a masternode sheet's footer). Read once for the frames of one reveal. */
-const feetRead = new WeakMap<Element, { until: number; field: Element; bars: Element[] }>();
-function stickyFeet(s: Element, field: Element, view: Window): Element[] {
+const feetRead = new WeakMap<Element, { until: number; field: Element; bars: readonly Element[] }>();
+function stickyFeet(s: Element, field: Element, view: Window): readonly Element[] {
   const now = view.performance.now();
   const read = feetRead.get(s);
   if (read && read.field === field && read.until > now) return read.bars;
@@ -300,9 +307,7 @@ function revealFocus(doc: Document) {
     const box = s.getBoundingClientRect();
     const pad = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
     let foot = box.bottom - pad(style.scrollPaddingBottom);
-    const pinned = stickyFeet(s, el, view);
-    // A page's action bar is fixed above the keyboard, outside the page's scroller.
-    if (!inSheet) pinned.push(...doc.querySelectorAll(".action-bar"));
+    const pinned = pinnedBars(stickyFeet(s, el, view), doc.querySelectorAll(".action-bar"), inSheet);
     for (const p of pinned) {
       if (p.contains(el)) continue;
       const r = p.getBoundingClientRect();
