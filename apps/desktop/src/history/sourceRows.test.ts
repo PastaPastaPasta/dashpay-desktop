@@ -15,7 +15,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
-import { shownAmount, TxTitle, txTitle } from "../format/tx";
+import { detailWhat, shownAmount, TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -81,7 +81,7 @@ describe("pending transfer labels", () => {
   it("uses the failed row after a pending withdrawal is released", () => {
     const failed = { ...shield("s", { kind: "withdrawal", status: "failed", direction: "selfTransfer", refusal: "released" }), pendingDispatch: "broadcast" as const };
     const row = shieldedRow(failed);
-    expect(activityRowTitle(row)).toBe(SourceRowText.moveToCore);
+    expect(activityRowTitle(row)).toBe(TxTitle.unshield);
     expect(row.status.kind).toBe("notAccepted");
   });
 
@@ -90,7 +90,7 @@ describe("pending transfer labels", () => {
     expect(decorateActivityRow(shieldedRow(shield("r")), none)).toMatchObject({ title: "Received in Shielded" });
     expect(decorateActivityRow(shieldedRow(shield("r")), none)).not.toHaveProperty("tag");
     expect(decorateActivityRow(platformRow(act("i")), none)).not.toHaveProperty("tag");
-    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Moved to Dash wallet", tag: "Platform" });
+    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Withdraw", tag: "Platform" });
   });
 
   it("decorates Core assetLock rows from pendingShields and ignores stale locks when the status read erred", () => {
@@ -109,9 +109,16 @@ describe("pending transfer labels", () => {
     } as unknown as ShieldedStatus;
 
     const okMap = pendingShieldDispatches(status, false);
-    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
-    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
-    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], false))).toEqual({ title: "To Platform", note: "Pending" });
+    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "Shield", note: "Pending" });
+    // A lock on its way to someone else's Shielded address is that payment, never the wallet's own Shield.
+    const payment = { ...status, pendingShields: [{ ...status.pendingShields[0], recipient: "tdash1zpayee" }] } as ShieldedStatus;
+    const [paying] = withShieldedLegs([assetLock(lockTxid)], undefined, payment.pendingShields);
+    expect(paying.purpose).toEqual({ kind: "shieldPayment", activityId: null });
+    expect(txTitle(paying)).toBe("Sent to Shielded");
+    expect(decorateActivityRow(paying, pendingShieldDispatches(payment, false))).toEqual({ title: "Sent to Shielded", note: "Pending" });
+    expect(withShieldedLegs([assetLock(lockTxid)], undefined, status.pendingShields)[0].purpose).toEqual({ kind: "shield" });
+    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "Shield", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], false))).toEqual({ title: "Top Up", note: "Pending" });
     expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], true))).toEqual({});
     // A problem status never reads as Sent.
     expect(decorateActivityRow(assetLock(lockTxid, "notAccepted"), okMap)).toEqual({});
@@ -122,7 +129,7 @@ describe("pending transfer labels", () => {
     // A settled shield asset lock carries the Shielded tag.
     expect(decorateActivityRow({ ...assetLock(lockTxid, "confirmed"), purpose: { kind: "shield" } }, errMap)).toEqual({ tag: "Shielded" });
     // A Core Unshield payout carries the Shielded tag.
-    expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, label: "Unshield" }, errMap)).toEqual({ tag: "Shielded" });
+    expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, purpose: { kind: "fromShielded" } }, errMap)).toEqual({ tag: "Shielded" });
     // A Core receive matching a completed Buy swap carries the Swap title, asset icon, and Swap tag.
     const buyOrder = {
       id: "ord-swap",
@@ -240,7 +247,7 @@ describe("pending transfer labels", () => {
 describe("platform activity rows", () => {
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {
     const done = platformRow(act("ps-1", { kind: "toShielded", credits: "10002000000", to: "tdash1shielded" }));
-    expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["platform", "Moved to Shielded", "platform", "platformTransfer", 10_002_000, "tdash1shielded"]);
+    expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["platform", "Shield", "platform", "platformTransfer", 10_002_000, "tdash1shielded"]);
     const held = platformRow(act("ps-2", { kind: "toShielded", state: "failed", mayLand: true }));
     expect(isMayLandRow(held)).toBe(true);
     expect(held.status.kind).toBe("unconfirmed");
@@ -248,7 +255,7 @@ describe("platform activity rows", () => {
 
   it("shows an add from the Dash wallet as a receipt on Platform", () => {
     const done = platformRow(act("f", { kind: "fromCore", credits: "49944000000" }));
-    expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address, done.status]).toEqual(["platform", "Moved from Dash wallet", "received", "recvWithAddress", 49_944_000, "tdash1abc", done.status]);
+    expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address, done.status]).toEqual(["platform", "Top Up", "received", "recvWithAddress", 49_944_000, "tdash1abc", done.status]);
     const pending = platformRow(act("g", { kind: "fromCore", state: "pending", estimated: true }));
     expect(pending.status).not.toBe(done.status);
     expect(isMayLandRow(pending)).toBe(false);
@@ -261,14 +268,14 @@ describe("platform activity rows", () => {
     expect(pending.status.kind).toBe("unconfirmed");
   });
 
-  it("shows an unshield to an own Platform address as From Shielded, a receipt there", () => {
+  it("shows an unshield to an own Platform address as Unshield, a receipt there", () => {
     const done = platformRow(act("s", { kind: "fromShielded", credits: "25000000000" }));
-    expect([sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["From Shielded", "received", "recvWithAddress", 25_000_000, "tdash1abc"]);
+    expect([sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["Unshield", "received", "recvWithAddress", 25_000_000, "tdash1abc"]);
     const pending = platformRow(act("t", { kind: "fromShielded", state: "pending", mayLand: true }));
     expect(pending.status).not.toBe(done.status);
     expect(isMayLandRow(pending)).toBe(false);
     const failed = platformRow(act("u", { kind: "fromShielded", state: "failed" }));
-    expect([sourceRowTitle(failed), failed.status.kind]).toEqual(["From Shielded", "notAccepted"]);
+    expect([sourceRowTitle(failed), failed.status.kind]).toEqual(["Unshield", "notAccepted"]);
   });
 
   it("maps incoming, outgoing and a move to history rows", () => {
@@ -280,7 +287,7 @@ describe("platform activity rows", () => {
     expect(sourceRowTitle(outgoing)).toBe("Sent from Platform");
     const move = platformRow(act("c", { kind: "moveToCore", address: null, to: "ycore", expectedDuffs: 39_998_000, credits: "40000000000" }));
     expect(move).toMatchObject({ txType: "platformTransfer", category: "platform", amount: 39_998_000, address: "ycore" });
-    expect(sourceRowTitle(move)).toBe("Moved to Dash wallet");
+    expect(sourceRowTitle(move)).toBe("Withdraw");
     expect([rowSource(move), rowSource(core("abc", 1))]).toEqual(["platform", null]);
   });
 
@@ -354,7 +361,7 @@ describe("a group that settled with no named winner", () => {
 
   it("keeps a group with a named winner as it was", () => {
     const replaced = platformRow(act("r", { kind: "moveToCore", state: "replaced", address: null }));
-    expect([isSettledUnknownRow(replaced), isReplacedRow(replaced), sourceRowTitle(replaced)]).toEqual([false, true, "Moved to Dash wallet"]);
+    expect([isSettledUnknownRow(replaced), isReplacedRow(replaced), sourceRowTitle(replaced)]).toEqual([false, true, "Withdraw"]);
   });
 
   it("finds a settled row's record", () => {
@@ -379,26 +386,26 @@ describe("shielded activity rows", () => {
     expect(addWithFee.amount).toBe(85_000_000);
     const add = shieldedRow(shield("c", { kind: "shieldFromCore", direction: "selfTransfer" }));
     expect(add).toMatchObject({ txType: "platformTransfer", category: "platform" });
-    expect(sourceRowTitle(add)).toBe("Added to Shielded");
+    expect(sourceRowTitle(add)).toBe("Shield");
     // E1's contract: `unshield` pays a Platform address, `withdrawal` a Core address.
     const unshield = shieldedRow(shield("d", { kind: "unshield", direction: "out", credits: "10000000000", counterparty: "tdash1platformaddress" }));
     expect(unshield).toMatchObject({ txType: "sendToAddress", category: "sent", amount: -10_000_000, address: "tdash1platformaddress" });
     expect(sourceRowTitle(unshield)).toBe("Sent to Platform");
     const unshieldSelf = shieldedRow(shield("d2", { kind: "unshield", direction: "selfTransfer" }));
-    expect([unshieldSelf.category, sourceRowTitle(unshieldSelf)]).toEqual(["platform", "Moved to Platform"]);
+    expect([unshieldSelf.category, sourceRowTitle(unshieldSelf)]).toEqual(["platform", "Unshield"]);
     // A withdrawal to the wallet's own address (the engine says selfTransfer) is Transfer's move; to any
     // other address it is Pay's send from Shielded, a payment out with its fee.
     const withdrawal = shieldedRow(shield("w", { kind: "withdrawal", direction: "selfTransfer", counterparty: "yCoreAddress" }));
-    expect([withdrawal.category, sourceRowTitle(withdrawal)]).toEqual(["platform", "Moved to Dash wallet"]);
+    expect([withdrawal.category, sourceRowTitle(withdrawal)]).toEqual(["platform", "Unshield"]);
     const paid = shieldedRow(shield("w2", { kind: "withdrawal", direction: "out", credits: "10000000000", feeCredits: "20000000", counterparty: "yPayee" }));
     expect(paid).toMatchObject({ txType: "sendToAddress", category: "sent", amount: -10_020_000, address: "yPayee" });
     expect(sourceRowTitle(paid)).toBe("Sent from Shielded");
     expect(shieldedRow({ ...shield("w4", { kind: "withdrawal", direction: "out", status: "pending", counterparty: "yPayee" }), pendingDispatch: "broadcast" }).pendingDispatch).toBe("broadcast");
     const unnamed = shieldedRow(shield("w3", { kind: "withdrawal", direction: "out", counterparty: null }));
-    expect([unnamed.category, sourceRowTitle(unnamed)]).toEqual(["platform", "Moved to Dash wallet"]);
+    expect([unnamed.category, sourceRowTitle(unnamed)]).toEqual(["platform", "Unshield"]);
     // Whatever its kind, a move between the account's own notes is internal: no sign.
     expect(shieldedRow(shield("s", { kind: "spend", direction: "selfTransfer" })).txType).toBe("platformTransfer");
-    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Identity balance top-up");
+    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Top Up");
     // What a scan found coming in reads as received, never "paid".
     expect(sourceRowTitle(shieldedRow(shield("in", { kind: "spend", direction: "in" })))).toBe("Received in Shielded");
     expect(sourceRowTitle(shieldedRow(shield("out", { kind: "spend", direction: "out" })))).toBe("Paid from Shielded");
@@ -534,7 +541,7 @@ describe("merging into Activity", () => {
     const rows = mergeActivity([other, lock], false, [fund]);
     expect(ids(rows)).toEqual(["other", "lock"]);
     expect(rows[1]).toMatchObject(lock);
-    expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Moved to Platform", tag: "Platform" });
+    expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Top Up", tag: "Platform" });
     expect(activityList([lock], false, [fund], { dateFrom: 900 }).extraShown).toEqual([]);
     expect(mergeActivity([lock], true, [fund])).toEqual([rows[1]]);
   });
@@ -760,7 +767,9 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     expect(shown.purpose).toEqual({ kind: "shield" });
     expect(txTitle(shown)).toBe(TxTitle.shield);
     expect(decorateActivityRow(shown, new Map())).toEqual({ tag: "Shielded" });
-    expect(txTitle(unlocked)).toBe(SourceRowText.unshield);
+    expect(unlocked.purpose).toEqual({ kind: "fromShielded" });
+    expect(txTitle(unlocked)).toBe("Unshield");
+    expect(detailWhat(unlocked)).toBe("Unshield");
     expect(decorateActivityRow(unlocked, new Map())).toEqual({ tag: "Shielded" });
     expect(other).toEqual(core("pay1", 100));
   });
@@ -768,7 +777,10 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
   it("keeps what the wallet already says of a row", () => {
     const labeled = { ...unlock, label: "Rent" };
     const named: TxRow = { ...lock, purpose: { kind: "usernameRegistration", username: "alice" } };
-    expect(withShieldedLegs([labeled, named], history)).toEqual([labeled, named]);
+    const [shownLabeled, shownNamed] = withShieldedLegs([labeled, named], history);
+    expect(shownLabeled).toEqual({ ...labeled, purpose: { kind: "fromShielded" } });
+    expect(txTitle(shownLabeled)).toBe("Rent");
+    expect(shownNamed).toEqual(named);
   });
 
   it("reads a lock Shielded status lists as not applied yet as the shield, before the engine marks it (iOS I2)", () => {
@@ -776,7 +788,7 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     expect(txTitle(shown)).toBe(TxTitle.shield);
     expect(defaultTaxClass(shown)).toBe("transferOut");
     // A lock no record names yet says where the money went, in plain words.
-    expect(txTitle(withShieldedLegs([lock], undefined, [])[0])).toBe("Moved to Platform");
+    expect(txTitle(withShieldedLegs([lock], undefined, [])[0])).toBe("Top Up");
   });
 
   it("leaves Core rows as they are without a rescanned leg", () => {

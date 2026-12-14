@@ -15,6 +15,12 @@
 3. Container and service images in the release workflows are pinned by @sha256 digest.
 4. Signing and publishing may use the runner's installed tools and the pinned osslsigncode build.
    Their workflows cannot install osslsigncode or GnuPG with Homebrew.
+5. In release.yml, a build holds no key and a job that holds a key builds nothing: `secrets.` appears only in a step
+   `env:` of a job in an environment (`release-signing`: macos-sign, dashpay-desktop-rc-feed, android-sign), and no job
+   hands secrets to a reusable workflow (`secrets:`, `inherit` included); such a job
+   uses no action but checkout and the artifact actions, and runs no build or package tool (cargo, rustup, pnpm, npm,
+   node, gradle, tauri, xcodebuild, make, pip, apt-get, brew, …); and only the `publish` job may grant a write
+   permission.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -39,6 +45,13 @@ COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARG
 CCACHE_ASSIGNMENT = re.compile(r"\b(?:CC|CXX)\s*=", re.I)
 CCACHE_WORD = re.compile(r"\bccache\b", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))")
+KEY_JOB_ACTIONS = ("actions/checkout", "actions/download-artifact", "actions/upload-artifact")
+BUILD_TOOLS = re.compile(
+    r"(?:^|[\s;&|(`$/])(?:cargo|rustup|rustc|pnpm|npm|npx|yarn|node|gradlew?|tauri|xcodebuild|xcrun|swift|make|cmake|"
+    r"pip3?|apt-get|apt|brew|dpkg|flatpak-builder)(?=$|[\s;&|)`])",
+    re.MULTILINE,
+)
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
     r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
@@ -267,6 +280,49 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
     return errors
 
 
+def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
+    """Rule 5, for release.yml."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+
+    def writes(perms) -> bool:
+        if isinstance(perms, str):
+            return perms.strip() == "write-all"
+        return isinstance(perms, dict) and any(str(v).strip() == "write" for v in perms.values())
+
+    if writes(doc.get("permissions")):
+        errors.append(f"{rel}: permissions: the workflow grants a write permission; only the publish job may")
+    for name, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict):
+            continue
+        if writes(job.get("permissions")) and name != "publish":
+            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may")
+        keyed = "environment" in job
+        if "secrets" in job:  # a reusable-workflow call: `secrets: inherit` or a mapping hands the callee secrets
+            errors.append(f"{rel}: jobs.{name}.secrets: hands secrets to a reusable workflow; only a step's env in a "
+                          "job in an environment may name one")
+        for key, val in job.items():
+            if key != "steps" and SECRETS.search(yaml.safe_dump(val)):
+                errors.append(f"{rel}: jobs.{name}.{key}: names a secret outside a step's env")
+        for i, step in enumerate(job.get("steps") or []):
+            if not isinstance(step, dict):
+                continue
+            where = f"{rel}: jobs.{name}.steps[{i}]"
+            for key, val in step.items():
+                if SECRETS.search(yaml.safe_dump(val)) and (key != "env" or not keyed):
+                    errors.append(f"{where}: names a secret " + ("outside its env" if keyed else "in a job outside the release-signing environment"))
+            if not keyed:
+                continue
+            if "uses" in step:
+                action = str(step["uses"]).split("@", 1)[0].rstrip("/").lower()
+                if action not in KEY_JOB_ACTIONS:
+                    errors.append(f"{where}: {step['uses']}: a job in an environment uses only checkout and the artifact actions")
+            if "run" in step and BUILD_TOOLS.search(str(step["run"]).replace("\\\n", " ")):
+                errors.append(f"{where}: a job in an environment builds nothing: {BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
+    return errors
+
+
 def lint(root: pathlib.Path) -> list[str]:
     errors = []
     github = root / ".github"
@@ -303,6 +359,8 @@ def lint(root: pathlib.Path) -> list[str]:
             errors.append(f"{path.relative_to(root)}: used by a release workflow but missing or unreadable")
             continue
         errors += release_breaks(root, path, docs[path])
+        if path.name == "release.yml" and path.parent.name == "workflows":
+            errors += key_job_breaks(path.relative_to(root), docs[path])
         for where, ref, site in uses_sites(docs[path]):
             ref = str(ref).strip()
             if ref.startswith("./"):
@@ -326,7 +384,7 @@ def main() -> int:
         print(f"::error::workflow-lint: {e}", file=sys.stderr)
     if errors:
         return 1
-    print("workflow-lint: action pins, signing tools and release cache rules passed")
+    print("workflow-lint: action pins, signing tools, release cache and key-job rules passed")
     return 0
 
 
