@@ -721,6 +721,8 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("activity shows no rows before Core history answers, so the first row opens its detail", async ({ page }) => {
   const errors = await open(page, "funded", "light");
   await page.getByTestId("hero").waitFor();
+  // Home has read its own recent history first: the hold is for the next read, and that must be Activity's.
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("history_page"))).toBe(true);
   await page.evaluate(() => void ((window as unknown as { __release: () => void }).__release = window.__dwFixture!.hold("history_page")));
   const asked = await page.evaluate(() => window.__dwFixture!.calls.length);
   await page.getByTestId("sidebar-activity").click();
