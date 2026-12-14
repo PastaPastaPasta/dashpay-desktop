@@ -478,6 +478,7 @@ jobs:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
           DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
+          DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
         run: ../../ci/github/tauri-build.sh --bundles nsis
       - name: Stage the installer
         run: |

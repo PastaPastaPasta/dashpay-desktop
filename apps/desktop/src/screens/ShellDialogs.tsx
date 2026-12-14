@@ -48,7 +48,7 @@ export function OpenUriSheet({ network }: { network: string }) {
             {problem}
           </p>
         )}
-        <DashButton variant="filledWhiteBlue" type="submit" disabled={!text.trim()} data-testid="open-uri-open">
+        <DashButton variant="filledBlue" type="submit" disabled={!text.trim()} data-testid="open-uri-open">
           {tr("app.openUri.open")}
         </DashButton>
       </form>
