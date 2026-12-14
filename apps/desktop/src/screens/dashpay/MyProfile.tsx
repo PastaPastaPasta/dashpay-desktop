@@ -252,10 +252,10 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
       </div>
-      <div className="profile-id" data-testid="profile-identity">
+      {!usernamesOnly && <div className="profile-id" data-testid="profile-identity">
         {PROFILE_COPY.identity}
         <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
-      </div>
+      </div>}
     </section>
   );
 }
@@ -556,7 +556,7 @@ function PhoneProfile({
           </span>
           {CHEVRON}
         </button>
-        <TipRow walletId={walletId} identity={main.identity} network={network} />
+        <TipRow walletId={walletId} identity={main.identity} />
         <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
           {tokens}
         </FoldOnPhone>

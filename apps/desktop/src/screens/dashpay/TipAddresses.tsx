@@ -4,8 +4,6 @@ import { hasCode } from "../../api/backend";
 import type { GrantRequest, TipChange, TipKindName } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { openPayForm } from "../../app/ui";
-import { useCompact } from "../../app/layout";
-import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
 import { PoolIcon } from "../../components/PoolIcon";

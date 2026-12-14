@@ -107,7 +107,7 @@ for (const theme of THEMES) {
     await armed(page.getByTestId("tip-confirm"));
     await page.getByTestId("tip-confirm").click();
     await page.evaluate(() => { window.__dwFixture!.world.wallets[0].receive.issued++; });
-    await authorize(page);
+    await authorize(page, "pending");
     await expect(page.getByTestId("tip-sheet").getByRole("alert")).toContainText("Review the new address");
     await shot(page, theme, "new-address");
     await publish.click();
