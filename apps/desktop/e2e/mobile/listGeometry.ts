@@ -21,7 +21,10 @@ export type GroupedRow = {
   chevronMirrored: boolean | null;
   rtl: boolean;
   titleSize: number;
-  value: { size: number; color: string } | null;
+  /** `cut`: shown with an ellipsis; `titleNarrowest`: its title is already wrapped as narrow as it goes. */
+  value: { size: number; color: string; text: string; cut: boolean; titleNarrowest: boolean } | null;
+  /** The title and the value share pixels. */
+  overlap: boolean;
   secondary: string;
 };
 
@@ -68,7 +71,35 @@ export async function groupedRows(root: Locator): Promise<GroupedRow[]> {
           chevronMirrored: visible(chevron) && !chevron!.classList.contains("more-row-external") ? /^matrix\(-1,/.test(getComputedStyle(chevron!).transform.replace(/\s/g, "")) : null,
           rtl,
           titleSize: parseFloat(getComputedStyle(title).fontSize),
-          value: visible(value) ? { size: parseFloat(getComputedStyle(value!).fontSize), color: getComputedStyle(value!).color } : null,
+          value: visible(value)
+            ? {
+                size: parseFloat(getComputedStyle(value!).fontSize),
+                color: getComputedStyle(value!).color,
+                text: value!.textContent ?? "",
+                // Laid out whole and clipped: any fraction of a pixel short draws the ellipsis.
+                cut: (() => {
+                  const range = document.createRange();
+                  range.selectNodeContents(value!);
+                  const style = getComputedStyle(value!);
+                  const box = value!.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                  return range.getBoundingClientRect().width > box + 0.01;
+                })(),
+                titleNarrowest: (() => {
+                  const width = title.getBoundingClientRect().width;
+                  const style = title.style.cssText;
+                  title.style.flex = "none";
+                  title.style.width = "min-content";
+                  const narrowest = title.getBoundingClientRect().width;
+                  title.style.cssText = style;
+                  return width <= narrowest + 1;
+                })(),
+              }
+            : null,
+          overlap: visible(value) && (() => {
+            const t = title.getBoundingClientRect();
+            const v = value!.getBoundingClientRect();
+            return t.left < v.right - 0.5 && v.left < t.right - 0.5 && t.top < v.bottom && v.top < t.bottom;
+          })(),
           secondary,
         };
       });
@@ -95,6 +126,9 @@ export function expectGroupedRows(rows: GroupedRow[], tolerance = 1) {
     if (r.value) {
       expect(r.value.size, `${r.id}: value size`).toBe(r.titleSize);
       expect(r.value.color, `${r.id}: value colour`).toBe(r.secondary);
+      // A value is whole unless its title has already wrapped as narrow as it goes: the title gives way first.
+      expect(!r.value.cut || r.value.titleNarrowest, `${r.id}: value "${r.value.text}" cut while its title has room`).toBe(true);
     }
+    expect(r.overlap, `${r.id}: title and value overlap`).toBe(false);
   }
 }
