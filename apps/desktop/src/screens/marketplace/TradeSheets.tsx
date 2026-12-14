@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
+import { useStillOpen } from "../../app/stillOpen";
 import { BASE58_ID } from "../../dashpay/identities";
 import type { MarketplaceTrade, TradeKind } from "../../dashpay/marketplaceTrade";
 import { useDisplay } from "../../format/display";
@@ -163,13 +164,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
   const [notFound, setNotFound] = useState<string | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   // A read the user left behind (the sheet closed) starts nothing more.
-  const open = useRef(true);
-  useEffect(
-    () => () => {
-      open.current = false;
-    },
-    [],
-  );
+  const open = useStillOpen();
 
   // Platform checks neither that a recipient exists nor who a username points at now, and a
   // transfer cannot be taken back: the recipient must be an identity Platform proves, and a
