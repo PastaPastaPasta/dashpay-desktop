@@ -151,8 +151,9 @@ export interface FixtureHandle {
   /** Queues links as dw-app's shell routed them and says so (`linksPending`), as a clicked link
    * or a second launch would. */
   deliverLinks(routes: LinkRoute[]): void;
-  /** A native menu or tray command. Settles once the page it opened has taken the focus, so a
-   * step after it never races that focus move. */
+  /** A native menu or tray command. Settles once the newest page landing is over (the focus a
+   * navigation moves to its page), so a step after it never races that move. Under a paused page
+   * clock no frame runs: send `shellEvent({ kind: "command", command })` instead. */
   shellCommand(command: ShellCommand): Promise<void>;
   /** Any other shell event (`pasted` from the system Paste button, `presence`). */
   shellEvent(event: ShellEvent): void;
