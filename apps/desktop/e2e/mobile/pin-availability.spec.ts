@@ -21,6 +21,37 @@ for (const lock of ["none", "biometric"] as const)
     await expect(page.getByTestId("onboarding-device-lock")).toHaveCount(0);
   });
 
+test("no secure hardware: restore asks for a passphrase at once, with no PIN pad", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pin=noHardware&phoneLock=none");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-finish").tap();
+  await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+  await expect(page.getByTestId("onboarding-device-no-lock")).toHaveText(UNSUPPORTED);
+  await expect(page.getByTestId("onboarding-pin")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-device-lock")).toHaveCount(0);
+});
+
+test("no secure hardware: the reset with the recovery phrase sets a passphrase, with no PIN pad and no phone lock", async ({ page }) => {
+  await resetWithThePhrase(page, "&pin=noHardware");
+  await expect(page.getByTestId("forgot-new-new")).toBeVisible();
+  await expect(page.getByTestId("forgot-pin-keys")).toHaveCount(0);
+  await expect(page.getByTestId("forgot-pin-advanced")).toHaveCount(0);
+  await expect(page.getByTestId("forgot-device-lock")).toHaveCount(0);
+});
+
+test("no secure hardware: Security offers a passphrase wallet no move to a PIN, and a PIN wallet keeps Change PIN", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&pin=noHardware");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-passphrase")).toBeVisible();
+  await expect(page.getByTestId("settings-protection-advanced")).toHaveCount(0);
+  await expect(page.getByTestId("settings-use-pin")).toHaveCount(0);
+
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&pin=noHardware");
+  await fromMore(page, "settings-security");
+  await expect(page.getByTestId("settings-change-pin")).toBeVisible();
+});
+
 test("no secure hardware at 360 wide and text at 130%: the step's line and form fit, and nothing moves once it shows", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await openPhone(page, "no-wallet", "light", "&pin=noHardware&phoneLock=none&textScale=1.3", "android");
@@ -91,8 +122,9 @@ async function onlyTheSheetIsExposed(page: Page, prefix: "onboarding" | "forgot"
   for (const back of ['group "PIN pad"', 'button "1"', 'button "Advanced options"']) expect(closed, back).toContain(back);
 }
 
-async function toResetNewPin(page: Page) {
-  await openPhone(page, "funded", "light", "&prompt=cancel&unlock=pin-nobio");
+/** A PIN wallet's lock screen ▸ Forgot PIN ▸ the recovery phrase ▸ Continue. */
+async function resetWithThePhrase(page: Page, extra = "") {
+  await openPhone(page, "funded", "light", `&prompt=cancel&unlock=pin-nobio${extra}`);
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
   await page.getByTestId("lock-forgot").tap();
@@ -102,6 +134,10 @@ async function toResetNewPin(page: Page) {
   if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
   await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
   await page.getByTestId("forgot-continue").tap();
+}
+
+async function toResetNewPin(page: Page) {
+  await resetWithThePhrase(page);
   await expect(page.getByTestId("forgot-pin-keys")).toBeVisible();
 }
 
