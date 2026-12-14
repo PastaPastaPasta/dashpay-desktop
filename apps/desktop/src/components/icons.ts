@@ -93,7 +93,7 @@ export type VectorIconSpec = { glyph: VectorName; look: "plain" | "disc" | "tint
 export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">, VectorIconSpec> = {
   txReceived: { glyph: "receive", look: "tint", tone: "success" },
   txSent: { glyph: "send", look: "tint", tone: "accent" },
-  txInternalTransfer: { glyph: "transfer", look: "tint", tone: "neutral" },
+  txInternalTransfer: { glyph: "transfer", look: "tint", tone: "accent" },
   txMixing: { glyph: "shuffle", look: "tint", tone: "mixing" },
   txError: { glyph: "cross", look: "tint", tone: "danger" },
   txMining: { glyph: "star", look: "tint", tone: "reward" },
@@ -101,10 +101,9 @@ export const VECTOR_ICONS: Record<Exclude<UsedIcon, "dashCurrency" | "dashLogo">
   txDetailReceived: { glyph: "receive", look: "tint", tone: "success" },
   txDetailSent: { glyph: "send", look: "tint", tone: "accent" },
   txDetailError: { glyph: "cross", look: "tint", tone: "danger" },
-  // Home's shortcuts: the two money moves solid in their colours (Receive green, Send blue), every
-  // other destination a tinted disc, so the bar reads at a glance.
-  shortcutReceive: { glyph: "receive", look: "disc", tone: "success" },
-  shortcutSend: { glyph: "send", look: "disc", tone: "accent" },
+  // Home's shortcuts: four peers, one tinted disc each, Receive in green and the rest in blue.
+  shortcutReceive: { glyph: "receive", look: "tint", tone: "success" },
+  shortcutSend: { glyph: "send", look: "tint", tone: "accent" },
   shortcutScanQR: { glyph: "scan", look: "tint", tone: "accent" },
   shortcutBackup: { glyph: "backup", look: "tint", tone: "accent" },
   copy: { glyph: "copy", look: "plain" },

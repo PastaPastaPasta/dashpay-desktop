@@ -153,7 +153,7 @@ test("IOS-065 the card's lines: a running step, a paused registration's reason, 
   await expect(card(page).getByRole("status")).toContainText("We will notify you when voting ends.");
 
   await open(page, "dashpay-waiting-for-sync");
-  await expect(card(page).getByTestId("dashpay-card-note")).toHaveText(/^Available after sync finishes · \d+\.\d%$/);
+  await expect(card(page).getByTestId("dashpay-card-note")).toHaveText(/^Available after sync finishes · \d+%$/);
   await expect(card(page).getByTestId("dashpay-card-action")).toBeEnabled();
 });
 

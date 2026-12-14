@@ -35,7 +35,7 @@ for (const theme of FUNCTIONAL_THEMES)
     const sheet = page.getByTestId("sync-sheet");
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId("sync-phase-headers")).toContainText("Done");
-    await expect(page.getByTestId("sync-phase-filters")).toContainText("(60.0%)");
+    await expect(page.getByTestId("sync-phase-filters")).toContainText("(60%)");
     await expect(page.getByTestId("sync-phase-masternodes")).toContainText("0 of");
     await expect(page.getByTestId("sync-peers")).toBeVisible();
     await page.evaluate(() => {
@@ -60,7 +60,7 @@ test("the bar says Syncing Shielded and Sync progress lists each sync", async ({
   await expect(page.getByTestId("sync-sheet-state")).toHaveText("Syncing Shielded…");
   await expect(page.getByTestId("sync-item-core")).toContainText("Done");
   await expect(page.getByTestId("sync-item-platform")).toContainText("Done");
-  await expect(page.getByTestId("sync-item-shielded")).toContainText("42.0% scanned");
+  await expect(page.getByTestId("sync-item-shielded")).toContainText("42% scanned");
 });
 
 test("a Shielded account waiting for an unlock is Synced in the bar and says why in Sync progress", async ({ page }) => {

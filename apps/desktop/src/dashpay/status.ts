@@ -7,7 +7,7 @@
 
 import type { DashPayStatus, IdentitySummary, LockStateName, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, StartupStatus } from "../api/generated/types";
 import { RESCAN_TEXT } from "../app/rescan";
-import { oneDecimal } from "../format/sync";
+import { wholePercent } from "../format/sync";
 import { messageTable, t } from "../i18n";
 import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type AskedTemporary, type InstantInputs } from "./instantOffer";
 
@@ -412,6 +412,10 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" && status.reason === "waitingForSync";
 }
 
+/** The card while the wallet's DashPay state is still being found: a phone shows it from the first
+ * frame, so the card that follows takes its place rather than arriving. */
+export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
+
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
  * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
@@ -428,7 +432,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {
-        const percent = i.syncPercent === null ? null : oneDecimal(i.syncPercent);
+        const percent = i.syncPercent === null ? null : wholePercent(i.syncPercent);
         return card("joinWaiting", "quiet", COPY.join.title, [COPY.join.message], {
           note: percent === null ? COPY.joinWaiting.note : t("dashpay.card.joinWaiting.notePercent", { percent }),
           noteLabel: percent === null ? COPY.joinWaiting.openSync : t("dashpay.card.joinWaiting.openSyncPercent", { percent }),

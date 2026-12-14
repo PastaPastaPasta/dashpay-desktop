@@ -84,7 +84,7 @@
   padding-inline-start: var(--dw-space-xs);
 }
 
-[data-layout="compact"] button.data-list-main:active {
+[data-layout="compact"] button.data-list-main[data-pressed] {
   background: var(--dw-role-neutral-tint);
 }
 

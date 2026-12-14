@@ -188,6 +188,7 @@ for (const theme of FUNCTIONAL_THEMES)
             if (GOV_ONLY.has(name)) await expect(page.getByTestId("status-governance")).toBeVisible();
             else await toGovernance(page);
             await s.go?.(page);
+            for (const root of s.roots) await expect(page.getByTestId(root).first()).toBeAttached();
           },
         });
         expect(errors).toEqual([]);
