@@ -291,7 +291,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
   // Each time Home is shown (a tab away and back, a page closed over it), the stack is a new one.
   const visit = usePageStack();
-  const band = useBand(home && balances && shown.phone ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, discreet, visit, shieldedReadable } : null);
+  // What this install already knows is decided before any slot is held: nothing is held while the
+  // kept figures are read, and a balance with a kept figure (zero included) holds none.
+  const band = useBand(home && balances && shown.phone && !pools.pending ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, discreet, visit, shieldedReadable, stored: pools.stored } : null);
   // The rows that hold the total; a held slot's zero row or skeleton is drawn only, never counted.
   const rows = withFigures;
   const slots: { pool: Pool; kind: BandSlotKind }[] = band ? band.strip : single ? [] : rows.map((row) => ({ pool: row.pool, kind: "row" as const }));
@@ -532,7 +534,7 @@ const figuresSeen = new Map<string, Set<Pool>>();
  * their slots, and the band its height, while Home is on screen; shown again (a new `visit`: a tab
  * away and back, a page closed over it), it fits its rows anew. Hiding the balances (which lists
  * every one) neither takes nor leaves room. */
-function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean } | null) {
+function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown; shieldedReadable: boolean; stored: { shielded: boolean; platform: boolean } } | null) {
   const held = useRef(new Set<Pool>());
   const kept = useRef(0);
   const visited = useRef<unknown>(null);
@@ -551,14 +553,20 @@ function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools
     held.current = new Set();
     kept.current = 0;
   }
-  // A slot is held for a balance's first read in this run of the app, while that read is out or has
-  // failed: one that has had a figure here already and is briefly read again holds no slot.
+  // A slot is held for a balance this install has never had a figure for, while its first read is
+  // out or has failed: one with a kept figure, or one already read in this run, holds none.
   const had = figuresSeen.get(input.walletId) ?? new Set<Pool>();
   figuresSeen.set(input.walletId, had);
-  for (const pool of [...input.awaited, ...poolsUnread(input.pools)]) if ((pool === "shielded" || pool === "platform") && !had.has(pool)) held.current.add(pool);
+  for (const pool of [...input.awaited, ...poolsUnread(input.pools)]) if ((pool === "shielded" || pool === "platform") && !had.has(pool) && !input.stored[pool]) held.current.add(pool);
   for (const pool of POOL_ROWS.map((row) => row.pool)) if (known(input.pools[pool])) had.add(pool);
-  // A Shielded account found unreadable (watch-only, until a full unlock) awaits nothing: its slot goes.
-  if (!input.shieldedReadable && held.current.delete("shielded")) kept.current = 0;
+  // A held balance that turns out not to be this wallet's (no such command, a network or setting
+  // without it) or a Shielded account found unreadable (watch-only, until a full unlock) awaits
+  // nothing: its slot goes, and with it the height it held.
+  for (const pool of [...held.current])
+    if (input.pools[pool] === "absent" || (pool === "shielded" && !input.shieldedReadable)) {
+      held.current.delete(pool);
+      kept.current = 0;
+    }
   // A row drawn holds its slot; one balance draws none.
   if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
   const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);

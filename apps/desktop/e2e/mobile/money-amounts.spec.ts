@@ -87,11 +87,8 @@ test("Home: Dash's sheet names the coins mixing left in CoinJoin, with their fig
 test("Home: a wallet with Dash alone shows one balance, its pending line opening Dash's sheet", async ({ page }) => {
   await openPhone(page, "fiat-testnet-dash-only");
   await page.getByTestId("hero").waitFor();
-  // The view that first read Shielded and Platform draws them as zero rows; the pending line stays
-  // under the total, said once.
-  await expect(page.getByTestId("breakdown-shielded")).toContainText("0");
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
   await expect(page.getByTestId("hero-pending")).toHaveText("0.20 pending");
-  await expect(page.getByTestId("hero-band").getByText("0.20 pending")).toHaveCount(1);
   await page.getByTestId("hero-pending").tap();
   await expect(page.getByTestId("balance-info-sheet")).toBeVisible();
   await expect(page.getByTestId("balance-info-exact")).toBeVisible();

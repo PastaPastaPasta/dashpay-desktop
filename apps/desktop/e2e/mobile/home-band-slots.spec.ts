@@ -105,23 +105,36 @@ for (const scale of ["1", "1.3"]) {
   });
 }
 
-test("a wallet whose Shielded turns out unreadable after Dash has read gives up its Shielded slot", async ({ page }) => {
-  await open(page, "shielded-watch-only", "1", "&hold=shielded_status");
-  await release(page, "shielded_status");
-  await settle(page);
-  await expect(page.getByTestId("breakdown-shielded-pending")).toHaveCount(0);
-  await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
-  await expect(page.getByTestId("hero-room")).toHaveCount(0);
-  const held = await look(page);
-  // Shown again, Home holds nothing: the band it drew after the status read had no room in it either.
-  await tab(page, "activity");
-  await page.getByTestId("page-activity").waitFor();
-  await tab(page, "home");
-  await page.getByTestId("hero-amount").waitFor();
-  await settle(page);
-  const fresh = await look(page);
-  expect({ band: held.band, rows: held.rows.map((r) => r.id) }).toEqual({ band: fresh.band, rows: fresh.rows.map((r) => r.id) });
-});
+// A held balance that turns out not to be this wallet's gives up its slot and the height it held:
+// never blank room. The band then is the one a fresh view of Home draws. (The read is held here so
+// the slot shows first, as on a slow engine.)
+const gone: { what: string; scenario: string; holds: ("shielded_status" | "platform_addresses")[]; pools: string[] }[] = [
+  { what: "a Shielded account found unreadable after Dash has read (watch-only)", scenario: "shielded-watch-only", holds: ["shielded_status"], pools: ["shielded"] },
+  { what: "Shielded on a network that takes none", scenario: "shielded-inactive", holds: ["shielded_status"], pools: ["shielded"] },
+  { what: "Shielded inactive and no Platform", scenario: "transfer-none", holds: ["shielded_status", "platform_addresses"], pools: ["shielded", "platform"] },
+  { what: "a build without Shielded or Platform", scenario: "pools-absent", holds: ["shielded_status", "platform_addresses"], pools: ["shielded", "platform"] },
+  { what: "an empty wallet still catching up, without Shielded or Platform", scenario: "wallet-behind-at-tip-empty", holds: ["shielded_status", "platform_addresses"], pools: ["shielded", "platform"] },
+];
+for (const scale of ["1", "1.3"])
+  for (const g of gone)
+    test(`text ${scale}: ${g.what}: its held slot goes, with no blank room`, async ({ page }) => {
+      await openPhone(page, g.scenario, "light", `&textScale=${scale}${g.holds.map((h) => `&hold=${h}`).join("")}`);
+      await page.getByTestId("hero-amount").waitFor();
+      for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}-pending`)).toBeVisible();
+      for (const h of g.holds) await release(page, h);
+      for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}-pending`)).toHaveCount(0);
+      await settle(page);
+      for (const pool of g.pools) await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
+      await expect(page.getByTestId("hero-room")).toHaveCount(0);
+      const held = await look(page);
+      await tab(page, "activity");
+      await page.getByTestId("page-activity").waitFor();
+      await tab(page, "home");
+      await page.getByTestId("hero-amount").waitFor();
+      await settle(page);
+      const fresh = await look(page);
+      expect({ band: held.band, card: held.card, rows: held.rows.map((r) => r.id) }).toEqual({ band: fresh.band, card: fresh.card, rows: fresh.rows.map((r) => r.id) });
+    });
 
 for (const size of [{ width: 360, height: 740 }, { width: 390, height: 844 }])
   test(`at ${size.width} px and text 1.3, the not-final pill reads "Syncing", whole`, async ({ page }) => {

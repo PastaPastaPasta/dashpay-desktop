@@ -37,22 +37,19 @@ test("a wallet with one balance draws no row under its total, and keeps no room 
   expect(await top(page, "shortcut-card")).toBe(alone);
 });
 
-test("on the view that first read them, a wallet with one balance shows the balances that read zero as zero rows, never blank room, and draws none once Home is shown again", async ({ page }) => {
+test("on the view that first reads them, a wallet with one balance draws no row, no skeleton and no room, and none once Home is shown again", async ({ page }) => {
   await home(page, "fiat-testnet-shielded-only");
   await expect(page.getByTestId("hero-amount")).toContainText("17.04");
-  const cells = page.locator('[data-testid="hero-breakdown"] .breakdown-cell');
-  await expect(cells).toHaveCount(3);
-  expect(await cells.evaluateAll((els) => els.map((el) => el.dataset.testid))).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
-  for (const pool of ["core", "platform"]) await expect(page.getByTestId(`breakdown-${pool}`).locator(".breakdown-amount")).toHaveText(/^[^1-9]*0[^1-9]*$/);
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+  await expect(page.locator(".page-overview .breakdown-cell[data-pending]")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
   await homeAgain(page);
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
 });
 
-test("a long press on the total of a wallet with one balance opens that balance's sheet, on the view that draws its zero rows too", async ({ page }) => {
+test("a long press on the total of a wallet with one balance opens that balance's sheet", async ({ page }) => {
   await home(page, "fiat-testnet-shielded-only");
-  await expect(page.getByTestId("breakdown-platform")).toBeVisible();
   await longPress(page, "hero-amount");
   const sheet = page.getByTestId("balance-info-sheet");
   await expect(sheet).toBeVisible();
