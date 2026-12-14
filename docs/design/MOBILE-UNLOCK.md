@@ -392,8 +392,14 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   `unavailable` for want of secure hardware (`noHardware` on the Android emulator, whose KeyMint is
   software), of the OS (`osTooOld`) or of a phone (`notSupported`). A PIN's items need no screen
   lock, so a missing one is never the reason: `unavailable: noSecureLockScreen` (an iPhone's locked
-  keychain reads so) is no answer. A PIN wallet made earlier still opens with its own items, and
-  keeps Change PIN. `usePinAvailable()` offers a PIN only without a reason: first run
+  keychain reads so) is no answer. One probe is out at a time, in the background: a status waits on
+  it for 5 s from its start at most, then says `pinUnknown` (neither "can" nor "cannot"), and once
+  the deadline has passed a status says so at once; the probe's answer, when it comes, is kept and
+  read by the next status. A screen that offers a PIN waits for an answer, reading the status again
+  each second while `pinUnknown`: onboarding's protect step for 15 s of page time (its loading
+  line), then the passphrase for good; Security for 5 s, then its page without a move to a PIN (a
+  later answer may add it); the reset with the recovery phrase for 5 s, then a passphrase for the
+  sheet's life. A PIN wallet made earlier still opens with its own items, and keeps Change PIN. `usePinAvailable()` offers a PIN only without a reason: first run
   goes straight to the passphrase, Security offers no move to a PIN, and the reset with the phrase
   sets a passphrase.
   `noHardware` and `osTooOld` also become the status's `reason`, since the device lock's keys need

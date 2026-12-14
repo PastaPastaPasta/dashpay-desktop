@@ -301,7 +301,21 @@ const PIN_RECORD_PREFIX: &str = "dw-pinstate-";
 /// deletes: an attempt record's label no PIN slot has.
 pub(crate) const PIN_PROBE: &str = "dw-pinstate-ffffffffffffffffffffffffffffffff";
 
-/// What [`DeviceUnlock::pin_reason`] knows for the store installed.
+/// How long a status waits on [`DeviceUnlock::pin_probe`] before it answers that it doesn't know yet.
+const PROBE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What a status says about keeping a new app PIN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinProbe {
+    /// A PIN can be kept, or the store gave no lasting answer (an error): the PIN is offered.
+    Can,
+    /// It can't, for this lasting reason (`pinReason`).
+    Cannot(DeviceUnavailableReason),
+    /// The probe has not answered yet (`pinUnknown`): a screen that offers a PIN waits, and asks again.
+    Unknown,
+}
+
+/// What [`DeviceUnlock::pin_probe`] knows for the store installed.
 #[derive(Debug, Default)]
 struct ProbeCache {
     /// Raised by each `install`: a probe of an older store keeps nothing.
@@ -310,9 +324,17 @@ struct ProbeCache {
     answer: Option<Option<DeviceUnavailableReason>>,
     /// The probe's item was kept but not deleted: the next status deletes it again.
     item_left: bool,
+    /// The one probe out, of this generation, and when waiting on it ends ([`PROBE_WAIT`] from its
+    /// start): every status waits on it until then, none starts another, and after it a status
+    /// answers "unknown" at once.
+    in_flight: Option<(
+        tokio::sync::watch::Receiver<Option<ProbeOutcome>>,
+        tokio::time::Instant,
+    )>,
 }
 
 /// One probe's result.
+#[derive(Debug, Clone, Copy)]
 enum ProbeOutcome {
     /// The item was kept (and maybe not deleted).
     Can { item_left: bool },
@@ -675,9 +697,10 @@ pub struct DeviceUnlock {
     changes: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
     /// [`Self::pin_reason`]'s answer, once the store gave one.
-    pin_probe: Mutex<ProbeCache>,
-    /// One PIN probe at a time: two never write and delete its item at once.
-    probe_flight: tokio::sync::Mutex<()>,
+    pin_probe: Arc<Mutex<ProbeCache>>,
+    /// How long a status waits on the probe before it answers `pinUnknown` ([`PROBE_WAIT`]; tests
+    /// shorten it).
+    pub(crate) probe_wait: Mutex<std::time::Duration>,
     /// Tests: forgetting this kind fails, as a process that stopped before it.
     #[cfg(test)]
     pub(crate) forget_fails: Mutex<Option<SlotKind>>,
@@ -691,8 +714,8 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
-            pin_probe: Mutex::new(ProbeCache::default()),
-            probe_flight: tokio::sync::Mutex::new(()),
+            pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
+            probe_wait: Mutex::new(PROBE_WAIT),
             #[cfg(test)]
             forget_fails: Mutex::new(None),
         }
@@ -732,10 +755,15 @@ pub struct DeviceUnlockStatus {
     pub pin_attempts_left: Option<u32>,
     /// Why this device can't keep a new app PIN (no secure hardware for its
     /// items, an OS too old, not a phone); absent when it can, so a PIN is
-    /// asked for only where it can be kept ([`DeviceUnlock::pin_reason`]).
+    /// asked for only where it can be kept ([`DeviceUnlock::pin_probe`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pin_reason: Option<DeviceUnavailableReason>,
+    /// The device has not said yet whether it can keep a new app PIN (its
+    /// probe is still out): neither "can" nor "cannot". A screen that offers
+    /// a PIN waits and reads the status again.
+    #[serde(default)]
+    pub pin_unknown: bool,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -762,81 +790,126 @@ impl DeviceUnlock {
     pub fn install(&self, store: Arc<dyn DeviceSecretStore>) {
         let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
         *self.store.write().unwrap_or_else(|p| p.into_inner()) = store;
+        // The old store's probe, if one is out, is waited on by no one and keeps nothing.
         *cache = ProbeCache {
             generation: cache.generation + 1,
             ..ProbeCache::default()
         };
     }
 
-    /// Why this device can't keep a new app PIN, `None` when it can: a
-    /// throwaway device-bound item ([`PIN_PROBE`]) is written and deleted, as
-    /// a PIN's seal and attempt record are. Only a lasting answer is kept for
-    /// the process: the item kept, or `unavailable` for want of secure
-    /// hardware, of a new enough OS, or of a phone. Anything else (a locked
-    /// keychain that reads as no screen lock, a store error) is not an answer:
-    /// the PIN is offered, and the next call asks again.
-    pub(crate) async fn pin_reason(&self) -> Option<DeviceUnavailableReason> {
-        let _flight = self.probe_flight.lock().await;
-        // The store and its generation, read together: `install` changes both under this lock.
-        let (generation, store, known) = {
-            let cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
-            (
-                cache.generation,
-                self.store(),
-                cache.answer.map(|a| (a, cache.item_left)),
-            )
-        };
-        if let Some((answer, item_left)) = known {
-            // A kept item is deleted again, never written again: no new key each time.
-            if item_left && blocking(move || store.delete(PIN_PROBE)).await.is_ok() {
-                let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
-                if cache.generation == generation {
-                    cache.item_left = false;
+    /// Whether this device can keep a new app PIN: a throwaway device-bound item ([`PIN_PROBE`]) is
+    /// written and deleted, as a PIN's seal and attempt record are. One probe is out at a time, in
+    /// the background: a status waits on it for [`PROBE_WAIT`] at most, then answers
+    /// [`PinProbe::Unknown`], and the next status reads its answer once it has one. Only a lasting
+    /// answer is kept for the process: the item kept, or `unavailable` for want of secure hardware,
+    /// of a new enough OS, or of a phone. Anything else (a locked keychain that reads as no screen
+    /// lock, a store error) is no answer: the PIN is offered, and the next status asks again. A
+    /// probe that never returns keeps any other from starting until the store is installed again
+    /// (a restart): every status answers `Unknown` in time.
+    pub(crate) async fn pin_probe(&self) -> PinProbe {
+        let wait = *self.probe_wait.lock().unwrap_or_else(|p| p.into_inner());
+        let (generation, answer) = {
+            let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+            let generation = cache.generation;
+            if let Some(answer) = cache.answer {
+                let left = cache.item_left;
+                drop(cache);
+                if left {
+                    self.delete_left_probe(generation).await;
                 }
+                return answer.map_or(PinProbe::Can, PinProbe::Cannot);
             }
-            return answer;
-        }
-        let outcome = blocking(move || {
-            Ok(match store.put_bound(PIN_PROBE, &[0; 32]) {
-                Ok(()) => ProbeOutcome::Can {
-                    item_left: store
-                        .delete(PIN_PROBE)
-                        .inspect_err(
-                            |e| tracing::warn!(error = %e, "the PIN probe item was not deleted"),
-                        )
-                        .is_err(),
-                },
-                Err(DeviceStoreError::Unavailable(
-                    reason @ (DeviceUnavailableReason::NoHardware
-                    | DeviceUnavailableReason::OsTooOld
-                    | DeviceUnavailableReason::NotSupported),
-                )) => ProbeOutcome::Cannot(reason),
-                Err(e) => {
-                    tracing::warn!(error = %e, "the PIN probe did not answer");
-                    ProbeOutcome::NoAnswer
+            let (rx, until) = match &cache.in_flight {
+                Some((rx, until)) => (rx.clone(), *until),
+                None => {
+                    let rx = self.start_probe(generation);
+                    let until = tokio::time::Instant::now() + wait;
+                    cache.in_flight = Some((rx.clone(), until));
+                    (rx, until)
                 }
-            })
-        })
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "the PIN probe failed to run");
-            ProbeOutcome::NoAnswer
-        });
-        let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
-        if cache.generation != generation {
-            return None;
+            };
+            (generation, (rx, until))
+        };
+        let (mut answer, until) = answer;
+        let outcome = match tokio::time::timeout_at(until, answer.wait_for(Option::is_some)).await {
+            Ok(Ok(outcome)) => (*outcome).unwrap_or(ProbeOutcome::NoAnswer),
+            Ok(Err(_)) | Err(_) => return PinProbe::Unknown,
+        };
+        if self
+            .pin_probe
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .generation
+            != generation
+        {
+            return PinProbe::Unknown;
         }
         match outcome {
-            ProbeOutcome::Can { item_left } => {
-                cache.answer = Some(None);
-                cache.item_left = item_left;
-                None
+            ProbeOutcome::Cannot(reason) => PinProbe::Cannot(reason),
+            ProbeOutcome::Can { .. } | ProbeOutcome::NoAnswer => PinProbe::Can,
+        }
+    }
+
+    /// Starts the probe of the store installed (`generation`) in the background; its answer, once
+    /// in, is kept if no store was installed since, and it leaves the cache free for the next one.
+    fn start_probe(&self, generation: u64) -> tokio::sync::watch::Receiver<Option<ProbeOutcome>> {
+        let (tx, rx) = tokio::sync::watch::channel(None);
+        let (store, cache) = (self.store(), Arc::clone(&self.pin_probe));
+        tauri::async_runtime::spawn(async move {
+            let outcome = blocking(move || {
+                Ok(match store.put_bound(PIN_PROBE, &[0; 32]) {
+                    Ok(()) => ProbeOutcome::Can {
+                        item_left: store
+                            .delete(PIN_PROBE)
+                            .inspect_err(
+                                |e| tracing::warn!(error = %e, "the PIN probe item was not deleted"),
+                            )
+                            .is_err(),
+                    },
+                    Err(DeviceStoreError::Unavailable(
+                        reason @ (DeviceUnavailableReason::NoHardware
+                        | DeviceUnavailableReason::OsTooOld
+                        | DeviceUnavailableReason::NotSupported),
+                    )) => ProbeOutcome::Cannot(reason),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "the PIN probe did not answer");
+                        ProbeOutcome::NoAnswer
+                    }
+                })
+            })
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "the PIN probe failed to run");
+                ProbeOutcome::NoAnswer
+            });
+            {
+                let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+                if cache.generation == generation {
+                    cache.in_flight = None;
+                    match outcome {
+                        ProbeOutcome::Can { item_left } => {
+                            cache.answer = Some(None);
+                            cache.item_left = item_left;
+                        }
+                        ProbeOutcome::Cannot(reason) => cache.answer = Some(Some(reason)),
+                        ProbeOutcome::NoAnswer => {}
+                    }
+                }
             }
-            ProbeOutcome::Cannot(reason) => {
-                cache.answer = Some(Some(reason));
-                Some(reason)
+            let _ = tx.send(Some(outcome));
+        });
+        rx
+    }
+
+    /// Deletes the probe's item a probe kept but could not delete; never writes it again (no new
+    /// key each status).
+    async fn delete_left_probe(&self, generation: u64) {
+        let store = self.store();
+        if blocking(move || store.delete(PIN_PROBE)).await.is_ok() {
+            let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+            if cache.generation == generation {
+                cache.item_left = false;
             }
-            ProbeOutcome::NoAnswer => None,
         }
     }
 
@@ -964,7 +1037,12 @@ impl DeviceUnlock {
         .await?;
         // Without the secure hardware (or the OS) a PIN's items need, the device lock's keys can't
         // be made either: that is why, whatever the lock screen, and a screen lock would not help.
-        let pin_reason = self.pin_reason().await;
+        let probe = self.pin_probe().await;
+        let (pin_reason, pin_unknown) = match probe {
+            PinProbe::Cannot(reason) => (Some(reason), false),
+            PinProbe::Can => (None, false),
+            PinProbe::Unknown => (None, true),
+        };
         if let Some(r @ (DeviceUnavailableReason::NoHardware | DeviceUnavailableReason::OsTooOld)) =
             pin_reason
         {
@@ -1022,6 +1100,7 @@ impl DeviceUnlock {
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
                     pin_reason,
+                    pin_unknown,
                 });
             }
         }
@@ -1057,6 +1136,7 @@ impl DeviceUnlock {
             pin_wait_secs: None,
             pin_attempts_left: None,
             pin_reason,
+            pin_unknown,
         })
     }
 

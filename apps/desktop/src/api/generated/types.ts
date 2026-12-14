@@ -1552,9 +1552,15 @@ pinAttemptsLeft: number | null,
 /**
  * Why this device can't keep a new app PIN (no secure hardware for its
  * items, an OS too old, not a phone); absent when it can, so a PIN is
- * asked for only where it can be kept ([`DeviceUnlock::pin_reason`]).
+ * asked for only where it can be kept ([`DeviceUnlock::pin_probe`]).
  */
-pinReason?: DeviceUnavailableReason, };
+pinReason?: DeviceUnavailableReason,
+/**
+ * The device has not said yet whether it can keep a new app PIN (its
+ * probe is still out): neither "can" nor "cannot". A screen that offers
+ * a PIN waits and reads the status again.
+ */
+pinUnknown: boolean, };
 
 export type DexAsset = {
 /**

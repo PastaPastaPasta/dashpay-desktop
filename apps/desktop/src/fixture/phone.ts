@@ -116,7 +116,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
 export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
-  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null };
+  if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
   const secure = phone.lock !== "none" && !phone.noHardware;
   const pin = phone.pin && world.lock.encrypted;
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
@@ -131,6 +131,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
+    pinUnknown: false,
     ...(phone.noHardware ? { pinReason: "noHardware" as const } : {}),
   };
 }

@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tauri::Manager;
@@ -11,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::device_unlock::fake::{FakeStore, Outcome};
 use crate::device_unlock::{
-    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark,
+    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark, PinProbe,
 };
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
@@ -2678,12 +2679,12 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
     tauri::async_runtime::block_on(async {
         let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
         assert_eq!(
-            device.pin_reason().await,
-            Some(DeviceUnavailableReason::NotSupported)
+            device.pin_probe().await,
+            PinProbe::Cannot(DeviceUnavailableReason::NotSupported)
         );
         let phone = FakeStore::new();
         device.install(Arc::clone(&phone) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-        assert_eq!(device.pin_reason().await, None);
+        assert_eq!(device.pin_probe().await, PinProbe::Can);
         assert_eq!(*phone.probes.lock().unwrap(), 1);
 
         // Installed while a probe of the old store is out: its "not a phone" is not kept.
@@ -2701,10 +2702,102 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
             let (device, new) = (Arc::clone(&device), Arc::clone(&new));
             move || device.install(new as Arc<dyn crate::device_unlock::DeviceSecretStore>)
         }));
-        assert_eq!(device.pin_reason().await, None);
-        assert_eq!(device.pin_reason().await, None);
+        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
+        assert_eq!(device.pin_probe().await, PinProbe::Can);
+        assert_eq!(device.pin_probe().await, PinProbe::Can);
         assert_eq!(*new.probes.lock().unwrap(), 1);
     });
+}
+
+/// A probe slower than a status may wait: the first status answers "unknown" once the wait from
+/// the probe's start is over, any status after that answers at once, no second probe starts, and
+/// once the probe is in the next status reads its answer, kept.
+#[test]
+fn a_slow_probe_answers_unknown_then_its_own_answer() {
+    tauri::async_runtime::block_on(async {
+        let device = crate::device_unlock::DeviceUnlock::default();
+        *device.probe_wait.lock().unwrap() = Duration::from_millis(300);
+        let store = FakeStore::new();
+        *store.during_probe.lock().unwrap() =
+            Some(Box::new(|| std::thread::sleep(Duration::from_millis(900))));
+        device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        let asked = Instant::now();
+        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
+        let first = asked.elapsed();
+        assert!(
+            first >= Duration::from_millis(250) && first < Duration::from_millis(800),
+            "{first:?}"
+        );
+        let again = Instant::now();
+        assert_eq!(device.pin_probe().await, PinProbe::Unknown);
+        assert!(
+            again.elapsed() < Duration::from_millis(100),
+            "{:?}",
+            again.elapsed()
+        );
+        assert_eq!(*store.probes.lock().unwrap(), 1);
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(device.pin_probe().await, PinProbe::Can);
+        assert_eq!(*store.probes.lock().unwrap(), 1);
+    });
+}
+
+/// A probe that never returns: every status answers "unknown" in time (the first after the wait,
+/// the rest at once), and no other probe starts: a wedged store is not written again and again.
+#[test]
+fn a_probe_that_never_answers_holds_no_status() {
+    tauri::async_runtime::block_on(async {
+        let device = crate::device_unlock::DeviceUnlock::default();
+        *device.probe_wait.lock().unwrap() = Duration::from_millis(200);
+        let store = FakeStore::new();
+        *store.during_probe.lock().unwrap() =
+            Some(Box::new(|| std::thread::sleep(Duration::from_secs(4))));
+        device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        for _ in 0..3 {
+            let asked = Instant::now();
+            assert_eq!(device.pin_probe().await, PinProbe::Unknown);
+            assert!(
+                asked.elapsed() < Duration::from_millis(600),
+                "{:?}",
+                asked.elapsed()
+            );
+        }
+        assert_eq!(*store.probes.lock().unwrap(), 1);
+    });
+}
+
+/// The three answers reach the renderer apart: "unknown" (`pinUnknown`) while the probe is out,
+/// then "can" (neither field), and "cannot" (`pinReason`).
+#[test]
+fn the_status_tells_unknown_can_and_cannot_apart() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let device = &demo.handle().state::<AppState>().device;
+    *device.probe_wait.lock().unwrap() = Duration::from_millis(100);
+    *store.during_probe.lock().unwrap() =
+        Some(Box::new(|| std::thread::sleep(Duration::from_millis(500))));
+    device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pinUnknown"], status.get("pinReason")),
+        (&json!(true), None),
+        "{status}"
+    );
+    std::thread::sleep(Duration::from_millis(700));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pinUnknown"], status.get("pinReason")),
+        (&json!(false), None),
+        "{status}"
+    );
+    *store.no_bound_hardware.lock().unwrap() = true;
+    device.install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pinUnknown"], &status["pinReason"]),
+        (&json!(false), &json!("noHardware")),
+        "{status}"
+    );
 }
 
 /// A PIN the store refuses to keep (no secure hardware): no vault is made, and nothing the PIN made
