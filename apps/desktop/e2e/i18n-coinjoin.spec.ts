@@ -52,7 +52,7 @@ const STATES: Record<string, State> = {
   "explainer": {
     roots: ["coinjoin-explainer"],
     open: async (page, theme, lang) => {
-      await openCoinJoin(page, "funded", theme, lang);
+      await openCoinJoin(page, "coinjoin-enabled", theme, lang);
       await page.getByTestId("coinjoin-explainer-open").click();
       await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
     },
@@ -69,7 +69,7 @@ const STATES: Record<string, State> = {
   "page-empty": {
     roots: ["page-coinJoin", "coinjoin-details"],
     open: async (page, theme, lang) => {
-      await openCoinJoin(page, "empty", theme, lang);
+      await openCoinJoin(page, "coinjoin-empty", theme, lang);
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "tooLittle");
       await page.getByTestId("coinjoin-details-open").click();
       await expect(page.getByTestId("coinjoin-sessions")).toBeVisible();
@@ -92,7 +92,7 @@ const STATES: Record<string, State> = {
   "page-read-failed": {
     roots: ["page-coinJoin"],
     open: async (page, theme, lang) => {
-      await page.goto(fixtureUrl("funded", theme, `&fail=coinjoin_status:none&lang=${lang}`));
+      await page.goto(fixtureUrl("coinjoin-enabled", theme, `&fail=coinjoin_status:none&lang=${lang}`));
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "readFailed");

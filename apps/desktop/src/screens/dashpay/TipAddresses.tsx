@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { GrantRequest, NetworkInfo, ShieldedSpendQuote, TipBalance, TipChange, TipKindName } from "../../api/generated/types";
@@ -69,6 +69,15 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   useEffect(() => () => grants.cancel(), [grants]);
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
+  // The address read before the grant is asked for: the sheet may be left, and what it reads is dropped.
+  const [reading, setReading] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const [problem, setProblem] = useState("");
   const [result, setResult] = useState("");
   const status = useShieldedStatus(walletId, false, own);
@@ -90,12 +99,15 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const preview = async (kind: TipKindName, remove: boolean) => {
     if (!read.data || busy) return;
     setBusy(true);
+    setReading(true);
     setProblem("");
     setResult("");
     try {
       const address = remove ? null : kind === "core" ? (await b.currentReceiveAddress(walletId)).address
         : kind === "platform" ? (await b.platformReceiveAddress(walletId)).address
         : (await b.dashpayTipBalance(walletId, identity)).address;
+      if (!open.current) return;
+      setReading(false);
       if (address === read.data[kind]) {
         setResult(t("dashpay.tips.current"));
         return;
@@ -103,8 +115,9 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
       const grant = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
       setReview({ action: "profile", grant, previous: read.data[kind], change: { revision: read.data.revision, kind, address } });
     } catch (e) {
-      setProblem(saveErrorText(e));
+      setProblem(hasCode(e, "platform.timeout") ? t("common.tookTooLong") : saveErrorText(e));
     } finally {
+      setReading(false);
       setBusy(false);
     }
   };
@@ -159,7 +172,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const title = own ? t("dashpay.tips.title") : t("dashpay.tips.to", { name: username ? "@" + username : middleTruncate(identity) });
   return (
     <>
-      <Sheet title={title} width="small" testId="tip-sheet" grants={grants} onClose={onClose} closable={!busy}>
+      <Sheet title={title} width="small" testId="tip-sheet" grants={grants} onClose={onClose} closable={!busy || reading}>
         <div className="form-stack">
           {review ? (
             <>

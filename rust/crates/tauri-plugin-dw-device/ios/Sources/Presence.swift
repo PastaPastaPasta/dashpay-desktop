@@ -298,8 +298,8 @@ extension DevicePlugin {
   // MARK: Location
 
   /// Where the device is, asked of the OS on every call: "found" with `lat`/`lon`, "denied" (the
-  /// user, a restriction or location services off: only Settings can change it), or "unavailable"
-  /// (no fix and none known). See `LocateOnce`.
+  /// user or a restriction: only the app's Settings page can change it), "off" (Location Services
+  /// off for the whole phone), or "unavailable" (no fix and none known). See `LocateOnce`.
   @objc public func locate(_ invoke: Invoke) {
     let fresh = (try? invoke.parseArgs(LocateArgs.self))?.fresh ?? false
     DispatchQueue.main.async {
@@ -398,7 +398,8 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
     DispatchQueue.global(qos: .userInitiated).async {
       let on = CLLocationManager.locationServicesEnabled()
       DispatchQueue.main.async {
-        guard on else { return self.finish(["kind": "denied"]) }
+        // Off for the whole phone: no app setting turns it back on, so no prompt and no Settings.
+        guard on else { return self.finish(["kind": "off"]) }
         // The delegate hears the current authorization at once (iOS 14+), which goes on from there.
         self.manager.delegate = self
       }
