@@ -936,9 +936,13 @@ pub(super) async fn ctx_orders(
 /// read, so a `Payment` kept while it was on still goes. One run per wallet
 /// at a time, claimed before anything waits on the CTX lock: a call meanwhile
 /// returns at once, and a `Payment` claimed by a running post is not due
-/// (`request::post_pending`). A due one counts as handled only once its post
-/// was claimed (or CTX settled it); one whose claim could not be kept stays
-/// due and the run reports a failure, so the caller backs off.
+/// (`request::post_pending`). A due one counts as handled only when the run
+/// changed what the order keeps (its `Payment` claimed, answered or
+/// forgotten, or its status); one left as it was (its claim not kept, a
+/// status CTX gave that the wallet does not read, a read that failed) is not
+/// handled, stays due, and the run reports a failure, so the caller backs off.
+/// Only the orders of the CTX account signed in now are posted for: another
+/// account's wait until it signs in again.
 pub(super) async fn ctx_post_due(state: &AppState, wallet_id: &str) -> Result<CtxPaymentRetry, AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
     let (session, _) = state.session_and_epoch().await?;
@@ -946,33 +950,35 @@ pub(super) async fn ctx_post_due(state: &AppState, wallet_id: &str) -> Result<Ct
         return Ok(CtxPaymentRetry::new(0, None, true));
     };
     drop(session);
-    let due = {
+    let (email, due) = {
         let context = CtxContext::open_wallet(state, wallet).await?;
         if check_ctx_enabled(state, &context.session).is_err() {
             return Ok(CtxPaymentRetry::default());
         }
-        let orders = context.read_ctx_orders().await?;
-        let due: Vec<String> = (orders.iter())
-            .filter(|o| retried(o) && o.pending_payment.as_ref().is_some_and(request::due))
-            .map(|o| o.view.id.clone())
-            .collect();
-        if !due.is_empty() && context.read_session().await?.is_none() {
+        let Some(signed_in) = context.read_session().await? else {
             return Ok(CtxPaymentRetry::default());
-        }
-        due
+        };
+        let orders = context.read_ctx_orders().await?;
+        let due: Vec<(String, Option<request::PendingPayment>, CtxOrderStatus)> = (orders.iter())
+            .filter(|o| o.email == signed_in.email && retried(o) && o.pending_payment.as_ref().is_some_and(request::due))
+            .map(|o| (o.view.id.clone(), o.pending_payment.clone(), o.view.status.clone()))
+            .collect();
+        (signed_in.email, due)
     };
     let mut failed = false;
-    for order_id in &due {
+    for (order_id, _, _) in &due {
         failed |= ctx_order_details(state, wallet_id, order_id.clone()).await.is_err();
     }
     let context = CtxContext::open_wallet(state, wallet).await?;
     let orders = context.read_ctx_orders().await?;
-    let still_due = |id: &String| {
-        (orders.iter()).any(|o| &o.view.id == id && retried(o) && o.pending_payment.as_ref().is_some_and(request::due))
+    let changed = |(id, pending, status): &(String, Option<request::PendingPayment>, CtxOrderStatus)| {
+        (orders.iter())
+            .find(|o| &o.view.id == id)
+            .is_none_or(|o| &o.pending_payment != pending || &o.view.status != status)
     };
-    let handled = due.iter().filter(|id| !still_due(id)).count() as u32;
+    let handled = due.iter().filter(|d| changed(d)).count() as u32;
     let next_at = (orders.iter())
-        .filter(|o| retried(o))
+        .filter(|o| o.email == email && retried(o))
         .filter_map(|o| o.pending_payment.as_ref().map(|p| p.next_at))
         .min();
     let failed = failed || next_at.is_some_and(|at| at <= now());
@@ -3002,24 +3008,66 @@ mod tests {
         assert!(PostingRun::claim(&state, scope).is_some(), "given up when dropped");
     }
 
-    /// A due `Payment` whose claim cannot be kept (the wallet cannot save)
-    /// is not handled: nothing is posted, the run reports a failure so the
-    /// caller backs off, and the list is not refreshed over and over.
+    /// A due `Payment` the run leaves as it was is not handled, whatever left
+    /// it: its claim not kept (the wallet cannot save), a status CTX gives that
+    /// the wallet does not read, or an order read that fails (as one of the
+    /// engine's would). Nothing is posted, it stays due, and the run reports a
+    /// failure so the caller backs off instead of refreshing the list again.
     #[test]
-    fn a_retry_whose_claim_cannot_be_kept_is_not_handled() {
+    fn a_retry_that_changes_nothing_is_not_handled() {
         let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
-        let (ctx, _server) = mock_ctx(vec![order_json("unpaid", &uri).leak()]);
-        let (demo, wallet, key) = ctx_wallet(ctx);
+        let unmapped = json!({ "id": ORDER, "status": "on_hold", "paymentUrls": { "DASH.DASH": uri } }).to_string();
+        for case in ["claim not kept", "status the wallet does not read", "order read fails", "post stops early"] {
+            let ctx = match case {
+                "claim not kept" => mock_ctx(vec![order_json("unpaid", &uri).leak()]).0,
+                "status the wallet does not read" => mock_ctx(vec![unmapped.clone().leak()]).0,
+                "post stops early" => mock_ctx(vec![order_json("unpaid", &uri).leak()]).0,
+                _ => {
+                    let refused = Answer { content_type: "application/json", body: br#"{"message":"down"}"#.to_vec(), status: 500, location: None };
+                    Url::parse(&format!("{}/", serve(vec![refused]).0)).unwrap()
+                }
+            };
+            let (demo, wallet, key) = ctx_wallet(ctx);
+            let (ack_base, posted) = serve(vec![]);
+            record_payment(&demo, key);
+            keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, 0);
+            let state = demo.state();
+            if case == "post stops early" {
+                tauri::async_runtime::block_on(async {
+                    let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+                    let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+                    stored.pending_payment.as_mut().unwrap().txid = "cd".repeat(32);
+                    context.save_ctx_order(&stored).await.unwrap();
+                });
+            }
+            state.gift_cards.ctx_saves_fail.store(case == "claim not kept", std::sync::atomic::Ordering::SeqCst);
+            let retry = post_due(&demo, wallet);
+            state.gift_cards.ctx_saves_fail.store(false, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!((retry.handled, retry.failed), (0, true), "{case}: {retry:?}");
+            assert!(request::due(&stored_order(&demo, wallet).pending_payment.unwrap()), "{case}: still due");
+            assert_eq!(posted.lock().unwrap().len(), 0, "{case}: nothing posted");
+        }
+    }
+
+    /// Signed in to CTX as another account than the one that made the order,
+    /// its due `Payment` waits: nothing is read or posted under the other
+    /// account, and the retry does not wait for it.
+    #[test]
+    fn a_retry_posts_only_for_the_account_signed_in() {
+        let (ctx_port, ctx_seen) = watch();
+        let (demo, wallet, key) = ctx_wallet(Url::parse(&format!("http://127.0.0.1:{ctx_port}/")).unwrap());
         let (ack_base, posted) = serve(vec![]);
         record_payment(&demo, key);
         keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, 0);
         let state = demo.state();
-        state.gift_cards.ctx_saves_fail.store(true, std::sync::atomic::Ordering::SeqCst);
-        let retry = post_due(&demo, wallet);
-        assert_eq!((retry.handled, retry.failed), (0, true), "{retry:?}");
-        state.gift_cards.ctx_saves_fail.store(false, std::sync::atomic::Ordering::SeqCst);
-        assert!(request::due(&stored_order(&demo, wallet).pending_payment.unwrap()), "still due");
-        assert_eq!(posted.lock().unwrap().len(), 0, "nothing posted without a kept claim");
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let saved = context.read_session().await.unwrap().unwrap();
+            context.write_session(Some(&StoredSession { email: "other@example.invalid".into(), ..saved })).await.unwrap();
+        });
+        assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default());
+        assert_eq!((watched(&ctx_seen), posted.lock().unwrap().len()), (None, 0), "nothing under another account");
+        assert!(request::due(&stored_order(&demo, wallet).pending_payment.unwrap()), "kept for its own account");
     }
 
     /// A retry while another one waits on CTX (its order read stalled, the

@@ -54,12 +54,14 @@ function call(run: Run) {
     .then((answer) => {
       run.inFlight = false;
       if (run.stopped) return;
+      const stillDue = answer !== null && answer.nextAt !== null && answer.nextAt * 1000 <= Date.now();
+      run.failures = answer === null || answer.failed || stillDue ? run.failures + 1 : 0;
+      const delay = nextDelay(answer && stillDue ? { ...answer, failed: true } : answer, run.failures, Date.now());
+      if (delay !== null) {
+        run.dueAt = Date.now() + delay;
+        run.timer = setTimeout(() => call(run), delay);
+      }
       if (answer && answer.handled > 0) run.onHandled();
-      run.failures = answer === null || answer.failed ? run.failures + 1 : 0;
-      const delay = nextDelay(answer, run.failures, Date.now());
-      if (delay === null) return;
-      run.dueAt = Date.now() + delay;
-      run.timer = setTimeout(() => call(run), delay);
     });
 }
 

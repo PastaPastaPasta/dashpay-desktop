@@ -167,6 +167,14 @@ describe("CTX Payment retry", () => {
     expect(handled).not.toHaveBeenCalled();
   });
 
+  it("an answer still due afterwards backs off, even said handled, though each refreshed list asks again", async () => {
+    const { b, calls } = backend(Array.from({ length: 50 }, () => answer(secs(T0) - 1, false, 1)));
+    syncCtxPaymentRetry(b, W1, () => kickCtxPaymentRetry("w1", "testnet"), page());
+    await flush();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls).toHaveLength(3);
+  });
+
   it("one call at a time: a list read while one runs adds none; after it, a list read posts again", async () => {
     const { b, calls } = backend([answer(null)]);
     b.held = true;
