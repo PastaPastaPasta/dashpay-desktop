@@ -173,6 +173,9 @@ describe("nativeBridge", () => {
       installDeviceBridge({ info: webDeviceInfo("", "") });
       await device.copySecret("operator-key");
       expect(writeText).toHaveBeenCalledWith("operator-key");
+      // No shell answers here, so the desktop's native copy fails: the web view writes it as before.
+      await nativeBridge(fromNative({ os: "windows", mobile: false, capabilities }, {})).copySecret!("recovery words");
+      expect(writeText).toHaveBeenLastCalledWith("recovery words");
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else delete (navigator as { clipboard?: unknown }).clipboard;

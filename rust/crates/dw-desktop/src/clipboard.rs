@@ -348,6 +348,24 @@ mod tests {
         );
     }
 
+    /// Opt-in (`DW_REAL_CLIPBOARD=1`, Windows or macOS): writes the real
+    /// clipboard, so it never runs by default.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn the_real_clipboard_gives_back_only_a_secret_it_still_holds() {
+        if std::env::var_os("DW_REAL_CLIPBOARD").is_none() {
+            return;
+        }
+        let secrets = SecretClipboard::new(System);
+        secrets.copy("dw-desktop clipboard test").unwrap();
+        assert!(secrets.clear().unwrap());
+        secrets.copy("dw-desktop clipboard test").unwrap();
+        let other = SecretClipboard::new(System);
+        other.copy("another copy").unwrap();
+        assert!(!secrets.clear().unwrap(), "a later copy stays");
+        assert!(other.clear().unwrap());
+    }
+
     #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn elsewhere_the_caller_writes_plain_text() {

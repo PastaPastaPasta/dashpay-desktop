@@ -256,9 +256,11 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.os === "android" || info.os === "ios"
       ? { uncover: () => cmd.deviceUncover().then(() => undefined), pageLoaded: () => cmd.devicePageLoaded().then(() => undefined) }
       : {}),
-    // Windows and macOS keep it out of clipboard history and other devices, and clear it at the lock.
-    ...(info.os === "android" || info.os === "ios" || info.os === "windows" || info.os === "macos"
-      ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) }
+    ...(info.os === "android" || info.os === "ios" ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) } : {}),
+    // Windows and macOS keep it out of clipboard history and other devices, and clear it at the lock;
+    // if the shell cannot, the web view writes it as before.
+    ...(info.os === "windows" || info.os === "macos"
+      ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined, () => nav!.clipboard!.writeText(text)) }
       : {}),
   };
 }

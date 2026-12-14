@@ -3420,10 +3420,6 @@ impl PwShielded {
         SubwalletId::new(self.pw.wallet_id.0, self.account)
     }
 
-    /// Labels the row the payment of `amount` credits to `to` added as Sent
-    /// to `to` ([`payment_row`]), among the rows added since `before`. With
-    /// none, or more than one, that matches, nothing is labelled here: the
-    /// recovery of payment rows labels it once a pass recovers its note.
     /// The tracked lock's credit output at `outpoint`.
     async fn credit_output(&self, outpoint: OutPoint) -> Option<dashcore::TxOut> {
         use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
@@ -3446,6 +3442,10 @@ impl PwShielded {
         duffs.checked_mul(CREDITS_PER_DUFF)?.checked_sub(fee)
     }
 
+    /// Labels the row the payment of `amount` credits to `to` added as Sent
+    /// to `to` ([`payment_row`]), among the rows added since `before`. With
+    /// none, or more than one, that matches, nothing is labelled here: the
+    /// recovery of payment rows labels it once a pass recovers its note.
     async fn keep_payment(
         &self,
         txid: Txid,

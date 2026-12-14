@@ -693,15 +693,18 @@ impl AppState {
                 Some(Arc::new(move |event| {
                     wc.observe_engine_event(event);
                     // A secret copied on the desktop leaves the clipboard
-                    // with the lock (a phone clears its own after a minute).
+                    // with the lock, a wipe or the session's close (a phone
+                    // clears its own after a minute).
                     #[cfg(desktop)]
                     if matches!(
                         event,
                         crate::bridge::AppEvent::VaultLockState {
                             state: crate::dto::LockStateName::Locked
-                                | crate::dto::LockStateName::UnlockedMixingOnly,
+                                | crate::dto::LockStateName::UnlockedMixingOnly
+                                | crate::dto::LockStateName::NoVault
+                                | crate::dto::LockStateName::NoKeys,
                             ..
-                        }
+                        } | crate::bridge::AppEvent::SessionClosed { .. }
                     ) {
                         tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
                     }
