@@ -45,15 +45,13 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     </>
   );
   return (
-    <section className="home-join-row home-notice card-l1" data-testid={testId}>
+    <section className="home-join-row home-notice card-l1" data-testid={testId} role="status">
       {opens ? (
         <button type="button" className="home-join-open" data-testid={openTestId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
           {body}
         </button>
       ) : (
-        <div className="home-join-open" role="status">
-          {body}
-        </div>
+        <div className="home-join-open">{body}</div>
       )}
       {onDismiss && (
         <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} onClick={onDismiss}>

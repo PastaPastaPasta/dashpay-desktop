@@ -129,6 +129,7 @@ export function SupportSheet({ onClose }: { onClose: () => void }) {
       ]}
       onChange={setKind}
       testId="contact-support-kind"
+      align={compact ? "end" : undefined}
     />
   );
   const [copied, setCopied] = useState(false);

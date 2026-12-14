@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openPhone, settle } from "./phone";
+import { fromMore, openPhone, settle } from "./phone";
 // Every tab's page, scrolled to its end, ends clear of the tab bar: on iOS clear of the floating
 // capsule and, where the scrim shows (no pinned action bar), the 16 pt fade above it too, so nothing
 // is hidden or faded at a page's foot.
@@ -11,7 +11,7 @@ const CASES: [string, string, (p: Page) => Promise<void>][] = [
   ["join", "fiat", async (p) => void (await p.getByTestId("tab-contacts").tap(), await p.getByTestId("page-joinDashPay").waitFor())],
   ["more", "dashpay-registered", async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("page-more").waitFor())],
   ["more-settings", "fiat", async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-settings").tap(), await p.getByTestId("more-list-settings").waitFor())],
-  ["more-tools", "fiat", async (p) => { await p.getByTestId("tab-more").tap(); await p.getByTestId("more-advanced").tap(); await p.getByTestId("more-tools").tap(); await p.getByTestId("more-list-tools").waitFor(); }],
+  ["more-tools", "fiat", async (p) => { await fromMore(p, "tools"); await p.getByTestId("more-list-tools").waitFor(); }],
 ];
 for (const [name, sc, go] of CASES) test(`${name} ends clear of the tab bar`, async ({ page }, info) => {
   await openPhone(page, sc, "light", "&safeTop=62&safeBottom=34", info.project.name.startsWith("android") ? "android" : "ios");
