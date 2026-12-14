@@ -790,6 +790,7 @@ pub(crate) async fn open_network_for(
                 engine.close_network(network.clone()).await?;
                 return Err(AppError::from(error));
             }
+            crate::api::vault::forget_stale_set_aside(state, &s).await;
             *slot = Some(Arc::clone(&s));
             s
         }
