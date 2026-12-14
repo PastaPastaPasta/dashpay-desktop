@@ -29,20 +29,21 @@ for (const scale of ["1", "1.3"])
     await openTransfer(page, `&textScale=${scale}`);
     const empty = await amountRowBoxes(row(page));
     expectAmountInTrack(empty);
-    // Up to 6 characters the large size, up to 10 the second, beyond it the third; 8 digits each side of
-    // the point is the longest amount.
-    for (const [amount, size] of [["123456", "l"], ["0.00000001", "s"], ["0.12345678", "s"], ["1234567.12345678", "xs"], ["12345678.12345678", "xs"]] as const) {
+    // Up to 6 characters the large size (or the second, measured, when six wide digits do not fit the track),
+    // up to 10 the second, beyond it the third; 8 digits each side of the point is the longest amount.
+    for (const [amount, sizes] of [["123", ["l"]], ["123456", ["l", "s"]], ["0.00000001", ["s"]], ["0.12345678", ["s"]], ["1234567.12345678", ["xs"]], ["12345678.12345678", ["xs"]]] as const) {
       await page.getByTestId("transfer-amount").fill("");
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("");
       await key(page, amount);
       await settle(page);
       const b = await amountRowBoxes(row(page));
-      expect(b.size, amount).toBe(size);
+      expect(sizes, `${amount}: ${b.size}`).toContain(b.size);
       expectAmountInTrack(b);
-      // The steps keep a figure whole; at the large size six wide digits may lose a pixel or two of the last.
-      if (size !== "l") expectAmountWhole(b);
+      expectAmountWhole(b);
       expectSameAmountFrame(empty, b);
     }
     await page.getByTestId("transfer-amount").fill("");
+    await expect(page.getByTestId("transfer-amount")).toHaveValue("");
     await key(page, "1");
     await settle(page);
     const one = await amountRowBoxes(row(page));
@@ -51,18 +52,26 @@ for (const scale of ["1", "1.3"])
     expectSameAmountFrame(empty, one);
   });
 
-test("an amount past the track keeps its leading digits in view; the end scrolls", async ({ page }) => {
+test("an amount past the track shows its end while typed and its start once the field lets go, in one frame", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await openTransfer(page, "&textScale=1.3");
   const empty = await amountRowBoxes(row(page));
   await key(page, "123456789012345678901234");
   await settle(page);
-  const b = await amountRowBoxes(row(page));
-  expect(b.size).toBe("xs");
-  expect(b.field.scrollWidth, "too long to fit").toBeGreaterThan(b.field.clientWidth);
-  expect(b.field.scrollLeft, "the start in view").toBe(0);
-  expectAmountInTrack(b);
-  expectSameAmountFrame(empty, b);
+  const typing = await amountRowBoxes(row(page));
+  expect(typing.size).toBe("xs");
+  expect(typing.field.scrollWidth, "too long to fit").toBeGreaterThan(typing.field.clientWidth);
+  // Focused: the digit just typed is in view.
+  expect(typing.field.scrollLeft, "the end in view").toBeGreaterThanOrEqual(typing.field.scrollWidth - typing.field.clientWidth - 1);
+  expectAmountInTrack(typing);
+  expectSameAmountFrame(empty, typing);
+  // Not focused: the leading digits.
+  await page.getByTestId("transfer-amount").evaluate((el) => (el as HTMLInputElement).blur());
+  await settle(page);
+  const left = await amountRowBoxes(row(page));
+  expect(left.field.scrollLeft, "the start in view").toBe(0);
+  expectAmountInTrack(left);
+  expectSameAmountFrame(empty, left);
 });
 
 test("Send's amount takes the same two steps on one box, and the longest amount stays whole", async ({ page }) => {
