@@ -266,3 +266,93 @@ for (const phone of ["noHardware", "capable"] as const)
     if (phone === "noHardware") expect(names).toEqual([]);
     else expect(names.filter((n) => n !== "title names a PIN")).toEqual([]);
   });
+
+/** Page time stops where it is; `runFor` moves it. */
+const pauseClock = async (page: Page) => page.clock.pauseAt(await page.evaluate(() => Date.now()));
+
+for (const held of ["under", "past"] as const)
+  test(`no secure hardware, the status held ${held === "under" ? "4.5 s" : "past 5 s"} of page time: Security ${held === "under" ? "still waits" : "draws without a PIN offer, usable"}`, async ({ page }) => {
+    await page.clock.install();
+    await openPhone(page, "funded", "light", "&unlock=passphrase&pin=noHardware&hold=device_unlock_status");
+    await watchFor(page, [...PIN_OFFERS, '[data-testid="settings-change-passphrase"]']);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("page-settings").waitFor();
+    await pauseClock(page);
+    await page.clock.runFor(4_500);
+    expect(await seen(page), "still waiting").toEqual([]);
+    if (held === "under") return;
+    await page.clock.runFor(600);
+    await page.clock.resume();
+    const change = page.getByTestId("settings-change-passphrase");
+    await expect(change).toBeVisible();
+    await expect(page.getByTestId("settings-protection-advanced")).toHaveCount(0);
+    await change.tap();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect((await seen(page)).filter((s) => PIN_OFFERS.includes(s))).toEqual([]);
+  });
+
+test("a phone that can keep a PIN, its status released before 5 s: Security draws once, with the offer, never the fallback", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "funded", "light", "&unlock=passphrase&hold=device_unlock_status");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("page-settings").waitFor();
+  // Record the first frame Security draws: the offer must be in it.
+  await page.evaluate(() => {
+    const w = window as unknown as { __first: string | null };
+    w.__first = null;
+    const check = () => {
+      if (w.__first !== null || !document.querySelector('[data-testid="settings-change-passphrase"]')) return;
+      w.__first = document.querySelector('[data-testid="settings-protection-advanced"]') ? "with the offer" : "without the offer";
+    };
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true });
+  });
+  await pauseClock(page);
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
+  await page.clock.resume();
+  await expect(page.getByTestId("settings-protection-advanced")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __first: string | null }).__first)).toBe("with the offer");
+});
+
+for (const held of ["under", "past"] as const)
+  test(`onboarding, the status held ${held === "under" ? "14.5 s" : "past 15 s"} of page time: the protect step ${held === "under" ? "still shows its loading line" : "is the passphrase, and a wallet is made with it"}`, async ({ page }) => {
+    await page.clock.install();
+    await openPhone(page, "no-wallet", "light", "&hold=device_unlock_status");
+    await page.getByTestId("onboarding-create").tap();
+    await expect(page.getByTestId("onboarding-protect-waiting")).toBeVisible();
+    await watchFor(page, ['[data-testid="onboarding-pin-keys"]']);
+    await pauseClock(page);
+    await page.clock.runFor(14_500);
+    await expect(page.getByTestId("onboarding-protect-waiting")).toBeVisible();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toHaveCount(0);
+    if (held === "under") return;
+    await page.clock.runFor(600);
+    await page.clock.resume();
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+    // A late answer changes nothing on the step.
+    await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
+    await page.waitForTimeout(800);
+    await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+    expect(await seen(page)).toEqual([]);
+    await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
+    await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
+    await page.getByTestId("onboarding-passphrase-submit").tap();
+    await expect(page.getByTestId("onboarding-backup-now").or(page.getByTestId("onboarding-showPhrase")).first()).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => window.__dwFixture!.world.lock.encrypted)).toBe(true);
+  });
+
+test("onboarding, the status released before 15 s: the PIN step, never the passphrase", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "no-wallet", "light", "&hold=device_unlock_status");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-protect-waiting")).toBeVisible();
+  await watchFor(page, ['[data-testid="onboarding-passphrase-new"]']);
+  await pauseClock(page);
+  await page.clock.runFor(10_000);
+  await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
+  await page.clock.resume();
+  await expect(page.getByTestId("onboarding-pin-keys")).toBeVisible();
+  await page.clock.runFor(10_000);
+  await expect(page.getByTestId("onboarding-pin-keys")).toBeVisible();
+  expect(await seen(page)).toEqual([]);
+});

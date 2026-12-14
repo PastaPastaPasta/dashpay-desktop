@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinAvailable, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
 import { PinAdvanced } from "../components/PinAdvanced";
 import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
@@ -728,20 +728,28 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   // passphrase is under Advanced. A computer chooses a passphrase, as before.
   const unlock = useDeviceUnlock();
   const phone = unlock !== null && unlock.reason !== "notSupported";
-  // Where the phone can't keep a PIN (no secure hardware), its lock or a passphrase.
-  const pinSupported = usePinAvailable();
+  // Where the phone can't keep a PIN (no secure hardware), its lock or a passphrase. A phone shows
+  // its choices once it knows them, never one and then the other; one that has not answered in
+  // ONBOARDING_PIN_WAIT_MS gets the passphrase, for good (a late answer changes nothing here).
+  const decided = usePinOfferDecided(ONBOARDING_PIN_WAIT_MS);
+  const pinSupported = decided === true;
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
-  useLayoutEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
+  useLayoutEffect(() => model.setPassphraseRoute(passphrase || decided === "gaveUp"), [model, passphrase, decided]);
   // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
   const keyringOffered = !device.info.mobile && !phone;
-  // A phone shows its choices once it knows them, never one and then the other.
-  const waiting = useDeviceUnlockPending() && device.info.mobile;
-  const choice = waiting ? "waiting" : phone && !passphrase ? (pinSupported ? "pin" : unlock.available ? "device" : "passphrase") : "passphrase";
+  const waiting = decided === null && device.info.mobile;
+  const choice = waiting ? "waiting" : decided === "gaveUp" ? "passphrase" : phone && !passphrase ? (pinSupported ? "pin" : unlock.available ? "device" : "passphrase") : "passphrase";
   useEffect(() => {
     if (choice !== "waiting") focusStepIn(document.querySelector<HTMLElement>(".onboarding-body"), compact);
   }, [choice, compact]);
-  if (choice === "waiting") return null;
+  // The step's frame stays, with the loading line, never a blank step.
+  if (choice === "waiting")
+    return (
+      <p className="onboarding-note" role="status" data-testid="onboarding-protect-waiting">
+        {t("onboarding.loading")}
+      </p>
+    );
   if (choice === "pin") return <SetPin model={model} offerBiometric={unlock?.biometrics === true || device.info.capabilities.biometrics} onPassphrase={() => setPassphrase(true)} />;
   if (choice === "device")
     return (

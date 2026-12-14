@@ -1,7 +1,7 @@
 // The device-unlock facts for screens (app/deviceUnlock.ts, docs/design/MOBILE-UNLOCK.md).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
@@ -19,6 +19,8 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
+    // The phone has not said yet whether it can keep a PIN (its probe is out): asked again.
+    refetchInterval: (query) => (query.state.data?.pinUnknown === true ? 1_000 : false),
     enabled,
   });
 }
@@ -41,18 +43,46 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
 export function usePinAvailable(): boolean {
   const supported = useBackend().pinSupported === true;
   const status = useDeviceUnlock();
-  // Only an answer offers a PIN: a status not yet read is not one this device can keep.
-  return supported && status !== null && status.pinReason == null;
+  // Only an answer offers a PIN: a status not yet read, or one whose probe has not answered
+  // (`pinUnknown`), is not one this device can keep.
+  return supported && status !== null && status.pinUnknown !== true && status.pinReason == null;
 }
 
-/** On a phone, whether a new PIN is offered, or `"waiting"` until the engine has said: a screen that
- * offers one waits, as onboarding's step does, never showing a PIN pad and then taking it back. A
- * computer offers none and never waits. */
-export function usePinOffer(): boolean | "waiting" {
+/** How long a screen waits for the phone's answer before it draws without a PIN offer: a status
+ * that never comes (a wedged store call) leaves no screen blank. */
+export const PIN_OFFER_WAIT_MS = 5_000;
+/** Onboarding's protect step waits longer: a PIN is its default, and a healthy phone answers well
+ * inside this. */
+export const ONBOARDING_PIN_WAIT_MS = 15_000;
+
+/** On a phone, whether a new PIN is offered: `"waiting"` until the engine has said (a status not
+ * yet read, or one whose probe has not answered), so a screen never shows a PIN pad and then takes
+ * it back; `"gaveUp"` once `waitMs` passed with no answer: no PIN offered, which is always possible
+ * (a later answer may still offer one). A computer offers none and never waits. */
+export function usePinOffer(waitMs = PIN_OFFER_WAIT_MS): boolean | "waiting" | "gaveUp" {
   const available = usePinAvailable();
-  const pending = useDeviceUnlockPending();
+  const query = useDeviceUnlockQuery();
+  const unknown = query.isPending || query.data?.pinUnknown === true;
+  const waiting = device.info.mobile && unknown;
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setGaveUp(true), waitMs);
+    return () => clearTimeout(timer);
+  }, [waiting, waitMs]);
   if (!device.info.mobile) return false;
-  return pending ? "waiting" : available;
+  if (unknown) return gaveUp ? "gaveUp" : "waiting";
+  return available;
+}
+
+/** [`usePinOffer`] decided once, for a flow that must not change kind half way (onboarding's
+ * protect step, the reset with the recovery phrase): `null` while waiting, then the first answer,
+ * or `"gaveUp"`, for good. */
+export function usePinOfferDecided(waitMs = PIN_OFFER_WAIT_MS): boolean | "gaveUp" | null {
+  const offer = usePinOffer(waitMs);
+  const decided = useRef<boolean | "gaveUp" | null>(null);
+  if (decided.current === null && offer !== "waiting") decided.current = offer;
+  return decided.current;
 }
 
 /** When a PIN wallet's wait (`pinWaitSecs`) ends, on [`monotonicMs`] (never the wall clock), timed

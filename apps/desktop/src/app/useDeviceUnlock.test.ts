@@ -6,15 +6,17 @@ import type { Backend } from "../api/backend";
 import type { DeviceUnlockStatus } from "../api/generated/types";
 import { BackendContext } from "../api/queries";
 import { device, installDeviceBridge, webDeviceInfo } from "./device";
-import { usePinAvailable, usePinOffer } from "./useDeviceUnlock";
+import { ONBOARDING_PIN_WAIT_MS, PIN_OFFER_WAIT_MS, usePinAvailable, usePinOffer, usePinOfferDecided } from "./useDeviceUnlock";
 
-// Whether a new PIN is offered: only once the engine has answered, and only where it can be kept.
-// Every render is recorded, so no frame may offer a PIN before the answer.
+// Whether a new PIN is offered: only once the engine has answered (a status read, its probe in),
+// and only where it can be kept; after a bounded wait with no answer, none. Every render is
+// recorded, so no frame may offer a PIN before the answer.
 
-type Frame = { available: boolean; offer: boolean | "waiting" };
+type Frame = { available: boolean; offer: boolean | "waiting" | "gaveUp"; decided: boolean | "gaveUp" | null };
 let frames: Frame[] = [];
 let root: Root;
 let client: QueryClient;
+let waitMs = PIN_OFFER_WAIT_MS;
 const desktop = device.info;
 
 const STATUS: DeviceUnlockStatus = {
@@ -27,7 +29,10 @@ const STATUS: DeviceUnlockStatus = {
   pin: false,
   pinWaitSecs: null,
   pinAttemptsLeft: null,
+  pinUnknown: false,
 };
+const CANNOT: DeviceUnlockStatus = { ...STATUS, available: false, reason: "noHardware", pinReason: "noHardware" };
+const UNKNOWN: DeviceUnlockStatus = { ...STATUS, pinUnknown: true };
 
 function held() {
   let answer!: (status: DeviceUnlockStatus) => void;
@@ -44,7 +49,7 @@ function backend(status: (() => Promise<DeviceUnlockStatus>) | undefined, pinSup
 }
 
 function Probe() {
-  frames.push({ available: usePinAvailable(), offer: usePinOffer() });
+  frames.push({ available: usePinAvailable(), offer: usePinOffer(waitMs), decided: usePinOfferDecided(waitMs) });
   return null;
 }
 
@@ -52,16 +57,20 @@ const mount = (b: Backend) =>
   act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: b }, createElement(Probe)))));
 
 /** Lets an answer already given reach the render. */
-const settled = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+const settled = () => act(async () => void (await Promise.resolve()));
 /** Until the last render no longer waits (an answer given has reached it), at most 50 turns. */
 async function answered() {
   for (let i = 0; i < 50 && frames.at(-1)?.offer === "waiting"; i++) await settled();
 }
+/** Page time passes. */
+const elapse = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
 
 const phone = () => installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
 
 beforeEach(() => {
   frames = [];
+  waitMs = PIN_OFFER_WAIT_MS;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   const noop = () => {};
   vi.stubGlobal("window", { HTMLIFrameElement: class {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,7 +81,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  client.clear();
   installDeviceBridge({ info: desktop });
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -81,34 +92,83 @@ it("a phone whose status has not answered offers no PIN and waits; once it answe
   const status = held();
   await mount(backend(() => status.promise));
   expect(frames.length).toBeGreaterThan(0);
-  expect(frames.every((f) => !f.available && f.offer === "waiting")).toBe(true);
-  const before = frames.length;
+  expect(frames.every((f) => !f.available && f.offer === "waiting" && f.decided === null)).toBe(true);
   await act(async () => status.answer(STATUS));
   await answered();
-  expect(frames.length).toBeGreaterThan(before);
-  expect(frames.at(-1)).toEqual({ available: true, offer: true });
+  expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
 });
 
 it("a phone that answers it can't keep a PIN never offers one, before or after the answer", async () => {
   phone();
   const status = held();
   await mount(backend(() => status.promise));
-  await act(async () => status.answer({ ...STATUS, available: false, reason: "noHardware", pinReason: "noHardware" }));
+  await act(async () => status.answer(CANNOT));
   await answered();
-  expect(frames.some((f) => f.available || f.offer === true)).toBe(false);
-  expect(frames.at(-1)).toEqual({ available: false, offer: false });
+  expect(frames.some((f) => f.available || f.offer === true || f.decided === true)).toBe(false);
+  expect(frames.at(-1)).toEqual({ available: false, offer: false, decided: false });
 });
+
+it("a probe still out (`pinUnknown`) is neither can nor cannot: the phone waits, asks again, and offers the PIN once it can", async () => {
+  phone();
+  const answers = [UNKNOWN, UNKNOWN, STATUS];
+  const read = vi.fn(async () => answers.shift() ?? STATUS);
+  await mount(backend(read));
+  for (let i = 0; i < 5; i++) await settled();
+  expect(frames.at(-1)).toEqual({ available: false, offer: "waiting", decided: null });
+  // Read again each second while the probe is out.
+  for (let i = 0; i < 4 && frames.at(-1)?.offer === "waiting"; i++) {
+    await elapse(1_000);
+    for (let j = 0; j < 5; j++) await settled();
+  }
+  expect(read).toHaveBeenCalledTimes(3);
+  const first = frames.findIndex((f) => f.offer !== "waiting");
+  expect(frames.slice(first).every((f) => f.available && f.offer === true)).toBe(true);
+  expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
+});
+
+for (const [name, ms] of [
+  ["Security and the reset", PIN_OFFER_WAIT_MS],
+  ["onboarding's protect step", ONBOARDING_PIN_WAIT_MS],
+] as const) {
+  it(`${name}: a phone that never answers waits ${ms / 1000} s, then offers no PIN, for good once decided`, async () => {
+    phone();
+    waitMs = ms;
+    const status = held();
+    await mount(backend(() => status.promise));
+    await elapse(ms - 100);
+    expect(frames.at(-1)).toEqual({ available: false, offer: "waiting", decided: null });
+    await elapse(100);
+    expect(frames.at(-1)).toEqual({ available: false, offer: "gaveUp", decided: "gaveUp" });
+    // A late answer may add an offer where a screen allows it; a decided flow keeps its kind.
+    await act(async () => status.answer(STATUS));
+    for (let i = 0; i < 50 && frames.at(-1)?.offer !== true; i++) await settled();
+    expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: "gaveUp" });
+  });
+
+  it(`${name}: an answer before ${ms / 1000} s is never the fallback`, async () => {
+    phone();
+    waitMs = ms;
+    const status = held();
+    await mount(backend(() => status.promise));
+    await elapse(ms - 500);
+    await act(async () => status.answer(STATUS));
+    await answered();
+    await elapse(ms);
+    expect(frames.some((f) => f.offer === "gaveUp" || f.decided === "gaveUp")).toBe(false);
+    expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
+  });
+}
 
 it("a computer offers no PIN and never waits", async () => {
   await mount(backend(undefined));
   await settled();
   expect(frames.length).toBeGreaterThan(0);
-  expect(frames.every((f) => !f.available && f.offer === false)).toBe(true);
+  expect(frames.every((f) => !f.available && f.offer === false && f.decided === false)).toBe(true);
 });
 
 it("a build that makes no PIN wallets offers none on a phone that could keep one", async () => {
   phone();
   await mount(backend(async () => STATUS, false));
   await answered();
-  expect(frames.at(-1)).toEqual({ available: false, offer: false });
+  expect(frames.at(-1)).toEqual({ available: false, offer: false, decided: false });
 });

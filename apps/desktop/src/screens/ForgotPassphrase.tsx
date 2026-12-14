@@ -1,11 +1,11 @@
 // Forgot passphrase (IOS-014, U-02 D11): a sheet over the lock screen. The recovery unlocks the
 // vault, so the sheet stays over the shell to say what happened; closing it drops the phrase.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
-import { useDeviceUnlock, usePinOffer } from "../app/useDeviceUnlock";
+import { useDeviceUnlock, usePinOfferDecided } from "../app/useDeviceUnlock";
 import { device } from "../app/device";
 import { PinAdvanced } from "../components/PinAdvanced";
 import { NewPin } from "../components/PinPad";
@@ -40,11 +40,10 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   const [bip39, setBip39] = useState("");
   // A new PIN or a passphrase, decided once for the sheet from the engine's answer: a status read
   // again later (the reset unlocks the vault) never turns a reset into the other kind half way, and
-  // a phone shows nothing until it knows, as onboarding's step waits.
-  const offer = usePinOffer();
-  const decided = useRef<boolean | null>(null);
-  if (decided.current === null && offer !== "waiting") decided.current = offer;
-  const pinSupported = decided.current === true;
+  // a phone shows nothing until it knows (a passphrase if it never answers), as onboarding's step waits.
+  const decided = usePinOfferDecided();
+  // A phone that has not answered in time resets to a passphrase, for good.
+  const pinSupported = decided === true;
   const [usePassphrase, setUsePassphrase] = useState(false);
   const pinFlow = pinSupported && !usePassphrase;
   // The fields go once the phrase and the new credential are behind: Back from the new PIN or
@@ -57,7 +56,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [entering]);
   // The whole sheet: no step shows until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
-  if (decided.current === null) return null;
+  if (decided === null) return null;
   return (
     <Sheet
       title={pinFlow ? t("onboarding.forgot.titlePin") : t("onboarding.forgot.title")}
