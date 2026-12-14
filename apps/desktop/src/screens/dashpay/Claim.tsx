@@ -346,6 +346,7 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
         onCodes={(texts) => void read("camera", () => Promise.resolve(texts))}
         onImage={() => void read("file", () => b.scanQrFile())}
         screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: cancelScreen } : null}
+        screenPending={scanMode.isPending}
       />
       {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}

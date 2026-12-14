@@ -304,6 +304,7 @@ export function RecipientField({
             onCodes={(texts) => void scanner.codes(texts)}
             onImage={() => { close(); void scanner.openImage(); }}
             screen={scanMode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => { close(); void scanner.screen(); }, onCancel: () => scanner.cancelScreen() } : null}
+            screenPending={scanMode.isPending}
           />
         </div>
       </div>
