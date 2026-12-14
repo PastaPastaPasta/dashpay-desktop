@@ -18,9 +18,9 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
-  await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+  await expect(decline.or(page.getByTestId("registration-cost-details"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
-  await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await expect(page.getByTestId("registration-cost-details")).toBeVisible();
 }
 
 test.describe("joining", () => {

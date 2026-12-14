@@ -1055,7 +1055,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The phone's cost card: the price with its value, the fee rows. */
+/* The phone's cost card, one shape for every source (CostCard): the cost line centred, its value
+   in a currency under it in a slot kept when there is none, then Details. From the Dash wallet the
+   line is the review's marked total; it keeps this card's type. */
 [data-layout="compact"] .registration-offer {
   display: flex;
   flex-direction: column;
@@ -1064,42 +1066,58 @@
 }
 
 [data-layout="compact"] .registration-offer-price {
+  margin: 0;
+}
+
+[data-layout="compact"] .registration-offer-price > .registration-offer-line {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--dw-space-xxxs);
-  margin: 0;
+  padding: 0;
+  border: 0;
+  container-type: inline-size;
 }
 
-[data-layout="compact"] .registration-offer-label {
+[data-layout="compact"] .registration-offer-line > .registration-offer-label {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
+  font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
 }
 
-[data-layout="compact"] .registration-offer-price .registration-offer-fiat {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-headline-size);
+/* The amount on one line: it shrinks to the card's width, its line's height stays. */
+[data-layout="compact"] .registration-offer-line > .registration-fee-amount {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: min(var(--dw-type-title1-size), calc(100cqi / (var(--amount-chars, 12) * 0.66)));
+  font-weight: var(--dw-type-title1-weight);
+  line-height: var(--dw-type-title1-line);
+  white-space: nowrap;
 }
 
+[data-layout="compact"] .registration-offer-line > .registration-offer-fiat-slot {
+  min-height: var(--dw-type-headline-line);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-headline-size);
+  line-height: var(--dw-type-headline-line);
+}
+
+/* Details' sheet: the name's price and the network fee, each amount over its value. */
 [data-layout="compact"] .registration-offer-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-s);
-  margin: var(--dw-space-l) 0 0;
-  padding-top: var(--dw-space-m);
-  border-top: 1px solid var(--dw-role-separator);
+  gap: var(--dw-space-m);
+  margin: 0;
   text-align: start;
 }
 
-/* Each row: its label, then its amount over its value in a currency at the end. The total is the
-   review total's row (the PIN step reads it), in this card's type. */
 [data-layout="compact"] .registration-offer-rows > .registration-offer-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 0 var(--dw-space-m);
-  padding: 0;
   font-size: var(--dw-type-subhead-size);
 }
 
@@ -1109,29 +1127,18 @@
 
 [data-layout="compact"] .registration-offer-rows > .registration-offer-row > dt {
   color: var(--dw-role-text-secondary);
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
 }
 
 [data-layout="compact"] .registration-offer-row dd {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
   margin: 0;
   color: var(--dw-role-text-primary);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
 
-[data-layout="compact"] .registration-offer-row.is-total dd {
-  font-weight: 600;
-}
-
 [data-layout="compact"] .registration-offer-row .registration-offer-fiat {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
-  font-weight: 400;
 }
 
 [data-layout="compact"] .registration-offer-contested {
@@ -1753,8 +1760,7 @@
   display: none;
 }
 
-/* A username paid from a balance: Details is the card's last row, under a hairline like the Dash
-   offer's fee rows. */
+/* Details is every cost card's last row, under a hairline. */
 [data-layout="compact"] .registration-offer > .fold-row {
   min-height: var(--ph-row-min);
   margin-top: var(--dw-space-l);

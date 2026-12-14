@@ -464,13 +464,13 @@ async function markedTotal(review: Locator) {
 
 const PLATFORM_ADDRESS = "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 
-type TotalCase = { scenario: string; extra?: string; open: (page: Page) => Promise<Locator>; parts: (review: Locator) => Locator[]; label: RegExp; go: string; headroom?: bigint };
+type TotalCase = { scenario: string; extra?: string; open: (page: Page) => Promise<Locator>; parts: (review: Locator) => Promise<string[]>; label: RegExp; go: string; headroom?: bigint };
 
 /** The caps of the grants asked since `from`, in duffs (credits at 1,000 a duff). */
 const capsSince = (page: Page, from: number) =>
   page.evaluate((n) => window.__dwFixture!.world.grants.slice(n).map(({ grant: { purpose: p } }) => ("maxDuffs" in p && p.maxDuffs > 0 ? String(p.maxDuffs) : "maxCredits" in p ? String(BigInt(p.maxCredits) / 1000n) : "0")), from);
 
-const topUpRows = (review: Locator) => [review.locator(".detail-row").nth(0).locator(".detail-value"), review.locator(".detail-row").nth(1).locator(".detail-value")];
+const topUpRows = (review: Locator) => Promise.all([0, 1].map((n) => review.locator(".detail-row").nth(n).locator(".detail-value").innerText()));
 const topUpFrom = (source: "core" | "platform" | "shielded") => async (page: Page) => {
   await balanceSheet(page, "profile-top-up");
   if (source !== "core") await page.getByTestId(`topup-source-${source}`).tap();
@@ -492,13 +492,22 @@ const MARKED: Record<string, TotalCase> = {
       await page.getByTestId("registration-name-field").fill("satoshi42");
       await page.getByTestId("registration-next").tap();
       const decline = page.getByTestId("instant-offer-decline");
-      await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+      await expect(decline.or(page.getByTestId("registration-cost-details"))).toBeVisible();
       if (await decline.isVisible()) await decline.tap();
       const review = page.getByTestId("registration-offer");
       await expect(review).toBeVisible();
       return review;
     },
-    parts: (review) => [review.getByTestId("registration-fee"), review.getByTestId("registration-network-fee")],
+    // The parts sit under Details, in its sheet.
+    parts: async (review) => {
+      const page = review.page();
+      await review.getByTestId("registration-cost-details").tap();
+      const sheet = page.getByTestId("registration-cost-details-sheet");
+      const parts = await Promise.all(["registration-fee", "registration-network-fee"].map((id) => sheet.getByTestId(id).innerText()));
+      await sheet.locator(".sheet-close").tap();
+      await expect(sheet).toHaveCount(0);
+      return parts;
+    },
     label: /^Total$/,
     go: "registration-pay",
     // The identity step's proof signer needs one duff of budget past the lock and its fee; it is
@@ -536,7 +545,7 @@ test.describe("a review's PIN step shows no less than the PIN binds", () => {
       const review = await c.open(page);
       const total = await markedTotal(review);
       expect(total.label).toMatch(c.label);
-      const parts = await Promise.all(c.parts(review).map((l) => l.innerText()));
+      const parts = await c.parts(review);
       expect(units(total.figure), `${parts.join(" + ")} = ${total.figure}`).toBe(parts.map(units).reduce((a, b) => a + b, 0n));
       const before = await page.evaluate(() => window.__dwFixture!.world.grants.length);
       await confirm(page.getByTestId(c.go));
@@ -557,4 +566,94 @@ test.describe("a review's PIN step shows no less than the PIN binds", () => {
       await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("grant-sheet-line")).toHaveText("");
     });
+});
+
+/** Join's fee step: the cost card, its one line, Details, From and Pay, each as a box. */
+const COST_PARTS = {
+  card: "[data-testid=registration-offer], [data-testid=registration-offer-balance]",
+  line: ".registration-offer-line",
+  details: "[data-testid=registration-cost-details]",
+  from: "[data-testid=registration-source]",
+  pay: "[data-testid=registration-pay]",
+};
+type Box = { top: number; bottom: number; left: number; right: number };
+
+async function costParts(page: Page): Promise<Record<keyof typeof COST_PARTS, Box>> {
+  await page.locator(COST_PARTS.card).first().waitFor();
+  await settle(page);
+  return page.evaluate((parts) => {
+    const out: Record<string, Box> = {};
+    for (const [name, sel] of Object.entries(parts)) {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      out[name] = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }
+    return out as Record<keyof typeof parts, Box>;
+  }, COST_PARTS);
+}
+
+function expectSameParts(a: Record<string, Box>, b: Record<string, Box>, what: string) {
+  for (const name of Object.keys(a))
+    for (const edge of ["top", "bottom", "left", "right"] as const) expect(Math.abs(a[name][edge] - b[name][edge]), `${what}: ${name} ${edge}`).toBeLessThanOrEqual(0.5);
+}
+
+async function joinFee(page: Page) {
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("satoshi42");
+  await page.getByText("Username available").waitFor();
+  await page.getByTestId("registration-next").tap();
+  const decline = page.getByTestId("instant-offer-decline");
+  await expect(decline.or(page.getByTestId("registration-cost-details")).first()).toBeVisible();
+  if (await decline.isVisible()) await decline.tap();
+  await page.getByTestId("registration-source").waitFor();
+}
+
+async function payFrom(page: Page, source: "core" | "platform" | "shielded") {
+  await page.getByTestId("registration-source").tap();
+  const sheet = page.getByTestId("registration-source-sheet");
+  await sheet.getByTestId(`pay-with-${source}`).tap();
+  await expect(sheet).toHaveCount(0);
+}
+
+test.describe("Join's cost card", () => {
+  for (const scale of [1, 1.3])
+    test(`one shape for Dash, Platform and Shielded, with or without a value in a currency (text ×${scale})`, async ({ page }, info) => {
+      test.setTimeout(90_000);
+      let first: Record<string, Box> | null = null;
+      for (const scenario of ["dashpay-no-identity", "fiat-testnet-joining"]) {
+        await openPhone(page, scenario, "light", scale === 1 ? "" : `&textScale=${scale}`, os(info.project.name));
+        await joinFee(page);
+        await expect(page.getByTestId("registration-source")).toContainText("From");
+        let current = "shielded";
+        for (const source of ["shielded", "core", "platform", "shielded"] as const) {
+          if (source !== current) await payFrom(page, source);
+          current = source;
+          const parts = await costParts(page);
+          // The amount is one line whatever its length.
+          const amount = page.locator(".registration-offer-line > .registration-fee-amount");
+          expect(await amount.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))).toBe(1);
+          if (scenario === "fiat-testnet-joining") await expect(page.locator(".registration-offer-fiat-slot .fiat-line")).toBeVisible();
+          if (!first) first = parts;
+          else expectSameParts(first, parts, `${scenario} ${source}`);
+        }
+      }
+    });
+
+  test("Details opens its parts in a sheet: nothing on the step moves, and Dash's total stays the marked line", async ({ page }, info) => {
+    await openPhone(page, "fiat-testnet-joining", "light", "", os(info.project.name));
+    await joinFee(page);
+    await payFrom(page, "core");
+    const before = await costParts(page);
+    const total = page.locator(".registration-offer-line.review-summary-total");
+    await expect(total).toBeVisible();
+    await expect(total.locator(".detail-label")).toHaveText("Total");
+    await page.getByTestId("registration-cost-details").tap();
+    const sheet = page.getByTestId("registration-cost-details-sheet");
+    await expect(sheet.getByTestId("registration-network-fee")).toBeVisible();
+    await expect(sheet.locator(".review-summary-total")).toHaveCount(0);
+    expectSameParts(before, await costParts(page), "Details open");
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    expectSameParts(before, await costParts(page), "Details closed");
+  });
 });
