@@ -92,7 +92,10 @@ test.describe("a restore that stopped the open", () => {
 
   test("Restart on a restore that stopped partway starts again and still shows it", async ({ page }) => {
     await page.goto(fixtureUrl("funded", "light", "&openRestore=incomplete:other"));
+    // The restart reloads the page: the screen that counts is the one the new page shows, not the old one.
+    const restarted = page.waitForEvent("load");
     await page.getByTestId("store-restore-button-storeUpgrade.restore.incomplete.restart").click();
+    await restarted;
     await page.getByTestId("store-restore").waitFor();
     expect((await world(page)).appExits).toEqual(["restart"]);
     await expectNoWallet(page);

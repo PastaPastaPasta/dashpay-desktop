@@ -322,6 +322,8 @@ test("an answer of no one stops answering for a longer search once the search it
 
 test("the network card waits for the list's own answer, so it opens where it stays", async ({ page }) => {
   const errors = await openContacts(page);
+  // The whole list has answered first: the hold is for the next read, and that must be the search's.
+  await expect(page.getByTestId("contact-row")).toHaveCount(7);
   // The list's answer for "ma" is late; the network was asked meanwhile.
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_contacts"));
   await search(page).fill("ma");

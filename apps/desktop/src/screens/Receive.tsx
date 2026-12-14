@@ -34,6 +34,7 @@ import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/re
 import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
+import { WalletTokens } from "./dashpay/TokensCard";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
 
@@ -875,6 +876,12 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
+  const shieldedTokens = shieldedContent.ready && (
+    <>
+      <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
+      <WalletTokens walletId={walletId} network={network} receive />
+    </>
+  );
   const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     ready: shieldedContent.ready,
@@ -895,11 +902,13 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           />
         </div>
         <div className="receive-shielded-rest">{shieldedContent.after}</div>
+        {shieldedTokens}
       </>
     ) : (
       <>
         {shieldedContent.after}
         {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+        {shieldedTokens}
       </>
     ),
   };
