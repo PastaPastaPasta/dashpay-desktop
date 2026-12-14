@@ -186,3 +186,48 @@ test("a kept-figures read that never answers hides no held-back line past that w
   await expect(page.getByTestId("hero-held")).toBeVisible();
   await expect(page.getByTestId("hero-held-text")).toContainText("0.50");
 });
+
+const unavailable = (page: Page) => page.locator('[data-testid="hero-amount"].hero-unknown');
+const heroLoading = (page: Page) => page.getByTestId("hero").getByRole("img", { name: "Loading…" });
+
+test("a Dash balance read that never answers: the total keeps its place five seconds, then says the balance is unavailable", async ({ page }) => {
+  const stepped = await pausedHome(page, "funded", "&hold=balance");
+  expect(stepped, "page time before the total's place shows").toBeLessThan(900);
+  await page.clock.runFor(1_100);
+  await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
+  await expect(page.getByTestId("shortcut-card")).toBeVisible();
+  await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling");
+  await expect(heroLoading(page)).toHaveCount(1);
+  await page.clock.runFor(4_900 - 1_100 - stepped);
+  await expect(unavailable(page)).toHaveCount(0);
+  await expect(heroLoading(page)).toHaveCount(1);
+  await page.clock.runFor(stepped + 200);
+  await expect(unavailable(page)).toBeVisible();
+  await expect(unavailable(page)).toContainText("Balance unavailable");
+  await expect(heroLoading(page)).toHaveCount(0);
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling");
+});
+
+test("a Dash balance read that answers after those five seconds shows the balance", async ({ page }) => {
+  await pausedHome(page, "funded", "&hold=balance");
+  await page.clock.runFor(5_100);
+  await expect(unavailable(page)).toBeVisible();
+  const top = () => page.getByTestId("shortcut-card").evaluate((el) => Math.round(el.getBoundingClientRect().top * 10) / 10);
+  const before = await top();
+  await page.evaluate(() => window.__dwFixture!.release("balance" as never));
+  for (let i = 0; i < 20; i++) await page.clock.runFor(100);
+  await expect(unavailable(page)).toHaveCount(0);
+  await expect(page.getByTestId("hero-amount")).toContainText("32.04");
+  console.log(`LATE balance read: the action card moved ${Math.round(((await top()) - before) * 10) / 10} px`);
+});
+
+test("a Dash balance read that answers within those five seconds never says the balance is unavailable", async ({ page }) => {
+  await pausedHome(page, "funded", "&hold=balance");
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => window.__dwFixture!.release("balance" as never));
+  for (let i = 0; i < 40; i++) {
+    await page.clock.runFor(100);
+    expect(await unavailable(page).count(), `unavailable at step ${i}`).toBe(0);
+  }
+  await expect(page.getByTestId("hero-amount")).toContainText("32.04");
+});

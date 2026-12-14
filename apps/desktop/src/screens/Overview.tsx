@@ -31,7 +31,7 @@ import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
 import { usePayoutNames } from "../history/payoutNames";
-import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
+import { bandLayout, type BandSlotKind, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -1008,6 +1008,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     const timer = setTimeout(() => setKeptWaitOver(true), HERO_SETTLE_MS);
     return () => clearTimeout(timer);
   }, []);
+  const [firstReadOver, setFirstReadOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setFirstReadOver(true), HERO_FIRST_READ_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const coinjoin = useCoinJoinStatus(walletId).data;
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
@@ -1127,7 +1132,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <BalanceHero
             walletId={walletId}
             balances={balance.data ?? null}
-            balancesPending={balance.isPending}
+            balancesPending={balance.isPending && !firstReadOver}
             onKeptPending={setKeptPending}
             shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedFresh={pools.shielded}
