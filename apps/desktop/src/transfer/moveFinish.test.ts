@@ -8,7 +8,7 @@ import type { QuietFinish } from "../shielded/flow";
 import { MoveFinisher } from "./moveFinish";
 import { MAX_TRIES, RETRY_MS } from "./pendingFinish";
 
-const unfinished = moveView({ id: "m1", credits: "749000000000", movedCredits: "599000000000", leftCredits: "150000300000", remainingCredits: "150000300000", transitions: 2, doneTransitions: 1, state: "unfinished", canFinish: true });
+const unfinished = moveView({ id: "m1", credits: "749000000000", movedCredits: "599000000000", leftCredits: "150000300000", remainingCredits: "150000300000", transitions: 2, doneTransitions: 1, state: "unfinished", canFinish: true, address: "yOwnReceive" });
 const outcome = (state: "done" | "unfinished" | "stopped", left = "150000300000"): ShieldedMoveOutcome => ({ view: { ...unfinished, state, movedCredits: state === "done" ? "749000000000" : "599000000000", leftCredits: state === "done" ? "0" : left }, balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null });
 
 function setup(answers: QuietFinish<ShieldedMoveOutcome>[]) {
@@ -22,7 +22,7 @@ describe("MoveFinisher", () => {
   it("finishes an unfinished move quietly, for exactly what is left", async () => {
     const { f, flow } = setup([{ kind: "ran", outcome: outcome("done") }]);
     f.update([unfinished], true);
-    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true));
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true, "yOwnReceive"));
     expect(f.lines).toEqual([]);
   });
 
@@ -35,9 +35,9 @@ describe("MoveFinisher", () => {
   it("where the vault would ask, Home's Finish asks", async () => {
     const { f, flow } = setup([{ kind: "needsUser" }, { kind: "ran", outcome: outcome("done") }]);
     f.update([unfinished], true);
-    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser", moved: "599000000000", left: "150000300000" }]));
+    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser", moved: "599000000000", left: "150000300000", address: "yOwnReceive" }]));
     await f.byUser("m1");
-    expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150000300000", false);
+    expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150000300000", false, "yOwnReceive");
   });
 
   it("while a payment of unknown outcome lost its record: no finish, no prompt, a line that says why", async () => {
@@ -47,7 +47,7 @@ describe("MoveFinisher", () => {
     await f.byUser("m1");
     expect(flow.finishMove).not.toHaveBeenCalled();
     f.update([unfinished], true, false);
-    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true));
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true, "yOwnReceive"));
   });
 
   it("a stop says what moved once, until seen", async () => {
@@ -68,7 +68,7 @@ describe("MoveFinisher", () => {
     expect(flow.finishMove).not.toHaveBeenCalled();
     // Once the pick is its own again, it finishes by itself.
     f.update([unfinished], true);
-    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true));
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true, "yOwnReceive"));
   });
 
   it("a move with nothing left in Shielded has no line, whether it waits or stopped", async () => {
@@ -108,5 +108,21 @@ describe("MoveFinisher", () => {
       tick(RETRY_MS);
     }
     expect(flow.finishMove).toHaveBeenCalledTimes(MAX_TRIES);
+    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser", left: "150000300000" }]));
+  });
+
+  it("once the quiet tries are spent, Home's Finish runs it, and asks", async () => {
+    const refused = { kind: "refused" as const, error: new Error("x"), ran: true };
+    const { f, flow, tick } = setup([...Array(MAX_TRIES).fill(refused), { kind: "ran", outcome: outcome("done") }]);
+    for (let i = 0; i < MAX_TRIES; i++) {
+      expect(f.lines).toEqual([]);
+      f.update([unfinished], true);
+      await vi.waitFor(() => expect(flow.finishMove.mock.calls.length).toBe(i + 1));
+      tick(RETRY_MS);
+    }
+    f.update([unfinished], true);
+    await vi.waitFor(() => expect(f.lines).toMatchObject([{ id: "m1", kind: "needsUser" }]));
+    await f.byUser("m1");
+    expect(flow.finishMove).toHaveBeenLastCalledWith("m1", "150000300000", false, "yOwnReceive");
   });
 });

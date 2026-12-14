@@ -359,6 +359,10 @@ export const transfer = {
 
   /** Dash wallet ⇄ Shielded and Pay's sends from Shielded (shielded/flow.ts, ShieldedSheet.tsx). */
   shielded: {
+    /** A move out of Shielded of several transitions: where the rest goes, on Home's line and in Finish's prompt. */
+    move: {
+      to: "To {address}",
+    },
     /** While Shielded's account is not established (shielded/syncing.ts). */
     sync: {
       syncing: "Shielded is still syncing. Try again when it finishes.",

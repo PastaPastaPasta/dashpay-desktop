@@ -6,6 +6,7 @@
 import type { NetworkInfo } from "../api/generated/types";
 import { useCompact } from "../app/layout";
 import { DashButton } from "../components/basics";
+import { AddressLine } from "../components/AddressLine";
 import { VectorIcon } from "../components/icons/vector";
 import { t, useT } from "../i18n";
 import { useModel } from "../onboarding/model";
@@ -20,8 +21,11 @@ export function moveLineText(m: MoveLine, credits: (c: string) => string): strin
   return BigInt(m.moved) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(m.moved), left: credits(m.left) }) : t("home.core.pending", { amount: credits(m.left) });
 }
 
+/** Lines that name where the rest goes: those a finish may still run. */
+const NAMES_TO = new Set<MoveLine["kind"]>(["needsUser", "stalled"]);
+
 export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinisher; flow: ShieldedFlow; network: NetworkInfo }) {
-  useT();
+  const tr = useT();
   useModel(mover);
   useModel(flow);
   const compact = useCompact();
@@ -32,6 +36,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const finish = (m: MoveLine) => (m.kind === "needsUser" ? () => void mover.byUser(m.id) : undefined);
   const dismiss = (m: MoveLine) => () => void mover.dismiss(m.id);
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
+  const to = (m: MoveLine) => (NAMES_TO.has(m.kind) && m.address ? <span className="address-to">{tr.rich("transfer.shielded.move.to", { address: <AddressLine address={m.address} testId={`shielded-move-${m.kind}-to`} /> })}</span> : undefined);
   if (compact)
     return (
       <>
@@ -44,7 +49,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               tone={icon(m) === "warning" ? "reward" : "accent"}
               title={moveLineText(m, fmt.credits)}
               titleTestId={`shielded-move-${m.kind}-text`}
-              caption={m.kind === "waiting" ? S.unrecorded.title : undefined}
+              caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
               onOpen={busy ? undefined : finish(m)}
               openTestId={`shielded-move-${m.kind}-action`}
               onDismiss={dismiss(m)}
@@ -64,6 +69,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
             <span className="transfer-attention-text">
               {moveLineText(m, fmt.credits)}
               {m.kind === "waiting" && ` ${S.unrecorded.title}.`}
+              {to(m)}
             </span>
             {run && (
               <DashButton variant="tintedBlue" size="small" data-testid={`shielded-move-${m.kind}-action`} disabled={busy} onClick={run}>

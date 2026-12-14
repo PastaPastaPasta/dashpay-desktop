@@ -132,3 +132,24 @@ for (const scale of ["1", "1.3"])
     await settle(page);
     expectSameParts(empty, await parts());
   });
+
+test("Home's row for a move left to finish says where the rest goes, on one line", async ({ page }, info) => {
+  await fromShielded(page, "shielded-nine-notes-stops", "light", info);
+  await page.getByTestId("transfer-max").tap();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("shielded-quote")).toBeVisible();
+  await authorize(page, page.getByTestId("shielded-go"));
+  const row = page.getByTestId("shielded-move-needsUser");
+  await expect(row).toBeVisible();
+  const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+  await expect(page.getByTestId("shielded-move-needsUser-to")).toHaveAttribute("title", address);
+  await settle(page);
+  const caption = await row.locator(".home-notice-caption").evaluate((el) => {
+    const style = getComputedStyle(el);
+    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.4;
+    return { height: el.getBoundingClientRect().height, line, over: el.scrollWidth - el.clientWidth };
+  });
+  expect(caption.height, "one line").toBeLessThanOrEqual(caption.line * 1.25);
+  expect(caption.over, "nothing cut off").toBeLessThanOrEqual(0);
+  await shot(page, info, "light-home-move-to");
+});

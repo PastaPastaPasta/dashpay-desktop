@@ -1,7 +1,7 @@
 // A move out of Shielded of several transitions (dw-engine `shielded_move`) that stopped part way with
 // the rest still to run is pending: the wallet finishes it by itself, under a grant the vault issues
 // with no credential for exactly what is left of the reviewed total, at most `MAX_TRIES` times a
-// session. Where the vault would ask, Home's line offers Finish, which asks. A move that stopped for
+// session. Where the vault would ask, or once those tries are spent, Home's line offers Finish, which asks. A move that stopped for
 // good says once what moved and what stays in Shielded. Every line's figures are the engine's at the
 // read: what the move's transitions delivered, and what of its notes is still in Shielded; a move with
 // nothing left in Shielded has no line. Dismissing one stops the move: what is left stays in Shielded.
@@ -14,7 +14,8 @@ import { MAX_TRIES, NEEDS_USER_RECHECK_MS, RETRY_MS } from "./pendingFinish";
 
 export interface MoveFinishing {
   readonly quietBlocked: boolean;
-  finishMove(id: string, remainingCredits: string, quiet: boolean): Promise<QuietFinish<ShieldedMoveOutcome>>;
+  /** `to`: where the rest goes, shown in the prompt when it asks. */
+  finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string): Promise<QuietFinish<ShieldedMoveOutcome>>;
   dismissMove(id: string): Promise<unknown>;
 }
 
@@ -29,9 +30,11 @@ export interface MoveLine {
   moved: string;
   left: string;
   remaining: string;
+  /** The move's own address: where the rest goes. */
+  address: string;
 }
 
-const lineOf = (m: ShieldedMoveView, kind: MoveLine["kind"], remaining: string): MoveLine => ({ id: m.id!, kind, moved: m.movedCredits, left: m.leftCredits, remaining });
+const lineOf = (m: ShieldedMoveView, kind: MoveLine["kind"], remaining: string): MoveLine => ({ id: m.id!, kind, moved: m.movedCredits, left: m.leftCredits, remaining, address: m.address });
 
 interface Entry {
   tries: number;
@@ -56,10 +59,16 @@ export class MoveFinisher extends Model {
   /** The lines Home shows. */
   get lines(): MoveLine[] {
     const open = this.moves
-      .filter((m) => m.id !== null && m.state === "unfinished" && BigInt(m.leftCredits) > 0n && (this.unrecorded || !m.canFinish || this.entries.get(m.id)?.needsUser))
+      .filter((m) => m.id !== null && m.state === "unfinished" && BigInt(m.leftCredits) > 0n && (this.unrecorded || !m.canFinish || this.asksUser(m.id)))
       .map((m) => lineOf(m, this.unrecorded ? "waiting" : m.canFinish ? "needsUser" : "stalled", m.remainingCredits));
     const other = this.moves.filter((m) => m.id !== null && m.state === "unreadable").map((m) => lineOf(m, "unreadable", "0"));
     return [...open, ...this.stopped.values(), ...other];
+  }
+
+  /** Only the user's Finish runs `id` now: the vault would ask, or the quiet finishes this session gave up. */
+  private asksUser(id: string) {
+    const e = this.entries.get(id);
+    return e !== undefined && (e.needsUser || e.tries >= MAX_TRIES);
   }
 
   /** A new read of the moves: an unfinished one is finished quietly when its turn comes. */
@@ -113,7 +122,7 @@ export class MoveFinisher extends Model {
     this.running = id;
     this.entries.set(id, { ...e, lastTry: this.now() });
     try {
-      const got = await this.flow.finishMove(id, m.remainingCredits, quiet);
+      const got = await this.flow.finishMove(id, m.remainingCredits, quiet, m.address);
       const entry = this.entries.get(id)!;
       if (got.kind === "busy") return;
       if (got.kind === "needsUser") entry.needsUser = true;

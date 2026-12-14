@@ -47,6 +47,8 @@ export const grantActivity = { asked: 0, settled: 0 };
 export interface GrantRequest {
   purpose: GrantAsk;
   walletId: string | null;
+  /** Where the payment goes, shown in the prompt (a Shielded move's own address). */
+  to?: string;
 }
 
 export class GrantModel extends Model {
@@ -76,7 +78,7 @@ export class GrantModel extends Model {
   /** A grant for `purpose`: at once when the vault's credential will do, else once the user
    * entered the passphrase; `null` when they cancelled, or when a cancel came after `since`
    * (the action's `epoch`). Other refusals throw. */
-  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch): Promise<IssuedGrant | null> {
+  async obtain(purpose: GrantAsk, walletId: string | null, since = this.#epoch, to?: string): Promise<IssuedGrant | null> {
     if (since !== this.#epoch) return null;
     if (this.#asking) throw new Error("a grant is already being asked for");
     this.#asking = true;
@@ -98,7 +100,7 @@ export class GrantModel extends Model {
         if (epoch !== this.#epoch) return null;
       }
       const answer = new Promise<IssuedGrant | null>((resolve) => (this.#answer = resolve));
-      this.pending = { purpose, walletId };
+      this.pending = to === undefined ? { purpose, walletId } : { purpose, walletId, to };
       this.changed();
       void this.lock.load();
       return await answer;
@@ -167,8 +169,9 @@ export class GrantModel extends Model {
     walletId: string | null,
     run: (grant: IssuedGrant) => Promise<T>,
     since = this.#epoch,
+    to?: string,
   ): Promise<{ value: T } | null> {
-    const grant = await this.obtain(purpose, walletId, since);
+    const grant = await this.obtain(purpose, walletId, since, to);
     if (grant === null) return null;
     try {
       return { value: await run(grant) };

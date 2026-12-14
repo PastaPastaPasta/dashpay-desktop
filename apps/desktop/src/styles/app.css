@@ -8146,6 +8146,23 @@ button.bell-row-open:focus-visible {
   white-space: nowrap;
 }
 
+/* "To" and an address on one line: the address gives way, never the line. */
+.address-to {
+  display: flex;
+  min-width: 0;
+  gap: 0.25em;
+  white-space: nowrap;
+}
+
+.address-to > bdi {
+  display: flex;
+  min-width: 0;
+}
+
+.transfer-attention-text > .address-to {
+  color: var(--dw-role-text-secondary);
+}
+
 /* The line's ×: leaves the move; what is left stays in Shielded. The text takes the room, so Finish
    and × sit together at the end. */
 .transfer-attention-line:has(> .transfer-attention-dismiss) > .transfer-attention-text {

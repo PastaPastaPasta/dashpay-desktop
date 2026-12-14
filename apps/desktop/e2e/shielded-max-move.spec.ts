@@ -103,8 +103,14 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
   await expect.poll(async () => (await moveState(page))[0] || (await line.isVisible())).toBe(true);
   if (!(await moveState(page))[0]) {
     await expect(line).toContainText("is still in Shielded");
+    // Where the rest goes: on the line, and in the prompt Finish opens.
+    const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+    await expect(page.getByTestId("shielded-move-needsUser-to")).toHaveAttribute("title", address);
     await shot(page, "light-desktop-resume");
-    await authorize(page, page.getByTestId("shielded-move-needsUser-action"));
+    await authorize(page, async () => {
+      await page.getByTestId("shielded-move-needsUser-action").click();
+      await expect(page.getByTestId("grant-to-address")).toHaveAttribute("title", address);
+    });
     await expect.poll(() => moveState(page)).toEqual([true]);
   }
   // Either way, under a grant of exactly what is left of the reviewed total: the second transition's amount and fee.

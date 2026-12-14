@@ -811,14 +811,14 @@ export class ShieldedFlow extends Model {
    * (`remainingCredits`, the engine's figure): with no prompt (`quiet`, a grant the vault issues with no
    * credential, `needsUser` where it would ask), or the user's Finish, which asks. Waits for the flow's
    * own calls; `busy` while the flow is the user's for a quiet one. */
-  async finishMove(id: string, remainingCredits: string, quiet: boolean): Promise<QuietFinish<ShieldedMoveOutcome>> {
+  async finishMove(id: string, remainingCredits: string, quiet: boolean, to?: string): Promise<QuietFinish<ShieldedMoveOutcome>> {
     if (quiet && this.quietBlocked) return { kind: "busy" };
     while (this.quiet) await this.quiet.catch(() => undefined);
     const purpose = platformOp({ maxDuffs: 0, maxCredits: remainingCredits });
     const run = async (): Promise<QuietFinish<ShieldedMoveOutcome>> => {
       if (quiet) return quietResume(this.grants, this.walletId, (g) => this.api.shieldedMoveFinish(this.walletId, id, g), shieldedSettled, purpose);
       try {
-        const got = await this.grants.withGrant(purpose, this.walletId, (g: AuthGrant) => this.api.shieldedMoveFinish(this.walletId, id, g.id));
+        const got = await this.grants.withGrant(purpose, this.walletId, (g: AuthGrant) => this.api.shieldedMoveFinish(this.walletId, id, g.id), undefined, to);
         return got ? { kind: "ran", outcome: got.value } : { kind: "needsUser" };
       } catch (error) {
         return { kind: "refused", error, ran: true };
