@@ -5,7 +5,6 @@ use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV
 use dpp::identity::identity_public_key::methods::hash::IdentityPublicKeyHashMethodsV0;
 use dpp::identity::{Identity, KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::Value;
-use futures_util::future::AbortHandle;
 use platform_wallet::{
     PlatformWallet, ProfilePaymentAddressKind as Kind, profile_payment_address_from_string,
     profile_payment_address_to_string,
@@ -17,10 +16,12 @@ use super::dashpay::DashPay;
 use super::errors::{PlatformError, ProfileError, ShieldedError};
 use super::profiles::{self, ProfileDocument, ProfileProperties, ProfileSchema};
 use super::requests::{RequestNet, SdkRequests};
+#[cfg(test)]
+use super::runtime::guard;
 use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
-use crate::bounded_read::{bounded, read_budget};
+use crate::bounded_read::{bounded_unaborted, read_budget};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,19 +251,34 @@ impl DashPay {
         let read = pool::on_pool_keyset(
             &self.session,
             self.wallet_id,
-            move |_, mut lib| async move {
-                let address = lib.select_tip_account(&identity).await?;
-                let (spendable, quote) = pool::collection_quote(&lib).await?;
-                let pending = lib.pending_spend().await?;
-                Ok(TipBalance {
-                    pending,
-                    address,
-                    spendable,
-                    quote,
-                })
+            move |_session, mut lib| async move {
+                #[cfg(test)]
+                let held = guard(&_session.platform.hold_tip_balance).take();
+                #[cfg(test)]
+                if let Some(held) = &held {
+                    held.mark_reached();
+                    held.release.notified().await;
+                }
+                let read = async {
+                    let address = lib.select_tip_account(&identity).await?;
+                    let (spendable, quote) = pool::collection_quote(&lib).await?;
+                    let pending = lib.pending_spend().await?;
+                    Ok(TipBalance {
+                        pending,
+                        address,
+                        spendable,
+                        quote,
+                    })
+                };
+                let answer = read.await;
+                #[cfg(test)]
+                if let Some(held) = held {
+                    held.done.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                answer
             },
         );
-        bounded(read_budget(&self.session), &AbortHandle::new_pair().0, read).await
+        bounded_unaborted(read_budget(&self.session), read).await
     }
 
     /// Sweep to account zero only. The destination never comes from the renderer.
