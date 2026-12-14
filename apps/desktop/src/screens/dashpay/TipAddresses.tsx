@@ -165,7 +165,7 @@ function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: 
 {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && own && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
               {list && !own && (!compact || !kinds.some(k => list[k])) && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
-              {list && kinds.map(kind => {
+              {list && <div className="tip-list">{kinds.map(kind => {
                 const address = list[kind];
                 if (!own && !address) return null;
                 const label = t(`dashpay.tips.${kind}`);
