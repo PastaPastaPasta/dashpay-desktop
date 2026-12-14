@@ -256,6 +256,13 @@ const FORM_SCREENS: Screen[] = [
   { name: "Backups", scenario: "fiat-contacts", extra: "&filePicker=1", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
   { name: "Wallets", scenario: "fiat-contacts", open: viaMore("settings-wallets", "page-settings"), root: "page-settings" },
   { name: "Address book", scenario: "fiat-contacts", open: viaMore("tools-addressBook", "page-tools"), root: "page-tools" },
+  // The masternode sheets pin a footer (`.mg-sheet-footer`) over their foot: every one these pages open is walked.
+  { name: "Masternodes", scenario: "mn-list", open: viaMore("masternodes", "page-masternodes"), root: "page-masternodes" },
+  { name: "Masternodes, set up", scenario: "reg", open: viaMore("masternodes", "page-masternodes"), root: "page-masternodes" },
+  { name: "Governance", scenario: "governance", open: async (page) => {
+    await viaMore("masternodes", "page-masternodes")(page);
+    await page.getByTestId("masternodes-tabs-governance").tap();
+  }, root: "page-masternodes" },
   // The owner's report: the gift-card Accounts sheet (PiggyCards' sign-up form, CTX's and CardsRelay's email).
   { name: "Gift cards", scenario: "funded", extra: "&network=mainnet&giftCards=on", open: async (page) => {
     await fromMore(page, "explore");

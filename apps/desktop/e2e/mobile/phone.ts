@@ -293,7 +293,10 @@ export async function raiseKeyboard(page: Page, os: "ios" | "android", px: numbe
     });
   // A loaded WebKit takes the new size a while after setViewportSize returns: wait until the page has it
   // and has drawn two frames with it, so what follows reads what the page painted.
-  await page.waitForFunction((height) => window.innerHeight === height, full.height - px);
+  const height = full.height - px;
+  await page.waitForFunction((height) => window.innerHeight === height, height, { timeout: 5_000 }).catch((e: unknown) => {
+    throw new Error(`raiseKeyboard: the page never took the height ${height} (innerHeight stayed elsewhere for 5 s)`, { cause: e });
+  });
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await page.waitForTimeout(150);
 }
