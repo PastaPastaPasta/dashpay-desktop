@@ -68,7 +68,10 @@ test("the details sheet's held heading has the size of the one it settles to: no
   await page.locator(`button.tx-row[data-txid="${"19".repeat(32)}"]`).tap();
   await settle(page);
   const summary = page.getByTestId("tx-detail-summary");
+  // The sheet rises from the bottom: a heading that shrinks moves its top edge and everything above the facts.
   const place = async () => ({
+    sheet: (await page.getByRole("dialog").boundingBox())?.y,
+    summary: (await summary.boundingBox())?.height,
     amount: (await page.getByTestId("tx-detail-amount").boundingBox())?.y,
     facts: (await page.getByTestId("tx-detail-facts").boundingBox())?.y,
   });
