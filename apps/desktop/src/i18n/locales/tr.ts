@@ -20,6 +20,7 @@ export const tr: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "Dash Platform transferi onayladı. Çekim işlemi bir bloğa eklendiğinde para ulaşır.",
   "transfer.outcome.addedToShielded": "Shielded bakiyenize yaklaşık {amount} eklendi.",
   "transfer.outcome.movedToPlatform": "Yükleme",
+  "transfer.shielded.done.toPlatform.title": "Shielded'dan çıkarıldı",
   "transfer.outcome.addedToPlatform": "Platform bakiyenize {amount} eklendi.",
   "transfer.outcome.balance": "Yeni bakiye: {balance}",
   "transfer.outcome.refreshing": "Bakiyeniz arka planda güncelleniyor.",

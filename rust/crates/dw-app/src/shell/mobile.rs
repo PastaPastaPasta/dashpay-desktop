@@ -912,6 +912,7 @@ impl NativeDevice for Phone {
             },
             Native::Denied => Located::Denied,
             Native::Dismissed => Located::Dismissed,
+            Native::Off => Located::Off,
             Native::Unavailable => Located::Unavailable,
         })
     }

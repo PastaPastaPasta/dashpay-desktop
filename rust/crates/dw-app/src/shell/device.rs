@@ -254,6 +254,8 @@ pub enum Located {
     Denied,
     /// The user said no this time; the next call asks again.
     Dismissed,
+    /// Location is off for the whole phone: no app setting turns it on.
+    Off,
     /// No fix: location services off, no signal, or no answer in time.
     Unavailable,
 }
@@ -480,6 +482,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Located::Dismissed).unwrap(),
             serde_json::json!({"kind": "dismissed"})
+        );
+        assert_eq!(
+            serde_json::to_value(Located::Off).unwrap(),
+            serde_json::json!({"kind": "off"})
         );
         assert_eq!(
             serde_json::to_value(Located::Denied).unwrap(),
