@@ -23,6 +23,7 @@ async function open(page: Page, theme: Theme, tab: "address" | "contact") {
     const coin = (vout, amount, extra) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null })];
     for (let i = 0; i < 12; i++) wallet.coins.push(coin(10 + i, ${DENOM}, { coinjoinDenominated: true, coinjoinRounds: 4 }));
+    f.world.coinjoin.settings.enabled = true;
     f.world.coinjoin.mixers[wallet.summary.walletId] = {
       state: "idle", stopReason: null, status: { kind: "idle" },
       progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 4 },
