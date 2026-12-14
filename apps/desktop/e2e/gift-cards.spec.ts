@@ -739,8 +739,10 @@ test("a sent CTX order CTX was not told of yet moves on when My gift cards is re
   await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
   const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
   await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
-  // A fresh read of My gift cards, well before the next retry is due (30 s): it alone moves the order on.
-  if (await page.getByTestId("explore-my-cards-back").isVisible()) await page.getByTestId("explore-my-cards-back").click();
+  // Gift Cards opened again from elsewhere reads My gift cards afresh, well before the next retry is
+  // due (30 s): that read alone moves the order on.
+  await page.getByTestId("sidebar-home").click();
+  await page.getByTestId("sidebar-explore").click();
   await openMyCards(page);
   const row = page.getByTestId("gift-order-ctx-order-1");
   await expect(row).not.toContainText("Awaiting payment");
