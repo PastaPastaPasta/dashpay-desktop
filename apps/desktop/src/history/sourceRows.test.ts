@@ -272,8 +272,22 @@ describe("platform activity rows", () => {
   it("gives the list and the table one figure: a row worth less than a duff reads '< ' one duff, valued at one duff", () => {
     const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${(duffs / 1e8).toFixed(8)}`;
     expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt)).toEqual({ text: "\u2066< 0.00000001\u2069", duffs: 1, below: true });
-    expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt, true)).toEqual({ text: "0.00000001", duffs: 1, below: true });
+    expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt, true)).toEqual({ text: "\u2066< 0.00000001\u2069", duffs: 1, below: true });
     expect(rowFigure(platformRow(act("d-2", { credits: "90000000" })), fmt)).toEqual({ text: "+0.00090000", duffs: 90_000, below: false });
+  });
+
+  it("on a phone, a row worth less than a duff never reads as exactly one duff, in any unit or precision", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const row = platformRow(act("d-1", { credits: "420" }));
+    const phoneList = (unit: "dash" | "milliDash" | "microDash" | "duffs", decimalDigits: number) => {
+      const shown = display({ unit, decimalDigits }, network, true);
+      return rowFigure(row, shown.brief, shown.phone).text;
+    };
+    expect(phoneList("dash", 2)).toBe("\u2066<0.0001\u2069");
+    expect(phoneList("microDash", 2)).toBe("\u2066< 0.01\u2069");
+    expect(phoneList("duffs", 2)).toBe("\u2066< 1\u2069");
+    expect(phoneList("dash", 8)).toBe("\u2066< 0.00000001\u2069");
+    expect(phoneList("milliDash", 5)).toBe("\u2066< 0.00001\u2069");
   });
 
   it("prints one figure for a row worth less than a duff in the list, the table and its sheet", () => {
@@ -293,6 +307,11 @@ describe("platform activity rows", () => {
     expect(table).toContain(rowFigure(row, shown.exact).text);
     expect(sheet).toContain(rowFigure(row, shown.exact).text);
     expect(rowFigure(row, shown.exact).text).toMatch(/^\u2066< /);
+    const phoneShown = display(DEFAULT_PREFS, network, true);
+    const phoneList = render(createElement(TxGroups, { rows: [row], ctx: { ...ctx, display: phoneShown }, onOpen: () => {}, testIdPrefix: "t" }));
+    expect(rowFigure(row, phoneShown.brief, phoneShown.phone).text).toBe(phoneShown.brief(1, false));
+    expect(phoneShown.brief(1, false)).toContain("<");
+    expect(phoneList).toContain(rowFigure(row, phoneShown.brief, phoneShown.phone).text);
   });
 
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {

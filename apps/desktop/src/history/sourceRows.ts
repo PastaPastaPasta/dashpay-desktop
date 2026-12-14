@@ -33,10 +33,14 @@ export type ActivityRow = TxRow & {
 };
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
- * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero; a phone's
- * short form writes that bound itself. */
+ * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero
+ * nor exactly one duff; a phone's short form, where one duff is below the decimals it keeps, already
+ * writes that bound itself. */
 export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string, phone = false): { text: string; duffs: number; below: boolean } {
-  if ((row as ActivityRow).belowDuff) return { text: phone ? fmt(1, false) : isolated(`< ${fmt(1, false)}`), duffs: 1, below: true };
+  if ((row as ActivityRow).belowDuff) {
+    const one = fmt(1, false);
+    return { text: phone && one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
+  }
   const shown = shownAmount(row.amount, figureType(row));
   return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
 }
