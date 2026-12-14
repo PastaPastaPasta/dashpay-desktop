@@ -122,6 +122,8 @@ export interface SourceRow {
   duffs: number | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
+  /** What of Home's Dash figure the Dash wallet's balance here leaves out (payments/coreGap.ts). */
+  detail?: string | null;
 }
 
 /** One row per source, Dash wallet first. Platform pays when its addresses hold something a move

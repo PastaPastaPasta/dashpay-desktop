@@ -12,6 +12,7 @@ import {
   isRunning,
   namedModel,
   pendingModel,
+  phoneOffer,
   REG_COPY,
   screenModel,
   platformRefusalText,
@@ -92,7 +93,7 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), { kind: "locked" }, false)).toMatchObject({ tone: "problem" });
     expect(availabilityLine(check(true), { kind: "invalid", rules: ["minLength"] }, false)).toMatchObject({ tone: "problem" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/let the network vote/);
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/Someone else asked/);
     expect(availabilityLine(check(true), { kind: "unknown" }, false)).toMatchObject({ text: "Could not check availability. You can still continue.", tone: "neutral" });
   });
 
@@ -110,11 +111,27 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
 });
 
 describe("IOS-067 step 2: the cost (D2, D5)", () => {
-  it("the quote's total in Dash, the credits line, and the voting line for a contested name", () => {
-    expect(confirmModel(quote(), amount, VOTE)).toEqual({ cost: "0.0300226 tDASH", lines: [REG_COPY.confirm.credits], shortfall: null });
-    expect(confirmModel(quote({ contested: true }), amount, VOTE).lines).toEqual([REG_COPY.confirm.credits, REG_COPY.confirm.contested(VOTE)]);
+  it("the quote's total in Dash, and the voting line for a contested name", () => {
+    expect(confirmModel(quote(), amount, VOTE)).toEqual({ cost: "0.0300226 tDASH", lines: [], shortfall: null });
+    expect(confirmModel(quote({ contested: true }), amount, VOTE).lines).toEqual([REG_COPY.confirm.contested(VOTE)]);
     expect(REG_COPY.confirm.contested(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
     expect(REG_COPY.confirm.contestedCredits(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
+  });
+
+  it("a phone's card: the name's price, the network fee and the total, and the contact requests its credit pays for", () => {
+    const q = quote({ remainingCredits: "1000000000" });
+    expect(phoneOffer(q, "500000")).toEqual({ priceDuffs: q.lockDuffs, feeDuffs: q.feeDuffs, totalDuffs: q.totalDuffs, requests: 2000 });
+    expect(phoneOffer(q, undefined)?.requests).toBeNull();
+    expect(phoneOffer(q, "0")?.requests).toBeNull();
+    expect(phoneOffer(quote({ remainingCredits: "0" }), "500000")?.requests).toBeNull();
+    expect(REG_COPY.confirm.offer.contested(VOTE)).toBe("The network votes on this name for 1 hour 30 minutes. If someone else gets it, the voting fee isn't returned.");
+  });
+
+  it("a phone's card is for Dash wallet quotes only: Platform and Shielded quotes keep their own lines", () => {
+    const platform = { fundingCredits: "2000000000", feeCredits: "41500001", feeReserveCredits: "124500000", debitCredits: "2124500000" };
+    expect(phoneOffer(quote({ platform }), "500000")).toBeNull();
+    // A Shielded quote whose balance cannot pay has no denomination: it is still not the Dash wallet's.
+    expect(phoneOffer(quote({ readiness: { denomination: null, checks: [], readyAt: null, poolNotes: null, poolRequired: 250, change: null } }), "500000")).toBeNull();
   });
 
   it("D5: a shortfall when what the funding can spend now is below the total, none at exactly the total", () => {
@@ -127,7 +144,7 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
     const model = confirmModel(quote({ totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE);
     expect(model).toEqual({
       cost: "0.02041501 tDASH",
-      lines: ["About 0.02041501 tDASH leaves your Platform balance: 0.02 tDASH for your identity and a Platform fee of about 0.00041501 tDASH. Your identity starts with a balance of 0.02 tDASH."],
+      lines: ["About 0.02041501 tDASH leaves your Platform balance, including a fee of about 0.00041501 tDASH. Your DashPay balance starts at 0.02 tDASH."],
       shortfall: null,
     });
     expect(confirmModel(quote({ contested: true, totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE).lines[1]).toBe(REG_COPY.confirm.contested(VOTE));
@@ -146,7 +163,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
       lines: [
         "0.03 tDASH leaves your Shielded balance.",
         "Network fee: about 0.003 tDASH.",
-        "Your identity starts with 0.027 tDASH. The username and profile are paid from it, and about 0.02 tDASH stays in the identity balance for contacts and profile changes.",
+        "The username and profile are paid from 0.027 tDASH. About 0.02 tDASH stays in your DashPay balance for contacts and profile changes.",
         "0.07 tDASH returns to your Shielded balance after the next sync.",
       ],
       shortfall: null,
@@ -164,7 +181,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   });
 
   it("drops the credits-left clause at or below zero", () => {
-    expect(confirmModel(shielded("0", "0"), amount, VOTE).lines[2]).toBe("Your identity starts with 0.007 tDASH. The username and profile are paid from it.");
+    expect(confirmModel(shielded("0", "0"), amount, VOTE).lines[2]).toBe("The username and profile are paid from 0.007 tDASH.");
   });
 
   it("a contested name adds the voting line", () => {
@@ -176,7 +193,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("R1: a running row: its step and wait, busy, Let me know when it's done", () => {
     const m = screenModel(row(), I);
     expect(m).toMatchObject({ kind: "progress", busy: true, step: { n: 1 } });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), "Waiting for the network to confirm the payment.", REG_COPY.progress.close]);
+    expect(m.lines).toEqual(["Waiting for the network to confirm the payment.", REG_COPY.progress.close]);
     expect(m.actions).toEqual([{ kind: "home", label: "Let me know when it's done" }]);
     expect(isRunning(row())).toBe(true);
   });
@@ -191,7 +208,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("#685: a held Platform payment's screen offers Continue, then Move to Dash wallet", () => {
     const m = screenModel(row({ waiting: "paymentHeld", running: false, fundsCommitted: true, fromPlatform: true }), I);
     expect(m).toMatchObject({ kind: "held", busy: false, step: { n: 1 } });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), heldWithBoth()]);
+    expect(m.lines).toEqual([heldWithBoth()]);
     expect(m.actions).toEqual([
       { kind: "continue", label: "Continue" },
       { kind: "moveToCore", label: "Move to Dash wallet" },
@@ -202,8 +219,8 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     const idle = row({ waiting: "paymentUnknown", running: false, fundsCommitted: true, fromShielded: true });
     const m = screenModel(idle, I);
     expect(m).toMatchObject({ kind: "paused", busy: false });
-    expect(m.lines).toEqual([REG_COPY.progress.message("alice"), waitLine(idle)]);
-    expect(waitLine(idle)).toMatch(/Choose Continue to check it again/);
+    expect(m.lines).toEqual([waitLine(idle)]);
+    expect(waitLine(idle)).toMatch(/Choose Continue to check it/);
     expect(m.actions).toEqual([{ kind: "continue", label: "Continue" }]);
     expect(isRunning(idle)).toBe(false);
     const running = { ...idle, running: true };
@@ -265,7 +282,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("C-funding F10: a paid failure from the Platform balance says what was kept, and offers a new registration", () => {
     const refunded = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.refunded", { retryable: false }) }), I);
     expect([refunded.kind, refunded.title, ...refunded.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "another:Start a new registration"]);
-    expect(refunded.lines).toEqual(["Dash Platform could not create the identity with this wallet's keys and kept a Platform fee and a penalty from your Platform balance for the attempt. The rest of your Platform balance was not used."]);
+    expect(refunded.lines).toEqual(["The username couldn't be created. A fee and a penalty were taken from your Platform balance; the rest is untouched."]);
     // Another failure keeps its label.
     const failed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("platform.timeout", { retryable: false }) }), I);
     expect(failed.actions.map((a) => `${a.kind}:${a.label}`)).toEqual(["another:Choose another username"]);
@@ -281,8 +298,8 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
 
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
     const changed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.quote_changed", { retryable: false }) }), I);
-    expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the cost"]);
-    expect(changed.lines).toEqual(["No identity was paid for. If you chose Move to Dash wallet for this registration, that Dash is in your Dash wallet now, less that move's fee. Review the cost and confirm to try again."]);
+    expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the fee"]);
+    expect(changed.lines).toEqual(["The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the fee and confirm to try again."]);
     expect(changed.lines).not.toContain(t("dashpay.registration.startError.quoteChanged"));
     expect(changed.lines.join(" ")).not.toContain("registration.quote_changed");
   });
@@ -292,13 +309,13 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(done).toMatchObject({
       kind: "done",
       title: "Welcome to DashPay, @alice",
-      lines: ["Your username is ready. Friends can now find you and pay you by name."],
+      lines: [],
       step: null,
       busy: false,
       actions: [{ kind: "wallet", label: "Go to wallet" }],
     });
     const taken = screenModel(row({ phase: "done", waiting: null, identity: "A", nameFailure: "name.taken" }), I);
-    expect(taken).toMatchObject({ kind: "nameFailed", title: "Your identity is ready", lines: ["@alice could not be registered. Username was taken by another user."] });
+    expect(taken).toMatchObject({ kind: "nameFailed", title: "Your account is ready", lines: ["@alice could not be registered. Username was taken by another user."] });
     expect(taken.actions.map((a) => a.kind)).toEqual(["another"]);
     expect(kinds(row({ phase: "done", waiting: null }), { ...I, contestPending: true, contestEndsAt: 7 })).toEqual(["voting", "done", "votingInfo"]);
     expect(screenModel(row({ phase: "contested", waiting: null, contestEndsAt: 9 }), I).lines).toEqual([REG_COPY.voting.message("alice"), "Results on day 9."]);
@@ -357,10 +374,10 @@ describe("refusals of a start", () => {
   it("from the Platform balance, its own refusals say what the balance lacks or what holds it", () => {
     const short = appError("platform.insufficient_credits", { kind: "credits", needed: "2124500000", available: "1" });
     expect(startErrorText(short, amount, false, true)).toBe("You need at least 0.021245 tDASH to create this username.");
-    expect(startErrorText(short, amount)).toBe("The identity balance does not cover this username.");
+    expect(startErrorText(short, amount)).toBe("The DashPay balance does not cover this username.");
     expect(startErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "m" }), amount, false, true)).toBe(PAY_WITH_COPY.movePending);
     expect(startErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_registration" }), amount, false, true)).toBe(PAY_WITH_COPY.notOffered);
-    expect(startErrorText(appError("registration.quote_changed"), amount, false, true)).toBe("The cost changed. Review it and confirm again. Nothing was paid.");
+    expect(startErrorText(appError("registration.quote_changed"), amount, false, true)).toBe("The fee changed. Review it and confirm again. Nothing was paid.");
     expect(startErrorText(appError("name.taken"), amount, false, true)).toBe("Username taken. Choose another one.");
     expect(platformRefusalText(appError("platform.unavailable"), amount)).toBeNull();
   });

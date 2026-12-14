@@ -4,8 +4,10 @@ import { fixtureUrl, openTransfer } from "./helpers";
 const reportBalance = 199_999_810;
 const evm = "0x00000000000000000000000000000000000000ab";
 
-async function setFunds(page: Page, confirmed: number, unconfirmed: number) {
-  await page.evaluate(({ confirmed, unconfirmed }) => {
+/** Leaves the wallet `confirmed` Dash and `unconfirmed` Dash neither mined nor locked: someone
+ * else's payment, or with `own` the wallet's own change (which a normal payment may spend). */
+async function setFunds(page: Page, confirmed: number, unconfirmed: number, own = false) {
+  await page.evaluate(({ confirmed, unconfirmed, own }) => {
     const fixture = window.__dwFixture!;
     const wallet = fixture.world.wallets[0];
     const coin = wallet.coins[0]!;
@@ -20,20 +22,34 @@ async function setFunds(page: Page, confirmed: number, unconfirmed: number) {
         chainLocked: false,
         spendable: false,
         assetLockSpendable: false,
+        isChange: own,
       }] : []),
     ];
     const balances = { ...wallet.summary.balances!, confirmed, unconfirmed, total: confirmed + unconfirmed };
     wallet.summary = { ...wallet.summary, balances };
     fixture.emit({ kind: "balances", walletId: wallet.summary.walletId, network: fixture.world.launch.network.dirName, balances });
-  }, { confirmed, unconfirmed });
+  }, { confirmed, unconfirmed, own });
 }
 
-async function openSwap(page: Page, confirmed: number, pending: number) {
+/** "Spend unconfirmed funds" (QT-065), set before any screen reads it: on by default, a normal
+ * payment spends the wallet's own Dash that is still confirming (owner ruling 2026-12-12), never
+ * someone else's payment before it is locked or confirmed, as in Dash Core; off, only confirmed or
+ * InstantSend-locked Dash. A shortfall the Dash a payment may not spend would cover says it is
+ * still confirming. */
+async function spendUnconfirmed(page: Page, on: boolean) {
+  await page.getByTestId("sidebar-pay").waitFor();
+  await page.evaluate((on) => {
+    window.__dwFixture!.world.settings.spendUnconfirmedChange = on;
+  }, on);
+}
+
+async function openSwap(page: Page, confirmed: number, pending: number, spendPending = true, own = false) {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await spendUnconfirmed(page, spendPending);
   await page.getByTestId("sidebar-swap").click();
-  await setFunds(page, confirmed, pending);
+  await setFunds(page, confirmed, pending, own);
   await page.getByTestId("dex-start-sell").click();
-  await page.getByLabel("Search by symbol, name, or network").fill("usdc");
+  await page.getByLabel("Search coins").fill("usdc");
   await page.getByTestId(/^dex-asset-ARB\.USDC-/).first().click();
 }
 
@@ -96,8 +112,8 @@ test("Review round: a refused Swap Max leaves a valid typed quote usable", async
   await expect(page.getByTestId("dex-sell-address")).toBeVisible();
 });
 
-test("Review round: Swap retires an empty Max result when funds confirm", async ({ page }) => {
-  await openSwap(page, 0, reportBalance);
+test("Review round: Swap retires an empty Max result when funds confirm with Spend unconfirmed funds off", async ({ page }) => {
+  await openSwap(page, 0, reportBalance, false);
   const max = page.getByRole("button", { name: "Max", exact: true });
   const step = page.getByTestId("dex-sell-step1");
   await max.click();
@@ -109,15 +125,15 @@ test("Review round: Swap retires an empty Max result when funds confirm", async 
   await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.99999618");
 });
 
-test("Swap Available excludes pending funds", async ({ page }) => {
-  await openSwap(page, 50_000_000, 149_999_810);
+test("Swap Available excludes pending funds with Spend unconfirmed funds off", async ({ page }) => {
+  await openSwap(page, 50_000_000, 149_999_810, false);
   const amount = page.getByTestId("dex-sell-step1");
   await expect(amount.getByText(/Available/)).toContainText("0.50000000 DASH");
   await expect(amount.getByText(/pending/i)).toContainText("1.49999810 DASH");
 });
 
-test("Swap Max explains why an all-pending balance cannot be spent", async ({ page }) => {
-  await openSwap(page, 0, reportBalance);
+test("Swap Max explains why an all-pending balance cannot be spent with Spend unconfirmed funds off", async ({ page }) => {
+  await openSwap(page, 0, reportBalance, false);
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("1.99999810 DASH is still confirming");
   await expect(page.getByTestId("dex-sell-amount")).toHaveValue("");
@@ -125,7 +141,7 @@ test("Swap Max explains why an all-pending balance cannot be spent", async ({ pa
 });
 
 test("Swap Max uses only spendable coins and the exact deposit fee, then quotes", async ({ page }) => {
-  await openSwap(page, 150_000_000, 49_999_810);
+  await openSwap(page, 150_000_000, 49_999_810, false);
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.49999808");
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
@@ -135,8 +151,8 @@ test("Swap Max uses only spendable coins and the exact deposit fee, then quotes"
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 });
 
-test("Swap Review explains a pending shortfall if coins change after the amount step", async ({ page }) => {
-  await openSwap(page, reportBalance, 0);
+test("Swap Review explains a pending shortfall if coins change after the amount step with Spend unconfirmed funds off", async ({ page }) => {
+  await openSwap(page, reportBalance, 0, false);
   await page.getByTestId("dex-sell-amount").fill("1");
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
   await page.getByTestId("dex-sell-next-dest").click();
@@ -150,8 +166,9 @@ test("Swap Review explains a pending shortfall if coins change after the amount 
   await expect(page.getByTestId("dex-sell-review").getByRole("alert")).toContainText("The amount exceeds your balance.");
 });
 
-test("Pay distinguishes a pending shortfall from exceeding the balance", async ({ page }) => {
+test("Pay distinguishes a pending shortfall from exceeding the balance with Spend unconfirmed funds off", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
+  await spendUnconfirmed(page, false);
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 50_000_000, 149_999_810);
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -160,6 +177,98 @@ test("Pay distinguishes a pending shortfall from exceeding the balance", async (
   await expect(page.getByText("The amount exceeds your balance.", { exact: true }).first()).toBeVisible();
   await amount.fill("1");
   await expect(page.getByText(/1\.49999810 t?DASH is still confirming/).first()).toBeVisible();
+});
+
+// Owner ruling 2026-12-12: "core let's you spend unconfirmed; let the user spend unconfirmed".
+// As in Dash Core, that is the wallet's own unconfirmed Dash (its change, its unshields).
+
+test("Pay spends a balance that is all the wallet's own Dash still confirming", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 0, reportBalance, true);
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByText(/Available: 1\.99999810 t?DASH/).first()).toBeVisible();
+  const amount = page.getByTestId("pay-amount");
+  await amount.fill("0.02");
+  await expect(page.getByText(/still confirming/)).toHaveCount(0);
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await amount.fill("");
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(amount).toHaveValue(/^1\.9999/);
+  await expect(page.getByText(/still confirming/)).toHaveCount(0);
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+});
+
+test("Pay spends confirmed and its own confirming Dash together, and refuses past both", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 50_000_000, 149_999_810, true);
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByText(/Available: 1\.99999810 t?DASH/).first()).toBeVisible();
+  const amount = page.getByTestId("pay-amount");
+  await amount.fill("1");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await amount.fill("3");
+  await expect(page.getByText("The amount exceeds your balance.", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/still confirming/)).toHaveCount(0);
+});
+
+test("Swap Max spends the wallet's own Dash that is still confirming", async ({ page }) => {
+  await openSwap(page, 0, reportBalance, true, true);
+  const step = page.getByTestId("dex-sell-step1");
+  await expect(step.getByText(/Available: 1\.99999810 DASH/)).toBeVisible();
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^1\.9999/);
+  await expect(step.getByRole("alert")).toHaveCount(0);
+});
+
+test("Turning Spend unconfirmed funds off in Settings takes confirming Dash out of Available", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 50_000_000, 149_999_810, true);
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByText(/Available: 1\.99999810 t?DASH/).first()).toBeVisible();
+  await page.getByTestId("sidebar-settings").click();
+  const box = page.getByTestId("settings-spend-unconfirmed");
+  await expect(box).toBeChecked();
+  await expect(page.getByText("Spend unconfirmed funds", { exact: true })).toBeVisible();
+  await box.uncheck();
+  await expect(box).not.toBeChecked();
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByText(/Available: 0\.50000000 t?DASH/).first()).toBeVisible();
+  await page.getByTestId("pay-amount").fill("1");
+  await expect(page.getByText(/1\.49999810 t?DASH is still confirming/).first()).toBeVisible();
+});
+
+test("Pay says someone else's payment is still confirming with Spend unconfirmed funds on", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 50_000_000, 149_999_810);
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await expect(page.getByText(/Available: 0\.50000000 t?DASH/).first()).toBeVisible();
+  const amount = page.getByTestId("pay-amount");
+  await amount.fill("3");
+  await expect(page.getByText("The amount exceeds your balance.", { exact: true }).first()).toBeVisible();
+  await amount.fill("1");
+  await expect(page.getByText(/1\.49999810 t?DASH is still confirming/).first()).toBeVisible();
+});
+
+test("Pay Max says a balance that is all someone else's payment is still confirming with Spend unconfirmed funds on", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("sidebar-pay").click();
+  await setFunds(page, 0, reportBalance);
+  await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByText(/1\.99999810 t?DASH is still confirming/).first()).toBeVisible();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
+});
+
+test("Swap Max says someone else's payment is still confirming with Spend unconfirmed funds on", async ({ page }) => {
+  await openSwap(page, 0, reportBalance);
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("1.99999810 DASH is still confirming");
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("");
 });
 
 test("Swap Max reports a balance below the selected provider minimum", async ({ page }) => {
@@ -202,8 +311,9 @@ for (const rejected of [false, true]) {
   });
 }
 
-test("Pay Max explains an empty spendable balance", async ({ page }) => {
+test("Pay Max explains an empty spendable balance with Spend unconfirmed funds off", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
+  await spendUnconfirmed(page, false);
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 0, reportBalance);
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -214,6 +324,7 @@ test("Pay Max explains an empty spendable balance", async ({ page }) => {
 
 test("Pay to an external address uses the same exact Max as Swap", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await spendUnconfirmed(page, false);
   await page.getByTestId("sidebar-pay").click();
   await setFunds(page, 150_000_000, 49_999_810);
   await page.getByTestId("pay-address").fill(evm);
@@ -222,7 +333,8 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
   await expect(page.getByTestId("pay-amount")).toHaveValue("1.49999808");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
   const select = page.getByTestId("pay-external-evm-select");
-  await select.selectOption("ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831");
+  await select.click();
+  await page.getByTestId("pay-external-evm-select-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831").click();
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
 });
@@ -251,7 +363,7 @@ test("Swap Max caps the amount at a provider maximum", async ({ page }) => {
 
 test("Maya Max leaves the exact fee for a memo-bearing deposit", async ({ page }) => {
   await openSwap(page, reportBalance, 0);
-  await page.getByLabel("Search by symbol, name, or network").fill("cacao");
+  await page.getByLabel("Search coins").fill("cacao");
   await page.getByTestId("dex-asset-MAYA.CACAO").click();
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("Maya Protocol");
@@ -304,7 +416,7 @@ test("CoinJoin Max stays within the shared target while another wallet mixes", a
   await amount.fill("3");
   await expect(page.getByTestId("mix-amount-line")).toContainText("Another wallet is mixing");
   await page.getByTestId("mix-amount-max").click();
-  await expect(amount).toHaveValue("2.00000000");
+  await expect(amount).toHaveValue("2.00");
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
 });
 
@@ -314,16 +426,16 @@ test("Transfer to Mixing Max explains when the balance is below the minimum", as
   await setFunds(page, 100_000, 0);
   await openTransfer(page, "coreToMixing");
   await page.getByTestId("mix-amount-max").click();
-  await expect(page.getByTestId("mix-amount-line")).toContainText("CoinJoin requires at least");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("You need at least");
   await expect(page.getByTestId("mix-amount-amount")).toHaveValue("");
 });
 
 test("Transfer to Mixing distinguishes pending funds from mixable funds", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByRole("button", { name: "CoinJoin", exact: true }).waitFor();
-  await setFunds(page, 50_000_000, 149_999_810);
+  await setFunds(page, 50_000_000, 199_999_810);
   await openTransfer(page, "coreToMixing");
-  await page.getByTestId("mix-amount-amount").fill("1");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("1.49999810 tDASH is still confirming");
+  await page.getByTestId("mix-amount-amount").fill("2");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("1.99999810 tDASH is still confirming");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
 });

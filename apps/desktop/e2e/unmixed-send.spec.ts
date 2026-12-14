@@ -46,15 +46,14 @@ async function review(page: Page) {
 }
 
 const NOTE =
-  "This payment uses coins that aren't mixed, so it can be traced back to where they came from. To pay privately, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+  "These coins aren't mixed, so this payment can be traced. To pay privately, choose Fully mixed funds only.";
 
 for (const theme of THEMES) {
   test(`UNMIXED a normal payment while mixing says it is not private, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await setUp(page, theme, "mixing", 2);
-    // The Dash wallet shows nothing available while the mixer runs here, so the form starts on the
-    // funded Mixed source; a normal payment is the user's own choice.
-    await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Mixed/ })).toBeChecked();
+    // A normal payment while the mixer runs is the user's own choice of the Dash wallet.
+    await expect(page.getByTestId("pay-from").getByRole("radio", { name: /Mixed/ })).toBeVisible();
     await page.getByTestId("pay-from-core").getByRole("radio").check();
     await page.getByTestId("pay-amount").fill("0.2");
     await review(page);
@@ -93,10 +92,16 @@ test("UNMIXED selected coins: silent for a mixed denomination alone, said once a
   await openPaySection(page, "pay-more-options");
   await page.getByTestId("coin-choice-selected").check();
   await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
+  await page.getByTestId("coins-done").click();
   await review(page);
   await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toHaveText("This payment also spends fully mixed coins.");
   await page.getByTestId("pay-confirm-cancel").click();
+  await page.getByTestId("coin-choose").click();
   await page.getByRole("checkbox", { name: /^Use 0\.50/ }).check();
+  await page.getByTestId("coins-done").click();
   await review(page);
-  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(NOTE);
+  // Beside the fully mixed one, the advice says only some of the coins are not mixed.
+  await expect(page.getByTestId("pay-confirm-fully-mixed")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-unmixed")).toHaveText(`Some of these coins aren't mixed${NOTE.slice("These coins aren't mixed".length)}`);
 });

@@ -75,7 +75,7 @@ export function avatarLetters(c: Pick<ContactSummaryInfo, "alias" | "displayName
   return initials(nameOf(c) ?? "");
 }
 
-/** Up to two letters of a name; `?` when it has none. */
+/** Every avatar's letters, from the name shown: up to two letters; `?` when it has none. */
 export function initials(name: string): string {
   // The first letter of each word (a letter, not half of a surrogate pair), first and last word.
   const firsts = (name.match(/\p{L}[\p{L}\p{M}'’-]*/gu) ?? []).map((w) => String.fromCodePoint(w.codePointAt(0)!).toUpperCase());
@@ -84,30 +84,21 @@ export function initials(name: string): string {
 }
 
 export interface RowChip {
-  id: "settingUp" | "unavailable" | "unverified";
+  id: "settingUp" | "unavailable";
   text: string;
   tone: Tone;
   /** What the chip means, for its tooltip. */
   detail: string;
 }
 
-/** A row's chips (D7): the payment channel when it is not ready, and trust. */
-export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel" | "unverified">): RowChip[] {
+/** A row's chips (D7): the payment channel when it is not ready. */
+export function rowChips(c: Pick<ContactSummaryInfo, "relation" | "channel">): RowChip[] {
   const chips: RowChip[] = [];
   if (c.relation === "contact" && c.channel === "setupPending")
     chips.push({ id: "settingUp", text: t("contacts.chips.settingUp"), tone: "info", detail: t("contacts.chips.settingUpDetail") });
   if (c.relation === "contact" && c.channel === "broken")
     chips.push({ id: "unavailable", text: t("contacts.chips.unavailable"), tone: "danger", detail: t("contacts.chips.unavailableDetail") });
-  if (c.unverified)
-    chips.push({ id: "unverified", text: t("contacts.chips.unverified"), tone: "warning", detail: t("contacts.chips.unverifiedDetail") });
   return chips;
-}
-
-/** Beside Accept or Send Contact Request when the other side's profile is not verified yet
- * (H-09): the action stays on, and a payment to them waits until their data is checked. */
-export function unverifiedWarning(action: "accept" | "send", unverified: boolean): string | null {
-  if (!unverified) return null;
-  return action === "accept" ? t("contacts.unverifiedAccept") : t("contacts.unverifiedSend");
 }
 
 const RELATIONS: Readonly<Record<UserRelation, string>> = messageTable("contacts.relation", ["contact", "pendingOutgoing", "pendingIncoming", "ignored", "stranger", "isSelf"]);
@@ -162,6 +153,8 @@ export function findContact(list: ContactList | undefined, id: string | null): C
 export const SEARCH_DEBOUNCE_MS = 250;
 export const NETWORK_DEBOUNCE_MS = 350;
 export const NETWORK_LIMIT = 12;
+/** The most a "Show more" asks for: Platform answers at most 100 names a query. */
+export const NETWORK_LIMIT_MAX = 96;
 export const NETWORK_SHOWN = 3;
 const NETWORK_MIN_CHARS = 2;
 

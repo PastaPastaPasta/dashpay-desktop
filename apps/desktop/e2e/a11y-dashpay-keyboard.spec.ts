@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { armRecorder, expectSaid, heardBy, liveRegion, liveState } from "./liveRegion";
 
 // H-05 O5a: each DashPay task done with the keyboard alone (Tab, Shift+Tab, Enter, Space, Escape,
@@ -42,6 +42,8 @@ const rendered = (page: Page) => page.evaluate(() => new Promise((r) => requestA
 /** Presses Tab (Shift+Tab with `back`) until `target` has focus: how a keyboard user gets there. */
 async function tabTo(page: Page, target: Locator, { back = false, max = 60 } = {}) {
   await target.waitFor();
+  // A review's confirming action takes no key until it has armed (QT-059).
+  await armed(target);
   const path: string[] = [];
   for (let i = 0; i <= max; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
@@ -104,7 +106,15 @@ async function authorizeFrom(page: Page, opener: Locator) {
   const sheet = page.getByTestId("grant-sheet");
   const field = sheet.locator("input[type=password]");
   await expect(field).toBeFocused();
-  await checkModal(page, sheet, "Authorize");
+  // Asked from a sheet's step it is that sheet's next step, in place; from a page, a sheet of its own.
+  if ((await sheet.getAttribute("role")) === "group") {
+    await expect(sheet).toHaveAccessibleName("Authorize");
+    await expect(opener).toBeHidden();
+    await expectAxeClean(page);
+    // In a sheet, Tab stays in that sheet's dialog.
+    const host = sheet.locator("xpath=ancestor::*[@role='dialog'][1]");
+    if ((await host.count()) > 0) await expectTabTrapped(page, host);
+  } else await checkModal(page, sheet, "Authorize");
   await escapeReturnsTo(page, sheet, opener);
   await page.keyboard.press("Enter");
   await expect(field).toBeFocused();
@@ -119,20 +129,13 @@ async function toConfirmAndPay(page: Page, label: string) {
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expectAxeClean(page);
 
-  const votingInfo = page.getByTestId("join-voting-info");
-  const voting = page.getByTestId("voting-info");
-  await tabTo(page, votingInfo);
-  await page.keyboard.press("Enter");
-  await checkModal(page, voting, "What is username voting?");
-  await escapeReturnsTo(page, voting, votingInfo);
-
-  await tabTo(page, page.getByTestId("join-create"), { back: true });
+  await tabTo(page, page.getByTestId("join-create"));
   await page.keyboard.press("Enter");
   await dashWalletByKeyboard(page);
   // Step 1: the field has focus; availability is a live status as typed.
   const field = page.getByTestId("registration-name-field");
   await expect(field).toBeFocused();
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await expectAxeClean(page);
   const availability = await liveRegion(page, '[data-testid="registration-availability"]');
   await page.keyboard.type(label);
@@ -140,7 +143,7 @@ async function toConfirmAndPay(page: Page, label: string) {
   await expect(field).toBeFocused();
   await page.keyboard.press("Enter");
 
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-fee")).toBeVisible();
   await expectAxeClean(page);
   const pay = page.getByTestId("registration-pay");
@@ -164,8 +167,8 @@ test("keyboard only: register a username", async ({ page }) => {
   // The network moves one step: the same region says it.
   const draft = await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft);
   await page.evaluate((d) => window.__dwFixture!.advanceRegistration(d), draft);
-  await expect(screen.getByTestId("registration-progress-step")).toHaveText("(2/3) Creating identity");
-  await expectSaid(progress, "polite", /\(2\/3\) Creating identity/);
+  await expect(screen.getByTestId("registration-progress-step")).toHaveText("(2/3) Creating your account");
+  await expectSaid(progress, "polite", /\(2\/3\) Creating your account/);
 
   // The network finishes the run; the welcome keeps focus at its title, and its status says it.
   const announced = await liveRegion(page, '[data-testid="registration-announced"]', { empty: false });
@@ -176,7 +179,7 @@ test("keyboard only: register a username", async ({ page }) => {
   const title = screen.getByRole("heading", { level: 2 });
   await expect(title).toHaveText("Welcome to DashPay, @alice-77");
   await expect(title).toBeFocused();
-  await expectSaid(announced, "polite", /Welcome to DashPay, @alice-77\./);
+  await expectSaid(announced, "polite", /Welcome to DashPay, @alice-77$/);
   await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
   await expectAxeClean(page);
   expect(errors).toEqual([]);
@@ -499,7 +502,7 @@ test("#286: after Confirm & pay's passphrase, focus moves to the registration pr
   });
   await expect(screen).toHaveAttribute("data-kind", "done");
   await expect(title).toBeFocused();
-  await expect(page.getByTestId("registration-announced")).toHaveText("Welcome to DashPay, @alice-77. Your username is ready. Friends can now find you and pay you by name.");
+  await expect(page.getByTestId("registration-announced")).toHaveText("Welcome to DashPay, @alice-77");
 });
 
 // Each passphrase-gated action of a registration's screen, pressed with Enter, its call held after
@@ -659,6 +662,7 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
   await page.keyboard.press("Enter");
   await authorizeFrom(page, ok);
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("start_registration_past_unknown_funding"))).toBe(true);
+  await armed(ok);
   await expect(ok).toBeDisabled();
   await rendered(page);
   await expect.poll(async () => ((await wedge.evaluate((el) => el === document.activeElement)) ? "the wedge sheet" : await focusName(page))).toBe("the wedge sheet");
@@ -719,7 +723,7 @@ const finishRegistration = (page: Page) =>
     while (window.__dwFixture!.advanceRegistration(d));
   });
 
-const WELCOME = "Welcome to DashPay, @alice-77. Your username is ready. Friends can now find you and pay you by name.";
+const WELCOME = "Welcome to DashPay, @alice-77";
 
 test("a registration that finishes behind a sheet is welcomed once the sheet closes: focus at the title (#317)", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");

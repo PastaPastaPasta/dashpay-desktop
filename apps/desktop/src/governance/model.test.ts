@@ -33,7 +33,6 @@ import {
   marginText,
   mineRow,
   needsMyVote,
-  netRange,
   nodeName,
   numbersRows,
   paneNote,
@@ -129,11 +128,11 @@ describe("times", () => {
 describe("the clock card", () => {
   it("counts down to the estimated cutoff while voting is open", () => {
     const c = clockView(INFO, NOW, L);
-    expect(c.title).toBe("About 1 day 7 hours left to vote for the Oct 10 payout");
-    expect(c.sub).toMatch(/^Next payout to proposals: Oct 10, around .+ · block 2,375,048\. Later votes may only count for later payouts\.$/);
+    expect(c.title).toBe("About 1 day 7 hours left to vote");
+    expect(c.sub).toBeNull();
     expect(c.statusBar).toBe("Oct 10 votes: about 1 d 7 h left");
-    expect(c.labels[1]).toBe("estimated cutoff, Oct 7");
-    expect(c.labels[0]).toMatch(/ · last payout$/);
+    expect(c.labels[1]).toBe("cutoff Oct 7");
+    expect(c.labels[0]).toMatch(/^Sep \d{1,2}$/);
     // The tip and the cutoff on the cycle's bar.
     expect(c.done).toBeCloseTo(((2_372_666 - (2_375_048 - 16_616)) / 16_616) * 100, 5);
     expect(c.cutoff).toBeCloseTo(((2_373_386 - (2_375_048 - 16_616)) / 16_616) * 100, 5);
@@ -147,13 +146,24 @@ describe("the clock card", () => {
     const first: GovernanceInfo = { ...INFO, clock: { ...INFO.clock, lastSuperblock: 0 } };
     expect(clockView(first, NOW, L).labels[0]).toBe("cycle start");
   });
+
+  it("puts the last payout before the next one when the payout's estimate is already past", () => {
+    // Two months after the estimate: a tip that lags the clock.
+    const late = NOW + 60 * 24 * 3600;
+    const [last, , next] = clockView(INFO, late, L).labels;
+    expect(next).toBe("Oct 10");
+    expect(last).toBe("Sep 11");
+    // Seconds before an estimate with thousands of blocks still to come: the same.
+    const nearly = INFO.clock.superblockEta - 10;
+    expect(clockView(INFO, nearly, L).labels[0]).toBe("Sep 11");
+  });
 });
 
 describe("the budget card", () => {
   it("shows the exact budget before sync and the estimate after", () => {
     const before = governanceInfo(newGovernanceWorld());
-    expect(budgetView(before, undefined, L)).toEqual({ title: "Budget for Oct 10", synced: null, budget: 6_018 * COIN });
-    const v = budgetView(INFO, ROWS, L);
+    expect(budgetView(before, undefined)).toEqual({ title: "Budget", synced: null, budget: 6_018 * COIN });
+    const v = budgetView(INFO, ROWS);
     expect(v.synced).toMatchObject({ allocated: 1_500 * COIN, passing: 1, overCount: 1, overAmount: 220 * COIN });
     expect(v.synced!.passingPct).toBeCloseTo((1_500 / 6_018) * 100, 5);
   });
@@ -167,7 +177,7 @@ describe("the list", () => {
     expect(listState(s)).toEqual({ kind: "ready" });
     expect(listState({ ...s, phase: "syncingVotes", objects: 1_204, votes: 12_345 })).toMatchObject({
       kind: "syncing",
-      line: "1,204 proposals and 12,345 votes so far. Counts appear when the sync is complete, never partly.",
+      line: "1,204 proposals and 12,345 votes so far. Counts appear when the sync is complete.",
     });
     expect(listState({ ...s, phase: "waiting" }).kind).toBe("syncing");
   });
@@ -183,9 +193,8 @@ describe("the list", () => {
   it("states the margin to the funding line, with the range on a close call", () => {
     expect(marginText(row("dash-incubator-nov"), 357)).toBe("about +414 over");
     expect(marginText(row("dashcon-2027-venue"), 357)).toBe("about 692 short");
-    expect(marginText(row("alt-wallet-hardening"), 357)).toBe("about 6 short; −18 to +6");
+    expect(marginText(row("alt-wallet-hardening"), 357)).toBe("about 6 short");
     expect(marginText(row("old-website-redesign"), 357)).toBeNull();
-    expect(netRange(row("alt-wallet-hardening").tally)).toEqual([339, 363]);
   });
 
   it("draws the vote bar in percent of the weight", () => {
@@ -203,14 +212,12 @@ describe("the list", () => {
   });
 
   it("writes the pane's note, ask, votes and short forms", () => {
-    expect(paneNote(row("dash-incubator-nov"), INFO, L)).toBe("paid Oct 10 if it stays above the line");
-    expect(paneNote(row("dashcon-2027-venue"), INFO, L)).toBe("needs about 692 more net yes votes");
-    expect(paneNote(row("alt-wallet-hardening"), INFO, L)).toBe("within the margin of the votes seen");
+    expect(paneNote(row("dash-incubator-nov"), INFO, L)).toBe("paid Oct 10");
+    expect(paneNote(row("dashcon-2027-venue"), INFO, L)).toBe("needs about 692 more net yes");
+    expect(paneNote(row("alt-wallet-hardening"), INFO, L)).toBe("within the margin");
     expect(askSpan({ paymentsRequested: 1, startEpoch: NOW, endEpoch: NOW + 86_400 }, L)).toBe("once, Oct 6 to Oct 7");
     const v = votesView(row("dash-incubator-nov").tally, 357);
     expect(v.head).toBe("about 771 net yes · needs 357");
-    expect(v.range).toBe("From the votes peers sent: 759 to 783 net yes. Unseen votes can change it.");
-    expect(votesView(row("dashcon-2027-venue").tally, 357).range).toBe("From the votes peers sent. Unseen votes can change it.");
     expect(shortAddress("yQ1111Gov8vK2pMxRt5nW9cJ3hL6dF4sA1")).toBe("yQ11…4sA1");
     expect(linkText("https://www.dashcentral.org/p/x")).toBe("dashcentral.org/p/x");
   });
@@ -253,10 +260,10 @@ describe("the vote sheet", () => {
       L,
     );
     expect(rows.map((r) => r.eligible)).toEqual([true, false, false, true, true, true]);
-    expect(rows[0].sub).toBe("key in this wallet · voting key 1");
-    expect(rows[1].sub).toBe("PoSe banned: a banned masternode can't vote");
+    expect(rows[0].sub).toBe("voting key 1");
+    expect(rows[1].sub).toBe("Banned: can't vote");
     expect(rows[2].sub).toMatch(/^Voted Yes 40 min ago · can change after \d{1,2}:20 PM$/);
-    expect(rows[3].sub).toBe("key in this wallet · voting key 3 · 3 masternodes use this key");
+    expect(rows[3].sub).toBe("voting key 3 · 3 masternodes use this key");
     // A tracked masternode's added voting key (MG-00 D13, amended for 1.0).
     expect(rows[4].sub).toBe("key you added");
     expect(rows[5].sub).toBe("key you added · 2 masternodes use this key");
@@ -310,7 +317,7 @@ describe("error sentences", () => {
     for (const code of ["sync_disabled", "not_synced", "proposal_not_found", "no_peers", "list_unavailable", "invalid_proposal", "not_implemented"])
       expect(governanceErrorText(err(`governance.${code}`)), code).toMatch(/\.$/);
     expect(governanceErrorText(err("governance.proposal_in_progress", { kind: "proposalHash", hash: "ab".repeat(32) }))).toBe(
-      "A proposal with this name is already in progress, and its fee may have gone out. Don't pay again: Mine shows it.",
+      "A proposal with this name is already in progress. Don't pay again: Mine shows it.",
     );
     expect(governanceErrorText(err("send.grant_exceeded"))).toBeNull();
     expect(governanceErrorText(new Error("x"))).toBeNull();
@@ -450,7 +457,7 @@ describe("Create proposal", () => {
     const near = defaultFirstPayment([sb(0, true), sb(1)], NOW, L);
     expect(near.height).toBe(sb(1).height);
     expect(near.notice).toBe(
-      "The estimated cutoff for the Oct 10 payout is in about 1 day, so the first payment is Nov 9. New proposals rarely gather enough votes in a day.",
+      "The Oct 10 payout closes in about 1 day, so the first payment is Nov 9.",
     );
   });
 
@@ -469,7 +476,7 @@ describe("Create proposal", () => {
     expect(FIELD_STEP.payload).toBe(1);
     expect(fieldText("payment_address", "testnet")).toBe("Enter a Dash address on testnet.");
     expect(budgetNotice(governanceInfo(newGovernanceWorld()), String)).toBeNull();
-    expect(budgetNotice(INFO, (d) => `${d / COIN} DASH`)).toMatch(/^Up to 6018 DASH is available at each superblock\. .+ about 1500 DASH, /);
+    expect(budgetNotice(INFO, (d) => `${d / COIN} DASH`)).toMatch(/^Up to 6018 DASH is paid per superblock, .+ about 1500 DASH: /);
   });
 });
 
@@ -479,13 +486,13 @@ describe("Governance numbers", () => {
     const { cycle, votes } = numbersRows(INFO, syncedGovernance().sync, ROWS, amount, L);
     expect(cycle.map((r) => r.value)).toEqual([
       "Block 2,358,432",
-      "Block 2,373,386 · about Oct 7: votes after it may be too late for the Oct 10 payout",
+      "Block 2,373,386 · about Oct 7",
       "Block 2,375,048 · about Oct 10",
-      "16,616 blocks; the network starts fixing a payout 1,662 blocks before its superblock",
+      "16,616 blocks",
     ]);
-    expect(votes[0].value).toBe("3,570: 2,850 masternodes and 180 evonodes, which count 4 each");
-    expect(votes[3].value).toBe("about 1500 DASH to about 1 of 5 open · about 1 more over budget");
-    expect(votes[4].value).toBe("Block 2,372,666 · 8 peers; some votes may be missing");
+    expect(votes[0].value).toBe("3,570");
+    expect(votes[3].value).toBe("about 1500 DASH to 1 of 5");
+    expect(votes[4].value).toBe("Block 2,372,666 · 8 peers");
     const before = numbersRows(governanceInfo(newGovernanceWorld()), undefined, undefined, amount, L);
     expect(before.votes[3].value).toBe("after sync");
   });

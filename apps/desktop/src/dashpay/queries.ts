@@ -209,14 +209,18 @@ export const platformSourceOf = (q: { data: RegistrationQuote | undefined; isErr
  * `availableDuffs` what the funding can spend now (DP1-09 D5); `undefined` while unread or when
  * the quote fails (J7). */
 export function useUsernameQuote(walletId: string, enabled: boolean, identityOnly = false) {
+  return useUsernameQuoteRead(walletId, enabled, identityOnly).data;
+}
+
+/** The same read, with whether it was refused. */
+export function useUsernameQuoteRead(walletId: string, enabled: boolean, identityOnly = false) {
   const b = useBackend();
-  const quote = useQuery({
+  return useQuery({
     queryKey: identityOnly ? identityQuoteKey(walletId, "core") : dashpayKeys.quote(walletId),
     queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("core") : QUOTE_REQUEST),
     enabled,
     retry: false,
   });
-  return quote.data;
 }
 
 const identityQuoteKey = (walletId: string, source: PaySource) => [...dashpayKeys.quote(walletId), { identityOnly: true, source }] as const;

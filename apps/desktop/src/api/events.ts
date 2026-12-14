@@ -8,6 +8,7 @@ import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
 import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers } from "./generated/types";
 import { profileKeys } from "../dashpay/profileQueries";
+import { alertDashPayNews } from "../dashpay/alerts";
 import { recordConnectProgress } from "../dashpay/connect";
 import { dashpayKeys } from "../dashpay/queries";
 import { mnKeys } from "../masternodes/queries";
@@ -257,6 +258,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       forgetReceived(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
       client.removeQueries({ queryKey: keys.governanceAll, predicate: (q) => q.queryKey.includes(event.walletId) });
+      // Home's last figures went with its rows: a wallet added again starts without them.
+      client.removeQueries({ queryKey: keys.homePools(event.walletId) });
     }
     if (event.kind === "sessionOpened" || event.kind === "sessionClosed" || (event.kind === "vaultLockState" && event.state === "noVault")) {
       heldNews.clear();
@@ -280,6 +283,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         else void announceReceived(backend, event.walletId, txids);
       }
     }
+    // A contact request that arrives while the app runs is an OS notification on a phone.
+    if (event.kind === "dashPayNews" && !walletGateClosed()) void alertDashPayNews(backend, event);
     if (event.kind === "historyChanged" || (event.kind === "platform" && rereadsHistory(event.change.domain))) {
       // Refetch only the first page of each list: every history_page call re-reads the whole
       // history in the engine, and during sync events arrive up to 4 times a second (contacts

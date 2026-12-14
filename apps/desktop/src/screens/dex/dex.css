@@ -40,13 +40,6 @@
   color: var(--dw-role-text-primary);
 }
 
-.dex-portal-copy p {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 .dex-panel {
   display: grid;
   gap: var(--dw-space-l);
@@ -56,6 +49,11 @@
 
 .dex-panel p {
   margin: 0;
+}
+
+/* Off mainnet, the way to the network setting: a button of its own size in a window. */
+.dex-panel > [data-testid="dex-network-settings"] {
+  justify-self: start;
 }
 
 .dex-panel-head {
@@ -341,6 +339,11 @@
   transition: opacity 0.15s ease;
 }
 
+/* The line under the figure keeps its height while empty, so the quote arriving moves nothing. */
+.dex-quote-box > .field-hint {
+  min-block-size: 1lh;
+}
+
 .dex-quote-box.is-loading {
   opacity: 0.7;
 }
@@ -405,6 +408,14 @@
   .dex-qr-layout {
     grid-template-columns: 1fr;
   }
+}
+
+/* The QR code with the copy icon for its payment link under it. */
+.dex-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
 }
 
 .dex-qr-frame {
@@ -717,4 +728,12 @@
 
 .dex-detail-rows {
   display: grid;
+}
+
+/* A deposit address and its copy icon on one line. */
+.dex-copyable {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  min-width: 0;
 }
