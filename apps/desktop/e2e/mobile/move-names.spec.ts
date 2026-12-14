@@ -77,6 +77,8 @@ test("the details sheet's held heading has the size of the one it settles to: no
     facts: (await page.getByTestId("tx-detail-facts").boundingBox())?.y,
   });
   await expect(summary).toHaveAttribute("aria-busy", "true");
+  // A phone holds the sheet back for its transaction for a moment, then slides it up: measure it risen.
+  await settle(page);
   const held = await place();
   await expect(page.getByTestId("tx-detail-title")).toHaveText("Received", { timeout: 4_000 });
   await expect(summary).not.toHaveAttribute("aria-busy", "true");
