@@ -249,7 +249,9 @@ test("text that changes in place on a partly scrolled Home moves the band's fade
   expect(after.shown).toBe(after.t);
 });
 
-test("switching wallets on Home (a tapped notification from the other wallet): at no frame does the bar show the wallet left's total", async ({ page }) => {
+// A guard: it passes on main too (no path a user takes shows the other total), so the rule itself is
+// held by app/homeTop.test.ts.
+test("guard: switching wallets on Home (a tapped notification from the other wallet), at no frame does the bar show the wallet left's total", async ({ page }) => {
   await openPhone(page, "two-wallets");
   await page.getByTestId("hero-amount").waitFor();
   await settle(page);
