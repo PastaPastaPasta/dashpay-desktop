@@ -16,7 +16,6 @@ import {
   networkSearchState,
   relationTitle,
   rowChips,
-  unverifiedWarning,
   rowNote,
   setupHint,
   shortId,
@@ -123,22 +122,16 @@ describe("Contacts view model", () => {
     expect(networkSearchState({ ...idle, typed: "zqx", asked: "zqx", failed: true, noneFor: "zq" })).toBe("error");
   });
 
-  it("IOS-072 marks the channel and trust on rows; requests and pending say which way they go", () => {
+  it("IOS-072 marks the channel on rows, never the data's trust; requests and pending say which way they go", () => {
     expect(rowChips(summary(1, { channel: "setupPending" })).map((c) => c.text)).toEqual(["Setting up"]);
-    expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable", "Unverified"]);
+    expect(rowChips(summary(1, { channel: "broken", unverified: true })).map((c) => c.text)).toEqual(["Payments unavailable"]);
+    expect(rowChips(summary(1, { unverified: true }))).toEqual([]);
     // A request has no channel yet.
     expect(rowChips(summary(1, { relation: "pendingIncoming", channel: "notEstablished" }))).toEqual([]);
     expect(rowNote({ relation: "pendingIncoming" })).toBe("Request received");
     expect(rowNote({ relation: "pendingOutgoing" })).toBe("Request sent");
     expect(rowNote({ relation: "ignored" })).toBe("Ignored");
     expect(rowNote({ relation: "contact" })).toBeNull();
-  });
-
-  it("warns beside Accept and Send Contact Request for a profile not yet verified, and only then (H-09)", () => {
-    expect(unverifiedWarning("accept", true)).toBe("DashPay Desktop can't check this profile yet. You can still accept. Payments to this contact wait until their details are checked.");
-    expect(unverifiedWarning("send", true)).toBe("DashPay Desktop can't check this profile yet. You can still send the request. Payments to this contact wait until their details are checked.");
-    expect(unverifiedWarning("accept", false)).toBeNull();
-    expect(unverifiedWarning("send", false)).toBeNull();
   });
 
   it("AND-090 offers Android's four orders, by name first", () => {
@@ -192,7 +185,7 @@ describe("Contacts view model", () => {
 
   it("IOS-072 says why contacts still set up: unlock when unlocked for mixing only, finishing when unlocked", () => {
     expect(setupHint(1, "unlockedMixingOnly")).toEqual({ kind: "unlock", text: "Unlock to finish setting up 1 contact" });
-    expect(setupHint(3, "unlocked")).toEqual({ kind: "finishing", text: "Finishing the setup of 3 contacts…" });
+    expect(setupHint(3, "unlocked")).toEqual({ kind: "finishing", text: "Setting up 3 contacts…" });
     expect(setupHint(2, "unencrypted")?.kind).toBe("finishing");
     expect(setupHint(0, "unlockedMixingOnly")).toBeNull();
     expect(setupHint(undefined, "unlocked")).toBeNull();

@@ -3,20 +3,32 @@
 // line; Continue goes to the route's own confirmation, and from there each route's steps are its own
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
-import { useCallback, useEffect, useId, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
-import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
+import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
+import { Chip, DashButton, Glyph, Icon, VisuallyHidden } from "../components/basics";
+import { FiatLine, useFiat } from "../fiat/rates";
+import { phoneFee } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDismiss, useMeasure } from "../components/sheetPopover";
-import { useDisplay } from "../format/display";
+import { fieldAmount, useDisplay } from "../format/display";
 import { pendingCoreDuffs, pendingShortfall } from "../format/spendable";
-import { useT } from "../i18n";
+import { useCoreGap } from "../payments/coreGap";
+import { CoinJoinFree, useCoinJoinFree } from "../components/CoinJoinFree";
+import type { CoreGapPart } from "../format/spendable";
+import { t, useT } from "../i18n";
+import { CompactOnly } from "../components/adaptive";
+import { Dropdown, DropdownChevron, type DropdownOption } from "../components/Dropdown";
+import { VectorIcon } from "../components/icons/vector";
+import { POOL_ICON } from "../components/poolIcon";
+import { InfoTip } from "../components/InfoTip";
 import { corePools, known } from "../format/homeBalance";
 import { isSyncing } from "../format/sync";
 import { useModel } from "../onboarding/model";
@@ -38,6 +50,7 @@ import {
   listedPools,
   mainnetOff,
   noRouteText,
+  offeredAsSource,
   platformChip,
   platformToCoreOff,
   ROUTES,
@@ -81,15 +94,23 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const sync = useSyncStatus().data;
   const coinRows = coins.isError ? undefined : coins.data;
   const balance = useBalance(walletId).data;
-  const split = balance ? corePools(balance, coinjoin, spendable.data) : null;
+  const confirmedSpendable = useConfirmedPlainSpendable(walletId);
+  const split = balance ? corePools(balance, coinjoin, confirmedSpendable) : null;
   const rescanHold = heldForRescan(coins.error, spendable.error);
+  const core = rescanHold ? 0 : (assetLockBalance(coinRows) ?? null);
+  // Home's Dash figure, as Overview draws it (a phone folds CoinJoin into Dash while it is idle).
+  const gapParts = useCoreGap(walletId, network, rescanHold ? null : core);
+  const phone = useCompact();
   return {
-    core: rescanHold ? 0 : (assetLockBalance(coinRows) ?? null),
+    core,
+    // On a phone what is in CoinJoin is said apart, beside the action that frees it.
+    coreGapText: captionText(gapParts, phone),
+    coreGapCoinJoin: phone ? (gapParts?.find((p) => p.kind === "coinjoin")?.text ?? null) : null,
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
     corePending: pendingCoreDuffs(balance),
-    mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, spendable.data),
+    mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, confirmedSpendable),
     mixed: typeof split?.mixed === "number" ? {
       // Home's Mixed figure; the move takes the whole CoinJoin account (`movable`), said beside it.
       duffs: split.mixed,
@@ -121,7 +142,14 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
 function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
+}
+
+/** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
+function useBalanceAmount(network: NetworkInfo) {
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  return (duffs: number) => (discreet ? shown.masked() : `${shown.phone ? shown.brief(duffs) : shown.full(duffs)} ${shown.name}`);
 }
 
 function balanceOf(pool: Pool, pools: Pools): number | null {
@@ -157,7 +185,13 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
   ));
 }
 
-function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null }) {
+/** An end's balance as Home shows it. */
+const endBalance = (pool: Pool, pools: Pools) => (pool === "core" ? pools.core : balanceOf(pool, pools));
+
+
+type Caption = { anchor: (el: HTMLSpanElement | null) => void; tucked: boolean };
+
+function End({ t, end, pools, fmt, receive = null, caption }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; receive?: number | null; caption?: Caption }) {
   const tr = useT();
   const pickerId = useId();
   const anchor = useRef<HTMLDivElement>(null);
@@ -166,14 +200,116 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const dismiss = useCallback(() => {
     if (t.picking === end) t.togglePicker(end);
   }, [t, end]);
-  useDismiss(open, dismiss, anchor, toggle);
+  const compact = useCompact();
+  // The window's anchored list; a phone's dropdown closes itself.
+  useDismiss(open && !compact, dismiss, anchor, toggle);
   const movesId = useId();
   const pendingId = useId();
   const pool = t[end];
-  const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
+  const fromMixed = end === "from" && pool === "mixed";
+  const balance = endBalance(pool, pools);
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
+  // Lower than Home's Dash: what it leaves out, said under the figure.
+  const tucked = end === "from" && !!caption?.tucked;
+  // Tucked away, the caption still reads out what the CoinJoin row beside the card said.
+  const gap = end !== "from" || pool !== "core" ? null : tucked ? [pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator")) || null : pools.coreGapText ?? null;
   const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
+  const keypad = useKeypad();
+  const keepsKeypad = useKeepsKeypad();
+  const options = listedPools(pools, end, t.from, compact).map((p): DropdownOption<Pool> => {
+    const amount = p === "mixing" ? undefined : endBalance(p, pools);
+    return {
+      value: p,
+      text: T.pools[p],
+      testId: `transfer-picker-${p}`,
+      icon: <VectorIcon name={POOL_ICON[p]} size={20} />,
+      disabled: end === "from" && !offeredAsSource(p, pools),
+      content: (
+        <>
+          <span className="transfer-end-pool">{T.pools[p]}</span>
+          {p === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
+            <span data-testid="transfer-picker-platform-chip">
+              <Chip>{MAINNET_OFF_COPY.chip}</Chip>
+            </span>
+          )}
+          {amount !== undefined && (
+            <span className="transfer-end-balance">
+              <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
+            </span>
+          )}
+          {/* The Dash wallet's difference from Home's figure, here too: where From has no room for it, a tap away. */}
+          {compact && end === "from" && p === "core" && (pools.coreGapText || pools.coreGapCoinJoin) && (
+            <span className="field-hint transfer-picker-gap" data-testid="transfer-picker-core-gap">
+              {[pools.coreGapText, pools.coreGapCoinJoin].filter(Boolean).join(tr("home.core.separator"))}
+            </span>
+          )}
+          {end === "from" && p === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
+        </>
+      ),
+    };
+  });
+  const describedBy = gap !== null || pending > 0 ? pendingId : fromMixed && mixedMovesShown(pools) ? movesId : undefined;
+  const ariaLabel = shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown });
+  // The end's words: the same in a window's anchored list and in a phone's dropdown.
+  const body = (
+    <>
+      <span className="transfer-end-label">{T[end]}</span>
+      <span className="transfer-end-pool">{T.pools[pool]}</span>
+      <span className="transfer-end-balance">
+        {shown !== null && <bdi dir="ltr">{shown}</bdi>}
+      </span>
+      {end === "from" && caption && <span ref={caption.anchor} hidden />}
+      {gap !== null ? (
+        <span className={tucked ? "sr-only" : "field-hint transfer-from-gap"} id={pendingId} data-testid="transfer-from-gap" title={gap}>
+          {gap}
+        </span>
+      ) : (
+        pending > 0 && <span className="sr-only" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>
+      )}
+      {/* From keeps the line the Dash wallet's difference takes, so nothing moves as it comes or goes or as From changes. */}
+      {gap === null && end === "from" && !tucked && !(fromMixed && pools.mixed?.mixing) && (
+        <span className="field-hint transfer-from-gap is-empty" aria-hidden="true">
+          {"\u00a0"}
+        </span>
+      )}
+      {fromMixed && pools.mixed?.mixing && (
+        <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
+      )}
+      {fromMixed && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
+    </>
+  );
+  // A phone: the app's dropdown over the sheet. A window: main's list anchored under the end, inside
+  // the dialog however short it is.
+  if (compact)
+    return (
+      <Dropdown
+        className={`transfer-end-menu transfer-end-menu-${end}`}
+        open={t.picking === end}
+        onOpenChange={(open) => t.setPicking(open ? end : null)}
+        value={pool}
+        options={options}
+        onPick={(p) => t.pick(end, p, pools)}
+        label={T.pick[end]}
+        testId="transfer-picker"
+        align={end === "from" ? "start" : "end"}
+        holdFocus={keypad}
+        pressProps={keepsKeypad}
+        triggerProps={{
+          className: "transfer-end",
+          "data-testid": `transfer-${end}`,
+          "data-pool": pool,
+          "aria-describedby": describedBy,
+          "aria-label": ariaLabel,
+        }}
+        trigger={
+          <>
+            {body}
+            <DropdownChevron className="transfer-end-chevron" />
+          </>
+        }
+      />
+    );
   return (
     <div ref={anchor} className="transfer-end-anchor">
       <button
@@ -184,24 +320,61 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
         data-pool={pool}
         aria-expanded={open}
         aria-controls={open ? pickerId : undefined}
-        aria-describedby={pending > 0 ? pendingId : end === "from" && pool === "mixed" && mixedMovesShown(pools) ? movesId : undefined}
-        aria-label={shown === null ? tr("transfer.endLabelWithoutAmount", label) : tr("transfer.endLabel", { ...label, balance: end === "from" && balance === null ? tr("transfer.balanceNotKnown") : shown })}
+        aria-describedby={describedBy}
+        aria-label={ariaLabel}
         onClick={() => t.togglePicker(end)}
       >
-        <span className="transfer-end-label">{T[end]}</span>
-        <span className="transfer-end-pool">{T.pools[pool]}</span>
-        <span className="transfer-end-balance">
-          {shown !== null && <bdi dir="ltr">{shown}</bdi>}
-        </span>
-        {pending > 0 && <span className="field-hint" id={pendingId}>{tr("common.pendingAmount", { amount: fmt(pending) })}</span>}
-        {end === "from" && pool === "mixed" && pools.mixed?.mixing && (
-          <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
-        )}
-        {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
+        {body}
       </button>
       {open && <Picker t={t} end={end} pools={pools} fmt={fmt} id={pickerId} />}
     </div>
   );
+}
+
+/** From's caption: the gap's parts, but on a phone what is in CoinJoin, which is said apart beside its action. */
+function captionText(parts: CoreGapPart[] | null, phone: boolean): string | null {
+  const said = (parts ?? []).filter((p) => !phone || p.kind !== "coinjoin");
+  return said.length ? said.map((p) => p.text).join(t("home.core.separator")) : null;
+}
+
+/** On a phone at a large text size, with the keypad up, the sheet can lack room for From's caption line: its body
+ * would scroll and take the figure under the header. Then the caption is tucked away (still read out, and a tap
+ * away in the From list) until its line fits again: the sheet, grown by what tucking gave back (`saving`), fits in
+ * the room its scrim leaves it (no flicker). */
+function useNoRoomForCaption(anchor: HTMLElement | null, enabled: boolean): boolean {
+  const [tucked, setTucked] = useState(false);
+  const before = useRef(0);
+  const saving = useRef(0);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setTucked(false);
+      return;
+    }
+    const row = anchor?.closest<HTMLElement>(".transfer-end");
+    const body = row?.closest<HTMLElement>(".sheet-body");
+    const sheet = body?.closest<HTMLElement>(".sheet");
+    const scrim = sheet?.closest<HTMLElement>(".sheet-scrim");
+    if (!row || !body || !sheet || !scrim) return;
+    if (tucked && before.current) {
+      saving.current = before.current - body.scrollHeight;
+      before.current = 0;
+    }
+    const room = () => {
+      const s = getComputedStyle(scrim);
+      return scrim.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom);
+    };
+    const check = () => {
+      if (!tucked && body.scrollHeight - body.clientHeight > 1) {
+        before.current = body.scrollHeight;
+        setTucked(true);
+      } else if (tucked && sheet.offsetHeight + saving.current <= room()) setTucked(false);
+    };
+    check();
+    const seen = new ResizeObserver(check);
+    for (const el of [scrim, sheet, body, body.firstElementChild]) if (el) seen.observe(el);
+    return () => seen.disconnect();
+  }, [anchor, enabled, tucked]);
+  return enabled && tucked;
 }
 
 /** The Mixed source shows Home's Mixed figure; its move takes the whole CoinJoin account, coins
@@ -219,7 +392,6 @@ function MixedMoves({ pools, fmt, testId, id }: { pools: Pools; fmt: (d: number)
 }
 
 function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; id: string }) {
-  const tr = useT();
   const list = useRef<HTMLUListElement>(null);
   const measure = useCallback(() => {
     const el = list.current;
@@ -230,25 +402,22 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
   return (
     <ul ref={list} className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
       {listedPools(pools, end, t.from).map((pool) => {
-        const balance = end === "from" ? balanceOf(pool, pools) : null;
-        const description = end === "to" && (pool === "mixing" || pool === "shielded" || pool === "platform")
-          ? tr(`transfer.destinationDescription.${pool}`)
-          : null;
+        // Each balance with its amount, in both lists (Mixing has none of its own).
+        const amount = pool === "mixing" ? undefined : endBalance(pool, pools);
         return (
           <li key={pool}>
-            <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} onClick={() => t.pick(end, pool, pools)}>
+            <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} disabled={end === "from" && !offeredAsSource(pool, pools)} onClick={() => t.pick(end, pool, pools)}>
               <span className="transfer-end-pool">{T.pools[pool]}</span>
               {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
               )}
-              {end === "from" && (
+              {amount !== undefined && (
                 <span className="transfer-end-balance">
-                  <bdi dir="ltr">{balance === null ? T.unknownBalance : fmt(balance)}</bdi>
+                  <bdi dir="ltr">{amount === null ? T.unknownBalance : fmt(amount)}</bdi>
                 </span>
               )}
-              {description && <span className="field-hint">{description}</span>}
               {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
             </button>
           </li>
@@ -258,11 +427,11 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
   );
 }
 
-export function TransferEndpoints({ t, pools, fmt, receive }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null }) {
+export function TransferEndpoints({ t, pools, fmt, receive, caption }: { t: TransferModel; pools: Pools; fmt: (d: number) => string; receive: number | null; caption?: Caption }) {
   return (
     <div className="transfer-ends">
-      <End t={t} end="from" pools={pools} fmt={fmt} />
-      <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet)} onClick={() => t.swap()}>
+      <End t={t} end="from" pools={pools} fmt={fmt} caption={caption} />
+      <button type="button" className="transfer-swap" data-testid="transfer-swap" aria-label={T.swap} title={T.swap} disabled={!canSwap(t.from, t.to, t.mainnet) || !offeredAsSource(t.to, pools)} onClick={() => t.swap()}>
         <Icon id="transfer" size={20} />
       </button>
       <End t={t} end="to" pools={pools} fmt={fmt} receive={receive} />
@@ -335,10 +504,17 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
   },
 };
 
+/** How a route's move works, behind a phone's ⓘ: the intro there says only what it is for. */
+const HOW: Partial<Record<RouteId, () => string>> = {
+  coreToShielded: () => t("transfer.how.coreToShielded"),
+  coreToPlatform: () => t("transfer.how.coreToPlatform"),
+};
+
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and Mixing). */
 function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: AmountRouteId; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
   const id = useId();
+  const keepsKeypad = useKeepsKeypad();
   const shown = useDisplay(network);
   const fmt = useAmount(network);
   const flow = t.flowOf(route);
@@ -347,6 +523,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const pending = usePendingPlatformFunds(walletId).data;
   const platformActivity = usePlatformActivity(walletId).data;
   const discreet = useUi((s) => s.discreet);
+  const fiat = useFiat();
   const own = t.begunRoute === route;
   const text = own ? flow.text : "";
   // Max's figure is the pool's balance: in discreet mode it shows masked until it is typed over.
@@ -387,7 +564,13 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           : route === "platformToShielded"
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
           : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status))));
-  const fee = QUOTE_ON_CONTINUE.has(route) ? T.feeOnNextStep : feeText(route, line.state, fmt);
+  // A phone says the fee in money and what arrives as its balances read; a window, exactly.
+  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  const fee = QUOTE_ON_CONTINUE.has(route)
+    ? T.feeOnNextStep
+    : shown.phone
+      ? feeText(route, line.state, phoneAmount, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
+      : feeText(route, line.state, fmt);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
   const ready = !blocked && amount != null && amountProblem === null && !refusedHere;
@@ -408,6 +591,14 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
     >
       <p className="sheet-text" data-testid={INTRO[route].testId}>
         {INTRO[route].text}
+        {HOW[route] && (
+          <CompactOnly>
+            {" "}
+            <InfoTip label={tr("transfer.how.label")} title={tr("transfer.how.title")} testId="transfer-how">
+              <p className="sheet-text" data-testid="transfer-how-text">{HOW[route]!()}</p>
+            </InfoTip>
+          </CompactOnly>
+        )}
       </p>
       {why && (
         <p className="field-hint" role="status" id={`${id}-why`} data-testid="transfer-unavailable">
@@ -418,25 +609,26 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input
+          <AmountInput
             data-testid="transfer-amount"
+            unit={<Glyph factor={0.78} />}
             data-autofocus
-            inputMode="decimal"
             placeholder={shown.placeholder}
             value={hidden ? mask : text}
             disabled={blocked || !own}
             aria-invalid={amountProblem !== null}
             aria-describedby={why ? `${id}-why ${id}-fee` : `${id}-fee`}
             onFocus={(e) => hidden && e.target.select()}
-            onChange={(e) => {
+            onValue={(next) => {
               if (line.maxing) line.set(null);
               line.clearWholeRefusal();
               t.edited(route);
-              flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value);
+              flow.setText(hidden ? next.split(mask).join("") : next);
             }}
           />
         </label>
         <DashButton
+          {...keepsKeypad}
           variant="tintedBlue"
           size="medium"
           data-testid="transfer-max"
@@ -445,11 +637,14 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(shown.full(duffs)), shown.full)}
+          onClick={() => probe !== null && void t.max(route, probe, (duffs) => flow.setText(fieldAmount(shown, duffs)), (duffs) => fieldAmount(shown, duffs))}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
       </div>
+      <CompactOnly>
+        <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat" testId="transfer-amount-fiat" />
+      </CompactOnly>
       <p className={`transfer-fee ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>
@@ -544,7 +739,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       <div className="transfer-amount-row">
         <label className="form-field">
           {tr("transfer.amountIn", { unit: shown.name })}
-          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? shown.full(creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? shown.full(movable) : ""} />
+          <input data-testid="transfer-amount" readOnly aria-readonly="true" aria-describedby={`${id}-whole`} value={discreet ? shown.masked() : q ? fieldAmount(shown, creditsToDuffs(moveReviewRows(q).taken)) : movable !== null ? fieldAmount(shown, movable) : ""} />
         </label>
         <DashButton variant="tintedBlue" size="medium" data-testid="transfer-max" aria-pressed="true" disabled why={T.wholeBalance} whyId={`${id}-whole`}>
           {T.max}
@@ -584,7 +779,14 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 }
 
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
-  const fmt = useAmount(network);
+  const balanceFmt = useBalanceAmount(network);
+  const compact = useCompact();
+  // From's caption and the CoinJoin row under the card tuck away together where the sheet has no room (a large
+  // text size with the keypad up): From's figure stays in view.
+  // The anchor is state: the hook runs again whenever From's row mounts, after a loading or unavailable first render.
+  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
+  const tucked = useNoRoomForCaption(anchor, compact && t.from === "core");
+  const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
   const receive = useTransferReceive(t, routeNow, walletId, network);
   if (t.awaitingDefault)
@@ -618,7 +820,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   return (
     <>
-      <TransferEndpoints t={t} pools={pools} fmt={fmt} receive={receive} />
+      <TransferEndpoints t={t} pools={pools} fmt={balanceFmt} receive={receive} caption={{ anchor: setAnchor, tucked }} />
+      {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
+      {compact && t.from === "core" && pools.coreGapCoinJoin && !tucked && <CoinJoinFree text={pools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
@@ -729,7 +933,7 @@ function TransferSheetDialog({
 }) {
   const tr = useT();
   return (
-    <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
+    <Sheet title={T.title} width="small" testId="transfer-sheet" grants={[t.flows.fund.grants, t.flows.move.grants, t.flows.platformShield.grants, t.flows.shielded.grants]} onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
       <div ref={body} className="transfer" data-testid="transfer-body" data-route={here ?? route ?? ""} data-view={steps ? "steps" : "form"}>
         {!steps && !mixing && <RunningLines t={t} here={here} />}
         {mixing ? <p role="status" className="sheet-text">{tr("coinjoin.starting")}</p> : steps ? (
@@ -780,13 +984,15 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
       <GrantSheet grants={platformShield.grants} />
     </>
   );
-  const mixedMove = (
+  // Mounted in the same place whether the sheet shows or not: Return to wallet beside From's CoinJoin figure opens
+  // them over the sheet, which keeps what was typed, and a sheet already open stays as it is when Transfer shows or hides.
+  const coinJoinSheets = (
     <>
       <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} />
       <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
     </>
   );
-  if (!t.shown) return <>{grants}{mixedMove}</>;
+  if (!t.shown) return <>{null}{grants}{coinJoinSheets}</>;
 
   const steps = t.stepFlow();
   const route = t.route;
@@ -825,6 +1031,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
         />
       </SheetErrorBoundary>
       {grants}
+      {coinJoinSheets}
     </>
   );
 }

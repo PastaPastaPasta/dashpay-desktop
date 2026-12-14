@@ -504,6 +504,16 @@ fn window_purpose(purpose: &GrantPurpose) -> bool {
     )
 }
 
+/// How an open signing window ends by itself: at its deadline, or, on a host
+/// that keeps it until the wallet locks ([`Vault::keep_signing_window_until_locked`]),
+/// never by itself. Either way a lock, a sleep, a stale heartbeat, a
+/// credential change or the host ([`Vault::end_signing_window`]) ends it.
+#[derive(Clone, Copy)]
+enum WindowEnd {
+    At(Instant),
+    WithTheLock,
+}
+
 /// Opens a new window. The previous one ends first, with its grants and
 /// its charge, so two windows never add up past the limit. It admits
 /// grants only while the user's setting allows it for this vault
@@ -511,7 +521,11 @@ fn window_purpose(purpose: &GrantPurpose) -> bool {
 fn arm_signing_window(inner: &mut Inner, clock: &dyn Clock) {
     clear_signing_window(inner);
     let mono = clock.monotonic();
-    inner.signing_deadline = Some(mono + Duration::from_secs(SIGNING_WINDOW_SECS));
+    inner.signing_window = Some(if inner.window_until_locked {
+        WindowEnd::WithTheLock
+    } else {
+        WindowEnd::At(mono + Duration::from_secs(SIGNING_WINDOW_SECS))
+    });
     inner.window_charged = 0;
     inner.sleep_sample = Some(SleepSample {
         wall: clock.wall(),
@@ -532,13 +546,13 @@ fn window_allowed(inner: &Inner) -> bool {
 /// it has beaten at least once.
 fn window_admits(inner: &Inner) -> bool {
     window_allowed(inner)
-        && inner.signing_deadline.is_some()
+        && inner.signing_window.is_some()
         && (!inner.heartbeat_required || inner.heartbeat.is_some())
 }
 
 fn clear_signing_window(inner: &mut Inner) {
     inner.window_generation = inner.window_generation.wrapping_add(1);
-    inner.signing_deadline = None;
+    inner.signing_window = None;
     inner.window_charged = 0;
     inner.sleep_sample = None;
     inner.grants.retain(|_, grant| !grant.from_window);
@@ -561,7 +575,7 @@ fn observe_sleep(inner: &mut Inner, wall: SystemTime, mono: Instant) {
         clear_signing_window(inner);
         return;
     }
-    if inner.signing_deadline.is_some() {
+    if inner.signing_window.is_some() {
         inner.sleep_sample = Some(SleepSample { wall, mono });
     }
 }
@@ -573,10 +587,7 @@ fn settle_window(inner: &mut Inner, clock: &dyn Clock) {
 
 fn settle_window_at(inner: &mut Inner, wall: SystemTime, now: Instant) {
     observe_sleep(inner, wall, now);
-    if inner
-        .signing_deadline
-        .is_some_and(|deadline| now >= deadline)
-    {
+    if matches!(inner.signing_window, Some(WindowEnd::At(deadline)) if now >= deadline) {
         clear_signing_window(inner);
     }
 }
@@ -636,11 +647,14 @@ struct Inner {
     /// passphrase is checked or set. Device unlock restores its sealed copy.
     backup_kek: Option<BackupKek>,
     device_unlocked: bool,
-    /// When the post-unlock signing window ends, on the vault clock's
-    /// monotonic timeline. Memory only: not written, so a quit ends it.
-    /// A wall-clock change does not move it. Once cleared, only a new
-    /// passphrase unlock arms it again.
-    signing_deadline: Option<Instant>,
+    /// The open post-unlock signing window and how it ends by itself (its
+    /// deadline on the vault clock's monotonic timeline, or with the lock).
+    /// Memory only: not written, so a quit ends it. A wall-clock change does
+    /// not move it. Once cleared, only a new unlock arms it again.
+    signing_window: Option<WindowEnd>,
+    /// [`Vault::keep_signing_window_until_locked`] was called: a window armed
+    /// from now on has no deadline.
+    window_until_locked: bool,
     /// Duff already authorized from this window, across every credential-free
     /// grant. Not refunded when a grant goes unused. Cleared with the window.
     window_charged: u64,
@@ -815,7 +829,8 @@ impl Vault {
                     last_passphrase_at: None,
                     backup_kek: None,
                     device_unlocked: false,
-                    signing_deadline: None,
+                    signing_window: None,
+                    window_until_locked: false,
                     window_charged: 0,
                     sleep_sample: None,
                     window_vault: None,
@@ -1375,6 +1390,48 @@ impl Vault {
         self.try_retire_slot_o();
         // One snapshot after the OS-store call (see `encrypt`): a `lock()`
         // while it ran reports `Locked`, not the state before it.
+        Ok(self.status())
+    }
+
+    /// Unlocks with the slot B wrap key (biometric unlock on a phone), under
+    /// slot B's rules: only while the passphrase was entered within
+    /// [`PASSPHRASE_MAX_AGE_SECS`] (`PassphraseStale`), and
+    /// `QuickUnlockUnavailable` when the key opens no slot B; `Throttled`
+    /// while a typed attempt would be, and `CredentialRequired` after eight
+    /// failed attempts, as for a desktop device unlock; a desktop device
+    /// enrollment is `QuickUnlockUnavailable` here. The passphrase
+    /// is not known, so purposes that require it still ask for it and no
+    /// backup key is derived: backup files wait for a passphrase unlock.
+    pub fn unlock_quick(
+        &self,
+        wrap_key: &[u8],
+        scope: UnlockScope,
+    ) -> Result<VaultStatus, VaultError> {
+        let writer = self.writer();
+        let (link_dek, vault_id) = {
+            let ops = self.epoch_guard();
+            let mut inner = self.inner();
+            let f = inner.file.as_ref().ok_or(VaultError::NoVault)?;
+            // A desktop device enrollment opens only through `unlock_device`, which marks the
+            // session device-unlocked and opens no signing window.
+            if f.slot_b.as_ref().is_some_and(|slot| slot.device.is_some()) {
+                return Err(VaultError::QuickUnlockUnavailable);
+            }
+            device::check_throttle(f, self.now())?;
+            let dek = self.open_quick_key(&mut inner, wrap_key, None, 0)?;
+            let link_dek = Zeroizing::new(*dek);
+            inner.install_key(dek, scope, &ops);
+            if scope == UnlockScope::Full {
+                arm_signing_window(&mut inner, self.clock());
+            } else {
+                clear_signing_window(&mut inner);
+            }
+            (link_dek, inner.file.as_ref().map(|f| f.vault_id.clone()))
+        };
+        if let Some(vault_id) = vault_id {
+            self.sync_links_after_key(&link_dek, &vault_id);
+        }
+        drop(writer);
         Ok(self.status())
     }
 
@@ -2219,9 +2276,11 @@ impl Vault {
         let same_epoch = inner.epoch.ct_eq(&token.epoch);
         let window_ended = token.window.is_some_and(|window| {
             window != inner.window_generation
-                || inner
-                    .signing_deadline
-                    .is_none_or(|deadline| self.clock_mono() >= deadline)
+                || match inner.signing_window {
+                    None => true,
+                    Some(WindowEnd::At(deadline)) => self.clock_mono() >= deadline,
+                    Some(WindowEnd::WithTheLock) => false,
+                }
         });
         if !bool::from(same_vault) {
             TokenBinding::OtherVault
@@ -3368,6 +3427,22 @@ impl Vault {
     /// clock check.
     pub fn require_signing_window_heartbeat(&self) {
         self.inner().heartbeat_required = true;
+    }
+
+    /// The host ends the window itself when the user leaves it (a phone app
+    /// that goes to the background): from the next unlock the window has no
+    /// deadline and lasts until the wallet locks, or until the host, a
+    /// sleep, a stale heartbeat or a credential change ends it. What it
+    /// admits is unchanged: the user's setting, the sealed limit in total per
+    /// window, the purposes it ever covers. Only the phone app calls this;
+    /// the desktop app and the CLI keep the [`SIGNING_WINDOW_SECS`] deadline.
+    pub fn keep_signing_window_until_locked(&self) {
+        self.inner().window_until_locked = true;
+    }
+
+    /// [`Self::keep_signing_window_until_locked`] was called.
+    pub fn signing_window_until_locked(&self) -> bool {
+        self.inner().window_until_locked
     }
 
     /// The user's "ask for my passphrase for every payment" for the vault

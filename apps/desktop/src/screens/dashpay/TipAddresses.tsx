@@ -6,6 +6,8 @@ import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { SHIELDED_COPY } from "../../shielded/flow";
 import { openPayForm } from "../../app/ui";
+import { useCompact } from "../../app/layout";
+import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
@@ -21,6 +23,25 @@ import { GrantSheet } from "../tools/common";
 type Props = { walletId: string; identity: string; network: NetworkInfo; username?: string | null };
 type Review = { action: "profile"; change: TipChange; grant: GrantRequest; previous: string | null } | { action: "collect"; quote: ShieldedSpendQuote; warning: boolean };
 const kinds: TipKindName[] = ["core", "platform", "shielded"];
+
+/** A phone's profile row for the wallet's own tip addresses (the profile's list of rows). */
+export function TipRow(props: Props) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="fold-row" data-testid="profile-tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className="fold-row-text">
+          <span className="fold-row-title">{t("dashpay.tips.title")}</span>
+        </span>
+        <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="m7.5 4 6 6-6 6" />
+        </svg>
+      </button>
+      {open && <TipSheet key={props.walletId + props.identity} {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 export function TipButton(props: Props) {
   const t = useT();
@@ -40,6 +61,8 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const b = useBackend();
   const t = useT();
   const fmt = useFormats(network);
+  // A phone: one-line addresses, no explanations, the credential step in the sheet.
+  const compact = useCompact();
   const own = username === undefined;
   const [model] = useState(() => new GrantModel(b));
   const grants = useModel(model);
@@ -136,14 +159,18 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const title = own ? t("dashpay.tips.title") : t("dashpay.tips.to", { name: username ? "@" + username : middleTruncate(identity) });
   return (
     <>
-      <Sheet title={title} width="small" testId="tip-sheet" onClose={onClose} closable={!busy}>
+      <Sheet title={title} width="small" testId="tip-sheet" grants={grants} onClose={onClose} closable={!busy}>
         <div className="form-stack">
           {review ? (
             <>
               {review.action === "profile" ? (
                 <>
                   <h3>{t(review.change.address ? "dashpay.tips.publishTitle" : "dashpay.tips.removeTitle", { kind: t(`dashpay.tips.${review.change.kind}`) })}</h3>
-                  <div className="withdraw-to" dir="ltr">{review.change.address ?? review.previous}</div>
+                  {compact ? (
+                    <AddressLine address={review.change.address ?? review.previous ?? ""} mono />
+                  ) : (
+                    <div className="withdraw-to" dir="ltr">{review.change.address ?? review.previous}</div>
+                  )}
                   <p className="sheet-text">{t(review.change.address ? "dashpay.tips.public" : "dashpay.tips.removal")}</p>
                   <p className="sheet-text">{t("dashpay.tips.cost", { amount: fmt.credits(review.grant.maxCredits) })}</p>
                 </>
@@ -157,7 +184,7 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
               )}
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" disabled={busy} onClick={() => setReview(null)}>{t("dashpay.tips.back")}</DashButton>
-                <DashButton variant="filledBlue" disabled={busy} data-testid="tip-confirm" onClick={() => void confirm()}>
+                <DashButton variant="filledBlue" disabled={busy} data-testid="tip-confirm" arm onClick={() => void confirm()}>
                   {review.action === "collect"
                     ? review.warning ? SHIELDED_COPY.unrecorded.go.out : t("dashpay.tips.collect")
                     : t(review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
@@ -170,15 +197,15 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
               {problem && <p role="alert" className="form-problem">{problem}</p>}
               {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
               {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : "dashpay.tips.failed")}</p>}
-              {list && own && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
-              {list && !own && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
+              {list && own && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
+              {list && !own && (!compact || !kinds.some(k => list[k])) && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
               {list && kinds.map(kind => {
                 const address = list[kind];
                 if (!own && !address) return null;
                 return (
                   <section key={kind} className="tip-address" data-testid={`tip-${kind}`}>
                     <h3>{t(`dashpay.tips.${kind}`)}</h3>
-                    {address && <CopyValue value={address} label={t(`dashpay.tips.${kind}`)} mono ltr />}
+                    {address && <CopyValue value={address} label={t(`dashpay.tips.${kind}`)} mono ltr line={compact} />}
                     <div className="sheet-actions sheet-actions-fit">
                       {own && address && <DashButton size="small" variant="tintedGray" disabled={busy || read.isFetching} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
                       {own && (kind !== "shielded" || address !== funds?.address) && <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || (kind === "shielded" && !funds)} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>}

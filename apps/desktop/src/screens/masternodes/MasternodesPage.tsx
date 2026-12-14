@@ -5,7 +5,7 @@
 // (vote, create, numbers) live here, so a list that changes under an open sheet (a filter, a
 // re-sort, a resync) keeps it (D31).
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { errorMessage } from "../../api/backend";
 import type { GovernanceInfo, MasternodesTab, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
@@ -13,7 +13,9 @@ import { useLaunch } from "../../app/App";
 import { ui, useUi } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { AmountText, DashButton, Icon } from "../../components/basics";
+import { DetailPane } from "../../components/DetailPane";
 import { EmptyState, LoadingState } from "../../components/history";
+import { SelectMenu } from "../../components/SelectMenu";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import {
@@ -34,10 +36,8 @@ import {
   type ListFilter,
   type SortOrder,
 } from "../../governance/model";
-import { useGovernanceInfo, useGovernanceRefresh, useGovernanceSyncState, useMyProposals, useProposals, useTurnOnGovernance, useVotingByProposal } from "../../governance/queries";
+import { useGovernanceByDefault, useGovernanceInfo, useGovernanceRefresh, useGovernanceSyncState, useMyProposals, useProposals, useTurnOnGovernance, useVotingByProposal } from "../../governance/queries";
 import { useT } from "../../i18n";
-import { MnText } from "../../masternodes/model";
-import { useMasternodeListState } from "../../masternodes/queries";
 import { savePrefs } from "../../settings/prefs";
 import { Page, Tabs, type Tab } from "../Routes";
 import { MoreMenu, Notice, StatusChip, useNowSecs, VoteBar } from "./common";
@@ -57,6 +57,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  useGovernanceByDefault(network.dirName);
   const backend = useBackend();
   const launch = useLaunch();
   const tabs: Tab<MasternodesTab>[] = [
@@ -71,7 +72,6 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
     setShownTab(t);
     void savePrefs(backend, launch, { masternodesTab: t }).catch(() => undefined);
   };
-  const mnList = useMasternodeListState();
   const [showEnded, setShowEnded] = useState(false);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [sheet, setSheet] = useState<"create" | "numbers" | null>(null);
@@ -85,7 +85,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   const sync = useGovernanceSyncState();
   const info = useGovernanceInfo();
   const mine = useMyProposals(walletId);
-  const { turnOn, busy: turningOn } = useTurnOnGovernance();
+  const { turnOn, busy: turningOn } = useTurnOnGovernance(network.dirName);
   const refresh = useGovernanceRefresh();
   const shown = useDisplay(network);
   const state = sync.data ? listState(sync.data) : null;
@@ -112,7 +112,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
             </DashButton>
           }
         >
-          <strong>{GovText.disabled}</strong> {GovText.disabledHelp}
+          <strong>{GovText.disabled}</strong>
         </Notice>
         {mineBelow}
       </>
@@ -166,6 +166,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
           items={[
             { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
             { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
+            ...(wallet.watchOnly ? [] : [{ id: "shared", title: t("masternodes.shared.headerButton"), onSelect: () => setShared("start"), compactOnly: true }]),
           ]}
         />
         <DashButton
@@ -213,15 +214,13 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   return (
     <Page route="masternodes" title={GovText.title} actions={actions} actionsTestId={tab === "governance" ? "governance-actions" : "mn-actions"}>
       <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
-        <p className="mg-muted mg-small mg-list-height" data-testid="mn-list-slot">
-          {!mnList.isError && mnList.data?.synced && mnList.data.height !== null && <span data-testid="mn-list-height">{MnText.listHeight(mnList.data.height)}</span>}
-        </p>
         {tab === "myMasternodes" ? (
           <MyMasternodes
             wallet={wallet}
             network={network}
             tracking={tracking}
             onTrackClose={() => setTracking(false)}
+            onTrack={() => setTracking(true)}
             onVote={() => {
               setFilter("needsVote");
               setTab("governance");
@@ -275,7 +274,7 @@ function ClockCard({ info, shown, synced }: { info: GovernanceInfo; shown: Displ
         <h2 className="mg-clock-title" data-testid="governance-clock-title">
           {clock.title}
         </h2>
-        <p className="mg-clock-sub">{clock.sub}</p>
+        {clock.sub && <p className="mg-clock-sub">{clock.sub}</p>}
         <div className="mg-cycle" aria-hidden="true">
           <div className="mg-cycle-done" style={{ width: `${clock.done}%` }} />
           <span className="mg-cycle-mark" style={{ left: `${clock.cutoff}%` }} />
@@ -289,7 +288,6 @@ function ClockCard({ info, shown, synced }: { info: GovernanceInfo; shown: Displ
       <div data-testid="governance-budget">
         <div className="mg-spread mg-small">
           <strong>{budget.title}</strong>
-          {budget.synced && <span className="mg-muted">{t("masternodes.governance.budget.estimate")}</span>}
         </div>
         <div className="mg-budget-bar" aria-hidden="true">
           {budget.synced && (
@@ -346,6 +344,7 @@ function ProposalsView({
   onVote: (row: ProposalRow) => void;
 }) {
   const t = useT();
+  const sortLabel = useId();
   const walletId = wallet.walletId;
   const shown = useDisplay(network);
   const [search, setSearch] = useState("");
@@ -396,17 +395,19 @@ function ProposalsView({
           </section>
         </div>
         {current && (
-          <ProposalPane
-            row={current}
-            nodes={voting.get(current.hash)}
-            info={info}
-            wallet={wallet}
-            network={network}
-            onVote={() => {
-              setSelected(current.hash);
-              onVote(current);
-            }}
-          />
+          <DetailPane chosen={selected === current.hash} title={current.name} testId="proposal-detail-sheet" onClose={() => setSelected(null)}>
+            <ProposalPane
+              row={current}
+              nodes={voting.get(current.hash)}
+              info={info}
+              wallet={wallet}
+              network={network}
+              onVote={() => {
+                setSelected(current.hash);
+                onVote(current);
+              }}
+            />
+          </DetailPane>
         )}
       </div>
     );
@@ -444,16 +445,10 @@ function ProposalsView({
             ))}
           </div>
           {filter !== "mine" && (
-            <label className="filter-select">
-              <span>{GovText.sortBy}</span>
-              <select data-testid="governance-sort" value={sort} onChange={(e) => setSort(e.target.value as SortOrder)}>
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="filter-select">
+              <span id={sortLabel}>{GovText.sortBy}</span>
+              <SelectMenu testId="governance-sort" label={GovText.sortBy} labelledBy={sortLabel} align="end" value={sort} options={SORTS.map((s) => ({ value: s.id, label: s.title }))} onChange={setSort} />
+            </div>
           )}
         </div>
       </div>

@@ -10,12 +10,16 @@ pub mod bridge;
 pub mod codegen;
 pub mod coverage;
 mod device;
+pub mod device_unlock;
+#[cfg(test)]
+mod device_unlock_tests;
 pub mod dto;
 pub mod error;
 #[cfg(test)]
 mod governance_vectors_tests;
 #[cfg(test)]
 mod history_vectors_tests;
+mod https;
 pub mod instance;
 mod ipc;
 #[cfg(test)]
@@ -23,6 +27,10 @@ mod ipc_tests;
 pub mod launch;
 #[cfg(test)]
 mod masternodes_tests;
+pub mod phrase_backup;
+pub mod pin_unlock;
+#[cfg(test)]
+mod pin_unlock_tests;
 #[cfg(target_os = "linux")]
 mod portal;
 pub mod settings;
@@ -32,15 +40,20 @@ pub mod updates;
 #[cfg(test)]
 mod upgrade_path_tests;
 
+#[cfg(desktop)]
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg(desktop)]
+use tauri::RunEvent;
 use tauri::plugin::TauriPlugin;
-use tauri::{Manager, RunEvent, Runtime, Url};
+use tauri::{Manager, Runtime, Url};
 
 use crate::error::{AppCode, AppError};
-use crate::launch::{LaunchOptions, ParseOutcome};
+use crate::launch::LaunchOptions;
+#[cfg(desktop)]
+use crate::launch::ParseOutcome;
 use crate::shell::Shell;
 use crate::shell::links::LinkSource;
 use crate::state::AppState;
@@ -310,8 +323,18 @@ fn app_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
-/// Entry point of the `dashpay-desktop` binary.
+/// The app's entry point: `main` of the `dashpay-desktop` binary, and on
+/// Android and iOS the native library's start (`mobile_entry_point`).
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    run_desktop();
+    #[cfg(mobile)]
+    shell::mobile::run();
+}
+
+#[cfg(desktop)]
+fn run_desktop() {
     let started = Instant::now();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
@@ -507,6 +530,7 @@ pub fn run() {
 /// Ends a launch that cannot run. A `selftest` build first appends `exit
 /// <reason>` to the link trace: a launch the OS starts has no console
 /// (U-01 D25).
+#[cfg(desktop)]
 fn exit_launch(reason: &str, code: i32) -> ! {
     #[cfg(feature = "selftest")]
     selftest_trace(&format!("exit {reason}"));
@@ -530,7 +554,7 @@ pub fn builder_with_vault<R: Runtime>(
 }
 
 /// The app on `base` (which `run` gives the native plugins).
-fn app_builder<R: Runtime>(
+pub(crate) fn app_builder<R: Runtime>(
     base: tauri::Builder<R>,
     mut launch: LaunchOptions,
     started: Instant,
@@ -568,15 +592,25 @@ fn app_builder<R: Runtime>(
                     .and_then(|root| settings::read(root).theme)
             });
             let window_size = launch.window_size;
+            #[cfg(mobile)]
+            let launch_theme_unset = theme.is_none();
             let handle = app.handle().clone();
             // No engine yet. This hook is the event loop's Ready: it has
             // already created the window, and nothing paints until it
             // returns. The build (runtime, rates client) runs afterwards.
+            // Without `--datadir` (Android and iOS, and tests): the app's own
+            // data directory, created owner-only and canonical as `run` makes it.
             let state = AppState::pending(&handle, launch, started, vault, || {
-                handle
+                let dir = handle
                     .path()
                     .app_data_dir()
-                    .map_err(|e| AppError::app(AppCode::DataDir, e.to_string()))
+                    .map_err(|e| AppError::app(AppCode::DataDir, e.to_string()))?;
+                instance::data_root(Some(&dir), || None).map_err(|e| {
+                    AppError::app(
+                        AppCode::DataDir,
+                        format!("cannot create {}: {e}", dir.display()),
+                    )
+                })
             })?;
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
@@ -591,6 +625,7 @@ fn app_builder<R: Runtime>(
                     window.set_size(tauri::LogicalSize::new(width, height))?;
                     // Centred for the configured size; a smaller desktop would
                     // otherwise leave the resized window partly off-screen.
+                    #[cfg(desktop)]
                     window.center()?;
                 }
                 window.show()?;
@@ -598,6 +633,11 @@ fn app_builder<R: Runtime>(
                 shell::webview_health::install(&window);
             }
             startup_phase(started, "window-ready");
+            // A phone's data root is found only now: its saved appearance too.
+            #[cfg(mobile)]
+            if launch_theme_unset {
+                (state.apply_theme)(settings::read(&state.data_root).theme);
+            }
             app.manage(state);
             #[cfg(test)]
             if let Some(hook) = crate::state::take_engine_start_hook() {
@@ -607,6 +647,15 @@ fn app_builder<R: Runtime>(
             }
             #[cfg(not(test))]
             app.state::<AppState>().start_engine();
+            // A phone's web view takes a while to start: the network opens meanwhile.
+            #[cfg(all(mobile, not(test)))]
+            {
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<AppState>();
+                    api::network::prewarm_window_network(&state).await;
+                });
+            }
             exit_on_signal(handle);
             Ok(())
         })

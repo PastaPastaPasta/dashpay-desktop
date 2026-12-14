@@ -52,6 +52,16 @@ pub(super) struct Card {
     pub claim_code: Option<String>,
     pub claim_pin: Option<String>,
     pub claim_link: Option<String>,
+    #[serde(
+        default,
+        rename = "barcodelink",
+        alias = "barcodeLink",
+        deserialize_with = "super::lenient_barcode_field"
+    )]
+    pub barcode_link: Option<String>,
+    /// Sent with some cards beside the code and PIN; shown as it came.
+    #[serde(default, deserialize_with = "super::lenient_barcode_field")]
+    pub answer: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -183,9 +193,7 @@ impl Piggy {
     }
 
     pub(super) fn at(base: Url) -> Result<Self, AppError> {
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = Client::builder()
+        let client = crate::https::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(15))

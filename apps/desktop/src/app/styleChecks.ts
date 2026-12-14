@@ -102,7 +102,8 @@ export const CHECKS: Check[] = [
   color("textPrimary", "overview", ".tx-row-title", "color", role("textPrimary")),
   color("textPrimary.history", "overview", ".history-title", "color", role("textPrimary")),
   color("textSecondary.time", "overview", ".tx-row-time", "color", role("textSecondary")),
-  color("textTertiary", "overview", ".tx-group-weekday", "color", role("textTertiary")),
+  // Only a dated day has a weekday beside it, not Today or Yesterday: Activity reaches one.
+  ...optional(color("textTertiary", "transactions", ".tx-group-weekday", "color", role("textTertiary"))),
   color("accentTint.sidebar", "overview", ".sidebar-item.is-current", "background-color", role("accentTint")),
   color("textLink.sidebar", "overview", ".sidebar-item.is-current", "color", role("textLink")),
   ...optional(color("accentTint.chip", "overview", ".chip-info", "background-color", role("accentTint"))),
@@ -138,7 +139,7 @@ export const CHECKS: Check[] = [
   ...type("type.rowTime", "overview", ".tx-row-time", "footnote"),
   ...type("type.rowAmount", "overview", ".tx-row-amount .amount-number", "subheadMedium", 600),
   ...type("type.dayHeader", "overview", ".tx-group-day", "footnoteMedium"),
-  ...type("type.weekday", "overview", ".tx-group-weekday", "footnote"),
+  ...optional(type("type.weekday", "transactions", ".tx-group-weekday", "footnote")),
   ...optional(type("type.chip", "overview", ".chip", "caption1Medium")),
   ...type("type.history", "overview", ".history-title", "headline"),
   ...type("type.shortcut", "overview", ".shortcut-title", "subheadMedium"),

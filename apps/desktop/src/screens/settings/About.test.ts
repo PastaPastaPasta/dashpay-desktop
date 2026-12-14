@@ -8,7 +8,7 @@ import type { ProjectLinkName } from "../../api/generated/types";
 import { CopyValue } from "../../components/detail";
 import { HANDLERS } from "../../fixture/handlers";
 import { t } from "../../i18n";
-import { failedLinkUrl, LinkOpener, ProjectLinksView } from "./About";
+import { failedLinkUrl, fullBuild, LinkOpener, ProjectLinksView, releaseVersion, versionWithCommit } from "./About";
 
 const render = (failed: { url: string | null } | null) => renderToStaticMarkup(createElement(ProjectLinksView, { failed, onOpen: () => {} }));
 
@@ -85,5 +85,24 @@ describe("About's links", () => {
     expect(aboutSrc).toMatch(/settings-about-backups[\s\S]*?<CopyValue[^>]*\bltr\b/);
     const generalSrc = readFileSync(new URL("./General.tsx", import.meta.url), "utf8");
     expect(generalSrc).toMatch(/settings-data-dir[\s\S]*?<CopyValue[^>]*\bltr\b/);
+  });
+});
+
+describe("the release a phone's About names", () => {
+  it.each([
+    ["0.1.0-dev.57.g1a2b3c4", "0.1.0"],
+    ["1.0.0", "1.0.0"],
+    ["1.0.0-rc.2", "1.0.0-rc.2"],
+    ["1.0.0-rc.2-dev.3.gabcdef0", "1.0.0-rc.2"],
+    ["v1.2.3+abc", "1.2.3"],
+    ["fixture", "fixture"],
+  ])("%s → %s", (build, shown) => expect(releaseVersion(build)).toBe(shown));
+
+  it("names the commit beside the release: the stamped one, else the renderer's", () => {
+    expect(versionWithCommit("0.1.0-dev.57.g1a2b3c4", "")).toBe("0.1.0 · 1a2b3c4");
+    expect(versionWithCommit("1.0.0-dev", "9f8e7d6c5")).toBe("1.0.0 · 9f8e7d6c5");
+    expect(versionWithCommit("1.0.0", "")).toBe("1.0.0");
+    expect(fullBuild("1.0.0-dev", "9f8e7d6c5")).toBe("1.0.0-dev (9f8e7d6c5)");
+    expect(fullBuild("0.1.0-dev.57.g1a2b3c4", "9f8e7d6c5")).toBe("0.1.0-dev.57.g1a2b3c4");
   });
 });

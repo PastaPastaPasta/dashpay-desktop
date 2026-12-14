@@ -7,11 +7,12 @@ import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { Avatar } from "./Avatar";
+import { isArriving, useWithPinned } from "./RequestButtons";
 
 /** A row's chips, each with what it means as its tooltip. */
 export function RowChips({ chips, testIds = false }: { chips: RowChip[]; testIds?: boolean }) {
   return chips.map((chip) => (
-    <span key={chip.id} title={chip.detail} data-testid={testIds ? `contact-chip-${chip.id}` : undefined}>
+    <span key={chip.id} title={chip.detail} data-chip={chip.id} data-testid={testIds ? `contact-chip-${chip.id}` : undefined}>
       <Chip tone={chip.tone}>{chip.text}</Chip>
     </span>
   ));
@@ -52,7 +53,7 @@ export function Row({
 }
 
 export function ContactGroups({
-  groups,
+  groups: listed,
   selected,
   onSelect,
   onToggleHidden,
@@ -65,6 +66,7 @@ export function ContactGroups({
   rowActions?: RowActions;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const groups = useWithPinned(listed);
   // Arrows, Home and End move between the rows of the open groups, across groups (D13).
   const onKeyDown = (e: KeyboardEvent) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-contact]");
@@ -129,6 +131,7 @@ function ContactGroup({
                 }
                 data-testid="contact-row"
                 data-contact={c.contact}
+                data-arriving={(group.section === "contacts" && isArriving(c.contact)) || undefined}
                 aria-current={selected === c.contact ? "true" : undefined}
                 onClick={() => onSelect(c.contact)}
                 after={rowActions?.(c)}
@@ -208,11 +211,6 @@ export function NetworkResults({
           </DashButton>
         </p>
       )}
-      {state === "done" && shown.length === 0 && (
-        <p className="contacts-network-note" data-testid="contacts-network-none">
-          {t("contacts.noUsernames")}
-        </p>
-      )}
       {state === "done" && shown.length > 0 && (
         <ul className="tx-group-rows" ref={rows} onKeyDown={onKeyDown}>
           {shown.map((h) => {
@@ -227,7 +225,6 @@ export function NetworkResults({
                 trailing={
                   <>
                     {h.relation !== "stranger" && <span className="contact-row-note">{relationTitle(h.relation)}</span>}
-                    {h.unverified && <Chip tone="warning">{t("contacts.unverified")}</Chip>}
                   </>
                 }
                 data-testid="network-row"

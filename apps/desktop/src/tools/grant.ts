@@ -32,9 +32,17 @@ export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth
   return lock.state !== "unlocked";
 }
 
+/** On a PIN wallet these grants take the PIN itself, never the biometric: the vault's purposes that need a
+ * credential (dw-vault `requires_credential`), which a desktop's device unlock may not grant either. */
+export const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCredential", "governance", "masternodeOp", "appConnect", "appDisconnect"]);
+
 /** What the passphrase prompt says for a grant that moves money (a shield, a Shielded or Platform
  * move, a withdrawal, a top-up): what a user thinks they are doing (DEC-1058 #8). */
 export const PAYMENT_PROMPT = "Enter your passphrase to authorize this payment.";
+
+/** How many grants this window has asked for, and how many of those have ended (given, refused or
+ * cancelled), whether or not a prompt showed: how a test knows the request its press caused is over. */
+export const grantActivity = { asked: 0, settled: 0 };
 
 export interface GrantRequest {
   purpose: GrantAsk;
@@ -72,6 +80,7 @@ export class GrantModel extends Model {
     if (since !== this.#epoch) return null;
     if (this.#asking) throw new Error("a grant is already being asked for");
     this.#asking = true;
+    grantActivity.asked++;
     const epoch = since;
     try {
       const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
@@ -95,9 +104,36 @@ export class GrantModel extends Model {
       return await answer;
     } finally {
       this.#asking = false;
+      grantActivity.settled++;
     }
   }
 
+  /** A grant for `purpose` only where the vault's policy issues one with no credential (the same
+   * grant `obtain` would issue without a prompt); `null` where it would ask, or while another
+   * request is being asked for. Never prompts. Other refusals throw. */
+  async obtainQuietly(purpose: GrantAsk, walletId: string | null): Promise<AuthGrant | null> {
+    if (this.#asking) return null;
+    this.#asking = true;
+    const epoch = this.#epoch;
+    try {
+      const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
+      if (epoch !== this.#epoch || needsPassphrase(purpose, lock, paymentAuth)) return null;
+      try {
+        const grant = await this.#issue(purpose, walletId, { kind: "unencrypted" });
+        if (epoch === this.#epoch) return grant;
+        this.revoke(grant);
+        return null;
+      } catch (e) {
+        if (hasCode(e, "vault.credential_required") || hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only")) return null;
+        throw e;
+      }
+    } finally {
+      this.#asking = false;
+    }
+  }
+
+  /** One passphrase attempt for the pending request, or with `null` one device approval (Touch ID,
+   * Windows Hello); `true` once it was granted. */
   async submit(passphrase: string | null): Promise<boolean> {
     const request = this.pending;
     if (!request) return false;

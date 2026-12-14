@@ -158,6 +158,11 @@ codes! {
         ScreenCaptureUnavailable = "app.screen_capture_unavailable",
         /// The screen capture failed.
         ScreenCapture = "app.screen_capture",
+        /// This device has no such native call (`api::device`; every call
+        /// on the desktop).
+        DeviceUnsupported = "app.device_unsupported",
+        /// The OS refused or failed a native call (`api::device`).
+        Device = "app.device",
         /// `switch_network` refused: closing the network would cut what
         /// runs on it ([`ErrorData::NetworkBusy`] names it). Nothing changed.
         NetworkBusy = "app.network_busy",
@@ -219,6 +224,68 @@ codes! {
         /// doesn't send ([`ErrorData::SharedUnsupported`]): a key change.
         /// Nothing was signed or sent.
         SharedSendUnsupported = "app.shared_send_unsupported",
+        /// This device can't protect a wallet with its lock now: no secure
+        /// lock screen, or (biometric unlock) no enrolled biometric.
+        /// `deviceUnlockStatus` gives the reason as a field.
+        DeviceUnlockUnavailable = "app.device_unlock_unavailable",
+        /// This device can't protect a wallet with its lock at all: no
+        /// hardware key store, an OS too old, or not a phone. Setting a
+        /// screen lock would not help.
+        DeviceUnlockUnsupported = "app.device_unlock_unsupported",
+        /// The user closed the system prompt. Nothing changed.
+        DeviceUnlockCancelled = "app.device_unlock_cancelled",
+        /// Too many failed biometric or screen-lock attempts: the OS refuses
+        /// for now. Nothing changed.
+        DeviceUnlockLockedOut = "app.device_unlock_locked_out",
+        /// The device key that protects this wallet is gone or no longer
+        /// opens it (the screen lock was removed, the store is damaged).
+        /// Only the recovery phrase restores the wallet.
+        DeviceUnlockKeyLost = "app.device_unlock_key_lost",
+        /// The system prompt got no answer in time and was closed.
+        DeviceUnlockTimeout = "app.device_unlock_timeout",
+        /// The secure store failed for another reason (the message says).
+        DeviceUnlockFailed = "app.device_unlock_failed",
+        /// The wallet is not protected by the device lock: it has a
+        /// passphrase, or no vault exists.
+        DeviceUnlockNotProtected = "app.device_unlock_not_protected",
+        /// The wallet unlocks with the device lock: a typed passphrase is
+        /// refused without counting an attempt (its passphrase is a secret
+        /// nobody types).
+        DeviceUnlockRequired = "app.device_unlock_required",
+        /// A vault write may have finished after it failed: only a new
+        /// session, which reads the vault from disk, can tell. Restart the app.
+        DeviceUnlockRestart = "app.device_unlock_restart",
+        /// A device-protected wallet's backup file would open only on this
+        /// phone: the recovery phrase is its backup. Nothing was written.
+        DeviceProtectedBackup = "app.device_protected_backup",
+        /// A wrong app PIN. [`ErrorData::PinWrong`] carries the attempts
+        /// left once there are three or fewer. The attempt was counted.
+        PinWrong = "app.pin_wrong",
+        /// Wrong PINs: no attempt is taken until the wait
+        /// ([`ErrorData::RetryAfter`]) ends. Nothing was counted.
+        PinWait = "app.pin_wait",
+        /// The last allowed PIN attempt failed: the PIN and biometric items
+        /// are gone, and only the recovery phrase restores the wallet.
+        PinDestroyed = "app.pin_destroyed",
+        /// The PIN's biometric item no longer opens (a new fingerprint or
+        /// face was enrolled): it is gone; the PIN still works.
+        PinBiometricChanged = "app.pin_biometric_changed",
+        /// No biometric item, or no enrolled biometric: use the PIN.
+        PinBiometricUnavailable = "app.pin_biometric_unavailable",
+        /// The wallet unlocks with its PIN: a typed passphrase or the device
+        /// lock is refused, and no attempt is counted.
+        PinRequired = "app.pin_required",
+        /// A PIN was given for a wallet that has none.
+        PinNotProtected = "app.pin_not_protected",
+        /// A new PIN that is not `PIN_LENGTH` digits. Nothing changed.
+        PinRejected = "app.pin_rejected",
+        /// This build or device has no app PIN (no hardware key store).
+        PinUnavailable = "app.pin_unavailable",
+        /// The secure store says the PIN's key was permanently invalidated
+        /// (on Android, the screen lock was removed): the PIN can never open
+        /// the wallet again. Nothing was deleted; a biometric item may still
+        /// open it, and the recovery phrase always does. Never a wrong PIN.
+        PinInvalidated = "app.pin_invalidated",
     }
 }
 
@@ -335,6 +402,10 @@ pub enum ErrorData {
         network: crate::dto::NetworkInfo,
         rolled_back: bool,
     },
+    /// `app.pin_wrong`: the attempts left before the PIN is destroyed, from
+    /// the first wrong one; none on a wallet whose last attempt destroys
+    /// nothing (its phrase is not backed up).
+    PinWrong { attempts_left: Option<u32> },
     /// `vault.wrong_passphrase`: failed attempts so far, and the wait before
     /// the next try once the vault throttles.
     WrongPassphrase {

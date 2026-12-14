@@ -1,5 +1,6 @@
 // Join DashPay (DASHPAY §4 `JoinDashPayViewModel`, F1; DP1-08): the intro (iOS
-// `JoinDashPayScreen`), the readiness under it by status (J1–J7), the voting info and the FAQ.
+// `JoinDashPayScreen`), the readiness under it by status (J1–J7), and the FAQ. Username voting is
+// explained on the name step, only for a name that goes to a vote.
 // Create username opens the registration wizard (DP1-09, Registration.tsx) at its "Make your
 // username private" step (C-funding F16, F19); while a registration
 // goes on, one stopped with its funds committed, or this session's has a result to show, the page
@@ -8,11 +9,15 @@
 // Routes.tsx re-exports the other pages; this one is imported directly, as it uses Routes' `Page`.
 
 import { useEffect, useRef, useState } from "react";
+import { notifyWhenRegistered, progressOffer } from "../../dashpay/alerts";
 import type { IdentitySummary, NetworkInfo, ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
+import { DashMark } from "../../components/icons/dashMark";
+import { PhoneDisclosure } from "../../components/PhoneDisclosure";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
@@ -27,8 +32,10 @@ import { known } from "../../format/homeBalance";
 import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
+import { AdvancedDisclosure } from "../../components/AdvancedDisclosure";
+import { useCompact } from "../../app/layout";
 import { Avatar } from "../contacts/Avatar";
-import { DashPayFaqSheet, VotingInfoSheet } from "./AboutDashPay";
+import { DashPayFaqSheet } from "./AboutDashPay";
 import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { chooseName, identityCardAction } from "./MyProfile";
@@ -66,12 +73,10 @@ function Membership({ walletId, main }: { walletId: string; main: IdentitySummar
         <button type="button" data-testid="join-friends" onClick={() => findFriends(walletId)}>
           <JoinIcon name="friends" />
           <span className="join-feature-title">{tr("dashpay.registration.welcome.findFriends.title")}</span>
-          <span className="join-feature-text">{tr("dashpay.registration.welcome.findFriends.text")}</span>
         </button>
         <button type="button" ref={share} data-testid="join-share" disabled={!canShare} onClick={() => setSharing(true)}>
           <JoinIcon name="share" />
           <span className="join-feature-title">{tr("dashpay.registration.welcome.share.title")}</span>
-          <span className="join-feature-text">{tr("dashpay.registration.welcome.share.text")}</span>
         </button>
       </div>
       {sharing && header?.shareable && main?.mainName && (
@@ -92,13 +97,15 @@ function Intro() {
   useT();
   return (
     <div className="join-intro" data-testid="join-intro">
+      <span className="join-hero" aria-hidden="true">
+        <DashMark />
+      </span>
       <h2 className="join-intro-headline">{JOIN_COPY.headline}</h2>
       <ul className="join-features" role="list">
         {JOIN_COPY.features.map((feature) => (
           <li key={feature.kind} className="join-feature">
             <JoinIcon name={feature.kind} />
             <span className="join-feature-title">{feature.title}</span>
-            <span className="join-feature-text">{feature.text}</span>
           </li>
         ))}
       </ul>
@@ -121,28 +128,47 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
   const tr = useT();
   const ready = readiness.denomination !== null && readiness.checks.every((check) => check.ready);
   const checkState = (name: ShieldedCheckName) => readiness.checks.find((check) => check.check === name)?.ready === true;
+  const compact = useCompact();
+  const checks = (
+    <ul className="join-shielded-checks" role="list">
+      {readiness.checks.map(({ check: name }) => {
+        const ok = checkState(name);
+        const copy = READINESS_COPY[name];
+        return (
+          <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
+            <span className="join-shielded-check-title">{copy.title}</span>{" "}
+            <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const notes = readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>;
+  // A window folds the checks under the card's title; a phone keeps them behind its own disclosure.
+  if (!compact)
+    return (
+      <details className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
+        <summary>
+          {tr("dashpay.join.shieldedReadiness.title")}
+          <span className="join-line" data-testid="join-shielded-readiness-summary">
+            {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
+          </span>
+        </summary>
+        {checks}
+        {notes}
+      </details>
+    );
   return (
-    <details className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
-      <summary>
-        {tr("dashpay.join.shieldedReadiness.title")}
-        <span className="join-line" data-testid="join-shielded-readiness-summary">
-          {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
-        </span>
-      </summary>
-      <ul className="join-shielded-checks" role="list">
-        {readiness.checks.map(({ check: name }) => {
-          const ok = checkState(name);
-          const copy = READINESS_COPY[name];
-          return (
-            <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
-              <span className="join-shielded-check-title">{copy.title}</span>{" "}
-              <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
-            </li>
-          );
-        })}
-      </ul>
-      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
-    </details>
+    <section className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
+      <h2 className="join-shielded-readiness-title">{tr("dashpay.join.shieldedReadiness.title")}</h2>
+      <p className="join-line" data-testid="join-shielded-readiness-summary">
+        {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
+      </p>
+      <PhoneDisclosure label={tr("dashpay.mobile.readinessDetails")} testId="join-shielded-details">
+        {checks}
+        {notes}
+      </PhoneDisclosure>
+    </section>
   );
 }
 export function JoinDashPayPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
@@ -154,13 +180,14 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
+  const compact = useCompact();
   const coinJoin = useCoinJoinStatus(walletId, joining);
   const quote = useUsernameQuote(walletId, joining);
   const readiness = useShieldedReadiness(walletId, joining && network.kind !== "mainnet");
   const pools = usePoolBalances(walletId);
   const shielded = network.kind === "mainnet" ? { offered: false, enough: false, duffs: null } : shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shielded);
-  const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
+  const [sheet, setSheet] = useState<"faq" | "invitation" | null>(null);
   const [mixPrompt, setMixPrompt] = useState(false);
   const continueFromCore = () => {
     const mixer = coinJoin.isSuccess ? coinJoin.data : undefined;
@@ -218,6 +245,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const onScreenAction = (kind: ScreenActionKind) => {
     switch (kind) {
       case "home":
+        // A phone that shows notifications asks once, then posts one when the name is ready.
+        if (row && progressOffer(!isExistingNamePair(row)) === "notify") void notifyWhenRegistered(walletId, row.label);
         return navigate("home");
       case "unlock":
       case "repair":
@@ -353,19 +382,19 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
 
   return (
     <Page route="joinDashPay" title={model.kind === "joined" ? PROFILE_COPY.settings.title : undefined}>
-      <div className={model.kind === "card" ? "join-readiness" : "join-readiness card-l1"} data-testid="join-readiness" data-kind={model.kind}>
+      {/* A phone's pitch sits between the title and Create, its Shielded checks under it. */}
+      {compact && <Intro />}
+      {compact && model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
+      <div className={compact || model.kind === "card" ? "join-readiness" : "join-readiness card-l1"} data-testid="join-readiness" data-kind={model.kind}>
         {model.kind === "join" && (
           <>
-            <Intro />
-            <p className="join-line" data-testid="join-cost">
-              {model.cost}
-            </p>
+            {!compact && <Intro />}
             {model.shortfall && (
               <p className="join-line join-shortfall" data-testid="join-shortfall">
                 {model.shortfall}
               </p>
             )}
-            <div className="join-actions">
+            <ActionBar className="join-actions">
               <DashButton
                 variant="filledBlue"
                 data-testid="join-create"
@@ -389,8 +418,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               <DashButton variant="tintedBlue" data-testid="join-invitation" onClick={() => setSheet("invitation")}>
                 {CLAIM_COPY.paste.open}
               </DashButton>
-            </div>
-            {joining && (
+            </ActionBar>
+            {joining && !compact && (
               <details className="join-advanced">
                 <summary data-testid="join-advanced">{tr("dashpay.identityOnly.advanced")}</summary>
                 <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
@@ -410,17 +439,19 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {model.kind === "joined" && <Membership key={`${inputs.main?.identity}:${model.username}`} walletId={walletId} main={inputs.main} />}
       </div>
       <div className="join-links">
-        {(model.kind !== "card" || model.card.state !== "voting") && (
-          <DashButton variant="tintedBlue" size="small" data-testid="join-voting-info" onClick={() => setSheet("voting")}>
-            {JOIN_COPY.votingLink}
-          </DashButton>
-        )}
         <DashButton variant="tintedBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
           {JOIN_COPY.faqLink}
         </DashButton>
+        {joining && compact && model.kind === "join" && (
+          <AdvancedDisclosure testId="join-advanced" summary={tr("dashpay.identityOnly.advanced")} className="join-advanced">
+            <p className="join-line">{tr("dashpay.identityOnly.hint")}</p>
+            <DashButton variant="tintedGray" data-testid="join-identity-only" disabled={model.waiting} onClick={() => wiz.begin({ kind: "core", identityOnly: true }, "source")}>
+              {tr("dashpay.identityOnly.create")}
+            </DashButton>
+          </AdvancedDisclosure>
+        )}
       </div>
-      {model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
-      {sheet === "voting" && <VotingInfoSheet onClose={() => setSheet(null)} />}
+      {!compact && model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
       {sheet === "faq" && <DashPayFaqSheet onClose={() => setSheet(null)} />}
       {sheet === "invitation" && <InvitationPasteSheet onClose={() => setSheet(null)} />}
     </Page>

@@ -114,6 +114,8 @@ export const TRANSFER_COPY = {
     return t("transfer.platformToCoreIntro");
   },
   fee: (fee: string, receive: string) => t("transfer.fee", { fee, receive }),
+  /** A phone's line: the fee already says how close it is ("< $0.01", "about 0.0011 DASH"). */
+  feePhone: (fee: string, receive: string) => t("transfer.feePhone", { fee, receive }),
   get quoting() {
     return t("transfer.quoting");
   },
@@ -214,6 +216,12 @@ export interface Pools {
   coreSyncing?: boolean;
   /** Every coin is held until a rescan (app/rescanHold.ts): the Dash wallet offers nothing until then. */
   rescanHold?: boolean;
+  /** What of Home's Dash figure `core` leaves out, in Home's own amounts, said under the From figure
+   * (payments/coreGap.ts). */
+  coreGapText?: string | null;
+  /** On a phone, what is in CoinJoin ("2.22 in CoinJoin", payments/coinJoinMoney), said apart from `coreGapText`
+   * beside the action that frees it. */
+  coreGapCoinJoin?: string | null;
 }
 
 export function coreUnavailable(pools: Pools): string | null {
@@ -249,9 +257,31 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
+/** Whether `pool` is offered as a source: it holds something, or something the sheet explains
+ * (Platform dust or a held move, Dash coins not movable yet, a rescan hold). An empty pool is not. */
+export function offeredAsSource(pool: Pool, pools: Pools): boolean {
+  switch (pool) {
+    case "core":
+      return (pools.coreBalance ?? pools.core) !== 0 || !!pools.rescanHold;
+    case "mixed":
+      return !!pools.mixed && (pools.mixed.duffs > 0 || pools.mixed.movable > 0);
+    case "shielded":
+      return pools.shielded?.duffs !== 0;
+    case "platform": {
+      const p = pools.platform;
+      return !p || p.duffs !== 0 || p.dust || p.block !== null || !!p.mainnet?.held;
+    }
+    case "mixing":
+      return false;
+  }
+}
+
 /** List the available pools, excluding the source from To. Mixing is a destination of the Dash wallet only. */
-export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
-  const available: Pool[] = ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core", compact = false): Pool[] {
+  // A phone lists Mixed while it has something to move (or is the choice): never as "Mixed 0.00", nor as coins held
+  // after mixing that it cannot move (those are in CoinJoin, said with their action under From). A window, always.
+  const mixed = !!pools.mixed && (!compact || pools.mixed.movable > 0 || from === "mixed");
+  const available: Pool[] = ["core", ...(end === "from" && mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
   return end === "to" ? available.filter((pool) => pool !== from) : available;
 }
 
@@ -634,13 +664,15 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 export type AmountRouteId = Exclude<RouteId, "platformToCore" | "coreToMixing">;
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own): every
- * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). */
-export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+ * fee, and what arrives, so what leaves less the fees is what arrives (`reviewFigures`). `phone` says
+ * the fee as a phone does (`phoneFee`, which says how close it is) and what arrives with `fmt`; a
+ * window says both with `fmt`. */
+export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d: number) => string, phone?: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
-  const credits = (c: bigint) => fmt(Number(c / CREDITS_PER_DUFF));
+  const duffs = (c: bigint) => Number(c / CREDITS_PER_DUFF);
   const f = reviewFigures({ route, quote: state.quote } as ReviewQuote);
-  return TRANSFER_COPY.fee(credits(f.fees), credits(f.received));
+  return phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees)), fmt(duffs(f.received))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
 export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
@@ -830,7 +862,12 @@ export class TransferModel extends Model {
   }
 
   togglePicker(end: "from" | "to") {
-    this.picking = this.picking === end ? null : end;
+    this.setPicking(this.picking === end ? null : end);
+  }
+
+  setPicking(end: "from" | "to" | null) {
+    if (this.picking === end) return;
+    this.picking = end;
     this.changed();
   }
 

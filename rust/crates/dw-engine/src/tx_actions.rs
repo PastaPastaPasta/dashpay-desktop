@@ -6665,7 +6665,7 @@ impl NetworkSession {
                 }
             } else if this.is_invoice_payment(wallet, txid).await? {
                 return Err(EngineError::InvalidArgument(
-                    "Check the gift card order in Explore before paying it again.".into(),
+                    "Check the gift card order in Spend & buy before paying it again.".into(),
                 ));
             }
             this.resend_transaction_inner(wallet, txid, None, invoice.is_some())
@@ -8292,6 +8292,7 @@ mod tests {
         let payees = Default::default();
         let view = ChainView {
             owned: &owned,
+            funding: &crate::history::NO_FUNDING,
             history: &history,
             tip: 100,
             chainlock_height: None,

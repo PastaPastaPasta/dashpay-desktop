@@ -96,7 +96,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
       <DashButton variant="tintedGray" size="large" data-testid="move-mixed-cancel" disabled={flow.running} onClick={() => flow.close()}>
         {MOVE_COPY.confirm.cancel}
       </DashButton>
-      <DashButton variant="filledBlue" size="large" data-testid={testId} disabled={flow.running} onClick={onGo}>
+      <DashButton variant="filledBlue" size="large" data-testid={testId} arm disabled={flow.running} onClick={onGo}>
         {go}
       </DashButton>
     </div>
@@ -110,7 +110,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   );
   return (
     <>
-      <Sheet title={MOVE_COPY.title} width="small" testId="move-mixed-sheet" onClose={() => flow.close()}>
+      <Sheet title={MOVE_COPY.title} width="small" testId="move-mixed-sheet" grants={flow.grants} onClose={() => flow.close()}>
         <div className="coinjoin-move-body" data-testid="move-mixed-body" data-step={step} data-destination={flow.destination} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">
@@ -199,7 +199,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
             </>
           )}
           {(step === "running" || swept || (step === "done" && shieldApplied)) && (
-            <TransferOutcome kind={network.kind} prefix="move-mixed" detailsOpen={step === "running"} success={step === "done"}
+            <TransferOutcome kind={network.kind} prefix="move-mixed" success={step === "done"}
               title={swept ? t("transfer.outcome.sentToWallet") : step === "done" ? outcome?.title : MOVE_COPY.running.title}
               text={swept ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{exact(swept.received)}</bdi> }) : step === "done" ? outcome?.text : MOVE_COPY.running.text}
               fees={swept ? { line: paidFee(t("transfer.review.networkFee"), swept.fee, "move-mixed-outcome-fee"), duffs: exact } : shieldLine && { line: shieldLine, duffs: exact }}

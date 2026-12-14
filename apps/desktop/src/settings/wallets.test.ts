@@ -7,7 +7,7 @@ import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as B, type ScenarioName } from "../fixture/scenarios";
 import { noteFunded } from "../app/backupReminder";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { legacyNote } from "../history/notes";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { RemoveWalletModel, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -260,17 +260,17 @@ describe("remove wallet", () => {
     const model = new WalletsModel(b);
     await model.load();
     const row = model.rows[0];
-    expect(WalletsText.removeQuestion(row)).toMatch(/recovery phrase and its BIP39 passphrase, if you set one/);
+    expect(WalletsText.removeQuestion(row)).toMatch(/recovery phrase \(and BIP39 passphrase, if set\)/);
     for (const summary of [{ hasMnemonic: false, legacyIssued: false }, { hasMnemonic: true, legacyIssued: true }]) {
       const wallet = fixture.world.wallets.find((w) => w.summary.walletId === A)!;
       wallet.summary = { ...wallet.summary, ...summary };
       await model.load();
       const question = WalletsText.removeQuestion(model.rows[0]);
-      expect(question).toContain("Only a wallet backup or export made before removal");
+      expect(question).toContain("Only a backup made before removal");
       expect(question).not.toMatch(/recovery phrase/);
     }
     const watch = WalletsText.removeQuestion({ ...row, watchOnly: true });
-    expect(watch).toMatch(/extended public key adds it again/);
+    expect(watch).toMatch(/add it again with its extended public key/);
     expect(watch).not.toMatch(/recovery phrase/);
   });
 
@@ -281,9 +281,9 @@ describe("remove wallet", () => {
   });
 
   const HELD = {
-    inFlight: "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed.",
+    inFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",
     carriedOver:
-      "DashPay Desktop can't tell whether an earlier Shielded payment from this wallet went through, so nothing was removed. You can keep using this wallet, but this version may not be able to remove it.",
+      "An earlier Shielded payment from this wallet hasn't settled, so nothing was removed. You can keep using this wallet.",
   } as const;
 
   for (const reason of ["inFlight", "carriedOver"] as const) {
@@ -319,7 +319,7 @@ describe("remove wallet", () => {
     await model.remove(PASS);
     expect(model.step).toBe("held");
     expect(model.held).toBe(
-      "DashPay Desktop removed this wallet's keys from this computer, but it keeps the wallet in the list until it knows whether a Shielded payment from this wallet went through. Try removing it again later.",
+      "The keys were removed. The wallet stays listed until a Shielded payment from it settles. Try again later.",
     );
     expect((await b.walletLoadStates()).map((w) => w.walletId)).toEqual([A, B]);
   });
@@ -345,8 +345,8 @@ describe("remove wallet", () => {
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
     });
-    writeTxNote(B, "tx-b", "Remove me");
-    writeTxNote(A, "tx-a", "Keep me");
+    localStorage.setItem(`dashpay.tx-note.${B}.tx-b`, "Remove me");
+    localStorage.setItem(`dashpay.tx-note.${A}.tx-a`, "Keep me");
     noteFunded(B, 1000);
     noteFunded(A, 2000);
     localStorage.setItem(`dashpay.coinjoin.explainer.seen:${B}`, "1");
@@ -356,8 +356,8 @@ describe("remove wallet", () => {
     await model.load();
     await model.remove(PASS);
     expect(model.step).toBe("done");
-    expect(readTxNote(B, "tx-b")).toBe("");
-    expect(readTxNote(A, "tx-a")).toBe("Keep me");
+    expect(legacyNote(B, "tx-b")).toBeNull();
+    expect(legacyNote(A, "tx-a")).toBe("Keep me");
     expect(JSON.parse(store.get("dashwallet.backup-reminders") ?? "{}")).toEqual({ [A]: { fundedAt: 2000 } });
     expect(store.has(`dashpay.coinjoin.explainer.seen:${B}`)).toBe(false);
     expect(store.has("dashpay.last-wallet:testnet")).toBe(false);
