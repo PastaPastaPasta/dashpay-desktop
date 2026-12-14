@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { useCompact } from "../app/layout";
+import { NoticeRow } from "./HomeNotice";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend, useHistoryGap, useWallets } from "../api/queries";
 import { DashButton } from "../components/basics";
@@ -19,8 +21,79 @@ export function HistoryGapNotice() {
   const model = useModel(historyGapModel(b));
   const titleId = useId();
   const { state } = model;
+  const compact = useCompact();
   if (!gap.data || gap.data.walletIds.length === 0 || model.hides(gap.data.walletIds)) return null;
   const working = state.kind === "working";
+  const confirm = state.kind === "confirming" && (
+    <Sheet title={RepairText.resetChainData} width="small" testId="history-gap-confirm" onClose={() => model.dismiss()}>
+      <p className="sheet-text">{RepairText.resetChainDataQuestion}</p>
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid="history-gap-confirm-cancel" onClick={() => model.dismiss()}>
+          {tr("common.cancel")}
+        </DashButton>
+        <DashButton
+          variant="filledBlue"
+          size="large"
+          data-testid="history-gap-confirm-ok"
+          onClick={() =>
+            void model.confirm().then((done) => {
+              // The shell reads it again once sync has started; the old gap is gone now.
+              if (done) client.setQueryData(keys.historyGap, null);
+            })
+          }
+        >
+          {RepairText.resetAction}
+        </DashButton>
+      </div>
+    </Sheet>
+  );
+  // A phone: one row; what is missing and the reset are in the sheet it opens, × is Not now.
+  if (compact)
+    return (
+      <>
+        <NoticeRow
+          testId="history-gap-notice"
+          icon="warning"
+          tone="reward"
+          title={HistoryGapText.short}
+          details={{
+            title: HistoryGapText.title,
+            testId: "history-gap-sheet",
+            body: (close) => (
+              <>
+                <p className="sheet-text" data-testid="history-gap-text">
+                  {HistoryGapText.body(gap.data!, list)}
+                </p>
+                <p className="sheet-text" data-testid="history-gap-action">
+                  {HistoryGapText.action}
+                </p>
+                <div className="sheet-actions">
+                  <DashButton
+                    variant="filledBlue"
+                    size="large"
+                    data-testid="history-gap-reset"
+                    disabled={working}
+                    onClick={() => {
+                      close();
+                      model.ask();
+                    }}
+                  >
+                    {HistoryGapText.reset}
+                  </DashButton>
+                </div>
+              </>
+            ),
+          }}
+          onDismiss={() => model.notNow(gap.data!.walletIds)}
+          dismissTestId="history-gap-not-now"
+          dismissLabel={HistoryGapText.notNow}
+          dismissDisabled={working}
+          problem={state.kind === "failed" ? state.text : null}
+          problemTestId="history-gap-error"
+        />
+        {confirm}
+      </>
+    );
   return (
     <section className="protocol-advisory-banner history-gap-notice card-l1" data-testid="history-gap-notice" aria-labelledby={titleId}>
       <svg className="protocol-advisory-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -49,29 +122,7 @@ export function HistoryGapNotice() {
           </DashButton>
         </div>
       </div>
-      {state.kind === "confirming" && (
-        <Sheet title={RepairText.resetChainData} width="small" testId="history-gap-confirm" onClose={() => model.dismiss()}>
-          <p className="sheet-text">{RepairText.resetChainDataQuestion}</p>
-          <div className="sheet-actions">
-            <DashButton variant="tintedGray" size="large" data-testid="history-gap-confirm-cancel" onClick={() => model.dismiss()}>
-              {tr("common.cancel")}
-            </DashButton>
-            <DashButton
-              variant="filledBlue"
-              size="large"
-              data-testid="history-gap-confirm-ok"
-              onClick={() =>
-                void model.confirm().then((done) => {
-                  // The shell reads it again once sync has started; the old gap is gone now.
-                  if (done) client.setQueryData(keys.historyGap, null);
-                })
-              }
-            >
-              {RepairText.resetAction}
-            </DashButton>
-          </div>
-        </Sheet>
-      )}
+      {confirm}
     </section>
   );
 }

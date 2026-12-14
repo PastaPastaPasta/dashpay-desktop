@@ -3766,12 +3766,14 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
 }
 
 /**
- * Where the device is, once, behind the OS's when-in-use permission
- * (asked the first time). `denied` leads to Settings, `unavailable` to
- * the manual place entry.
+ * Where the device is, asked of the OS on every call, its permission
+ * prompt included. Not `fresh`: the OS's last fix at once when it is a
+ * few minutes old at most (`recent`); `fresh`: only a newer one.
+ * `denied` leads to Settings, `dismissed` to nothing (the next call asks
+ * again), `unavailable` to the manual place entry.
  */
-export function deviceLocate(): Promise<Located> {
-  return invoke<Located>("device_locate");
+export function deviceLocate(fresh: boolean): Promise<Located> {
+  return invoke<Located>("device_locate", { fresh });
 }
 
 /**
@@ -4718,6 +4720,28 @@ export function ctxGiftCardOrders(walletId: string): Promise<Array<CtxOrder>> {
  */
 export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<number> {
   return invoke<number>("ctx_gift_card_draft", { walletId, orderId });
+}
+
+/**
+ * Fetches and verifies the payment request (BIP70) a CTX order asks to
+ * be paid through, from CTX's own domain only, after CTX confirms the
+ * order is unpaid at the price shown; refused outside the order's quote
+ * window or once it has a payment. The request's total must be the
+ * order's DASH price. A ready request is drafted with `bip70Draft` and
+ * sent with `ctxGiftCardRequestBroadcast`.
+ */
+export function ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open> {
+  return invoke<Bip70Open>("ctx_gift_card_open_request", { walletId, orderId });
+}
+
+/**
+ * Broadcasts a CTX order's payment request draft (CTX read again first:
+ * unpaid, same price), at most one transaction per order and inside the
+ * order's quote window, then posts the `Payment`; one CTX did not
+ * acknowledge is kept with the order and posted again on later reads.
+ */
+export function ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment> {
+  return invoke<Bip70Payment>("ctx_gift_card_request_broadcast", { orderId, requestId, draft, prepared });
 }
 
 /**
@@ -5744,7 +5768,7 @@ export type CommandArgs = {
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
   device_set_screen_bright: { on: boolean };
-  device_locate: {  };
+  device_locate: { fresh: boolean };
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
@@ -5865,6 +5889,8 @@ export type CommandArgs = {
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
+  ctx_gift_card_open_request: { walletId: string; orderId: string };
+  ctx_gift_card_request_broadcast: { orderId: string; requestId: string; draft: number; prepared: number };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   cardsrelay_gift_card_login: { email: string };
   cardsrelay_gift_card_verify: { walletId: string; email: string; code: string };
@@ -6473,6 +6499,8 @@ export type CommandResults = {
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
+  ctx_gift_card_open_request: Bip70Open;
+  ctx_gift_card_request_broadcast: Bip70Payment;
   ctx_gift_card_broadcast: BroadcastOutcome;
   cardsrelay_gift_card_login: null;
   cardsrelay_gift_card_verify: CardsRelayAccount;
@@ -7083,6 +7111,8 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
+  ctx_gift_card_open_request: "gift_cards",
+  ctx_gift_card_request_broadcast: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
   cardsrelay_gift_card_login: "gift_cards",
   cardsrelay_gift_card_verify: "gift_cards",

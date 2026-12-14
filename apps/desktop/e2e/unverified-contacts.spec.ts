@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // H-09: contacts whose data is not verified yet, on the fixture backend. A payment to one waits
@@ -61,7 +61,7 @@ async function openContacts(page: Page) {
 
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`H-09 a contact payment waits on "Checking contact…", then the form says the wallet is still syncing, with Try again (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-contact-unchecked", theme, "&hold=draft_prepare");
     await stillSyncing(page);
@@ -133,7 +133,7 @@ test("H-09 a payment to an address reads Sending… while it is prepared, not Ch
   await expect(page.getByTestId("pay-result")).toContainText("Payment sent");
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`H-09 Accept on a not-yet-verified profile stays on, with no trust label on the row or pane (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-unverified-request", theme);
     await openContacts(page);
