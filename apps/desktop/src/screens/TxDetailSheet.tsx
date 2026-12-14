@@ -16,7 +16,6 @@ import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
 import { CompactOnly } from "../components/adaptive";
-import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
@@ -36,7 +35,8 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon, type TxIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
@@ -675,15 +675,6 @@ function ContactFact({
     </DetailRow>
   );
 }
-
-const DETAIL_ICON: Record<TxIcon, UsedIcon> = {
-  received: "txDetailReceived",
-  sent: "txDetailSent",
-  internalTransfer: "txInternalTransfer",
-  mixing: "txMixing",
-  mining: "txMining",
-  error: "txDetailError",
-};
 
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {

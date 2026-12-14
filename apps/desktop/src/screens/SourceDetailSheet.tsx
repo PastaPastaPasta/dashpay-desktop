@@ -12,7 +12,8 @@ import { CopyValue, DetailRow } from "../components/detail";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
-import { detailBoundDate, detailDate, isProblem, rowDate, shownAmount } from "../format/tx";
+import { detailBoundDate, detailDate, figureType, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { DETAIL_ICON } from "../components/txDetailIcon";
 import { useModel } from "../onboarding/model";
 import { cancelFor, cancelResult, cancelResultText, CANCEL_COPY, recipientOf, type CancelKind, type PlatformCancelFlow } from "../platform/cancel";
 import { addressSendsOff } from "../platform/mainnetOff";
@@ -166,7 +167,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const { row } = found;
   const replaced = isReplacedRow(row);
   const unknown = isSettledUnknownRow(row);
-  const shown = shownAmount(row.amount, row.txType);
+  const shown = shownAmount(row.amount, figureType(row));
   const date = rowDate(row);
   const whenText = date ? detailDate(date, backend.locale) : detailBoundDate(row, backend.locale);
   const status = unknown
@@ -177,6 +178,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         ? SourceRowText.mayLand
         : t(row.status.kind === "confirmed" ? "activity.sourceDetail.status.confirmed" : row.status.kind === "notAccepted" ? "activity.sourceDetail.status.notAccepted" : "activity.sourceDetail.status.pending");
   const problem = !replaced && !unknown && !isMayLandRow(row) && isProblem(row.status);
+  // The row's icon, one per move (A-25); a replaced, unsettled or may-still-land row is not drawn as failed here.
+  const iconKind = problem ? "error" : txIcon(figureType(row), { ...row.status, kind: "confirmed" }, row.amount, row.purpose);
   const fee = found.record.feeCredits;
   const hasFacts =
     fee !== null ||
@@ -201,8 +204,8 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
     found.record.kind !== "shieldFromCore";
   return (
     <>
-      <div className="tx-detail-summary" data-testid="source-detail-summary">
-        <Icon id={problem ? "txDetailError" : row.amount < 0 || row.category === "sent" ? "txDetailSent" : "txDetailReceived"} size={50} />
+      <div className="tx-detail-summary" data-testid="source-detail-summary" data-icon={iconKind}>
+        <Icon id={DETAIL_ICON[iconKind]} size={50} />
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={activityRowTitle(row)} data-testid="source-detail-title">
             {activityRowTitle(row)}

@@ -15,7 +15,7 @@ import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
-import { detailWhat, shownAmount, TxTitle, txTitle } from "../format/tx";
+import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -189,6 +189,15 @@ describe("pending transfer labels", () => {
 
     const doneHtml = renderDetail(act("m3", { kind: "moveToCore", state: "done" }));
     expect(doneHtml).toContain(`data-testid="source-detail-title">${SourceRowText.moveToCore}</h3>`);
+    // One icon per move (A-25): the sheet draws its row's, the transfer disc for a Withdraw, never an arrow by sign.
+    const rowIcon = (record: PlatformActivity) => { const row = platformRow(record); return txIcon(figureType(row), row.status, row.amount, row.purpose); };
+    expect(rowIcon(act("m3", { kind: "moveToCore", state: "done" }))).toBe("internalTransfer");
+    expect(doneHtml).toContain('data-testid="source-detail-summary" data-icon="internalTransfer"');
+    const incoming = act("i1", { kind: "incoming", state: "done" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(keys.platformActivity("w1"), [incoming]);
+    const incomingHtml = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: "platform:incoming:i1", network }))));
+    expect(incomingHtml).toContain(`data-testid="source-detail-summary" data-icon="${rowIcon(incoming)}"`);
   });
 
   it("shows the do-not-resend note in SourceDetailSheet for generic pending Shielded spends only", () => {
