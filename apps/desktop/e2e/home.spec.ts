@@ -479,3 +479,27 @@ for (const theme of FUNCTIONAL_THEMES)
     await expect(page.getByTestId("hero-amount")).toContainText("syncing");
     await expect(page.getByText("Not in the total yet")).toHaveCount(0);
   });
+
+test("a window narrowed to the phone layout, scrolled until its balance fades, then widened keeps the balance whole and pressable, and narrowed again fades it again", async ({ page }) => {
+  const hero = page.getByTestId("hero-amount");
+  const faded = () => hero.evaluate((el) => ({ opacity: el.style.opacity, events: el.style.pointerEvents }));
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await hero.waitFor();
+  await page.locator(".page-overview .tx-row").first().waitFor();
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await expect.poll(faded).toEqual({ opacity: "", events: "" });
+  const shown = (await hero.textContent()) ?? "";
+  await hero.click();
+  await expect(hero).not.toHaveText(shown);
+  await hero.click();
+  await expect(hero).toHaveText(shown);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+});

@@ -622,6 +622,11 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       redrawn.disconnect();
       cancelAnimationFrame(frame);
       root.style.removeProperty("--ph-band-t");
+      // A window widened out of the phone layout keeps its balance whole and pressable.
+      for (const part of el.querySelectorAll<HTMLElement>(`${BAND_PARTS}, [data-testid="shortcut-card"]`)) {
+        part.style.opacity = "";
+        part.style.pointerEvents = "";
+      }
       setHomeMini(false);
     };
   }, [page, compact]);
