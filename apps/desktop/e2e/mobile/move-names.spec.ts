@@ -40,3 +40,23 @@ for (const theme of ["light", "dark"] as const)
       await expect(page.getByTestId("tx-detail-title")).toHaveCount(0);
     }
   });
+
+test("someone else's payment to a done move's address, before its payout is mined, stays Received on Home and in Activity", async ({ page }) => {
+  await openPhone(page, "move-names-stranger-payout", "light");
+  const own = page.locator(`button.tx-row[data-txid="${"19".repeat(32)}"]`);
+  const payer = page.locator(`button.tx-row[data-txid="${"1a".repeat(32)}"]`);
+  for (const where of ["Home", "Activity"]) {
+    if (where === "Activity") await openActivity(page);
+    // The move whose payout is listed is named: every read has answered.
+    await expect(own.locator(".tx-row-title")).toHaveText("Withdraw");
+    await expect(payer.locator(".tx-row-title")).toHaveText("Received");
+    await expect(payer).toHaveAttribute("data-icon", "received");
+    await expect(payer.locator(".tx-row-amount")).toHaveText(/^\+/);
+    await payer.tap();
+    await settle(page);
+    await expect(page.getByTestId("tx-detail-title")).toHaveText("Received");
+    await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^\+/);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("tx-detail-title")).toHaveCount(0);
+  }
+});

@@ -403,32 +403,37 @@ const PAYOUT_BEFORE_SECS = 7_200;
  * the engine's name ("Received"). */
 const PAYOUT_AFTER_SECS = 86_400;
 
-/** The name each Core asset unlock the engine names no move for takes from the Platform move to the Dash wallet
- * or the Shielded withdrawal it pays out, by txid. One rule for every list and the details sheet. A pair is named
- * only when it is unambiguous: the withdrawal could have paid that unlock alone, and that unlock could have been
- * paid by that withdrawal alone. "Could have paid": the same address, 90% to all of the withdrawal's amount, both
- * timed, and the unlock from 2 h before to 24 h after the withdrawal. `unlocks` is every Core unlock that pays the
- * wallet; `complete` false (a read that stopped short) names nothing, as a rival could be missing. A Shielded
- * withdrawal with a recorded Dash txid is named by that exact link (`withShieldedLegs`), not here. */
+/** The name each Core asset unlock the engine names no move for takes from the Platform move to the Dash wallet it
+ * pays out, by txid. One rule for every list and the details sheet.
+ *
+ * A move names an unlock only on an exact match: its recorded payout (`expectedDuffs`, Platform's own conversion of
+ * the withdrawal, which is what Platform pays), to the duff, to the move's address, both timed, the unlock from 2 h
+ * before to 24 h after the move. It names nothing when another unlock to that address could be that payout (an
+ * untimed one too), or when another withdrawal (a Platform move or a Shielded withdrawal with no recorded Dash txid,
+ * timed or not) could have paid that unlock. A move with no recorded payout (a cancel group's) names nothing, and so
+ * does a Shielded withdrawal: its exact link is the Dash txid it records (`withShieldedLegs`). `unlocks` is every
+ * Core unlock that pays the wallet; `complete` false (a read that stopped short) names nothing. */
 export function payoutNames(unlocks: readonly TxRow[], complete: boolean, platform: readonly PlatformActivity[], shielded: readonly ShieldedActivity[]): Map<string, TxPurpose> {
   const names = new Map<string, TxPurpose>();
   if (!complete) return names;
   const withdrawals = [
-    ...platform.filter((a) => a.kind === "moveToCore").map((a) => ({ row: platformRow(a, platform), purpose: { kind: "fromPlatform" } as const })),
-    ...shielded.filter((a) => a.kind === "withdrawal" && !a.coreTxid).map((a) => ({ row: shieldedRow(a), purpose: { kind: "fromShielded" } as const })),
-  ].filter(({ row }) => isSyntheticWithdrawal(row) && row.status.kind === "confirmed" && row.address && row.timestamp);
-  const paid = unlocks.filter((r) => r.txType === "platformTransfer" && r.amount > 0 && r.address && r.timestamp);
+    ...platform.filter((a) => a.kind === "moveToCore").map((a) => ({ row: platformRow(a, platform), pays: a.state === "done" ? a.expectedDuffs : null })),
+    ...shielded.filter((a) => a.kind === "withdrawal" && !a.coreTxid).map((a) => ({ row: shieldedRow(a), pays: null })),
+  ].filter(({ row }) => isSyntheticWithdrawal(row) && row.status.kind !== "notAccepted" && row.address);
+  const toWallet = unlocks.filter((r) => r.txType === "platformTransfer" && r.amount > 0 && r.address);
+  const inWindow = (w: TxRow, c: TxRow) => !w.timestamp || !c.timestamp || (c.timestamp >= w.timestamp - PAYOUT_BEFORE_SECS && c.timestamp <= w.timestamp + PAYOUT_AFTER_SECS);
   const mayPay = (w: TxRow, c: TxRow) => {
     const expected = Math.abs(w.amount);
     const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
-    return c.address === w.address && c.amount <= expected && c.amount >= min && c.timestamp! >= w.timestamp! - PAYOUT_BEFORE_SECS && c.timestamp! <= w.timestamp! + PAYOUT_AFTER_SECS;
+    return c.address === w.address && c.amount <= expected && c.amount >= min && inWindow(w, c);
   };
   for (const w of withdrawals) {
-    const candidates = paid.filter((c) => mayPay(w.row, c));
+    if (w.row.status.kind !== "confirmed" || !w.row.timestamp) continue;
+    const candidates = toWallet.filter((c) => c.address === w.row.address && c.amount === w.pays && inWindow(w.row, c));
     if (candidates.length !== 1) continue;
     const [c] = candidates;
-    if (c.purpose || withdrawals.filter((other) => mayPay(other.row, c)).length !== 1) continue;
-    names.set(c.txid, w.purpose);
+    if (c.purpose || !c.timestamp || withdrawals.some((other) => other !== w && mayPay(other.row, c))) continue;
+    names.set(c.txid, { kind: "fromPlatform" });
   }
   return names;
 }

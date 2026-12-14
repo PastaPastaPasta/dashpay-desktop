@@ -959,6 +959,40 @@ function withRoute(w: World, source: SendRouteSource, state: SendRouteView["stat
   return w;
 }
 
+/** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
+ * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
+ * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
+ * wallet's own address. */
+function moveNames(t: ThemeName | null): World {
+  const w = base(t);
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
+  const row = (n: number, txType: TxTypeName, amount: number, extra: Partial<TxRow> = {}): TxRow => ({
+    txid: n.toString(16).padStart(2, "0").repeat(32), recordIndex: 0, txType, category: txType === "sendToSelf" ? "internalTransfer" : "platform", status: confirmed,
+    timestamp: now - n * 3_600, blockHeight: 910_000 - n, amount, fee: amount < 0 ? 226 : null, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, ...extra,
+  });
+  w.wallets[0].rows = [
+    row(0x11, "assetLock", -500_000_226, { purpose: { kind: "shield" } }),
+    row(0x12, "platformTransfer", 99_999_981, { address: "yMoveNamesUnshield1", purpose: { kind: "fromShielded" } }),
+    row(0x13, "assetLock", -100_000_226, { purpose: { kind: "platformTopUp" } }),
+    row(0x14, "assetLock", -20_000_226, { purpose: { kind: "identityTopUp", identityIndex: 0 } }),
+    row(0x15, "platformTransfer", 29_998_000, { address: "yMoveNamesWithdraw1", purpose: { kind: "fromPlatform" } }),
+    row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
+    row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
+    row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
+    row(0x19, "platformTransfer", 19_998_000, { address: "yMoveNamesPayout001" }),
+  ];
+  // The Platform move 0x19 pays out: the engine names no move for that payout, Platform's activity does.
+  w.pending.platform!.activity = [
+    { id: "pm-move-names", kind: "moveToCore", state: "done", credits: "20000000000", address: null, to: "yMoveNamesPayout001", expectedDuffs: 19_998_000, feeCredits: "2000000", at: now - 0x19 * 3_600, mayLand: false, estimated: false },
+  ];
+  const s = w.pending.shielded!;
+  s.activity = [
+    { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },
+  ];
+  return w;
+}
+
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
@@ -1656,32 +1690,24 @@ const SCENARIOS = {
    * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
    * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
    * wallet's own address. */
-  "move-names": (t) => {
-    const w = base(t);
+  "move-names": moveNames,
+  /** Two Platform moves to the Dash wallet, both recent. The first one's payout is listed (Withdraw). The second's
+   * is not mined yet, and someone else's payment from Shielded, 95% of that move's payout, lands at its receive
+   * address an hour later: it stays "Received". */
+  "move-names-stranger-payout": (t) => {
+    const w = moveNames(t);
     const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
-    const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
-    const row = (n: number, txType: TxTypeName, amount: number, extra: Partial<TxRow> = {}): TxRow => ({
-      txid: n.toString(16).padStart(2, "0").repeat(32), recordIndex: 0, txType, category: txType === "sendToSelf" ? "internalTransfer" : "platform", status: confirmed,
-      timestamp: now - n * 3_600, blockHeight: 910_000 - n, amount, fee: amount < 0 ? 226 : null, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, ...extra,
-    });
+    const rows = w.wallets[0].rows;
+    const own = rows.find((r) => r.txid === "19".repeat(32))!;
     w.wallets[0].rows = [
-      row(0x11, "assetLock", -500_000_226, { purpose: { kind: "shield" } }),
-      row(0x12, "platformTransfer", 99_999_981, { address: "yMoveNamesUnshield1", purpose: { kind: "fromShielded" } }),
-      row(0x13, "assetLock", -100_000_226, { purpose: { kind: "platformTopUp" } }),
-      row(0x14, "assetLock", -20_000_226, { purpose: { kind: "identityTopUp", identityIndex: 0 } }),
-      row(0x15, "platformTransfer", 29_998_000, { address: "yMoveNamesWithdraw1", purpose: { kind: "fromPlatform" } }),
-      row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
-      row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
-      row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
-      row(0x19, "platformTransfer", 19_998_000, { address: "yMoveNamesPayout001" }),
+      { ...own, txid: "1a".repeat(32), address: "yMoveNamesPayout002", amount: 28_498_100, timestamp: now - 3_600, blockHeight: 909_999 },
+      { ...own, timestamp: now - 3 * 3_600, blockHeight: 909_998 },
+      ...rows.filter((r) => r !== own),
     ];
-    // The Platform move 0x19 pays out: the engine names no move for that payout, Platform's activity does.
+    const [move] = w.pending.platform!.activity;
     w.pending.platform!.activity = [
-      { id: "pm-move-names", kind: "moveToCore", state: "done", credits: "20000000000", address: null, to: "yMoveNamesPayout001", expectedDuffs: 19_998_000, feeCredits: "2000000", at: now - 0x19 * 3_600, mayLand: false, estimated: false },
-    ];
-    const s = w.pending.shielded!;
-    s.activity = [
-      { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },
+      { ...move, id: "pm-move-names-unmined", credits: "30000000000", to: "yMoveNamesPayout002", expectedDuffs: 29_998_000, at: now - 2 * 3_600 },
+      { ...move, at: now - 4 * 3_600 },
     ];
     return w;
   },

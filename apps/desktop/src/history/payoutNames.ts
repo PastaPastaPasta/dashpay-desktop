@@ -3,7 +3,7 @@
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { TxPurpose } from "../api/generated/types";
+import type { HistoryRows, PlatformActivity, ShieldedActivity, TxPurpose } from "../api/generated/types";
 import { keys, useBackend, usePlatformActivity, useShieldedHistory } from "../api/queries";
 import { payoutNames, type DetailRead } from "./sourceRows";
 
@@ -12,8 +12,17 @@ const UNLOCKS_READ = 500;
 
 const NONE: ReadonlyMap<string, TxPurpose> = new Map();
 
-/** Each own payout's name by txid; `isPending` until every read it needs has answered (an error is an answer:
- * nothing is named). */
+type Read<T> = { data?: T | null; isError: boolean };
+
+/** The names the three reads give. A read that failed, the last one included even with an earlier answer kept,
+ * names nothing: the record it missed could be the rival. */
+export function namesFrom(unlocks: Read<HistoryRows>, platform: Read<PlatformActivity[]>, shielded: Read<ShieldedActivity[]>): ReadonlyMap<string, TxPurpose> {
+  if (unlocks.isError || platform.isError || shielded.isError) return NONE;
+  if (!unlocks.data || !platform.data || !shielded.data) return NONE;
+  return payoutNames(unlocks.data.rows, unlocks.data.nextCursor === null, platform.data, shielded.data);
+}
+
+/** Each own payout's name by txid; `isPending` until every read it needs has answered. */
 export function usePayoutNames(walletId: string, enabled = true): DetailRead<ReadonlyMap<string, TxPurpose>> {
   const b = useBackend();
   const unlocks = useQuery({
@@ -24,9 +33,9 @@ export function usePayoutNames(walletId: string, enabled = true): DetailRead<Rea
   });
   const platform = usePlatformActivity(walletId, enabled);
   const shielded = useShieldedHistory(walletId, enabled);
-  const data = useMemo(() => {
-    if (!unlocks.data || !platform.data) return NONE;
-    return payoutNames(unlocks.data.rows, unlocks.data.nextCursor === null, platform.data, shielded.data ?? []);
-  }, [unlocks.data, platform.data, shielded.data]);
+  const data = useMemo(
+    () => namesFrom(unlocks, platform, shielded),
+    [unlocks.data, unlocks.isError, platform.data, platform.isError, shielded.data, shielded.isError],
+  );
   return { data, isPending: enabled && (unlocks.isPending || platform.isPending || shielded.isPending) };
 }

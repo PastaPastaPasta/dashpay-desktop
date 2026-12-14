@@ -95,3 +95,27 @@ test("a details sheet whose read failed shows the name it has at once", async ({
   await expect(page.getByTestId("tx-detail-title")).toHaveText("Received", { timeout: 1_000 });
   await expect(page.getByTestId("tx-detail-summary")).not.toHaveAttribute("aria-busy", "true");
 });
+
+for (const theme of THEMES)
+  test(`someone else's payment to a done move's address, before its payout is mined, stays Received on Home and in History (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("move-names-stranger-payout", theme));
+    await page.getByTestId("toolbar").waitFor();
+    const own = (scope: string) => page.locator(`${scope} button.tx-row[data-txid="${"19".repeat(32)}"]`);
+    const payer = (scope: string) => page.locator(`${scope} button.tx-row[data-txid="${"1a".repeat(32)}"]`);
+    for (const [open, scope] of [[null, "main"], ["sidebar-activity", "[data-testid=tx-list]"]] as const) {
+      if (open) await page.getByTestId(open).click();
+      // The move whose payout is listed is named: every read has answered.
+      await expect(own(scope).locator(".tx-row-title")).toHaveText("Withdraw");
+      await expect(payer(scope).locator(".tx-row-title")).toHaveText("Received");
+      await expect(payer(scope)).toHaveAttribute("data-icon", "received");
+      await expect(payer(scope).locator(".tx-row-amount")).toHaveText(/^\+/);
+      await payer(scope).click();
+      await expect(page.getByTestId("tx-detail-title")).toHaveText("Received");
+      await expect(page.getByTestId("tx-detail-summary")).toHaveAttribute("data-icon", "received");
+      await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^\+/);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("tx-detail-title")).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  });
