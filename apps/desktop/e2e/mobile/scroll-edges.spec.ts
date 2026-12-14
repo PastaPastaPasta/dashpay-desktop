@@ -248,3 +248,33 @@ test("text that changes in place on a partly scrolled Home moves the band's fade
   expect(after.height, "the caption's new text made the band taller").toBeGreaterThan(before.height);
   expect(after.shown).toBe(after.t);
 });
+
+test("switching wallets on Home (a tapped notification from the other wallet): at no frame does the bar show the wallet left's total", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 160));
+  await expect(page.getByTestId("compact-topbar")).toHaveAttribute("data-mini", "true");
+  const first = ((await page.getByTestId("compact-total").textContent()) ?? "").trim();
+  expect(first).toMatch(/\d/);
+  const heroBefore = ((await page.getByTestId("hero-amount").textContent()) ?? "").trim();
+  // The notification's tap switches the wallet from the app's side, as a phone's does; every frame from
+  // then on is read before it paints.
+  const seen = await page.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        const f = window.__dwFixture!;
+        const other = f.world.wallets[1].summary.walletId;
+        const out: string[] = [];
+        const look = () => {
+          out.push(document.querySelector('[data-testid="compact-total"]')?.textContent?.trim() ?? "");
+          if (out.length < 60) requestAnimationFrame(look);
+          else done(out);
+        };
+        f.shellEvent({ kind: "open", target: { kind: "transaction", walletId: other, txid: "0".repeat(64) } });
+        requestAnimationFrame(look);
+      }),
+  );
+  await expect(page.getByTestId("hero-amount"), "the other wallet's Home, with its own total").not.toHaveText(heroBefore);
+  expect(seen.filter((text) => text === first), "frames showing the total of the wallet left").toEqual([]);
+});

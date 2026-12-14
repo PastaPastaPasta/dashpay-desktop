@@ -300,7 +300,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const heroShown = home ? (split && !discreet ? split.total : { text: fmt(home.total), duffs: shown.shownDuffs(home.total) }) : null;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
   const barTotal = heroShown && !settling ? heroShown.text : "";
-  useEffect(() => setHomeTotal(barTotal, unit), [barTotal, unit]);
+  useEffect(() => setHomeTotal(barTotal, unit, walletId), [barTotal, unit, walletId]);
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
   const roomLeft = band ? band.room : 0;
   const fiat = useFiat();
