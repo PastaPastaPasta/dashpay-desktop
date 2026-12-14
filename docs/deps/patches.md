@@ -105,7 +105,7 @@ one topic; appendix A lists every fork-only commit. "Upstream" is
 | Store key-wallet's dismissals and restore them on load | `8d6fef56dc` | Open PR [#6302](https://github.com/dashpay/platform/pull/6302), based on `integration/dashwallet-desktop-6` rather than `v5.2-dev` | Rebase #6302 onto `v5.2-dev` (after rust-dashcore #1522, §2) and merge it |
 | Expose each shielded pass's anchor evidence; judge heightless held spends on the pass's tree bounds | `a8f434b83a`, `7afb1971c0` | **Not filed.** No upstream PR (searched 2026-12-07); the branch exists only as `feat/platform-wallet-shielded-pass-evidence` in the integration merges | File an upstream PR or record why it stays desktop-only |
 | Keep a coin a block spent from coming back (block-spend capture through truncations) | 9 commits, `df00fefcb0`…`2519b5c6aa` (appendix A) | **Not filed.** The integration merge subject itself says "unfiled"; no upstream PR matches (searched 2026-12-07) | File an upstream PR or record why it stays desktop-only |
-| Integration-only commits: rust-dashcore pin bumps to the fork head, migration renumbers (V024/V025/V026), build and test fix-ups against the assembled tree, the locked dependency graph, and the pins for ChildIndex compatibility and filter retention | `c2bce5e157`, `2084f6f769`, `d810560213`, `5e23589756`, `c064ecf0dc`, `0545bcc9c2`, `9d9e6dbcbb`, `8dbae38ea9`, `482b057011`, `81e0161f40`, `b36e448137`, `2754352923`, `7f0a1b0c37`, `45917cead2`, `f91a62bdb2`, `37bdcbe91f`, `1360dfe68d` | Nothing to file: they exist only to assemble the topics above | They die with the integration branch at the next repin; the migration numbers must be reconciled with whatever upstream ships |
+| Integration-only commits: rust-dashcore pin bumps to the fork head, migration renumbers (V024/V025/V026), build and test fix-ups against the assembled tree, the locked dependency graph, and the pins for ChildIndex compatibility and filter retention | `c2bce5e157`, `2084f6f769`, `d810560213`, `5e23589756`, `c064ecf0dc`, `0545bcc9c2`, `9d9e6dbcbb`, `8dbae38ea9`, `482b057011`, `81e0161f40`, `b36e448137`, `2754352923`, `7f0a1b0c37`, `45917cead2`, `f91a62bdb2`, `37bdcbe91f`, `22720f205a` | Nothing to file: they exist only to assemble the topics above | They die with the integration branch at the next repin; the migration numbers must be reconciled with whatever upstream ships |
 
 The "just before ChildIndex" pin is deliberate: upstream `v5.2-dev` has since
 taken rust-dashcore's `ChildIndex` refactor (#1328 there), which the desktop
@@ -458,7 +458,7 @@ Integration-only (nothing to file; they assemble the topics above):
 - `45917cead2` build: lock the desktop integration dependency graph
 - `f91a62bdb2` build: pin the wallet integration just before ChildIndex
 - `37bdcbe91f` build: pin desktop SPV with opt-in filter retention
-- `1360dfe68d` build: pin SPV with out-of-order filter verification progress
+- `22720f205a` build: pin SPV with out-of-order filter verification progress
 
 Shielded receipt reconstruction (#6886):
 - `5c86e7d5fc` fix(platform-wallet): keep shielded receipts separate from sends in the same scan

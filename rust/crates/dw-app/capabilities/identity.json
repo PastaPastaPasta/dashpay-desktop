@@ -47,6 +47,8 @@
     "allow-token-history",
     "allow-token-add",
     "allow-token-remove",
+    "allow-shielded-token-quote",
+    "allow-token-transfer",
     "allow-credits-cost-table",
     "allow-credits-top-up-quote",
     "allow-credits-top-up",

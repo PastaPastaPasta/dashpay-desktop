@@ -1949,6 +1949,7 @@ pub enum FlowKind {
     MasternodeWithdraw,
     ContactPayFromBalance,
     MarketplaceTrade,
+    TokenTransfer,
     AppConnect,
     AppDisconnect,
 }
@@ -3319,6 +3320,8 @@ pub struct TokenInfo {
     pub plural_name: String,
     pub decimals: u8,
     pub keeps_transfer_history: bool,
+    pub has_shielded_pool: bool,
+    pub transferable: bool,
     pub source: TokenSource,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3333,6 +3336,8 @@ pub struct TokenBalance {
     pub token: Option<TokenInfo>,
     pub unreadable: Option<TokenUnreadable>,
     pub balance: Option<u64>,
+    pub shielded_balance: Option<u64>,
+    pub shielded_reserved: u64,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenDirection {
@@ -3355,10 +3360,12 @@ pub struct TokenHistory {
     pub transfers: Vec<TokenTransfer>,
 }
 impl DashPay {
-    pub async fn token_balances(&self, identity: String) -> Result<Vec<TokenBalance>, PlatformError>;
+    pub async fn token_balances(&self, identity: Option<String>) -> Result<Vec<TokenBalance>, PlatformError>;
     pub async fn token_history(&self, identity: String, token: String) -> Result<TokenHistory, PlatformError>;
     pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError>;
     pub async fn remove_token(&self, token: String) -> Result<(), PlatformError>;
+    pub async fn shielded_token_quote(&self, token: String, amount: u64, recipient: String) -> Result<super::ShieldedSpendQuote, ShieldedError>;
+    pub async fn shielded_token_transfer(&self, token: String, amount: u64, recipient: String, grant: String) -> Result<(), ShieldedError>;
     pub async fn token_transfer(&self, identity: String, token: String, amount: u64, recipient: String, note: Option<String>, grant: String) -> Result<Option<String>, PlatformError>;
 }
 // src/platform/unfinished.rs
