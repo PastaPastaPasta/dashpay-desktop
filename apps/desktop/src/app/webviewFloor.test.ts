@@ -126,7 +126,13 @@ describe("public/webview-floor.js", () => {
   it("the button opens the WebView's Play Store page through dw-app", () => {
     const r = run({ ua: ANDROID, toSorted: false });
     r.button!.onclick!();
-    expect(r.invoked).toEqual([["open_project_link", { link: "webViewUpdate" }]]);
+    expect(r.invoked.at(-1)).toEqual(["open_project_link", { link: "webViewUpdate" }]);
+  });
+
+  it("sets the system bars' icons to match the page", () => {
+    expect(run({ ua: ANDROID, syntax: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }]]);
+    expect(run({ ua: ANDROID, syntax: false, dark: true }).invoked).toEqual([["device_set_status_bar", { style: "light" }]]);
+    expect(run({ ua: ANDROID }).invoked).toEqual([]);
   });
 
   it("follows the phone's dark mode", () => {

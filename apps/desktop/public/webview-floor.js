@@ -14,7 +14,9 @@
  *
  * A separate file, not an inline script: the CSP allows scripts and styles from 'self' only, so
  * the styles are set through the DOM, never as markup. The button opens the Play Store page through
- * dw-app's `open_project_link`, as the app refuses every navigation away from itself.
+ * dw-app's `open_project_link`, as the app refuses every navigation away from itself; the Play Store
+ * app takes the link where it is installed. Light or dark follows prefers-color-scheme, which an
+ * old Android web view answers light; the system bars' icons are set to match the page.
  * The text is English only: the app's catalogs are in the bundle.
  */
 (function () {
@@ -91,13 +93,20 @@
       page.appendChild(button);
     }
     document.body.appendChild(page);
+    // The system bars' icons to match the page: a web view this old may answer light to
+    // prefers-color-scheme while the phone, and so its bars, are dark.
+    call("device_set_status_bar", { style: dark ? "light" : "dark" });
   }
 
   function update() {
+    call("open_project_link", { link: "webViewUpdate" });
+  }
+
+  function call(command, args) {
     var tauri = window.__TAURI_INTERNALS__;
     if (!tauri || !tauri.invoke) return;
-    var opened = tauri.invoke("open_project_link", { link: "webViewUpdate" });
-    if (opened && opened.then) opened.then(null, function () {});
+    var done = tauri.invoke(command, args);
+    if (done && done.then) done.then(null, function () {});
   }
 
   function set(element, styles) {
