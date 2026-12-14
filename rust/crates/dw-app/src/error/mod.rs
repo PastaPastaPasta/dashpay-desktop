@@ -915,8 +915,8 @@ pub enum TxActionRefusalName {
     /// Abandon can go through after a restart and a rescan from the
     /// wallet's birth (the message says so).
     RescanFirst,
-    /// A later transaction that spends from it is already locked or
-    /// confirmed, so this one will confirm too.
+    /// This transaction can't be abandoned because a later transaction
+    /// that depends on it is already locked or confirmed.
     SettledDescendant,
     /// A saved transaction of the loaded wallet `walletId` names didn't
     /// read at its load, so what descends from this one is unknown.

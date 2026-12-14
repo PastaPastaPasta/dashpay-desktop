@@ -230,10 +230,15 @@ pub struct GeoPoint {
 pub enum Located {
     Found {
         at: GeoPoint,
+        /// The OS's last fix, a few minutes old at most, answered at once:
+        /// `device_locate(fresh)` brings a newer one.
+        recent: bool,
     },
-    /// The user or a restriction refused: Settings turns it back on
-    /// (`device_open_app_settings`).
+    /// The user or a restriction refused, and the OS asks no more: Settings
+    /// turns it back on (`device_open_app_settings`).
     Denied,
+    /// The user said no this time; the next call asks again.
+    Dismissed,
     /// No fix: location services off, no signal, or no answer in time.
     Unavailable,
 }
@@ -359,7 +364,7 @@ pub trait NativeDevice: Send + Sync {
     fn set_screen_bright(&self, _on: bool) -> DeviceResult<()> {
         unsupported()
     }
-    fn locate(&self) -> DeviceResult<Located> {
+    fn locate(&self, _fresh: bool) -> DeviceResult<Located> {
         unsupported()
     }
     /// Opens an https page the shell itself built (a Buy Dash provider) in
@@ -437,10 +442,15 @@ mod tests {
                 at: GeoPoint {
                     lat: 41.88,
                     lon: -87.63
-                }
+                },
+                recent: true,
             })
             .unwrap(),
-            serde_json::json!({"kind": "found", "at": {"lat": 41.88, "lon": -87.63}})
+            serde_json::json!({"kind": "found", "at": {"lat": 41.88, "lon": -87.63}, "recent": true})
+        );
+        assert_eq!(
+            serde_json::to_value(Located::Dismissed).unwrap(),
+            serde_json::json!({"kind": "dismissed"})
         );
         assert_eq!(
             serde_json::to_value(Located::Denied).unwrap(),

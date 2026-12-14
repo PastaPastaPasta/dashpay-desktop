@@ -1,0 +1,154 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import type { FixtureLocateCall } from "../../src/app/device";
+import { stubMapTiles } from "../helpers";
+import { fromMore, openPhone } from "./phone";
+
+// "Use my location" in Spend & buy's "Where are you?" sheet asks the OS on every press, whatever it
+// said before (app/device.ts `fixtureLocate` plays the OS): not asked yet, its prompt; allowed with
+// Precise off, the precise prompt; allowed, a new fix. Refused where the OS asks no more, the same
+// button opens the app's settings, then asks again. Nothing in the sheet moves between its states.
+
+const osOf = (info: TestInfo) => (info.project.name.startsWith("android") ? "android" : "ios");
+const calls = (page: Page) => page.evaluate(() => (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate ?? []);
+const settingsOpened = (page: Page) => page.evaluate(() => (window as { __dwAppSettingsOpened?: number }).__dwAppSettingsOpened ?? 0);
+
+async function openSheet(page: Page, info: TestInfo, extra: string) {
+  await stubMapTiles(page);
+  await openPhone(page, "funded", "light", `&appSettings=1${extra}`, osOf(info));
+  await fromMore(page, "explore");
+  await page.getByTestId("page-explore").waitFor();
+  await page.getByTestId("explore-set-place").tap();
+  await page.getByTestId("explore-place-sheet").waitFor();
+}
+
+/** Presses "Use my location"; true when it found a place (the sheet closes). */
+async function press(page: Page) {
+  await page.getByTestId("explore-locate").tap();
+  const settled = page.locator('[data-testid="explore-place-sheet"]:not(:has([data-testid="explore-locate"][data-mode="locating"]))');
+  await expect.poll(async () => (await page.getByTestId("explore-place-sheet").count()) === 0 || (await settled.count()) === 1).toBe(true);
+  return (await page.getByTestId("explore-place-sheet").count()) === 0;
+}
+
+async function reopen(page: Page) {
+  await page.getByTestId("explore-location").tap();
+  await page.getByTestId("explore-place-sheet").waitFor();
+}
+
+test("allowed: every press asks the OS for a new fix", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=precise");
+  expect(await press(page)).toBe(true);
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  await reopen(page);
+  expect(await press(page)).toBe(true);
+  expect(await calls(page)).toEqual([
+    { asked: null, kind: "found" },
+    { asked: null, kind: "found" },
+  ]);
+});
+
+test("Precise off: the next press asks for the precise location, and declined it still finds the place", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=prompt&locateAnswer=approximate");
+  expect(await press(page)).toBe(true);
+  await reopen(page);
+  expect(await press(page)).toBe(true);
+  await reopen(page);
+  expect(await press(page)).toBe(true);
+  expect(await calls(page)).toEqual([
+    { asked: "permission", kind: "found" },
+    { asked: "precise", kind: "found" },
+    { asked: "precise", kind: "found" },
+  ]);
+});
+
+test("refused: the button opens Settings once the OS asks no more, then asks again", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=prompt&locateAnswer=deny");
+  const button = page.getByTestId("explore-locate");
+  const first = osOf(info) === "android" ? "dismissed" : "denied";
+  expect(await press(page)).toBe(false);
+  if (first === "dismissed") {
+    // Android asks again after a first "Don't allow": the button stays, with nothing to say.
+    await expect(button).toHaveAttribute("data-mode", "locate");
+    await expect(page.getByTestId("explore-locate-problem")).toHaveText("");
+    expect(await press(page)).toBe(false);
+  }
+  await expect(button).toHaveAttribute("data-mode", "settings");
+  await expect(button).toHaveText("Allow location in Settings");
+  await expect(page.getByTestId("explore-locate-problem")).toHaveText("");
+  await button.tap();
+  expect(await settingsOpened(page)).toBe(1);
+  await expect(button).toHaveAttribute("data-mode", "locate");
+  await expect(button).toHaveText("Use my location");
+  // Back from Settings, a press asks the OS again.
+  expect(await press(page)).toBe(false);
+  expect(await calls(page)).toEqual([
+    { asked: "permission", kind: first },
+    ...(first === "dismissed" ? [{ asked: "permission", kind: "denied" }] : []),
+    { asked: null, kind: "denied" },
+  ]);
+  await expect(button).toHaveAttribute("data-mode", "settings");
+});
+
+test("a recent place shows at once; a newer fix then replaces it", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=1500");
+  const tapped = Date.now();
+  await page.getByTestId("explore-locate").tap();
+  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
+  expect(Date.now() - tapped).toBeLessThan(1200);
+  await expect(page.getByTestId("explore-location")).toContainText("Your location");
+  await expect.poll(() => calls(page)).toEqual([
+    { asked: null, kind: "found", recent: true },
+    { asked: null, kind: "found", fresh: true },
+  ]);
+});
+
+test("Precise allowed once is not asked for again", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=approximate&locateUpgrade=allow");
+  expect(await press(page)).toBe(true);
+  await reopen(page);
+  expect(await press(page)).toBe(true);
+  expect(await calls(page)).toEqual([
+    { asked: "precise", kind: "found" },
+    { asked: null, kind: "found" },
+  ]);
+});
+
+test("location off: Settings on iPhone; on Android the city or ZIP code", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=off");
+  expect(await press(page)).toBe(false);
+  const button = page.getByTestId("explore-locate");
+  if (osOf(info) === "ios") {
+    await expect(button).toHaveAttribute("data-mode", "settings");
+  } else {
+    await expect(button).toHaveAttribute("data-mode", "locate");
+    await expect(page.getByTestId("explore-locate-problem")).toHaveText("Couldn't find your location. Enter a city or ZIP code instead.");
+  }
+});
+
+for (const scale of ["", "&textScale=1.3"])
+test(`nothing in the sheet moves between ready, finding and Settings${scale ? " (large text)" : ""}`, async ({ page }, info) => {
+  await openSheet(page, info, `&locate=denied&locateDelay=1500${scale}`);
+  const parts = ["explore-place-sheet", "explore-locate", "explore-locate-problem", "explore-place-input", "explore-place-results"];
+  const boxes = () =>
+    page.evaluate(
+      (ids) =>
+        ids.map((id) => {
+          const r = document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height];
+        }),
+      parts,
+    );
+  await page.waitForTimeout(400);
+  const ready = await boxes();
+  await page.getByTestId("explore-locate").tap();
+  await expect(page.getByTestId("explore-locate")).toHaveAttribute("data-mode", "locating");
+  await expect(page.getByTestId("explore-locate")).toHaveText("Finding your location…");
+  const finding = await boxes();
+  await expect(page.getByTestId("explore-locate")).toHaveAttribute("data-mode", "settings");
+  const settings = await boxes();
+  for (const [name, state] of [
+    ["finding", finding],
+    ["settings", settings],
+  ] as const) {
+    state.forEach((box, i) => box.forEach((v, j) => expect(Math.abs(v - ready[i][j]), `${parts[i]} ${name}`).toBeLessThanOrEqual(0.5)));
+  }
+});

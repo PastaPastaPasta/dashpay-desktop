@@ -297,15 +297,16 @@ extension DevicePlugin {
 
   // MARK: Location
 
-  /// Where the device is, once, at about a hundred metres: "found" with `lat`/`lon`, "denied" (the
-  /// user or a restriction said no; asked once, then Settings), or "unavailable" (no fix within
-  /// 20 s of permission, location services off).
+  /// Where the device is, asked of the OS on every call: "found" with `lat`/`lon`, "denied" (the
+  /// user, a restriction or location services off: only Settings can change it), or "unavailable"
+  /// (no fix and none known). See `LocateOnce`.
   @objc public func locate(_ invoke: Invoke) {
+    let fresh = (try? invoke.parseArgs(LocateArgs.self))?.fresh ?? false
     DispatchQueue.main.async {
       // One fix at a time: an earlier call still waiting answers "unavailable" now.
       self.locating?.cancel()
       var once: LocateOnce?
-      once = LocateOnce { [weak self] reply in
+      once = LocateOnce(fresh: fresh) { [weak self] reply in
         invoke.resolve(reply)
         if let self, self.locating === once { self.locating = nil }
       }
@@ -353,28 +354,52 @@ final class PasteTarget: UIView {
   }
 }
 
-/// One location fix behind the when-in-use permission (NSLocationWhenInUseUsageDescription).
+/// One location request behind the when-in-use permission (NSLocationWhenInUseUsageDescription),
+/// made again on every press:
+/// - not asked yet, or "Allow Once" gone: the system prompt;
+/// - allowed with Precise off: the one-time precise prompt (`NSLocationTemporaryUsageDescriptionDictionary`
+///   key `StoresNearby`), except right after the permission prompt this press showed; declined,
+///   the approximate fix;
+/// - the OS's last fix at once (`recent`) when it is at most 2 minutes old and good enough (within
+///   100 m, or any at approximate accuracy); a `fresh` request then waits for a newer one;
+/// - otherwise precise: a fix newer than the press, the first within 100 m; after 10 s the best one
+///   heard, else the last one the OS knows (a fresh request: "unavailable"); approximate: the first
+///   fix the OS gives.
+struct LocateArgs: Decodable {
+  let fresh: Bool?
+}
+
 final class LocateOnce: NSObject, CLLocationManagerDelegate {
+  static let purposeKey = "StoresNearby"
+  private static let wait: TimeInterval = 10
+  /// How old the OS's last fix may be to answer at once (not `fresh`).
+  private static let recentAge: TimeInterval = 120
+
   private let manager = CLLocationManager()
+  private let pressed = Date()
+  /// Only a fix newer than the call: the one after a `recent` answer.
+  private let fresh: Bool
   private var reply: (([String: Any]) -> Void)?
   private var asked = false
-  private var requested = false
+  private var started = false
   private var prompting = false
+  private var best: CLLocation?
 
-  init(reply: @escaping ([String: Any]) -> Void) {
+  init(fresh: Bool, reply: @escaping ([String: Any]) -> Void) {
+    self.fresh = fresh
     self.reply = reply
     super.init()
   }
 
   func start() {
-    manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-    // Location services off for the whole phone: the app's own setting cannot help. Asked off the
-    // main thread, which the check may hold up.
+    manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    // Location services off for the whole phone: only Settings can help. Asked off the main
+    // thread, which the check may hold up.
     DispatchQueue.global(qos: .userInitiated).async {
       let on = CLLocationManager.locationServicesEnabled()
       DispatchQueue.main.async {
-        guard on else { return self.finish(["kind": "unavailable"]) }
-        // The delegate hears the current authorization at once (iOS 14+), which starts the fix.
+        guard on else { return self.finish(["kind": "denied"]) }
+        // The delegate hears the current authorization at once (iOS 14+), which goes on from there.
         self.manager.delegate = self
       }
     }
@@ -382,6 +407,12 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
 
   func cancel() {
     finish(["kind": "unavailable"])
+  }
+
+  private func beginPrompt() {
+    // Its alert is the app's own: no switcher cover while it is up.
+    OwnPrompts.begin()
+    prompting = true
   }
 
   private func endPrompt() {
@@ -395,36 +426,86 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
     endPrompt()
     guard let reply else { return }
     self.reply = nil
+    manager.stopUpdatingLocation()
     manager.delegate = nil
     NSLog("dw-locate: %@", (value["kind"] as? String) ?? "?")
     reply(value)
+  }
+
+  private func found(_ at: CLLocation, recent: Bool = false) {
+    finish([
+      "kind": "found", "lat": at.coordinate.latitude, "lon": at.coordinate.longitude, "recent": recent,
+    ])
+  }
+
+  /// The OS's last fix when it is recent and as good as this request wants.
+  private var recentFix: CLLocation? {
+    guard let at = manager.location, -at.timestamp.timeIntervalSinceNow <= Self.recentAge,
+      at.horizontalAccuracy >= 0
+    else { return nil }
+    return manager.accuracyAuthorization == .reducedAccuracy || at.horizontalAccuracy <= 100 ? at : nil
   }
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     if manager.authorizationStatus != .notDetermined { endPrompt() }
     switch manager.authorizationStatus {
     case .notDetermined:
+      // A fresh request follows a recent answer in the background: it never prompts.
+      if fresh { return finish(["kind": "unavailable"]) }
       guard !asked else { return }
       asked = true
-      // Its alert is the app's own: no switcher cover while it is up.
-      OwnPrompts.begin()
-      prompting = true
+      beginPrompt()
       manager.requestWhenInUseAuthorization()
     case .denied, .restricted:
       finish(["kind": "denied"])
     default:
-      guard !requested else { return }
-      requested = true
-      manager.requestLocation()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
-        self?.finish(["kind": "unavailable"])
+      guard !started else { return }
+      started = true
+      // Precise off: this press asks for it once more, unless the user just chose (or this is the
+      // background request after a recent answer, which never prompts).
+      guard manager.accuracyAuthorization == .reducedAccuracy, !asked, !fresh else { return fix() }
+      beginPrompt()
+      manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.purposeKey) { [weak self] _ in
+        DispatchQueue.main.async {
+          self?.endPrompt()
+          self?.fix()
+        }
+      }
+    }
+  }
+
+  private func fix() {
+    guard reply != nil else { return }
+    let precise = manager.accuracyAuthorization == .fullAccuracy
+    // Not waiting for a newer fix when a recent one is there: the caller asks again (`fresh`).
+    if !fresh, let at = recentFix {
+      NSLog("dw-locate: recent (%@)", precise ? "precise" : "approximate")
+      return found(at, recent: true)
+    }
+    NSLog("dw-locate: fix (%@%@)", precise ? "precise" : "approximate", fresh ? ", fresh" : "")
+    manager.startUpdatingLocation()
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.wait) { [weak self] in
+      guard let self, self.reply != nil else { return }
+      // A fresh request that heard nothing newer leaves the recent answer as it is.
+      if let at = self.best ?? (self.fresh ? nil : self.manager.location) {
+        self.found(at)
+      } else {
+        self.finish(["kind": "unavailable"])
       }
     }
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-    guard let at = locations.last else { return }
-    finish(["kind": "found", "lat": at.coordinate.latitude, "lon": at.coordinate.longitude])
+    // Approximate: iOS refreshes that fix only now and then, so the one it has is the answer.
+    let approximate = manager.accuracyAuthorization == .reducedAccuracy
+    // Precise: the OS may hand over a fix it already had; only one newer than the press counts.
+    for at in locations where at.horizontalAccuracy >= 0 && (approximate || at.timestamp >= pressed) {
+      if best.map({ at.horizontalAccuracy < $0.horizontalAccuracy }) ?? true { best = at }
+    }
+    guard let best else { return }
+    if approximate || best.horizontalAccuracy <= 100 {
+      found(best)
+    }
   }
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -432,6 +513,8 @@ final class LocateOnce: NSObject, CLLocationManagerDelegate {
     if let e = error as? CLError, e.code == .locationUnknown { return }
     if let e = error as? CLError, e.code == .denied {
       finish(["kind": "denied"])
+    } else if let at = best ?? (fresh ? nil : manager.location) {
+      found(at)
     } else {
       finish(["kind": "unavailable"])
     }
