@@ -215,7 +215,7 @@ function useSettling(walletId: string, waiting: boolean): boolean {
   return ends !== null && now < ends;
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
+function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; balancesPending: boolean; onKeptPending: (pending: boolean) => void; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -237,6 +237,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const account = useShieldedStatus(walletId).data?.account;
   const shieldedReadable = account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
+  useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const held = balances ? heldLine(balances, fmt) : "";
   // A tap on the balance hides it and shows it again, as the eye does; a phone says so under it. A
@@ -413,6 +414,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
           {provisional && !settling && <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
+      ) : shown.phone && balancesPending ? (
+        // Not read yet is not unavailable: a phone draws the total's skeleton, at the total's height.
+        <div className="hero-amount hero-settling" data-testid="hero-amount" data-settling="">
+          <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} />
+        </div>
       ) : (
         <div className="hero-amount hero-unknown" data-testid="hero-amount" title={tr("home.hero.unavailableTitle")}>
           <span className="amount-number">—</span>
@@ -993,6 +999,9 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   useStatusBarOver("light");
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
+  // While the kept figures are read, a phone keeps the band's rows and everything under the band
+  // unseen, so each part first shows where it stays.
+  const [keptPending, setKeptPending] = useState(true);
   const coinjoin = useCoinJoinStatus(walletId).data;
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
@@ -1105,13 +1114,15 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   );
 
   return (
-    <main className="page page-overview" data-testid="page-home" ref={page}>
+    <main className="page page-overview" data-testid="page-home" data-kept-pending={(compact && keptPending) || undefined} ref={page}>
       <h1 className="sr-only">{tr("home.title")}</h1>
       <div className="home-scroll" data-testid="home-scroll" ref={scroller}>
         <div className="hero-band" data-testid="hero-band">
           <BalanceHero
             walletId={walletId}
             balances={balance.data ?? null}
+            balancesPending={balance.isPending}
+            onKeptPending={setKeptPending}
             shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedFresh={pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}

@@ -2004,6 +2004,12 @@
   visibility: hidden;
 }
 
+/* While the kept figures are read, the band's rows and everything under the band wait unseen: each
+   part first shows where it stays. */
+[data-layout="compact"] .page-overview[data-kept-pending] :is(.hero-breakdown, .hero-room, .hero-held, [data-testid="shortcut-card"], .page-column) {
+  visibility: hidden;
+}
+
 /* A balance's first read still out: its row, with a skeleton where its figure will be. */
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pending] .breakdown-amount > [aria-hidden="true"] {
   display: inline-block;
