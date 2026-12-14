@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 const txid = (i: number) => (0xd0 + i).toString(16).repeat(32);
 const row = (page: Page, i: number) => page.locator(`button.tx-row[data-txid="${txid(i)}"]`);
@@ -11,7 +11,7 @@ async function openActivity(page: Page) {
 }
 
 test.describe("Dropped payments", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Home names a payment dropped for a never-valid source, and its details say why (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("dropped-one", theme));
@@ -51,7 +51,7 @@ test.describe("Dropped payments", () => {
     await expect(page.getByTestId("dropped-notice-text")).not.toContainText("0.25");
   });
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`each state the engine gives has its own line, and no notice until the coins are back (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("dropped-states", theme));

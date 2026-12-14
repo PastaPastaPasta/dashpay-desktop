@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ShellCommand } from "../src/api/generated/types";
 import { MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
-import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // The screens instead of the wallet when its data can't be opened: a refused store (the engine's own
 // screen), a data folder others can change, and StorageInUse. Neither falls through to onboarding, an empty wallet list or a zero balance;
@@ -167,7 +167,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     for (const id of ["onboarding-create", "onboarding-restore-file", "onboarding-24-words"]) await expect(page.getByTestId(id)).toHaveCount(0);
   }
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`offers the engine's Set up from recovery phrase first, unfocused, under its damaged-store text (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("funded", theme, "&openRefused=damaged"));

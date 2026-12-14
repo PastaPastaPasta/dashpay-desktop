@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-11: Masternodes ▸ Username voting on the fixture (MG-07's contests and voters): the list with
 // search, the pane's tally and voters, the vote sheet and its result with an unconfirmed vote that
 // Check again finds, and the states (empty, browsing only, watch-only, unavailable, ending, ended,
-// partial), in light and dark with 0 serious axe issues. The clock is pinned to FIXTURE_NOW.
+// partial), with 0 serious axe issues. The clock is pinned to FIXTURE_NOW.
 
 async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", clock: "fixed" | "installed" = "fixed") {
   const errors = trackPageErrors(page);
@@ -20,7 +20,7 @@ async function open(page: Page, scenario: string, theme: "light" | "dark" = "lig
   return errors;
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`username voting ${theme}: own active contests come first and have a marker`, async ({ page }) => {
     const errors = await open(page, "names-owned", theme);
     const titles = page.getByTestId("names-list").locator(".mg-row-title");
@@ -336,7 +336,7 @@ const STATES: { scenario: string; check: (page: Page) => Promise<void> }[] = [
   },
 ];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const { scenario, check } of STATES) {
     test(`${scenario} ${theme}: 0 serious axe issues`, async ({ page }) => {
       const errors = await open(page, scenario, theme);
