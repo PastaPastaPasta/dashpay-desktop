@@ -171,3 +171,52 @@ for (const list of LISTS)
     // A quick tap shows the press as the finger lifts, and lets it go.
     expect(await touch(page, list.row, 0, "lift")).toEqual([false, true, false]);
   });
+
+const OUTSIDE_THE_WALLET: { name: string; open: (page: Page) => Promise<unknown>; control: string }[] = [
+  {
+    name: "the lock screen's Receive tile",
+    open: async (page) => {
+      await openPhone(page, "funded", "light", "&unlock=passphrase");
+      await fromMore(page, "lock");
+      await page.getByTestId("lock-receive").waitFor();
+    },
+    control: '[data-testid="lock-receive"]',
+  },
+  { name: "first run's Restore choice", open: async (page) => (await openPhone(page, "no-wallet"), await page.getByTestId("onboarding").waitFor()), control: '[data-testid="onboarding-restore"]' },
+];
+
+for (const where of OUTSIDE_THE_WALLET)
+  test(`${where.name} draws pressed while a finger rests on it, as the wallet's controls do`, async ({ page }) => {
+    await where.open(page);
+    await settle(page);
+    const held = await touch(page, where.control, 120, -40);
+    expect(held[0], "pressed once the finger has rested").toBe(true);
+    expect(await touch(page, where.control, 0, "lift")).toEqual([false, true, false]);
+  });
+
+test("Space typed in a field inside a label never presses the label; a key press ends when focus leaves", async ({ page }) => {
+  await openPhone(page, "funded");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  await page.evaluate(() => {
+    const label = document.createElement("label");
+    label.id = "probe-label";
+    label.innerHTML = '<span>Name</span><input id="probe-input" type="text">';
+    const button = document.createElement("button");
+    button.id = "probe-button";
+    button.textContent = "Probe";
+    document.body.append(label, button);
+  });
+  const label = page.locator("#probe-label");
+  await page.locator("#probe-input").focus();
+  await page.keyboard.down(" ");
+  await expect(label).not.toHaveAttribute("data-pressed");
+  await page.keyboard.up(" ");
+  const button = page.locator("#probe-button");
+  await button.focus();
+  await page.keyboard.down("Enter");
+  await expect(button).toHaveAttribute("data-pressed", "");
+  await page.locator("#probe-input").focus();
+  await expect(button).not.toHaveAttribute("data-pressed");
+  await page.keyboard.up("Enter");
+});
