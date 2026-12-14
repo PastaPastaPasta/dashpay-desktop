@@ -556,6 +556,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
     );
   // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
   const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
+  const limitAmount = limit === null ? "" : discreet ? mask : `${shown.brief(limit)} ${shown.name}`;
   return (
     <form
       className="topup-form"
@@ -629,8 +630,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       {HOLDS_LIMIT.has(route) && (
         <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
           {limit !== null && (
-            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax}>
-              {tr("transfer.limitPerMove", { amount: discreet ? mask : `${shown.brief(limit)} ${shown.name}` })}
+            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={tr("transfer.limitFill", { amount: limitAmount })}>
+              {tr("transfer.limitPerMove", { amount: limitAmount })}
             </button>
           )}
         </p>

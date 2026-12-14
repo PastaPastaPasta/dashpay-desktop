@@ -2010,6 +2010,20 @@
   text-align: center;
 }
 
+/* The limit's press reaches the tap height without taking more room: 8 px into the space over the fee line,
+   the rest into the amount row's held currency line above, which is text, so it never meets the amount or
+   Max. */
+[data-layout="compact"] .transfer-limit-take {
+  position: relative;
+  display: inline-block;
+}
+
+[data-layout="compact"] .transfer-limit-take::before {
+  content: "";
+  position: absolute;
+  inset: calc(100% + 8px - var(--compact-tap)) 0 -8px;
+}
+
 /* The request's amount: the same display, the unit switch under it. */
 [data-layout="compact"] .fold-sheet .request-form .amount-entry {
   flex-direction: column;

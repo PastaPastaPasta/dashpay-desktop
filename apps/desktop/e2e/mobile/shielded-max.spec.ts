@@ -122,6 +122,40 @@ for (const scale of ["1", "1.3"])
     expect(note).toMatchObject({ oneLine: true, titleWhole: true });
   });
 
+for (const scale of ["1", "1.3"])
+  test(`the limit's press reaches the tap height without taking room, clear of the amount and the fee line, and says what it does (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-many-notes", "light", info, `&textScale=${scale}`);
+    const take = page.getByTestId("transfer-limit-take");
+    await expect(take).toHaveAccessibleName(/^Fill up to \d\.\d+ tDASH per move$/);
+    await expect(take).toHaveText(/^Up to \d\.\d+ tDASH per move$/);
+    await settle(page);
+    const press = await page.evaluate(() => {
+      const take = document.querySelector('[data-testid="transfer-limit-take"]')!;
+      const line = document.querySelector('[data-testid="transfer-limit"]')!.getBoundingClientRect();
+      const r = take.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const hits = (y: number) => !!document.elementFromPoint(x, y)?.closest('[data-testid="transfer-limit-take"]');
+      // The press's extent, scanned from the words out a pixel at a time.
+      let top = Math.floor(r.top + r.height / 2);
+      while (hits(top - 1) && top > r.top - 60) top -= 1;
+      let bottom = Math.ceil(r.top + r.height / 2);
+      while (hits(bottom + 1) && bottom < r.bottom + 60) bottom += 1;
+      const amount = document.querySelector('[data-testid="transfer-amount"]')!.getBoundingClientRect();
+      const max = document.querySelector('[data-testid="transfer-max"]')!.getBoundingClientRect();
+      const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
+      const height = bottom - top + 1;
+      return {
+        inLine: r.top >= line.top - 0.5 && r.bottom <= line.bottom + 0.5,
+        height,
+        clear: top > Math.max(amount.bottom, max.bottom) && bottom < fee.top,
+      };
+    });
+    expect(press).toMatchObject({ inLine: true, clear: true });
+    // 44 px, give or take the pixel hit-testing snaps to.
+    expect(press.height).toBeGreaterThanOrEqual(43);
+    expect(press.height).toBeLessThanOrEqual(46);
+  });
+
 /** The sheet's parts: the ends, the amount row, the limit and fee lines and Continue. */
 const PARTS = {
   from: '[data-testid="transfer-from"]',

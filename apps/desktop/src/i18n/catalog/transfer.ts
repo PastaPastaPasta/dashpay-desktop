@@ -14,6 +14,8 @@ export const transfer = {
   ofBalance: "{amount} of {balance}",
   /** Under the amount, when a move from Shielded can't take the whole balance at once: the most it can. */
   limitPerMove: "Up to {amount} per move",
+  /** The same line's name for a screen reader: a tap fills the amount with that figure. */
+  limitFill: "Fill up to {amount} per move",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
