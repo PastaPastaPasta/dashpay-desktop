@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # release.yml (android-sign, in the `release-signing` environment): sign the candidate's APK with CI's candidate Android
-# key, in two steps, so that nothing parses an APK while the key is in reach. Builds nothing: zipalign and apksigner
-# from the pinned build tools (ci/github/android-sdk.sh build-tools), and the runner's Java.
+# key. Builds nothing: zipalign and apksigner from the pinned build tools (ci/github/android-sdk.sh build-tools), and
+# the runner's Java. Two steps: only `sign` has the key, and in it only zipalign and apksigner read the APK. That APK
+# was built by the android job, which holds no secret, and an earlier step without the key checked it
+# (android-apk-check.sh unsigned); `verify`, without the key, parses the signed result.
 #
 #   ci/github/android-sign.sh sign UNSIGNED_APK SIGNED_APK      (the only step that gets the four secrets)
 #   ci/github/android-sign.sh verify SIGNED_APK VERSION          (no secret)
 #
-# sign: the key comes from the environment's secrets ANDROID_RC_KEYSTORE_B64 (the keystore, base64),
-# ANDROID_RC_KEYSTORE_PASSWORD, ANDROID_RC_KEY_ALIAS and ANDROID_RC_KEY_PASSWORD (docs/release/MOBILE-CANDIDATES.md).
-# With none of the four set it signs nothing, warns, and writes configured=false to $GITHUB_OUTPUT: the candidate then
-# publishes without an APK and its notes say why. There is no fallback key: an APK signed with another key cannot be
-# installed over the candidates before it, and a tester who uninstalls to get it loses the wallet. With some but not
-# all four set it fails. The keystore is written to a private temporary directory and deleted on exit; no key or
-# password is printed. The APK was checked unsigned by android-apk-check.sh in an earlier step.
-# verify: android-apk-check.sh signed, exactly one signer, and that signer's certificate must be the candidate key's:
-#   - DW_ANDROID_RC_CERT_SHA256 (a repository variable), when set, is that certificate's SHA-256;
-#   - otherwise the certificate of the newest APK already published on a candidate release of GITHUB_REPOSITORY (read
-#     with the job's read-only token) is; the first signed candidate sets it.
-# A different key fails the job, so the candidate publishes no APK rather than one testers could not update to.
-# Appends signed=true and cert_sha256=<hex> to $GITHUB_OUTPUT.
+# The candidate key is configured when all four secrets of the environment are set, ANDROID_RC_KEYSTORE_B64 (the
+# keystore, base64), ANDROID_RC_KEYSTORE_PASSWORD, ANDROID_RC_KEY_ALIAS and ANDROID_RC_KEY_PASSWORD, and the repository
+# variable DW_ANDROID_RC_CERT_SHA256 pins its certificate's SHA-256 (docs/release/MOBILE-CANDIDATES.md).
+# sign:
+#   - none of the four secrets: signs nothing, warns, writes configured=false, exits 0;
+#   - all four but no pin: signs nothing, writes configured=false, and fails with how to set the pin;
+#   - some but not all four: fails (configured is not written: a broken setup, not an absent one).
+#   Either way the candidate publishes without an APK and its notes say why. There is no fallback key: an APK signed
+#   with another key cannot be installed over the candidates before it, and a tester who uninstalls to get it loses
+#   the wallet. The keystore is written to a private temporary directory, deleted on every exit; no key or password
+#   is printed or passed on a command line.
+# verify: android-apk-check.sh signed, exactly one signer, and that signer's certificate SHA-256 equal to
+# DW_ANDROID_RC_CERT_SHA256 (any case, colons allowed, as keytool prints it). Appends signed=true and cert_sha256=<hex>
+# to $GITHUB_OUTPUT. A different key fails the job: the candidate publishes no APK rather than one testers could not
+# install over the last.
 set -euo pipefail
 
 mode=${1:?usage: $0 sign UNSIGNED SIGNED | verify SIGNED VERSION}
@@ -28,11 +32,12 @@ umask 077
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# The certificate SHA-256s apksigner prints for an APK, one per line.
-certs_of() {
-  "$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$1" |
-    sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: \([0-9a-f]\{64\}\)$/\1/p'
-}
+pin=$(tr 'A-F' 'a-f' <<<"${DW_ANDROID_RC_CERT_SHA256:-}" | tr -d ': ')
+pin_help="set the repository variable DW_ANDROID_RC_CERT_SHA256 to the candidate key's certificate SHA-256: keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f', then gh variable set DW_ANDROID_RC_CERT_SHA256 --repo ${GITHUB_REPOSITORY:-PastaPastaPasta/dashwallet-desktop} --body <that> (docs/release/MOBILE-CANDIDATES.md)"
+if [[ -n "$pin" && ! "$pin" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "::error::android-sign: DW_ANDROID_RC_CERT_SHA256 is not a SHA-256 ($DW_ANDROID_RC_CERT_SHA256): $pin_help" >&2
+  exit 1
+fi
 
 case "$mode" in
 sign)
@@ -47,6 +52,11 @@ sign)
     exit 0
   fi
   ((set_count == 4)) || { echo "::error::android-sign: $set_count of the four ANDROID_RC_* secrets are set; set all four or none" >&2; exit 1; }
+  if [[ -z "$pin" ]]; then
+    echo "configured=false" >>"$GITHUB_OUTPUT"
+    echo "::error::android-sign: the candidate key's certificate is not pinned, so this candidate publishes no APK: $pin_help" >&2
+    exit 1
+  fi
   printf '%s' "$ANDROID_RC_KEYSTORE_B64" | base64 -d >"$tmp/candidate.keystore" 2>/dev/null ||
     { echo "::error::android-sign: ANDROID_RC_KEYSTORE_B64 is not base64" >&2; exit 1; }
   [[ -s "$tmp/candidate.keystore" ]] || { echo "::error::android-sign: ANDROID_RC_KEYSTORE_B64 decodes to nothing" >&2; exit 1; }
@@ -61,39 +71,20 @@ sign)
   ;;
 verify)
   apk=${2:?} version=${3:?}
+  [[ -n "$pin" ]] || { echo "::error::android-sign: no certificate to verify against: $pin_help" >&2; exit 1; }
   "$ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
   "$here/android-apk-check.sh" "$apk" "$version" signed
   certs=()
-  while IFS= read -r c; do certs+=("$c"); done < <(certs_of "$apk")
+  while IFS= read -r c; do certs+=("$c"); done < <(
+    "$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk" |
+      sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: \([0-9a-f]\{64\}\)$/\1/p')
   ((${#certs[@]} == 1)) || { echo "::error::android-sign: expected one signer, found ${#certs[@]}" >&2; exit 1; }
   cert=${certs[0]}
-  want=$(tr 'A-F' 'a-f' <<<"${DW_ANDROID_RC_CERT_SHA256:-}" | tr -d ': ')
-  from="DW_ANDROID_RC_CERT_SHA256"
-  if [[ -z "$want" ]]; then
-    : "${GITHUB_REPOSITORY:?}"
-    # The newest published candidate release that carries an APK, other than this one.
-    # shellcheck disable=SC2016 # jq's own $r
-    prev=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-      --jq '.[] | select(.draft == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$"))) |
-        . as $r | .assets[] | select(.name | test("^dashpay-mobile-.*-android-arm64\\.apk$")) |
-        [$r.published_at, $r.tag_name, .id, .name] | @tsv' |
-      awk -F'\t' -v t="${GITHUB_REF_NAME:-}" '$2 != t' | LC_ALL=C sort -r | awk 'NR == 1')
-    if [[ -n "$prev" ]]; then
-      IFS=$'\t' read -r _ ptag pid pname <<<"$prev"
-      gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$pid" >"$tmp/prev.apk"
-      prev_certs=$(certs_of "$tmp/prev.apk")
-      [[ "$prev_certs" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::android-sign: $ptag's $pname has no single verified signer" >&2; exit 1; }
-      want=$prev_certs
-      from="$ptag's $pname"
-    else
-      echo "::notice::android-sign: no candidate has published an APK yet: this key ($cert) is the one every later candidate must carry"
-    fi
-  fi
-  if [[ -n "$want" && "$cert" != "$want" ]]; then
-    echo "::error::android-sign: the key's certificate SHA-256 is $cert, but $from says $want: testers could not install this APK over the last one. Restore the candidate key; to change it on purpose, set DW_ANDROID_RC_CERT_SHA256 (docs/release/MOBILE-CANDIDATES.md)" >&2
+  if [[ "$cert" != "$pin" ]]; then
+    echo "::error::android-sign: the key's certificate SHA-256 is $cert, but DW_ANDROID_RC_CERT_SHA256 pins $pin: testers could not install this APK over the last one. Restore the candidate key from its backup; to change it on purpose, see docs/release/MOBILE-CANDIDATES.md" >&2
     exit 1
   fi
-  echo "::notice::android-sign: $(basename "$apk") signed; certificate SHA-256 $cert${want:+ (matches $from)}"
+  echo "::notice::android-sign: $(basename "$apk") signed; certificate SHA-256 $cert (the pinned candidate key)"
   {
     echo "signed=true"
     echo "cert_sha256=$cert"

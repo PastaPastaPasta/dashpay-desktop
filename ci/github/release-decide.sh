@@ -32,9 +32,11 @@
 #                candidate update feed (tauri-build.sh DW_RC_UPDATER=1), macos-sign packs its notarized app archive, and
 #                the dashpay-desktop-rc-feed job, in the `release-signing` environment, signs the candidate's latest.json
 #                with CI's candidate updater key (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
-# mobile         build, not on a pull request, and not on a stable tag vX.Y.Z (on main or not) or a signed_rc candidate:
-#                the run also builds the phone apps (release.yml android and ios; docs/release/MOBILE-CANDIDATES.md).
-#                Only a keyless candidate publishes them; every other such run uploads them as CI artifacts.
+# mobile         build, not on a pull request or a push to main, and not on a stable tag vX.Y.Z (on main or not) or a
+#                signed_rc candidate: the run also builds the phone apps (release.yml android and ios;
+#                docs/release/MOBILE-CANDIDATES.md). Only a keyless candidate publishes them; the schedule, a dispatch and
+#                a dry-run or rehearsal tag upload them as CI artifacts. A push to main starts no run (release.yml has no
+#                branch trigger); were it to, its publish (`continuous`) takes no phone build.
 # sign_android   a keyless candidate that publishes (a release candidate tag vX.Y.Z-rc.N, publish, not signed_rc), or a
 #                vX.Y.Z-signcheck.N rehearsal as for sign_macos: the android-sign job, in the `release-signing`
 #                environment, signs the APK with CI's candidate Android key, or says that key is not configured.
@@ -116,7 +118,8 @@ if [[ "$sign_macos" == true && "${DW_RC_UPDATER:-}" != 0 ]]; then
 fi
 
 mobile=false
-if [[ "$build" == true && "$event" != pull_request && ! "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ && "$signed_rc" == false ]]; then
+if [[ "$build" == true && "$event" != pull_request && ! ("$event" == push && "$ref" == refs/heads/main) &&
+  ! "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ && "$signed_rc" == false ]]; then
   mobile=true
 fi
 

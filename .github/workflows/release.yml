@@ -171,6 +171,7 @@ jobs:
       - name: Check the Windows installer version of a release candidate
         run: ci/github/windows-package-version-test.sh
       - run: ci/github/release-publish-test.sh
+      - run: ci/github/android-sign-test.sh
       - run: scripts/sign-stable-release-test.sh
       - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
@@ -789,7 +790,9 @@ jobs:
   # Release candidates (decide: sign_android): signs the android job's APK with CI's candidate Android key, the same key
   # for every candidate so that each installs over the one before. The only job that sees that key; like macos-sign it
   # builds nothing: it fetches the pinned build tools (zipalign, apksigner) before any secret is in reach, and only the
-  # signing step gets the four ANDROID_RC_* secrets; without them it signs nothing and says so (signed=false). No fallback key.
+  # signing step gets the four ANDROID_RC_* secrets. Without them, or without the certificate pin
+  # DW_ANDROID_RC_CERT_SHA256, it signs nothing (configured=false) and the candidate's notes say the key is not
+  # configured. No fallback key.
   android-sign:
     name: Android APK signing (release candidates, CI's candidate key)
     needs: [decide, android]
@@ -798,6 +801,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
+      configured: ${{ steps.sign.outputs.configured }}
       signed: ${{ steps.verify.outputs.signed || 'false' }}
       cert_sha256: ${{ steps.verify.outputs.cert_sha256 }}
     steps:
@@ -821,16 +825,16 @@ jobs:
           ANDROID_RC_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RC_KEYSTORE_PASSWORD }}
           ANDROID_RC_KEY_ALIAS: ${{ secrets.ANDROID_RC_KEY_ALIAS }}
           ANDROID_RC_KEY_PASSWORD: ${{ secrets.ANDROID_RC_KEY_PASSWORD }}
+          DW_ANDROID_RC_CERT_SHA256: ${{ vars.DW_ANDROID_RC_CERT_SHA256 }}
         run: |
           ci/github/android-sign.sh sign "$RUNNER_TEMP/unsigned/dashpay-mobile-$VERSION-android-arm64-unsigned.apk" \
             "$RUNNER_TEMP/dist/dashpay-mobile-$VERSION-android-arm64.apk"
-      # The same key as every candidate before (DW_ANDROID_RC_CERT_SHA256, else the last published candidate APK).
-      - name: apksigner verify, and the certificate is the candidate key's
+      # The same key as every candidate: the certificate DW_ANDROID_RC_CERT_SHA256 pins.
+      - name: apksigner verify, and the certificate is the pinned candidate key's
         id: verify
         if: ${{ steps.sign.outputs.configured == 'true' }}
         env:
           DW_ANDROID_RC_CERT_SHA256: ${{ vars.DW_ANDROID_RC_CERT_SHA256 }}
-          GH_TOKEN: ${{ github.token }}
         run: ci/github/android-sign.sh verify "$RUNNER_TEMP/dist/dashpay-mobile-$VERSION-android-arm64.apk" "$VERSION"
       # The APK's SBOM (the Maven libraries in it, from the android job) is published with it.
       - name: Stage the APK's SBOM beside it
@@ -891,10 +895,9 @@ jobs:
         env:
           DW_WALLETCONNECT_DEFAULT_PROJECT_ID: ${{ vars.DW_WALLETCONNECT_PROJECT_ID }}
         run: ci/github/ios-release-build.sh "$RUNNER_TEMP/dist" "$VERSION"
-      # A push to main (which publishes no phone build) keeps it out of dist-*.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'mobile-ios' || 'dist-ios' }}
+          name: dist-ios
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
 
@@ -933,12 +936,12 @@ jobs:
         working-directory: ${{ runner.temp }}/release
         env:
           FLATPAK_RESULT: ${{ needs.flatpak.result }}
-          # A push to main publishes no phone build: its IPA is not in dist-*, and nothing is missing.
-          MOBILE: ${{ needs.decide.outputs.mobile == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          MOBILE: ${{ needs.decide.outputs.mobile }}
           SIGN_ANDROID: ${{ needs.decide.outputs.sign_android }}
           IOS_RESULT: ${{ needs.ios.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           ANDROID_SIGN_RESULT: ${{ needs.android-sign.result }}
+          ANDROID_SIGN_CONFIGURED: ${{ needs.android-sign.outputs.configured }}
           ANDROID_SIGNED: ${{ needs.android-sign.outputs.signed }}
         run: |
           if [[ "$FLATPAK_RESULT" == success ]]; then
@@ -968,7 +971,8 @@ jobs:
           else
             rm -f ./dashpay-mobile-*-android-*
             if [[ "$SIGN_ANDROID" == true ]]; then
-              if [[ "$ANDROID_SIGN_RESULT" == success ]]; then android_missing=unconfigured; else android_missing=failed; fi
+              # Not configured: no secrets (the job succeeds), or the secrets without the certificate pin (it fails).
+              if [[ "$ANDROID_SIGN_CONFIGURED" == false ]]; then android_missing=unconfigured; else android_missing=failed; fi
               echo "::warning::No Android APK in this build: android $ANDROID_RESULT, android-sign $ANDROID_SIGN_RESULT ($android_missing)"
             fi
           fi

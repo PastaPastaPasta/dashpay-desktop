@@ -16,7 +16,8 @@
 4. Signing and publishing may use the runner's installed tools and the pinned osslsigncode build.
    Their workflows cannot install osslsigncode or GnuPG with Homebrew.
 5. In release.yml, a build holds no key and a job that holds a key builds nothing: `secrets.` appears only in a step
-   `env:` of a job in an environment (`release-signing`: macos-sign, dashpay-desktop-rc-feed, android-sign); such a job
+   `env:` of a job in an environment (`release-signing`: macos-sign, dashpay-desktop-rc-feed, android-sign), and no job
+   hands secrets to a reusable workflow (`secrets:`, `inherit` included); such a job
    uses no action but checkout and the artifact actions, and runs no build or package tool (cargo, rustup, pnpm, npm,
    node, gradle, tauri, xcodebuild, make, pip, apt-get, brew, …); and only the `publish` job may grant a write
    permission.
@@ -233,6 +234,9 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
         if writes(job.get("permissions")) and name != "publish":
             errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may")
         keyed = "environment" in job
+        if "secrets" in job:  # a reusable-workflow call: `secrets: inherit` or a mapping hands the callee secrets
+            errors.append(f"{rel}: jobs.{name}.secrets: hands secrets to a reusable workflow; only a step's env in a "
+                          "job in an environment may name one")
         for key, val in job.items():
             if key != "steps" and SECRETS.search(yaml.safe_dump(val)):
                 errors.append(f"{rel}: jobs.{name}.{key}: names a secret outside a step's env")

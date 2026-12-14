@@ -154,6 +154,8 @@ expect fail "a keyed job that runs gradlew" "$rel" "${sign[@]}" "      - run: |"
 expect fail "a keyed job that installs packages" "$rel" "${sign[@]}" "      - run: sudo apt-get install -y x"
 expect fail "a keyed job that runs xcodebuild" "$rel" "${sign[@]}" "      - run: xcodebuild archive"
 expect fail "a keyed job with another action" "$rel" "${sign[@]}" "      - uses: actions/setup-node@$sha"
+expect fail "a reusable workflow handed every secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets: inherit"
+expect fail "a reusable workflow handed one secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: \${{ secrets.K }}"
 expect fail "a build job that writes" "$rel" "    permissions:" "      contents: write"
 expect pass "the publish job writes" "$rel" "  publish:" "    permissions:" "      contents: write" "    steps:" \
   "      - uses: actions/checkout@$sha"
