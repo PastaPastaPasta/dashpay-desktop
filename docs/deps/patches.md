@@ -64,9 +64,11 @@ dashcore type.
 
 ### Closest upstream, and how far behind
 
-The rev is `feat/desktop-token-dispatch`. It adds the Shielded token journal
-hook and vault keyset entry point to `feat/desktop-retain-filters` at
-`22720f205a`, two rust-dashcore pin updates on top of
+The rev is the head of `feat/desktop-retain-filters` since
+[PastaPastaPasta/platform#1](https://github.com/PastaPastaPasta/platform/pull/1)
+(`feat/desktop-token-dispatch`) merged into it by fast-forward. That commit
+adds the Shielded token journal hook and vault keyset entry point to
+`22720f205a`, which is two rust-dashcore pin updates on top of
 `fix/desktop-pin-shielded-receipts` at `5c86e7d5fc`, four commits past the
 desktop integration pin `f91a62bdb2` from `integration/dashwallet-desktop-9`:
 `v5.2-dev` at `646273dd29` (2026-11-26) with the
