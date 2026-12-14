@@ -141,6 +141,8 @@ pub(super) fn signed_spend(
     use dpp::state_transition::state_transitions::shielded::identity_create_from_shielded_pool_transition::v0::IdentityCreateFromShieldedPoolTransitionV0;
     use dpp::state_transition::unshield_transition::UnshieldTransition;
     use dpp::state_transition::unshield_transition::v0::UnshieldTransitionV0;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::TokenShieldedTransferWithShieldedFeeTransition;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::v0::TokenShieldedTransferWithShieldedFeeTransitionV0;
     use platform_wallet::wallet::shielded::ShieldedDispatchKind as K;
     let actions: Vec<SerializedAction> = (nullifiers.iter())
         .map(|&nullifier| SerializedAction {
@@ -163,6 +165,24 @@ pub(super) fn signed_spend(
                 binding_signature,
             },
         )),
+        K::TokenShieldedTransfer => StateTransition::TokenShieldedTransferWithShieldedFee(
+            TokenShieldedTransferWithShieldedFeeTransition::V0(
+                TokenShieldedTransferWithShieldedFeeTransitionV0 {
+                    data_contract_id: [0x52; 32].into(),
+                    token_contract_position: 0,
+                    token_id: [0x53; 32].into(),
+                    token_actions: Vec::new(),
+                    token_anchor: anchor,
+                    token_proof: proof.clone(),
+                    token_binding_signature: binding_signature,
+                    fee_actions: actions,
+                    fee_anchor: anchor,
+                    fee_proof: proof,
+                    fee_binding_signature: binding_signature,
+                    credit_amount: 1_000 + u64::from(n),
+                },
+            ),
+        ),
         K::Unshield => StateTransition::Unshield(UnshieldTransition::V0(UnshieldTransitionV0 {
             output_address: PlatformAddress::P2pkh([0x51; 20]),
             actions,

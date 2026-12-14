@@ -1,10 +1,12 @@
-// Platform tokens of the wallet's identities (read-only): the wallet's token list with each
-// token's proved balance, a token's transfers, and adding or removing a token by its ID. Amounts
+// Platform tokens of the wallet's identities: the wallet's token list with each
+// token's proved balance, transfers, and first-class sends. Amounts
 // arrive as decimal strings in the token's smallest unit; they are placed and grouped as text and
 // BigInt, never as floating point.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../api/backend";
+import { creditsToDuffs } from "../api/pending";
+import type { Display } from "../format/display";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { formatLocale, t } from "../i18n";
@@ -19,6 +21,15 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Whether `text` (trimmed) can be a token ID: base58, the length of a 32-byte identifier. */
 export function isTokenId(text: string): boolean {
   return BASE58.test(text.trim());
+}
+
+export function tokenUnits(text: string, decimals: number): string | null {
+  const trimmed = text.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+  const [whole, fraction = ""] = trimmed.split(".");
+  if (fraction.length > decimals) return null;
+  const units = BigInt(whole + fraction.padEnd(decimals, "0"));
+  return units > 0n && units < 1n << 64n ? String(units) : null;
 }
 
 function separators(locale: string | undefined): { group: string; decimal: string } {
@@ -82,27 +93,66 @@ export function addErrorText(e: unknown): string {
   return e.message.includes("at most") ? t("tokens.addSheet.problems.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.problems.notFound");
 }
 
+export type SendSource = "identity" | "shielded";
+export type SendProblem = "invalidAmount" | "tooLarge" | "insufficient" | "invalidRecipient" | "ownIdentity" | "longNote" | "unavailableSource";
+
+const IDENTITY_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const SHIELDED_ADDRESS = /^t?dash1[a-z0-9]{70,}$/i;
+const MAX_NOTE_BYTES = 2048;
+/** Platform's limit on one identity token transfer (`MAX_DISTRIBUTION_PARAM`). */
+const MAX_IDENTITY_TRANSFER = (1n << 48n) - 1n;
+
+/** Why the send form cannot go to review yet, or `null`. */
+export function sendProblem(f: { source: SendSource; recipient: string; amount: string; note: string; token: TokenInfo; row: TokenBalance; identity: string | null }): SendProblem | null {
+  if (f.source === "identity" ? f.identity === null : !f.token.hasShieldedPool) return "unavailableSource";
+  if (!(f.source === "identity" ? IDENTITY_ID : SHIELDED_ADDRESS).test(f.recipient)) return "invalidRecipient";
+  if (f.source === "identity" && f.recipient === f.identity) return "ownIdentity";
+  const raw = tokenUnits(f.amount, f.token.decimals);
+  if (raw === null) return "invalidAmount";
+  if (f.source === "identity" && BigInt(raw) > MAX_IDENTITY_TRANSFER) return "tooLarge";
+  // The Shielded balance already leaves out notes a pending spend holds (`shieldedReserved`).
+  const available = BigInt((f.source === "shielded" ? f.row.shieldedBalance : f.row.balance) ?? "0");
+  if (BigInt(raw) > available) return "insufficient";
+  if (new TextEncoder().encode(f.note).length > MAX_NOTE_BYTES) return "longNote";
+  return null;
+}
+
+/** A Platform fee shown in the user's Dash display unit, as the Shielded sheets show theirs. */
+export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, discreet: boolean): (credits: string) => string {
+  return (credits) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(credits))} ${shown.name}`);
+}
+
+/** What a failed quote or send says. Engine detail text is never shown. */
+export function sendErrorText(e: unknown, step: "quote" | "send"): string {
+  if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (step === "quote") return t("tokens.detail.sendSheet.unavailable");
+  if (hasCode(e, "platform.insufficient_credits")) return t("tokens.detail.sendSheet.lowIdentityBalance");
+  if (hasCode(e, "platform.grant_exceeded")) return t("tokens.detail.sendSheet.feeChanged");
+  return t("tokens.detail.sendSheet.failed");
+}
+
 export const tokenKeys = {
   all: (walletId: string) => ["tokens", walletId] as const,
-  balances: (walletId: string, identity: string) => ["tokens", walletId, "balances", identity] as const,
-  history: (walletId: string, identity: string, token: string) => ["tokens", walletId, "history", identity, token] as const,
+  balances: (walletId: string, identity: string | null) => ["tokens", walletId, "balances", identity] as const,
+  history: (walletId: string, identity: string | null, token: string) => ["tokens", walletId, "history", identity, token] as const,
 };
 
-export function useTokenBalances(walletId: string, identity: string) {
+export function useTokenBalances(walletId: string, identity: string | null) {
   const b = useBackend();
   return useQuery({
     queryKey: tokenKeys.balances(walletId, identity),
     queryFn: () => b.tokenBalances(walletId, identity),
     staleTime: STALE_MS,
+    refetchInterval: STALE_MS,
   });
 }
 
-export function useTokenHistory(walletId: string, identity: string, token: string | null) {
+export function useTokenHistory(walletId: string, identity: string | null, token: string | null) {
   const b = useBackend();
   return useQuery({
     queryKey: tokenKeys.history(walletId, identity, token ?? ""),
-    queryFn: () => b.tokenHistory(walletId, identity, token!),
-    enabled: token !== null,
+    queryFn: () => b.tokenHistory(walletId, identity!, token!),
+    enabled: identity !== null && token !== null,
     staleTime: STALE_MS,
   });
 }

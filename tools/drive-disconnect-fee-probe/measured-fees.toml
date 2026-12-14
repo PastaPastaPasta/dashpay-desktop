@@ -1,4 +1,4 @@
-platform_revision = "475525a6f0fb8d2badf5cae9f7044158b77046e7"
+platform_revision = "019555a03286e1359a4953c1c9077d12e729a43d"
 
 # Processing and storage credits at 0, 3,000, and 30,000 other identities.
 # The cases follow the order of disconnect_fee_bound_covers_drives_metered_disable_charge.
