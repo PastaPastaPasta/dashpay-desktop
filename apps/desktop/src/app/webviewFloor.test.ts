@@ -42,14 +42,24 @@ function element(tag: string): FakeElement {
 
 const text = (e: FakeElement): string => e.children.map((c) => (typeof c === "string" ? c : text(c))).join("");
 
-/** Runs the script in a fresh context: `ua`, and what the engine lacks. */
-function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false }: { ua: string; syntax?: boolean; toSorted?: boolean; colorMix?: boolean; dark?: boolean }) {
+/** Runs the script in a fresh context: `ua`, and what the engine lacks. `frame()` draws the next
+ * animation frame; `timers` holds what an engine without requestAnimationFrame set to run. */
+function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false, frames = true }: { ua: string; syntax?: boolean; toSorted?: boolean; colorMix?: boolean; dark?: boolean; frames?: boolean }) {
   const body = element("body");
   const invoked: [string, unknown][] = [];
+  let queued: (() => void)[] = [];
+  const timers: [() => void, number][] = [];
   const window: Record<string, unknown> = {
     CSS: { supports: (_: string, value: string) => colorMix || !value.startsWith("color-mix(") },
     matchMedia: (query: string) => ({ matches: dark && query === "(prefers-color-scheme: dark)" }),
     __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => (invoked.push([cmd, args]), Promise.resolve(null)) },
+    setTimeout: (callback: () => void, ms: number) => timers.push([callback, ms]),
+    ...(frames && { requestAnimationFrame: (callback: () => void) => queued.push(callback) }),
+  };
+  const frame = () => {
+    const now = queued;
+    queued = [];
+    now.forEach((callback) => callback());
   };
   const context = createContext(
     {
@@ -65,7 +75,7 @@ function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false
   runInContext(source, context);
   const page = body.children.find((c): c is FakeElement => typeof c !== "string" && c.attributes["data-testid"] === "webview-floor");
   const button = page?.children.find((c): c is FakeElement => typeof c !== "string" && c.tag === "button");
-  return { flagged: window.__dwOldWebView === true, page, button, invoked };
+  return { flagged: window.__dwOldWebView === true, page, button, invoked, frame, timers };
 }
 
 describe("public/webview-floor.js", () => {
@@ -107,12 +117,36 @@ describe("public/webview-floor.js", () => {
     expect(r.invoked.at(-1)).toEqual(["open_project_link", { link: "webViewUpdate" }]);
   });
 
-  it("sets the system bars' icons to match the page, and marks it ready (iOS lifts its launch cover)", () => {
-    const ready = ["startup_mark", { mark: "ready" }];
-    expect(run({ ua: ANDROID, syntax: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }], ready]);
-    expect(run({ ua: ANDROID, syntax: false, dark: true }).invoked).toEqual([["device_set_status_bar", { style: "light" }], ready]);
-    expect(run({ ua: IPHONE, toSorted: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }], ready]);
+  it("sets the system bars' icons to match the page", () => {
+    expect(run({ ua: ANDROID, syntax: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }]]);
+    expect(run({ ua: ANDROID, syntax: false, dark: true }).invoked).toEqual([["device_set_status_bar", { style: "light" }]]);
+    expect(run({ ua: IPHONE, toSorted: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }]]);
     expect(run({ ua: ANDROID }).invoked).toEqual([]);
+  });
+
+  it("marks itself ready two frames after it is drawn, as the app's own frames (iOS lifts its launch cover)", () => {
+    const ready = ["startup_mark", { mark: "ready" }];
+    for (const ua of [ANDROID, IPHONE]) {
+      const r = run({ ua, toSorted: false });
+      r.frame();
+      expect(r.invoked.map(([cmd]) => cmd)).not.toContain("startup_mark");
+      r.frame();
+      expect(r.invoked.filter(([cmd]) => cmd === "startup_mark")).toEqual([ready]);
+      r.frame();
+      expect(r.invoked.filter(([cmd]) => cmd === "startup_mark")).toEqual([ready]);
+    }
+    const capable = run({ ua: ANDROID });
+    capable.frame();
+    capable.frame();
+    expect(capable.invoked).toEqual([]);
+  });
+
+  it("an engine without requestAnimationFrame marks it ready on a timer", () => {
+    const r = run({ ua: IPHONE, toSorted: false, frames: false });
+    expect(r.invoked.map(([cmd]) => cmd)).not.toContain("startup_mark");
+    expect(r.timers).toHaveLength(1);
+    r.timers[0][0]();
+    expect(r.invoked.at(-1)).toEqual(["startup_mark", { mark: "ready" }]);
   });
 
   it("follows the phone's dark mode", () => {
