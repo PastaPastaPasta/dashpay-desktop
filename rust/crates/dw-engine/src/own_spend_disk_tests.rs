@@ -5738,6 +5738,7 @@ fn a_dropped_payments_coin_stays_reserved_until_key_wallet_releases_it() {
         })
     };
     let pause = Arc::new(crate::coins::TestPause::default());
+    no_release_wait(&session);
     *session.hub.pause_release.lock().unwrap() = Some(Arc::clone(&pause));
     let release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
     assert!(spendable(&engine, &session, id, a), "A is offered");
@@ -5797,6 +5798,7 @@ fn a_stale_release_after_unload_and_reload_keeps_the_new_same_txid_claim() {
     assert_eq!(first.summary().outputs.len(), 1);
     let owner = SpendOwner::Tx(first.summary().txid.parse().unwrap());
     let pause = Arc::new(crate::coins::TestPause::default());
+    no_release_wait(&session);
     *session.hub.pause_release.lock().unwrap() = Some(Arc::clone(&pause));
     let release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
     drop(first);
@@ -5871,6 +5873,7 @@ fn a_dropped_payment_signals_when_the_spendable_amount_recovers() {
     assert_eq!(read(), COIN);
 
     let pause = Arc::new(crate::coins::TestPause::default());
+    no_release_wait(&session);
     *session.hub.pause_release.lock().unwrap() = Some(Arc::clone(&pause));
     let release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
     assert!(spendable(&engine, &session, id, coin));
@@ -5884,6 +5887,65 @@ fn a_dropped_payment_signals_when_the_spendable_amount_recovers() {
         "no balance event after cleanup"
     );
     assert_eq!(read(), COIN);
+}
+
+/// Coin reads no longer wait for a dropped payment's release (#2329): they
+/// read what they would past the wait's bound, the coins still held.
+fn no_release_wait(session: &NetworkSession) {
+    *session.spends.release_wait.lock().unwrap() = Some(std::time::Duration::ZERO);
+}
+
+/// #2329: Max and a payment prepared right after another payment of the
+/// same coins was dropped wait for its release, instead of reading those
+/// coins held and refusing a funded wallet with "amount exceeds balance".
+#[test]
+fn a_read_right_after_a_dropped_payment_waits_for_its_release() {
+    use crate::send::FeeMode;
+    use std::sync::atomic::Ordering;
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    mined(&engine, &session, id, TIP, vec![paid]);
+    let max = || {
+        engine
+            .block_on(session.max_spendable(id, CoinSource::Any, FeeMode::PerKb(1_000)))
+            .unwrap()
+    };
+    let all = max();
+    let pay_all = || {
+        let (_draft, prepared) = prepare(
+            &engine,
+            &session,
+            id,
+            CoinSource::Any,
+            all,
+            true,
+            &Arc::new(Accept::default()),
+        );
+        prepared.map(|p| p.summary().inputs.len())
+    };
+
+    *session.spends.release_wait.lock().unwrap() = Some(std::time::Duration::from_secs(60));
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_release.lock().unwrap() = Some(Arc::clone(&pause));
+    let release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
+    assert_eq!(
+        pay_all().unwrap(),
+        COINS,
+        "the dropped payment spends every coin"
+    );
+    assert!(
+        pause.wait_reached(std::time::Duration::from_secs(20)),
+        "its release is held"
+    );
+    std::thread::scope(|s| {
+        let read = s.spawn(|| (pay_all(), max()));
+        eventually("the read waits for the release", || {
+            session.spends.release_waits.load(Ordering::SeqCst) > 0
+        });
+        drop(release);
+        let (paid, read_max) = read.join().unwrap();
+        assert_eq!(paid.ok(), Some(COINS), "the payment right after");
+        assert_eq!(read_max, all, "Max right after");
+    });
 }
 
 /// A coin U of the wallet that only a pending payment from elsewhere
