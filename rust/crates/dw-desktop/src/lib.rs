@@ -19,6 +19,8 @@
 //! - [`logs`]: zips the log files for a support request (IOS-112).
 //! - [`capture`]: Windows screen-capture exclusion (IOS-006).
 //! - [`screen`]: a screen region the user picks, for its QR code (IOS-043).
+//! - [`clipboard`]: a secret on the clipboard, out of its history and other
+//!   devices, taken back off on request (Windows and macOS).
 //!
 //! There is no tray icon here: a StatusNotifierItem needs a D-Bus stack
 //! (`ksni`/`zbus`) and `Shell_NotifyIcon` a Win32 message loop; neither is
@@ -28,6 +30,7 @@
 
 pub mod autostart;
 pub mod capture;
+pub mod clipboard;
 mod desktop_entry;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod device;
