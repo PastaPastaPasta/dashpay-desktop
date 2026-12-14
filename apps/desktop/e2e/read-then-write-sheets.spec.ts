@@ -214,6 +214,31 @@ test.describe("register a masternode", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a late answer to Register's re-read, after Back and a changed draft, asks for nothing and shows the new draft", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "mn_preview_registration");
+    await page.getByTestId("reg-register").click();
+    await expect.poll(() => asked(page, "mn_preview_registration")).toBeGreaterThan(1);
+    await page.getByTestId("reg-back").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await page.getByTestId("reg-back").click();
+    await page.getByTestId("reg-service").fill("1.2.3.21:19999");
+    // The re-read of the draft the user left answers now, with its old figures.
+    await release(page, "mn_preview_registration");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-review")).toContainText("1.2.3.21:19999");
+    await expect(page.getByTestId("reg-review")).not.toContainText("1.2.3.20:19999");
+    await expect(page.getByTestId("reg-register")).toBeEnabled();
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test("closing during Register's re-read asks to discard; Keep editing finds the press ended", async ({ page }) => {
     const errors = await toReview(page);
     await hold(page, "mn_preview_registration");
