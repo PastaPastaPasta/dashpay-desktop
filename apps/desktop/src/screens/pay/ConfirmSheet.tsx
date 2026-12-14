@@ -653,7 +653,8 @@ export function ConfirmSheet({
               <AmountText text={shown.exact(estimate.change ?? 0)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
-          <DetailRow label={t("pay.confirm.total")} testId="pay-confirm-total">
+          {/* The Total is what the PIN binds, unless accepting a contact request asks for a Platform grant too. */}
+          <DetailRow label={t("pay.confirm.total")} testId="pay-confirm-total" className={contact?.acceptsToo ? undefined : "review-summary-total"}>
             <AmountText text={shown.exact(total)} unitName={unit} glyph={false} />
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>

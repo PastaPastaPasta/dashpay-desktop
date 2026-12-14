@@ -128,7 +128,6 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
                 destination={t("transfer.pools.core")}
                 received={BigInt(planReceives(plan)) * CREDITS_PER_DUFF}
                 receivedId="move-mixed-receive"
-                receivedBound="about"
                 taken={BigInt(plan.total) * CREDITS_PER_DUFF}
                 takenId="move-mixed-total"
                 duffs={exact}

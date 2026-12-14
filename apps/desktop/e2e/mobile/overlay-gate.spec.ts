@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fakeKeyboard, fromMore, keyboardHeight, openPhone, overlayBox, raiseKeyboard, settle, tab } from "./phone";
+import { fromMore, keyboardHeight, openPhone, overlayBox, raiseKeyboard, settle, tab } from "./phone";
 
 // The overlay gate: on every main screen, at 360 (Android), 390 (iOS) and SE, every control is
 // pressed once, and every tip, menu, dropdown, popover, toast and sheet it opens sits inside the
@@ -255,27 +255,54 @@ const FORM_SCREENS: Screen[] = [
   { name: "Backups", scenario: "fiat-contacts", extra: "&filePicker=1", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
   { name: "Wallets", scenario: "fiat-contacts", open: viaMore("settings-wallets", "page-settings"), root: "page-settings" },
   { name: "Address book", scenario: "fiat-contacts", open: viaMore("tools-addressBook", "page-tools"), root: "page-tools" },
+  // The owner's report: the gift-card Accounts sheet (PiggyCards' sign-up form, CTX's and CardsRelay's email).
+  { name: "Gift cards", scenario: "funded", extra: "&network=mainnet&giftCards=on", open: async (page) => {
+    await fromMore(page, "explore");
+    await page.getByTestId("page-explore").waitFor();
+    await page.getByTestId("explore-scope-all").tap();
+    await page.getByTestId("explore-my-cards").tap();
+    await page.getByTestId("gift-cards").waitFor();
+  }, root: "gift-cards" },
 ];
 
 const TYPED = 'input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="button"], [type="submit"], [type="file"], [type="range"], [inputmode="none"], [readonly], :disabled), textarea:not([readonly], :disabled)';
 
-/** Focuses the sheet's first field to type in; false when it has none. */
-async function focusField(page: Page, key: string) {
-  const field = page.locator(`[data-gate-overlay="${key}"]`).locator(TYPED).filter({ visible: true }).first();
+/** How many fields to type in the sheet shows (at most `FIELDS_PER_SHEET` are checked). */
+const FIELDS_PER_SHEET = 6;
+const typedFields = (page: Page, key: string) => page.locator(`[data-gate-overlay="${key}"]`).locator(TYPED).filter({ visible: true });
+
+/** Focuses the sheet's `n`th field to type in; false when it has none. */
+async function focusField(page: Page, key: string, n = 0) {
+  const field = typedFields(page, key).nth(n);
   if ((await field.count()) === 0) return null;
   await field.tap({ timeout: 2_000 }).catch(() => field.focus());
   return field;
 }
 
+/** Where the sheet, its header, the focused field and every scroller in the sheet are. */
+async function geometry(page: Page, key: string) {
+  return page.evaluate((key) => {
+    const sheet = document.querySelector<HTMLElement>(`[data-gate-overlay="${key}"]`)!;
+    const box = (el: Element | null) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 2) / 2);
+    };
+    const scrolls = [sheet, ...sheet.querySelectorAll("*")].filter((el) => el.scrollHeight > el.clientHeight).map((el) => el.scrollTop);
+    return { sheet: box(sheet), header: box(sheet.querySelector(".sheet-header")), field: box(document.activeElement), scrolls, page: window.scrollY };
+  }, key);
+}
+
 /** What the keyboard covers: the focused field, or the sheet's primary action (the field's form's
  * submit, else its filled button), measured against what stays visible above the keyboard. */
-async function covered(page: Page, key: string, keyboard: number, os: "ios" | "android") {
+async function covered(page: Page, key: string) {
   return page.evaluate(
-    ({ key, keyboard, os }) => {
+    (key) => {
       const sheet = document.querySelector<HTMLElement>(`[data-gate-overlay="${key}"]`);
       const field = document.activeElement as HTMLElement | null;
       if (!sheet || !field || !sheet.contains(field)) return ["focus left the sheet"];
-      const bottom = os === "ios" ? window.innerHeight - keyboard : window.innerHeight;
+      // Both shells end the page at the keyboard (e2e/mobile/phone.ts raiseKeyboard).
+      const bottom = window.innerHeight;
       const visible = (el: Element) => {
         const r = el.getBoundingClientRect();
         if (r.width < 2 || r.height < 2) return false;
@@ -293,6 +320,22 @@ async function covered(page: Page, key: string, keyboard: number, os: "ios" | "a
         [...sheet.querySelectorAll<HTMLElement>(".dash-button-filledBlue, .dash-button-filledRed")].find(shown) ??
         null;
       const bad: string[] = [];
+      // The sheet's surface reaches the keyboard: nothing of the page shows under it.
+      const surface = sheet.getBoundingClientRect();
+      if (sheet.matches(".sheet") && surface.bottom < bottom - 0.5) bad.push(`surface ends at ${surface.bottom.toFixed(1)}, the keyboard at ${bottom}`);
+      for (const x of [surface.left + 4, surface.left + surface.width / 2, surface.right - 4]) {
+        const hit = document.elementFromPoint(x, bottom - 2);
+        if (sheet.matches(".sheet") && hit && !sheet.contains(hit)) bad.push(`${(hit as HTMLElement).dataset.testid ?? hit.className} shows under the sheet at ${x.toFixed(0)}`);
+      }
+      // Its header heads it, on screen.
+      const header = sheet.querySelector(".sheet-header");
+      if (header) {
+        const h = header.getBoundingClientRect();
+        if (h.top < -0.5 || Math.abs(h.top - surface.top) > 0.5) bad.push(`header at ${h.top.toFixed(1)}, the surface at ${surface.top.toFixed(1)}`);
+      }
+      // The field's label shows with it.
+      const label = (field.id && document.querySelector(`label[for="${CSS.escape(field.id)}"]`)) || field.closest("label") || field.closest(".form-field")?.querySelector("label, .form-label");
+      if (label && label !== field && label.getBoundingClientRect().height > 2 && !visible(label)) bad.push(`label of ${field.dataset.testid ?? field.id} hidden`);
       if (!visible(field)) {
         const r = field.getBoundingClientRect();
         const under = [r.top + 2, r.top + r.height / 2, r.bottom - 2]
@@ -307,7 +350,7 @@ async function covered(page: Page, key: string, keyboard: number, os: "ios" | "a
       }
       return bad;
     },
-    { key, keyboard, os },
+    key,
   );
 }
 
@@ -319,7 +362,6 @@ for (const size of KEYBOARD_SIZES)
       const full = { width: size.width, height: size.height };
       const keyboard = keyboardHeight(size.os, size.height);
       await page.setViewportSize(full);
-      await fakeKeyboard(page);
       const failures: string[] = [];
       const checked: string[] = [];
       const base = new Set<string>();
@@ -350,13 +392,21 @@ for (const size of KEYBOARD_SIZES)
         await page.waitForTimeout(350);
         await settle(page).catch(() => undefined);
         const sheet = (await overlays(page, base)).find((o) => o.sheet);
-        if (sheet && (await focusField(page, sheet.key))) {
+        const fields = sheet ? Math.min(await typedFields(page, sheet.key).count(), FIELDS_PER_SHEET) : 0;
+        for (let n = 0; sheet && n < fields; n++) {
+          if (!(await focusField(page, sheet.key, n))) break;
+          await settle(page).catch(() => undefined);
+          const before = await geometry(page, sheet.key);
           await raiseKeyboard(page, size.os, keyboard, full);
           await settle(page).catch(() => undefined);
-          checked.push(`${names[i]} › ${sheet.label}`);
-          const bad = await covered(page, sheet.key, keyboard, size.os);
-          if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${sheet.label}: ${bad.join(", ")}`);
+          checked.push(`${names[i]} › ${sheet.label} › field ${n + 1}`);
+          const bad = await covered(page, sheet.key);
           await raiseKeyboard(page, size.os, 0, full);
+          await settle(page).catch(() => undefined);
+          // The keyboard gone, everything is where it was.
+          const after = await geometry(page, sheet.key);
+          if (JSON.stringify(after) !== JSON.stringify(before)) bad.push(`moved after the keyboard: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+          if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${sheet.label} › field ${n + 1}: ${bad.join(", ")}`);
         }
         await reopen();
         await markControls(page, screen.root);

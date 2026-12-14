@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openActivity, openPhone, settle, tab } from "./phone";
+import { fromMore, openActivity, openPhone, settle, tab } from "./phone";
 
 // The figures rule on a phone (format/amount.ts `short`): a list or a row never prints more than
 // four decimals, and never "0.00" for an amount that is not zero (A-07, B-21, C-12). Scanned over
@@ -49,4 +49,17 @@ test("a contact's activity figures are short (C-12)", async ({ page }) => {
   await page.locator("#contact-detail-name").waitFor();
   await settle(page);
   check(await figures(page, "contact"));
+});
+
+test("My profile's credit balance: short on its row, the whole amount in its sheet (C-18)", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.identities[0].balance = "184512345678";
+  });
+  await fromMore(page, "profile");
+  const row = page.getByTestId("profile-balance-row");
+  await expect(row).toContainText(/1\.8[45]/);
+  check([{ where: "profile row", text: (await row.locator("bdi").first().textContent()) ?? "", row: false }]);
+  await row.tap();
+  await expect(page.getByTestId("profile-balance-row-sheet").getByTestId("profile-credits-figure")).toContainText("1.84512345 tDASH");
 });

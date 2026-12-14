@@ -77,7 +77,7 @@ export function ShieldedReview({ quote: q, request, fmt, flow }: {
         receivedBound="about"
         taken={taken}
         takenId="shielded-quote-total"
-        takenBound="atMost"
+        takenBound={quote.max ? "exact" : "atMost"}
         duffs={duffs}
         fees={[
           { label: t("transfer.review.networkFeeAtMost"), credits: fees[0], testId: "shielded-quote-fee", bound: "atMost" },

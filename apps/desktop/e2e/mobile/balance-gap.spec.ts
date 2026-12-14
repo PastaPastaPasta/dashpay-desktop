@@ -120,7 +120,7 @@ test("the gap is masked with the balances in discreet mode", async ({ page }) =>
 });
 
 for (const from of ["Home's shortcut", "the money menu"] as const)
-test(`at text size 1.6 on a 360-wide Android with the keypad up, From's figure stays in view; the caption is a tap away (from ${from})`, async ({ page }, info) => {
+test(`at text size 1.6 on a 360-wide Android with the keypad up, the amount and Continue stay in view; From's caption is drawn (from ${from})`, async ({ page }, info) => {
   test.skip(info.project.name !== "android-chromium");
   await openPhone(page, "funded", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
   if (from === "the money menu") {
@@ -132,34 +132,51 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, From's figure s
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished)));
   const seen = await page.evaluate(() => {
     const body = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
-    const figure = document.querySelector('[data-testid="transfer-from"] .transfer-end-balance')!.getBoundingClientRect();
+    const amount = document.querySelector('[data-testid="transfer-sheet"] .ph-amount-row')!.getBoundingClientRect();
     const go = document.querySelector('[data-testid="transfer-continue"]')!.getBoundingClientRect();
-    return { figure: figure.top >= body.top - 0.5 && figure.bottom <= body.bottom + 0.5, go: go.bottom <= body.bottom + 0.5 };
+    const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
+    return { amount: amount.top >= body.top - 0.5 && amount.bottom <= go.top + 0.5, fee: fee.bottom <= go.top + 0.5, go: go.bottom <= body.bottom + 0.5 };
   });
-  expect(seen).toEqual({ figure: true, go: true });
-  // Still read out with From, and said under the Dash wallet in the From list.
+  // The rows hold their lines (no shift while typing), so at this size the fields scroll under a pinned
+  // Continue: the whole amount row (its value line too) and the fee line under it are scrolled above it; From
+  // is a swipe up.
+  expect(seen).toEqual({ amount: true, fee: true, go: true });
+  // Nothing is cut off where no scroll reaches it: every part lies across the body's width and inside what the
+  // body scrolls through; and From comes back with a swipe up, whole.
+  const reach = await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"] .sheet-body')!;
+    const b = body.getBoundingClientRect();
+    const parts = ["transfer-from", "transfer-to", "transfer-amount", "transfer-fee", "transfer-continue"].map((id) => [id, document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()] as const);
+    const unreachable = parts
+      .filter(([, r]) => r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top - b.top + body.scrollTop < -0.5 || r.bottom - b.top + body.scrollTop > body.scrollHeight + 0.5)
+      .map(([id]) => id);
+    return { unreachable, scrolls: /(auto|scroll)/.test(getComputedStyle(body).overflowY) };
+  });
+  expect(reach).toEqual({ unreachable: [], scrolls: true });
+  await page.locator('[data-testid="transfer-sheet"] .sheet-body').evaluate((el) => el.scrollTo({ top: 0 }));
+  const fromWhole = await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
+    const r = document.querySelector('[data-testid="transfer-from"]')!.getBoundingClientRect();
+    return r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+  });
+  expect(fromWhole, "From whole once scrolled back").toBe(true);
+  // The caption has its own line in From's row, which holds it at any text size: never tucked away.
   await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
-  await expect(page.getByTestId("transfer-from-gap")).toHaveClass(/sr-only/);
+  await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
+  await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
   await page.getByTestId("transfer-from").tap();
   await expect(page.getByTestId("transfer-picker-core-gap")).toHaveText("0.20 confirming");
-  await page.keyboard.press("Escape");
-  // Given the room again (a taller screen), the caption comes back under the figure.
-  await page.setViewportSize({ width: 360, height: 1100 });
-  await expect(page.getByTestId("transfer-from-gap")).not.toHaveClass(/sr-only/);
-  await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
 });
 
-test("tucked at text size 1.6, From still reads out what is in CoinJoin, with the row beside the card gone", async ({ page }, info) => {
+test("at text size 1.6, From says what is confirming and the CoinJoin row stays beside the card", async ({ page }, info) => {
   test.skip(info.project.name !== "android-chromium");
   await openPhone(page, "coinjoin-mixing", "light", "&safeTop=24&safeBottom=24&textScale=1.6", "android");
   await idleCoinJoin(page);
   await homeDash(page);
   await page.getByTestId("shortcut-transfer").tap();
   await expect(page.getByTestId("amount-key-1")).toBeVisible();
-  const gap = page.getByTestId("transfer-from-gap");
-  await expect(gap).toHaveClass(/sr-only/);
-  await expect(gap).toHaveText("0.20 confirming · 0.30 in CoinJoin");
-  await expect(page.getByTestId("transfer-coinjoin-free")).toHaveCount(0);
+  await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
+  await expect(page.getByTestId("transfer-coinjoin-free")).toContainText("in CoinJoin");
 });
 
 test("a coin locked in coin control is said as locked under Send's and Transfer's From, never left unexplained", async ({ page }) => {

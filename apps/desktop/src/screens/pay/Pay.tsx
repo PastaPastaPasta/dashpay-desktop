@@ -1156,6 +1156,7 @@ export function Pay({
           text={t("pay.duplicate.text")}
           confirm={t("pay.duplicate.yes")}
           testId="pay-duplicate-confirm"
+          destructive
           confirmTestId="pay-duplicate-yes"
           onConfirm={() => doReview(duplicateAsk)}
           onClose={() => setDuplicateAsk(null)}

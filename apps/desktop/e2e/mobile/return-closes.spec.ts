@@ -44,7 +44,7 @@ test("Return on a search field keeps what it found and puts the keyboard away", 
   await expect.poll(() => focusedField(page)).toBeNull();
   await expect(page.getByTestId("more-results").getByRole("button")).toHaveCount(1);
   await openActivity(page);
-  const activity = page.getByTestId("tx-search").locator("input");
+  const activity = page.getByTestId("tx-search");
   await activity.fill("Coffee");
   await activity.press("Enter");
   await expect.poll(() => focusedField(page)).toBeNull();

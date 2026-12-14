@@ -50,7 +50,7 @@ export function PlatformFundReview({ quote: q, duffs, remember }: { quote: Platf
       receivedBound="atLeast"
       taken={BigInt(q.totalDuffs) * CREDITS_PER_DUFF}
       takenId="platform-fund-confirm-total"
-      takenBound="atMost"
+      takenBound={q.max ? "exact" : "atMost"}
       duffs={duffs}
       fees={[
         { label: tr("transfer.review.networkFeeAtMost"), credits: fees(q)[0], testId: "platform-fund-confirm-fee", bound: "atMost" },

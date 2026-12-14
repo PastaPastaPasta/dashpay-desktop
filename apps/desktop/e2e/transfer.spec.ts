@@ -834,7 +834,7 @@ for (const [route, quote, go, labels] of [
   ["shieldedToCore", "shielded-quote", "shielded-go", ["From", "To", "Fees, about", "Platform fee", "Network fee, about", "Total"]],
   ["shieldedToPlatform", "shielded-quote", "shielded-go", ["From", "To", "Platform fee", "Total"]],
   ["platformToShielded", "platform-shield-quote", "platform-shield-go", ["From", "To", "Platform fee, about", "Total, about"]],
-  ["platformToCore", "platform-move-quote", "platform-move-go", ["From", "To", "Fees, about", "Platform fee, about", "Network fee, about", "Total, about"]],
+  ["platformToCore", "platform-move-quote", "platform-move-go", ["From", "To", "Fees, about", "Platform fee, about", "Network fee, about", "Total, up to"]],
 ] as const) {
   for (const max of route === "platformToCore" ? [false] : [false, true]) {
     test(`${route}${max ? " Max" : ""} confirm: one headline, one fees line, and Total less the fees is what arrives`, async ({ page }) => {
@@ -850,7 +850,9 @@ for (const [route, quote, go, labels] of [
       await expect(page.getByTestId(go)).toHaveText(VERB[route]);
 
       const review = page.getByTestId(quote);
-      await expect(review.locator("dt")).toHaveText([...labels]);
+      // A Core Max's grant is exactly its debit: its Total is exact, no limit.
+      const shown = max && (route === "coreToShielded" || route === "coreToPlatform") ? labels.map((l) => (l === "Total, up to" ? "Total" : l)) : [...labels];
+      await expect(review.locator("dt")).toHaveText(shown);
       await reconciles(review);
     });
   }

@@ -14,6 +14,7 @@ import { useDebounced } from "../app/useDebounced";
 import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { VectorIcon } from "../components/icons/vector";
+import { SearchField } from "../components/SearchField";
 import { SelectMenu } from "../components/SelectMenu";
 import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
@@ -58,7 +59,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const t = useT();
   const [chosenMode, setMode] = useState<Mode>("list");
   // A phone shows the list: the table is the desktop's Core view, and its toggle is not drawn there.
-  const mode: Mode = useCompact() ? "list" : chosenMode;
+  const compact = useCompact();
+  const mode: Mode = compact ? "list" : chosenMode;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [search, setSearch] = useState("");
@@ -148,7 +150,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const active: ActiveFilter[] = [
     ...(category.id !== "all" ? [{ label: category.title, onRemove: () => setCategory(CATEGORIES[0]), testId: "tx-active-type" }] : []),
     ...(date !== "all" ? [{ label: DATE_CHOICES.find((c) => c.id === date)?.title ?? date, onRemove: () => setDate("all"), testId: "tx-active-date" }] : []),
-    ...(minAmount ? [{ label: t("activity.list.minAmountChip", { amount: `${min} ${UNIT_LABEL[shown.unit]}` }), onRemove: () => setMinText(""), testId: "tx-active-min" }] : []),
+    ...(minAmount ? [{ label: t("activity.list.minAmountChip", { amount: `${min} ${shown.name}` }), onRemove: () => setMinText(""), testId: "tx-active-min" }] : []),
     ...(tax !== "all" ? [{ label: taxClassTitle(tax), onRemove: () => setTax("all"), testId: "tx-active-tax" }] : []),
     ...(routeFilter
       ? [{ label: routeFilterTitle(routeFilter), onRemove: () => ui.set({ activityFilter: null }), testId: "tx-active-route", data: { "data-txids": routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined } }]
@@ -180,6 +182,9 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();
   };
+  // A phone's search with no filter set says what was searched and offers to clear the search.
+  const searchOnly = text !== "" && !activityFiltersApplied({ categoryId: category.id, text: "", date, minAmount }) && !localFilter;
+  const emptyTitle = compact && historyList.kind === "empty" && searchOnly ? t("components.empty.activitySearch.title", { query: text }) : null;
   const empty = historyList.kind === "empty" && filtered ? EMPTY.activityFiltered : historyEmptyCopy({ arrival: historyList.kind === "arriving" && historyList.why !== "pending" ? historyList.why : "settled", home: false });
   const coreTotal = history.data?.pages[0]?.totalMatching ?? null;
   // Every extra row the filters keep counts, loaded or not; Export is the Core history only.
@@ -262,18 +267,22 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     >
       <div className="tx-filter-bar" data-testid="tx-filter-bar">
         <div className="tx-filter-row">
-          <label className="search-field" data-testid="tx-search">
-            <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-            <input
-              ref={searchRef}
-              className="verbatim"
-              type="search"
-              value={search}
-              placeholder={t("activity.list.search")}
-              aria-label="Search address, transaction id or label"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
+          {compact ? (
+            <SearchField ref={searchRef} className="verbatim" testId="tx-search" label={t("activity.list.search")} aria-label="Search address, transaction id or label" value={search} onChange={setSearch} />
+          ) : (
+            <label className="search-field" data-testid="tx-search">
+              <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+              <input
+                ref={searchRef}
+                className="verbatim"
+                type="search"
+                value={search}
+                placeholder={t("activity.list.search")}
+                aria-label="Search address, transaction id or label"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+          )}
           <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
           <div className="filter-select">
             <span id={`${filterId}-date`}>Date</span>
@@ -367,12 +376,13 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
                   aria-describedby="tx-filter-min-note"
                   onChange={(e) => setMinText(e.target.value)}
                 />
+                {/* The network's own unit word, as the sheet's amounts read (tDASH on testnet; A-70). */}
                 <span className="filter-sheet-unit" aria-hidden="true">
-                  {UNIT_LABEL[shown.unit]}
+                  {shown.name}
                 </span>
               </span>
               <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
-                {minError ? `Not an amount in ${UNIT_LABEL[shown.unit]}: ignored` : ""}
+                {minError ? `Not an amount in ${shown.name}: ignored` : ""}
               </span>
             </>
           }
@@ -392,6 +402,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
       {gaps.length > 0 && (
         <EmptyState
           testId="tx-error"
+          art={compact ? "error" : undefined}
           title="Could not load transactions"
           message={errorMessage(gaps[0].error)}
           action={
@@ -415,11 +426,11 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         <EmptyState
           testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
           art={empty.art}
-          title={empty.title}
+          title={emptyTitle ?? empty.title}
           action={
             empty.action && (
               <DashButton variant="filledBlue" data-testid={empty.action.testId} onClick={() => (historyList.kind !== "empty" ? recheck() : filtered ? clearFilters() : navigate("receive"))}>
-                {empty.action.label}
+                {emptyTitle ? t("components.empty.action.clearSearch") : empty.action.label}
               </DashButton>
             )
           }
@@ -437,7 +448,8 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           </p>
         )}
       </div>
-      {total !== null && counted && (
+      {/* A phone counts only what the list does not already say: not none (the empty card says so), not one row. */}
+      {total !== null && counted && !(compact && total < 2) && (
         <footer className="tx-footer" data-testid="tx-footer">
           {total === 1 ? "1 transaction" : `${total.toLocaleString(backend.locale)} transactions`}
         </footer>

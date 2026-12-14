@@ -51,6 +51,25 @@
   max-width: 100%;
 }
 
+/* Its list hangs from the whole row, as wide as the row: it covers whole rows above or below, never
+   half the amount, and reads as this row's own. The value says the list is open. */
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field {
+  position: relative;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field .tx-tax-menu {
+  position: static;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-field .tx-tax-menu > .dropdown-menu {
+  inset-inline: 0;
+  min-width: 0;
+}
+
+[data-layout="compact"] [data-testid="tx-detail"] .tx-tax-menu[data-open] > .select-trigger {
+  color: var(--dw-role-text-link);
+}
+
 [data-layout="compact"] .export-format {
   min-height: var(--compact-tap);
 }

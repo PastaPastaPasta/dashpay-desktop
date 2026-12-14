@@ -15,7 +15,8 @@ import { moveCanRetry } from "../platform/move";
 import { PLATFORM_SHIELD_COPY as C, platformShieldErrorText, type PlatformShieldFlow } from "../platform/shield";
 import { reviewFigures } from "../transfer/review";
 
-/** Platform → Shielded's review of `q`. */
+/** Platform → Shielded's review of `q`. Platform meters its fee from what input 0 keeps with no cap, so what
+ * leaves may pass the grant's cap: the Total is the estimate, "about", and unmarked. */
 export function PlatformShieldReview({ quote: q, amount, remember }: { quote: PlatformShieldQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
   const tr = useT();
   const figures = reviewFigures({ route: "platformToShielded", quote: q });
@@ -31,6 +32,7 @@ export function PlatformShieldReview({ quote: q, amount, remember }: { quote: Pl
       taken={figures.taken}
       takenId="platform-shield-quote-taken"
       takenBound="about"
+      binds={false}
       duffs={amount}
       fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee", bound: "about" }]}
     />

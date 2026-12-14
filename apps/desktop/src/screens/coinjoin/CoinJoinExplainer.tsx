@@ -52,7 +52,7 @@ export function CoinJoinExplainer({ onClose, onStart, returnFocus, arm = false }
         ))}
       </div>
       <div className="sheet-actions">
-        <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
+        <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" data-dismiss onClick={onClose}>
           {t("coinjoin.explainer.close")}
         </DashButton>
         {onStart && (

@@ -1,0 +1,136 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openPhone, settle } from "./phone";
+import { expectSameParts, partBoxes, type Box } from "./moneyGeometry";
+
+// The owner, on Transfer: "This ui needs improvements. Namely the uncentered 'to'" and "Avoid layout
+// shifts between these two states" (empty, and after Max). The acceptance tests: From and To are rows of
+// one height with their words centred and the swap on the line between them; and the sheet's parts keep
+// their boxes (±0.5 px) from empty through a digit, Max, eight decimals, an amount over the balance, and
+// a swapped route. Both phones and an SE, text size 1, 1.3 and 1.6, right to left, dark.
+
+const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
+
+const PARTS = {
+  sheet: '[data-testid="transfer-sheet"]',
+  ends: ".transfer-ends",
+  from: '[data-testid="transfer-from"]',
+  to: '[data-testid="transfer-to"]',
+  swap: ".transfer-swap",
+  amount: ".ph-amount-row",
+  fee: '[data-testid="transfer-fee"]',
+  go: '[data-testid="transfer-continue"]',
+};
+
+async function open(page: Page, extra = "", theme: "light" | "dark" = "light") {
+  await openPhone(page, "funded", theme, extra, os(test.info().project.name));
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+}
+
+async function key(page: Page, text: string) {
+  for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await settle(page);
+}
+
+async function clear(page: Page) {
+  await page.getByTestId("transfer-amount").fill("");
+  await settle(page);
+}
+
+const parts = (page: Page) => partBoxes(page.locator("body"), PARTS);
+const mid = (b: Box) => b.y + b.height / 2;
+
+/** "the uncentered 'to'": each end's label and its words share the row's centre; the rows are one
+ * height; the swap's centre is on the line between them. */
+async function expectEndsCentred(page: Page) {
+  const m = await page.evaluate(() => {
+    const box = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+    const end = (id: string) => {
+      const row = document.querySelector(`[data-testid="transfer-${id}"]`)!;
+      const label = row.querySelector(".transfer-end-label");
+      const words = [...row.querySelectorAll(":scope > .transfer-end-pool, :scope > .transfer-end-balance, :scope > .transfer-from-gap:not(.is-empty)")].map(box).filter((r) => r && r.height > 0) as DOMRect[];
+      const r = box(row)!;
+      return { row: { top: r.top, bottom: r.bottom }, label: box(label)!, top: Math.min(...words.map((w) => w.top)), bottom: Math.max(...words.map((w) => w.bottom)) };
+    };
+    const swap = box(document.querySelector(".transfer-swap"))!;
+    const caption = box(document.querySelector('[data-testid="transfer-from-gap"]:not(.is-empty)'));
+    // How far From's caption keeps from the swap across the row (negative: under it); null when they share no line.
+    const clear = caption && caption.height > 0 && caption.bottom > swap.top && caption.top < swap.bottom ? Math.max(caption.left - swap.right, swap.left - caption.right) : null;
+    return { from: end("from"), to: end("to"), swap: { top: swap.top, bottom: swap.bottom }, clear };
+  });
+  for (const id of ["from", "to"] as const) {
+    const e = m[id];
+    const rowMid = (e.row.top + e.row.bottom) / 2;
+    expect(Math.abs((e.label.top + e.label.bottom) / 2 - rowMid), `${id}: label on the row's centre`).toBeLessThanOrEqual(1);
+    expect(Math.abs((e.top + e.bottom) / 2 - rowMid), `${id}: words on the row's centre`).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(m.from.row.bottom - m.from.row.top - (m.to.row.bottom - m.to.row.top)), "From and To one height").toBeLessThanOrEqual(0.5);
+  expect(Math.abs((m.swap.top + m.swap.bottom) / 2 - m.from.row.bottom), "the swap on the line between them").toBeLessThanOrEqual(0.5);
+  if (m.clear !== null) expect(m.clear, "From's caption clear of the swap").toBeGreaterThanOrEqual(3.5);
+}
+
+async function walk(page: Page) {
+  await expectEndsCentred(page);
+  const empty = await parts(page);
+  for (const step of [
+    async () => key(page, "1"),
+    async () => (await clear(page), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page)),
+    async () => (await clear(page), await key(page, "0.12345678")),
+    async () => (await clear(page), await key(page, "99")),
+  ]) {
+    await step();
+    // Measured with the fee (or why it cannot go) in its slot, not before its quote arrives.
+    await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+    await settle(page);
+    expectSameParts(empty, await parts(page));
+    await expectEndsCentred(page);
+  }
+  // A swapped route (From Shielded, no caption): the same boxes.
+  await clear(page);
+  await page.locator(".transfer-swap").tap();
+  await settle(page);
+  expectSameParts(empty, await parts(page));
+  await expectEndsCentred(page);
+}
+
+for (const scale of ["1", "1.3", "1.6"])
+  test(`From and To centred, nothing moves from empty to Max and on (text size ${scale})`, async ({ page }) => {
+    await open(page, `&textScale=${scale}`);
+    await walk(page);
+  });
+
+test("right to left, dark: the same", async ({ page }) => {
+  await open(page, "&lang=ar", "dark");
+  await walk(page);
+});
+
+test.describe("iPhone SE", () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+  for (const scale of ["1", "1.3"])
+    test(`SE, text size ${scale}: centred, nothing moves, Continue above the keypad`, async ({ page }) => {
+      test.skip(os(test.info().project.name) !== "ios");
+      await open(page, `&textScale=${scale}&safeTop=20&safeBottom=0`);
+      await walk(page);
+      const go = (await page.getByTestId("transfer-continue").boundingBox())!;
+      const pad = (await page.getByTestId("amount-keypad").boundingBox())!;
+      expect(go.y + go.height, "Continue whole above the keypad").toBeLessThanOrEqual(pad.y + 0.5);
+    });
+});
+
+test("closing the keypad moves the sheet, not its parts", async ({ page }) => {
+  await open(page);
+  await key(page, "1");
+  const up = await parts(page);
+  await page.locator("#transfer-sheet-title").tap();
+  await expect(page.getByTestId("amount-keypad")).toHaveCount(0);
+  await settle(page);
+  const down = await parts(page);
+  const rel = (p: Record<string, Box | null>) => Object.fromEntries(Object.entries(p).map(([k, b]) => [k, b && { ...b, y: b.y - p.sheet!.y }]));
+  const a = rel(up);
+  const b = rel(down);
+  delete a.sheet;
+  delete b.sheet;
+  expectSameParts(a, b);
+  expect(mid(down.sheet!)).toBeGreaterThanOrEqual(mid(up.sheet!) - 0.5);
+});

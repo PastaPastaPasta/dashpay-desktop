@@ -22,10 +22,10 @@
 
 [data-layout="compact"] {
   --ph-amount-size-l: 48px;
-  --ph-amount-size-s: 25px;
+  --ph-amount-size-s: 28px;
   --ph-amount-box: 60px;
   --ph-amount-glyph-gap: 0.12em;
-  --ph-amount-side: max(56px, calc(3.6 * var(--dw-type-subhead-size)));
+  --ph-amount-side: max(56px, calc(2.1 * var(--dw-type-subhead-size) + 2 * var(--dw-space-s)));
 }
 
 /* ------------------------------------------------------------------ the amount row */

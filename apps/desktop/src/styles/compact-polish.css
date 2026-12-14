@@ -21,7 +21,7 @@
 
 /* A status pill's small text on its tint: the link colour a step toward the text colour, so it
    meets AA on the tint in light and in dark. */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"], [data-tone="final"]):not([data-tone="progress"])) {
   color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
 }
 
@@ -148,13 +148,22 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-/* Who is paid reads first and whole: the label over the full address, which wraps at any point. */
-[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--dw-space-xxs);
+/* One reading pattern in the card (B-31): every row is its label at the start and its value at the end on
+   one line; who is paid keeps the label on its first line and the full address wraps under itself, at any
+   point. */
+/* A long figure at a large text size keeps its digits whole and takes its unit to the next line, inside the card. */
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount {
+  white-space: normal;
 }
 
-[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) > .detail-value {
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount-number {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .confirm .pay-payee {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
   text-align: start;
 }
 
@@ -166,7 +175,7 @@
 }
 
 [data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value),
-[data-layout="compact"] .review-summary .review-summary-total > :is(.detail-label, .detail-value) {
+[data-layout="compact"] .review-summary :is(.review-summary-total, .review-summary-sum) > :is(.detail-label, .detail-value) {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-headline-weight);
 }

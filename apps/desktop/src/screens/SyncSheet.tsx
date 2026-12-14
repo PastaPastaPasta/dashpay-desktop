@@ -3,6 +3,7 @@
 // its ChainLock, the connected peers, and how long the sync has gone without progress.
 
 import { useEffect, useState } from "react";
+import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
@@ -10,7 +11,7 @@ import { useSyncItems } from "../api/syncItems";
 import { DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { detailDate } from "../format/tx";
-import { isSyncing, percentText, wholePercent } from "../format/sync";
+import { isSyncing, wholePercent, wholePercentText } from "../format/sync";
 import { barSync, itemText } from "../format/syncItems";
 import { useT } from "../i18n";
 
@@ -25,7 +26,7 @@ export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | und
   if (p.targetHeight === null || p.targetHeight <= 0) return t("shell.sync.waiting");
   const current = Math.min(p.currentHeight ?? 0, p.targetHeight);
   const n = new Intl.NumberFormat(locale);
-  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(Math.floor(Math.min(current / p.targetHeight, 0.999) * 100) / 100);
+  const percent = wholePercentText(Math.min(current / p.targetHeight, 0.999) * 100, locale);
   return t("shell.sync.progress", { current: n.format(current), target: n.format(p.targetHeight), percent });
 }
 
@@ -70,22 +71,25 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const n = new Intl.NumberFormat(locale);
   const since = useSecondsSince(sync);
   const stalled = sync ? stalledMinutes(sync, since) : null;
+  const compact = useCompact();
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
         {stateLine(t, sync, items)}
       </p>
       {items.filter(Boolean).length > 1 && (
-        <section aria-labelledby="sync-items-title">
-          <h3 id="sync-items-title" className="mg-section-title">
-            {t("shell.sync.items.title")}
-          </h3>
+        <section aria-labelledby={compact ? undefined : "sync-items-title"} aria-label={compact ? t("shell.sync.items.title") : undefined}>
+          {!compact && (
+            <h3 id="sync-items-title" className="mg-section-title">
+              {t("shell.sync.items.title")}
+            </h3>
+          )}
           <dl className="detail-list card-l1" data-testid="sync-items">
             {items.map(
               (i) =>
                 i && (
                   <DetailRow key={i.name} label={t(`shell.sync.items.${i.name}`)} testId={`sync-item-${i.name}`}>
-                    <span data-state={i.state}>{itemText(i, (p) => percentText(p, locale))}</span>
+                    <span data-state={i.state}>{itemText(i, (p) => wholePercentText(p, locale))}</span>
                   </DetailRow>
                 ),
             )}

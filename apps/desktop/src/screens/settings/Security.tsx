@@ -501,10 +501,12 @@ function PaymentAuthCard({ encrypted, known, deviceLock, pinWallet }: { encrypte
         testId="settings-spend-limit"
       >
       <div className="settings-row">
-        <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
-          {limitLabel}
-        </label>
-        {limitInfo}
+        <span className="settings-row-label">
+          <label className="settings-row-title" htmlFor={`${id}-spend-limit`}>
+            {limitLabel}
+          </label>
+          {limitInfo}
+        </span>
         <select
           id={`${id}-spend-limit`}
           className="settings-select"

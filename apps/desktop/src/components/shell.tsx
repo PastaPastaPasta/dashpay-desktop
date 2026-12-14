@@ -1,10 +1,12 @@
 // The window shell (UX-SPEC §4.1, DASHPAY §4 R11): toolbar, sidebar and status bar.
 
+import { wholePercentText } from "../format/sync";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { useBackHandler } from "../app/navigation";
+import { useSheetDrag } from "./sheetDrag";
 import { useCompact } from "../app/layout";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
@@ -356,6 +358,8 @@ export function WalletSwitcher({
 
   // System back (compact layout) folds the menu first.
   useBackHandler(open, () => close({ refocus: false }));
+  // A phone's menu is a sheet: its grabber drags it down and away, as every sheet's does.
+  useSheetDrag(menuRef, compact && open, true, () => close({ refocus: false }));
 
   const currentId = current?.walletId ?? null;
   const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;
@@ -473,8 +477,18 @@ export function WalletSwitcher({
           onKeyDown={onMenuKeyDown}
         >
           {/* A phone's menu is a sheet: it names itself, and its actions read as rows (an icon, a chevron). */}
-          <div className="compact-only wallet-menu-title" aria-hidden="true">
-            {t("settings.tabs.wallets")}
+          <div className="compact-only sheet-header wallet-menu-header">
+            <span className="sheet-header-side" />
+            <span className="sheet-title wallet-menu-title" aria-hidden="true">
+              {t("settings.tabs.wallets")}
+            </span>
+            <span className="sheet-header-side">
+              <button type="button" className="sheet-close" aria-label={t("components.sheet.close")} data-testid="toolbar-wallet-menu-close" onClick={() => close({ refocus: true })}>
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M5 5l10 10M15 5 5 15" />
+                </svg>
+              </button>
+            </span>
           </div>
           {wallets.map((w) => {
             const selected = w.walletId === current.walletId;
@@ -687,10 +701,7 @@ export function StatusBar({
   const t = useT();
   const { locale } = useBackend();
   const bar = barSync(sync, items);
-  const percentText =
-    bar.percent !== null
-      ? new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)
-      : null;
+  const percentText = bar.percent !== null ? wholePercentText(bar.percent, locale) : null;
   const syncLabel =
     percentText !== null
       ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })

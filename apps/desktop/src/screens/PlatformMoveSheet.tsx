@@ -19,7 +19,8 @@ import { exitUnresolved, hasUnansweredOp, moveBlock, moveExit, moveExitLine, sen
 import { platformHoldText } from "../api/platformHold";
 import { toastTransferFailure } from "../transfer/dispatch";
 
-/** Platform → Dash wallet's review of `q`: the fee reserve is a limit ("up to") when it is more than the estimate. */
+/** Platform → Dash wallet's review of `q`: the fee reserve is a limit ("up to") when it is more than the estimate.
+ * The Total is what the authorisation binds, the grant's cap (`credits`: the withdrawal and its reserve), "up to". */
 export function PlatformMoveReview({ quote: q, amount, remember }: { quote: MoveToCoreQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
   const tr = useT();
   const reserve = BigInt(q.credits) - BigInt(q.withdrawalCredits);
@@ -38,7 +39,7 @@ export function PlatformMoveReview({ quote: q, amount, remember }: { quote: Move
       receivedBound="about"
       taken={BigInt(q.credits)}
       takenId="platform-move-quote-total"
-      takenBound={capped ? "atMost" : "about"}
+      takenBound="atMost"
       duffs={amount}
       fees={[
         { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee", bound: capped ? "atMost" : "about" },
