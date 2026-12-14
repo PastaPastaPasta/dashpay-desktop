@@ -35,6 +35,8 @@ const row = (page: Page) => page.getByTestId("transfer-sheet").locator(".ph-amou
 
 for (const scale of ["1", "1.3"])
   test(`the amount keeps to its track and its frame from empty to the longest amount, whole on a 360-wide phone (text scale ${scale})`, async ({ page }) => {
+    // Six amounts typed and emptied on the keypad, some forty taps: a loaded phone takes them past the default budget.
+    test.slow();
     await page.setViewportSize({ width: 360, height: 760 });
     await openTransfer(page, `&textScale=${scale}`);
     const empty = await amountRowBoxes(row(page));
