@@ -22,7 +22,7 @@ import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
-import { lastSheetOpened, newestOpenSheet, sheetOpened, watchSheets } from "./sheetOrder";
+import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -349,11 +349,11 @@ export function Sheet({
   // Its place in the stack: a sheet opened over this one covers it (`data-covered`).
   const order = useRef(0);
   useEffect(() => {
-    const close = sheetOpened();
+    const close = sheetOpened(panel.current);
     order.current = lastSheetOpened();
     return close;
   }, []);
-  const covered = useSyncExternalStore(watchSheets, () => order.current !== 0 && newestOpenSheet() > order.current, () => false);
+  const covered = useSyncExternalStore(watchSheets, () => sheetCovered(order.current, panel.current), () => false);
   useEffect(() => {
     // The opener first: the effect below moves focus away from it. A sheet whose code arrived late
     // finds the page already inert and focus on the body: its opener is what lost focus to that.
