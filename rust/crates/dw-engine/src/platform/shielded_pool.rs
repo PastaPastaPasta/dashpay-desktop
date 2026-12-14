@@ -3432,10 +3432,6 @@ impl PwShielded {
         Ok(())
     }
 
-    pub(super) async fn pending_spend(&self) -> Result<bool, ShieldedError> {
-        spend_pending(&self.pw.session, self.pw.wallet_id, self, self.account).await
-    }
-
     fn subwallet(&self) -> SubwalletId {
         SubwalletId::new(self.pw.wallet_id.0, self.account)
     }
