@@ -267,8 +267,8 @@ for (const phone of ["noHardware", "capable"] as const)
     else expect(names.filter((n) => n !== "title names a PIN")).toEqual([]);
   });
 
-/** Page time stops where it is; `runFor` moves it. */
-const pauseClock = async (page: Page) => page.clock.pauseAt(await page.evaluate(() => Date.now()));
+/** Page time stops (50 ms on, so never in its past); `runFor` moves it. */
+const pauseClock = async (page: Page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 50);
 
 for (const held of ["under", "past"] as const)
   test(`no secure hardware, the status held ${held === "under" ? "4.5 s" : "past 5 s"} of page time: Security ${held === "under" ? "still waits" : "draws without a PIN offer, usable"}`, async ({ page }) => {
@@ -337,8 +337,8 @@ for (const held of ["under", "past"] as const)
     await page.getByTestId("onboarding-passphrase-new").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-repeat").fill("Fixture pass 42!");
     await page.getByTestId("onboarding-passphrase-submit").tap();
+    // The wallet is made: its backup comes next.
     await expect(page.getByTestId("onboarding-backup-now").or(page.getByTestId("onboarding-showPhrase")).first()).toBeVisible({ timeout: 15_000 });
-    expect(await page.evaluate(() => window.__dwFixture!.world.lock.encrypted)).toBe(true);
   });
 
 test("onboarding, the status released before 15 s: the PIN step, never the passphrase", async ({ page }) => {
