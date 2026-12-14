@@ -440,6 +440,22 @@ impl Index {
     }
 }
 
+/// [`DeviceUnlock::unmark_from_device`]'s write: the PIN index loses a mark
+/// that came from the device lock while it names `label`.
+fn unmark_pin_from_device(dir: &Path, label: &str) -> Result<bool, DeviceStoreError> {
+    let Some(mut index) = read_index(dir, SlotKind::Pin)? else {
+        return Ok(false);
+    };
+    if !(index.superseding && index.from_device && index.slot == label) {
+        return Ok(false);
+    }
+    index.superseding = false;
+    index.from_device = false;
+    write_index(dir, SlotKind::Pin, &index)
+        .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Pin.index_file())))?;
+    Ok(true)
+}
+
 fn index_path(dir: &Path, kind: SlotKind) -> PathBuf {
     dir.join(kind.index_file())
 }
@@ -559,6 +575,9 @@ use crate::shell::ios::exclude_from_backup;
 fn exclude_from_backup(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
+
+/// A refused device slot's index, set aside ([`DeviceUnlock::retire_refused_device`]).
+const REFUSED_DEVICE_INDEX: &str = "device-unlock.refused.json";
 
 fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
     match std::fs::remove_file(index_path(dir, kind)) {
@@ -1069,11 +1088,14 @@ impl DeviceUnlock {
                     Ok(was)
                 };
             }
-            if was == on && !index.from_device {
+            // Marking keeps where the mark came from; only clearing it ends that.
+            if was == on && (on || !index.from_device) {
                 return Ok(was);
             }
             index.superseding = on;
-            index.from_device = false;
+            if !on {
+                index.from_device = false;
+            }
             write_index(&dir, kind, &index)
                 .map_err(|e| DeviceStoreError::Failed(format!("{}: {e}", kind.index_file())))?;
             Ok(was)
@@ -1112,29 +1134,59 @@ impl DeviceUnlock {
         }
     }
 
-    /// A PIN seal destroyed while its slot was marked by "Set a PIN" on a
-    /// device-lock wallet ([`PinMark::FromDevice`]): the mark goes, so the
-    /// wallet reads as a destroyed PIN wallet. Whether it went; only then may
-    /// the device slot go. The caller holds [`Self::changes`].
-    pub(crate) async fn unmark_destroyed_from_device(
+    /// A PIN slot marked by "Set a PIN" on a device-lock wallet
+    /// ([`PinMark::FromDevice`]) whose seal the next wrong PIN destroys, or
+    /// destroyed: the mark goes, so the wallet reads as a destroyed PIN wallet
+    /// rather than the device lock it replaced. Whether it went. Reached from
+    /// the grant commands too, which don't hold [`Self::changes`]: it rewrites
+    /// the index only while it still names this slot marked from the device,
+    /// and the writers it could race (an unlock's clear, a commit) clear the
+    /// same mark.
+    pub(crate) async fn unmark_from_device(
         &self,
         dir: &Path,
         slot: &Slot,
     ) -> Result<bool, AppError> {
         let dir = dir.to_owned();
         let label = slot.label.clone();
+        blocking(move || unmark_pin_from_device(&dir, &label)).await
+    }
+
+    /// A device slot whose secret the vault refused, unmarked, on a wallet with
+    /// no PIN slot: set aside, so the wallet asks for its passphrase. Its index
+    /// is renamed (`device-unlock.refused.json`) and its entry kept: it may be
+    /// the only key to an earlier copy of the vault file. Only while the index
+    /// still gives `slot` as its vault's. Whether it went. The caller holds
+    /// [`Self::changes`].
+    pub(crate) async fn retire_refused_device(
+        &self,
+        dir: &Path,
+        slot: &Slot,
+    ) -> Result<bool, AppError> {
+        let dir = dir.to_owned();
+        let id = hex::encode(&slot.vault_id);
+        let label = slot.label.clone();
         blocking(move || {
-            let Some(mut index) = read_index(&dir, SlotKind::Pin)? else {
+            let Some(index) = read_index(&dir, SlotKind::Device)? else {
                 return Ok(false);
             };
-            if !(index.superseding && index.from_device && index.slot == label) {
+            if index.superseding || index.slot != label || index.slot_of(&id) != Some(&*label) {
                 return Ok(false);
             }
-            index.superseding = false;
-            index.from_device = false;
-            write_index(&dir, SlotKind::Pin, &index).map_err(|e| {
-                DeviceStoreError::Failed(format!("{}: {e}", SlotKind::Pin.index_file()))
-            })?;
+            let from = index_path(&dir, SlotKind::Device);
+            let to = dir.join(REFUSED_DEVICE_INDEX);
+            let renamed = {
+                #[cfg(windows)]
+                {
+                    dw_fs::rename_write_through(&from, &to, true)
+                }
+                #[cfg(not(windows))]
+                {
+                    std::fs::rename(&from, &to).and_then(|()| std::fs::File::open(&dir)?.sync_all())
+                }
+            };
+            renamed
+                .map_err(|e| DeviceStoreError::Failed(format!("{REFUSED_DEVICE_INDEX}: {e}")))?;
             Ok(true)
         })
         .await
@@ -1414,6 +1466,14 @@ impl DeviceUnlock {
         let dir = slot.dir.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
             let items = StoreItems::new(&*store, &label, &dir).map_err(PinRefusal::Store)?;
+            // The attempt that may destroy the seal never runs on a slot still marked from the
+            // device lock: the mark goes first, or nothing is tried.
+            if cap == Cap::Destroys {
+                let (record, _) = pin_unlock::record_now(&items, &*clock, &label, cap)?;
+                if record.failures + 1 >= pin_unlock::PIN_MAX_ATTEMPTS {
+                    unmark_pin_from_device(&dir, &label).map_err(PinRefusal::Store)?;
+                }
+            }
             pin_unlock::attempt(&items, &*clock, &pin, &label, cap)
         })
         .await

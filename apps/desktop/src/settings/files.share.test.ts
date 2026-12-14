@@ -56,14 +56,26 @@ describe("a backup handed to the share sheet", () => {
     expect(completed).toEqual(expected);
   });
 
-  it("a phone that can't tell keeps the reminder (Android's chooser)", async () => {
+  it("a phone that can't tell keeps the reminder until the user says it saved the file", async () => {
     fixture.world.settings.shareOutcome = null;
     await onAndroid(async () => {
       const model = new BackupModel(b, () => AT);
       await model.backup(A, "Main", null, null);
       expect(model.done?.shared).toBeNull();
+      expect(model.unsure).toBe(true);
       expect(completed).toEqual([]);
+      model.savedIt();
+      expect(completed).toEqual([A]);
     });
+  });
+
+  it("a computer or a sheet that could tell asks nothing", async () => {
+    for (const outcome of [null, true, false]) {
+      fixture.world.settings.shareOutcome = outcome;
+      const model = new BackupModel(b, () => AT);
+      await model.backup(A, `Main${String(outcome)}`, null, null);
+      expect(model.unsure).toBe(false);
+    }
   });
 });
 

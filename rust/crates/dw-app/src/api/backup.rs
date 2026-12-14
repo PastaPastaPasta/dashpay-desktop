@@ -711,12 +711,12 @@ async fn share_destination(file_name: &str) -> Result<PathBuf, AppError> {
 
 /// On a phone the backup directory is inside the app, out of the user's
 /// reach: a file written there is also handed to the share sheet, so the
-/// user keeps a copy where they choose. Whether it went out ([`shared_of`]). `remove`: the
-/// file goes as soon as it is read, before the sheet shows (a Core export);
-/// only the sheet's own copy in `cache/share/` is left, which goes once the
-/// sheet closed and at every launch.
+/// user keeps a copy where they choose. Whether it went out ([`shared_of`]). `keys`: a Core
+/// export, plaintext private keys: the file goes as soon as it is read, before the sheet shows
+/// (only the sheet's own copy in `cache/share/` is left, which goes once the sheet closed and at
+/// every launch), and the sheet offers no copy, print or contact.
 #[cfg(mobile)]
-async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool) -> Option<bool> {
+async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) -> Option<bool> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -724,7 +724,7 @@ async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool
     let read = path.to_owned();
     let data = tauri::async_runtime::spawn_blocking(move || {
         let data = std::fs::read(&read).map(Zeroizing::new);
-        if remove
+        if keys
             && let Err(e) = std::fs::remove_file(&read)
             && e.kind() != std::io::ErrorKind::NotFound
         {
@@ -738,7 +738,7 @@ async fn share_written(state: &crate::state::AppState, path: &Path, remove: bool
         return Some(false);
     };
     shared_of(
-        crate::api::device::share_file(state, &name, &data).await,
+        crate::api::device::share_file(state, &name, &data, keys).await,
         !cfg!(target_os = "android"),
     )
 }

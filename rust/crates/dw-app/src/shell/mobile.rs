@@ -817,13 +817,15 @@ impl NativeDevice for Phone {
                 .file
                 .map(|f| {
                     use base64::Engine as _;
-                    let data = base64::engine::general_purpose::STANDARD
-                        .decode(f.data_base64)
-                        .map_err(failed)?;
+                    use zeroize::Zeroize as _;
+                    let mut encoded = f.data_base64;
+                    let data = base64::engine::general_purpose::STANDARD.decode(&encoded);
+                    encoded.zeroize();
                     Ok(tauri_plugin_dw_device::ShareFile {
                         name: f.name,
                         mime_type: f.mime_type,
-                        data,
+                        data: data.map_err(failed)?,
+                        holds_keys: f.holds_keys,
                     })
                 })
                 .transpose()?,

@@ -56,7 +56,7 @@ commands! {
         #[cfg(mobile)]
         {
             let _ = purpose;
-            let shared = crate::api::device::share_file(&state, &suggested_name, &data).await?;
+            let shared = crate::api::device::share_file(&state, &suggested_name, &data, false).await?;
             return Ok(shared.then_some(suggested_name));
         }
         #[cfg_attr(mobile, allow(unreachable_code))]

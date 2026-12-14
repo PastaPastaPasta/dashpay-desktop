@@ -129,6 +129,16 @@ export class BackupModel extends Model {
     this.changed();
   }
 
+  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  get unsure(): boolean {
+    return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user says the backup left the phone: the backup reminder is done. */
+  savedIt() {
+    if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
+  }
+
   /** `passphrase` and `confirmation` are `null` on an encrypted vault. */
   async backup(walletId: string, name: string, passphrase: string | null, confirmation: string | null) {
     if (this.working) return;

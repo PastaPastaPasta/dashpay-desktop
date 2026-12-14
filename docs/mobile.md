@@ -434,7 +434,26 @@ target kept the file); `false` on both when the sheet could not be shown. An
 export the sheet surely did not send goes back to its choice and leaves no
 copy; one it may have sent shows the line to keep any copy safe. Only a backup
 surely sent (`true`) completes the backup reminder on a phone (the file stays
-in the app's backups either way).
+in the app's backups either way); on Android, where the sheet can't tell, the
+backup's done screen asks "I saved it", which completes the reminder, and its ×
+leaves the reminder open.
+
+A plaintext key export is shared without copy actions where the platform
+allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal
+Clipboard), Print, Assign to Contact, Add to Reading List, Save Image, Markup
+and Books; AirDrop, Mail, Messages and Save to Files stay. Android's chooser
+has no public switch for its own Copy action (`EXTRA_EXCLUDE_COMPONENTS`
+excludes apps, not it): the file goes as `application/octet-stream`, so the
+chooser has no text to preview or copy, in a clip marked sensitive
+(`android.content.extra.IS_SENSITIVE`), which keeps a copy out of clipboard
+previews and keyboard clipboard history. The sheet's file is written in an
+owner-only `share/` (0700) as an owner-only file (0600), and the bytes are
+cleared in dw-app and the plugin once written. To check on a device (the
+device lanes): on iOS a Core export's sheet shows no Copy, Print or Assign to
+Contact and still offers Save to Files and AirDrop, while a backup's sheet keeps
+Copy; on Android 13 and 14 a Core export's chooser offers no text preview, and
+if it offers Copy, the pasted clip shows no preview and stays out of Gboard's
+clipboard history, while a backup's chooser is unchanged.
 
 ### Deep links and shortcuts
 

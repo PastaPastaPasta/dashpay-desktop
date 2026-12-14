@@ -29,12 +29,14 @@ impl From<DeviceError> for AppError {
 
 /// Hands a file to the OS share sheet (a phone's "save or send" for an
 /// export: `save_file_as`, `backup_wallet`, `export_for_core` under
-/// `cfg(mobile)`). `true` when the user picked a target.
+/// `cfg(mobile)`). `true` when the user picked a target. `holds_keys`: a
+/// plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub(crate) async fn share_file(
     state: &crate::state::AppState,
     name: &str,
     data: &[u8],
+    holds_keys: bool,
 ) -> Result<bool, AppError> {
     use ::base64::Engine as _;
     let content = ShareContent {
@@ -45,6 +47,7 @@ pub(crate) async fn share_file(
             name: name.to_owned(),
             mime_type: mime_type(name).to_owned(),
             data_base64: ::base64::engine::general_purpose::STANDARD.encode(data),
+            holds_keys,
         }),
     };
     let outcome = native(state.shell.device(), move |d| d.share(content)).await?;

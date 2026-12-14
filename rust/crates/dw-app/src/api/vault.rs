@@ -816,11 +816,10 @@ async fn pin_secret(
                 if let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await {
                     tracing::warn!(error = %f, "the PIN's biometric item was not removed");
                 }
-                // A "Set a PIN" on a device-lock wallet stopped before its commit: the wallet is
-                // a destroyed PIN wallet, and the device lock it replaced goes.
-                match state.device.unmark_destroyed_from_device(session.data_dir(), &slot).await {
-                    Ok(true) => forget_device(state, session, &[SlotKind::Device]).await,
-                    Ok(false) => {}
+                // A PIN wallet keeps no device slot; one left by a "Set a PIN" that never
+                // committed goes once its mark is gone (cleared before the last attempt).
+                match state.device.unmark_from_device(session.data_dir(), &slot).await {
+                    Ok(_) => forget_device(state, session, &[SlotKind::Device]).await,
                     Err(f) => tracing::warn!(error = %f, "a destroyed PIN's slot stays marked"),
                 }
                 // Home's last figures were behind that PIN too.
@@ -1071,21 +1070,42 @@ async fn device_unlock_status_of(
 /// what it returns, so either the vault's passphrase changed since (an "Add
 /// a passphrase" that stopped before its slot went, which marked the slot
 /// first) or the vault file is damaged. A marked slot goes and the wallet
-/// asks for its passphrase; an unmarked one stays, as the only key to a
-/// copy of the vault, and the wallet reads as lost. The caller holds
-/// `state.device.changes()`.
+/// asks for its passphrase, and with a PIN slot so do the slots holding the
+/// same secret. An unmarked device slot on a wallet with no PIN is set aside,
+/// its entry kept as the only key to an earlier copy of the vault, and the
+/// wallet asks for its passphrase too: a typed passphrase the vault takes is
+/// never refused for a slot it refuses. Any other unmarked slot stays and
+/// the wallet reads as lost. The caller holds `state.device.changes()`.
 async fn stale_device_slot(state: &AppState, session: &NetworkSession, slot: &Slot, e: AppError) -> AppError {
     if e.code_str() != VaultCode::WrongPassphrase.as_str() {
         return e;
     }
+    let dir = session.data_dir();
     let kind = SlotKind::of(&slot.label).unwrap_or(SlotKind::Device);
-    let forgot = state.device.forget_superseded(session.data_dir(), kind, slot).await;
-    if kind == SlotKind::Pin
-        && matches!(forgot, Ok(true))
-        && let Err(f) = state.device.forget(session.data_dir(), SlotKind::PinBiometric).await
-    {
-        tracing::warn!(error = %f, "the PIN's biometric item was not removed");
-    }
+    // The PIN's biometric item holds the PIN's secret: its refusal says what the PIN's would.
+    let forgot = match kind {
+        SlotKind::PinBiometric => match pin_slot(state, session).await {
+            Ok(Some(pin)) => state.device.forget_superseded(dir, SlotKind::Pin, &pin).await,
+            Ok(None) => Ok(false),
+            Err(f) => Err(f),
+        },
+        _ => state.device.forget_superseded(dir, kind, slot).await,
+    };
+    let forgot = match (kind, forgot) {
+        // A marked PIN slot the vault refused: the passphrase changed under it. Its biometric
+        // item and any device slot a "Set a PIN" left hold the same refused secret: a PIN wallet
+        // keeps neither, and a device slot left would refuse the passphrase that works.
+        (SlotKind::Pin | SlotKind::PinBiometric, Ok(true)) => {
+            forget_device(state, session, &[SlotKind::PinBiometric, SlotKind::Device]).await;
+            Ok(true)
+        }
+        // An unmarked device slot refused, and no PIN: set aside, so the passphrase is asked for
+        // and the vault's own answer decides.
+        (SlotKind::Device, Ok(false)) if matches!(pin_slot(state, session).await, Ok(None)) => {
+            state.device.retire_refused_device(dir, slot).await
+        }
+        (_, forgot) => forgot,
+    };
     match forgot {
         Ok(true) => AppError::app(
             AppCode::DeviceUnlockNotProtected,
@@ -2469,6 +2489,9 @@ commands! {
         state.device.settled(&session)?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
+        // A PIN wallet keeps no device slot: one left by a "Set a PIN" that never committed holds
+        // the secret about to stop opening the vault, so it goes while the PIN still opens it.
+        state.device.forget(&dir, SlotKind::Device).await?;
         let was_marked = state.device.mark_superseding(&dir, SlotKind::Pin, &slot, true).await?;
         let mut status = match session.change_passphrase(old, new).await {
             Ok(status) => status,
