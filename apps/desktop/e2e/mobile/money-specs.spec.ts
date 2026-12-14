@@ -21,11 +21,14 @@ async function key(page: Page, text: string) {
   for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
 }
 
-/** Empties an amount field on the app's keypad as a person does: its delete key, until nothing is left. */
+/** Empties an amount field on the app's keypad as a person does: Delete held, which repeats until nothing is left. */
 async function clearAmount(page: Page, testId: string) {
   const field = page.getByTestId(testId);
-  for (let left = 40; left > 0 && (await field.inputValue()) !== ""; left--) await page.getByTestId("amount-key-delete").tap();
-  await expect(field).toHaveValue("");
+  if ((await field.inputValue()) === "") return;
+  const del = page.getByTestId("amount-key-delete");
+  await del.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
+  await expect(field).toHaveValue("", { timeout: 15_000 });
+  await del.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true });
 }
 
 const row = (page: Page) => page.getByTestId("transfer-sheet").locator(".ph-amount-row").first();
