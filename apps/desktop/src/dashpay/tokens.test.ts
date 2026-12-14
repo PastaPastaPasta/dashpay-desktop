@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
-import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, sendErrorText, sendProblem, tokenName } from "./tokens";
+import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, sendErrorText, sendMayHaveGone, sendProblem, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
@@ -136,5 +136,13 @@ describe("sending", () => {
       expect(sendErrorText(e, "send")).not.toMatch(/credit|boom/i);
       expect(sendErrorText(e, "quote")).not.toMatch(/credit|boom/i);
     }
+  });
+  it("ends only a send of unknown result as pending, and says an earlier payment holds the next", () => {
+    const err = (code: string) => ({ code, message: "x", data: null });
+    expect(sendMayHaveGone(err("platform.broadcast_unknown"))).toBe(true);
+    expect(sendMayHaveGone(err("platform.will_be_sent"))).toBe(true);
+    for (const code of ["platform.unavailable", "platform.grant_exceeded", "platform.timeout", "shielded.spend_pending", "shielded.unrecorded_spend", "invalid_argument"]) expect(sendMayHaveGone(err(code)), code).toBe(false);
+    expect(sendMayHaveGone(new Error("boom"))).toBe(false);
+    for (const step of ["quote", "send"] as const) expect(sendErrorText(err("shielded.spend_pending"), step)).toBe("An earlier Shielded payment may still go through. Wait for it to settle before sending again.");
   });
 });

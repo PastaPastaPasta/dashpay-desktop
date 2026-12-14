@@ -22,7 +22,6 @@ use dashcore::{OutPoint, Txid};
 use dw_appdb::{Holder, MasternodeOpRow};
 use dw_protx::params::collateral_amount;
 use dw_vault::VaultSigner;
-use futures_util::future::AbortHandle;
 use platform_wallet::wallet::platform_wallet::PlatformWallet;
 
 use self::build::{
@@ -39,7 +38,7 @@ use super::protx_records::{
 use super::records::MasternodeType;
 use super::shared::list_settled;
 use super::{Masternodes, MasternodesError, parse_pro_tx_hash};
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
 use crate::coins::{now_secs, wallet_funds_address};
 use crate::platform::lease::Lease;
 use crate::platform::{BudgetPurpose, FlowKind, PlatformError};
@@ -110,9 +109,9 @@ impl Masternodes {
         wallet: WalletId,
         request: RegistrationRequest,
     ) -> Result<RegistrationPreview, MasternodesError> {
-        let (abort, registration) = AbortHandle::new_pair();
+        let (cancel, start) = read_handles();
         let read = self.protx_op(move |s| {
-            abortable(registration, async move {
+            abortable(start, async move {
                 s.require_wallet(&wallet)?;
                 build::check_request(&request, s.network.core_network())?;
                 let ctx = s.protx_context(wallet).await?;
@@ -134,7 +133,7 @@ impl Masternodes {
                 })
             })
         });
-        bounded(read_budget(&self.session), &abort, read).await
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// Registers a masternode with a `FundNew` or `ExistingUtxo`
