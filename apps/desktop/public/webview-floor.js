@@ -6,7 +6,9 @@
  *
  * What the bundle needs (it is built for ES2022 and Safari 16, apps/desktop/vite.config.ts):
  * - its syntax: class fields, private fields and methods, logical assignment (`??=`, Chromium 85,
- *   the "Unexpected token '='" on WebView 83), optional chaining, optional catch binding;
+ *   the "Unexpected token '='" on WebView 83), optional chaining, optional catch binding. The CSP
+ *   allows no eval, so webview-floor-syntax.js, loaded just before this, is written in that syntax
+ *   and sets `__dwSyntax` only where it parses;
  * - `Array.prototype.toSorted` (Chromium 110, Safari 16): Home calls it, and WebView 109 shows
  *   "Something went wrong on this screen" there;
  * - CSS `color-mix()` (Chromium 111, Safari 16.2) in its colours.
@@ -31,15 +33,7 @@
   else document.addEventListener("DOMContentLoaded", show);
 
   function runs() {
-    try {
-      new Function(
-        "class A { a = 1; #b = 2; #c() { return this.#b; } d() { return this.#c(); } }" +
-          "var o = {}; o.x ??= 1; o.y ||= 2; o.z &&= 3; try { o.w = 0; } catch { o.w = 1; }" +
-          "return new A().d() + (o?.x ?? 0);"
-      );
-    } catch (e) {
-      return false;
-    }
+    if (window.__dwSyntax !== true) return false;
     if (typeof Array.prototype.toSorted !== "function") return false;
     var css = window.CSS;
     return !!(css && css.supports && css.supports("color", "color-mix(in srgb, red, blue)"));
