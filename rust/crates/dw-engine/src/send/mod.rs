@@ -429,6 +429,12 @@ pub(crate) enum SpendOwner {
     Mixing(u64),
     /// A claim from a fork store whose repair failed. Held until close.
     LegacyRepair,
+    /// A payment a hardware wallet signed, by its unsigned txid
+    /// ([`dw_psbt::unsigned_txid`]): held from the signature until the
+    /// wallet sees the coin spent (this payment broadcast, here or
+    /// elsewhere, or a rival) or the session closes. Signing or
+    /// broadcasting the same payment again is not held back by it.
+    Device(dashcore::Txid),
 }
 
 static NEXT_MIXING_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -477,10 +483,11 @@ impl PendingSpends {
             .unwrap_or_default()
     }
 
-    /// The coins any owner holds, and the subset held only by CoinJoin mixing sessions.
+    /// The coins any owner but `exempt` holds, and the subset held only by CoinJoin mixing sessions.
     pub(crate) fn snapshot_by_kind(
         &self,
         wallet: &WalletId,
+        exempt: Option<SpendOwner>,
     ) -> (HashSet<OutPoint>, HashSet<OutPoint>) {
         let map = self.map();
         let Some(claims) = map.get(wallet) else {
@@ -489,6 +496,9 @@ impl PendingSpends {
         let mut all = HashSet::with_capacity(claims.len());
         let mut mixing_only = HashSet::new();
         for (o, owners) in claims {
+            if owners.keys().all(|w| Some(*w) == exempt) {
+                continue;
+            }
             all.insert(*o);
             if !owners.is_empty() && owners.keys().all(|w| matches!(w, SpendOwner::Mixing(_))) {
                 mixing_only.insert(*o);
@@ -506,6 +516,29 @@ impl PendingSpends {
                 claims
                     .iter()
                     .filter(|(_, owners)| owners.keys().any(|o| *o != owner))
+                    .map(|(o, _)| *o)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The coins a hardware wallet's payment other than `owner` holds
+    /// ([`SpendOwner::Device`]).
+    pub(crate) fn held_by_other_devices(
+        &self,
+        wallet: &WalletId,
+        owner: SpendOwner,
+    ) -> HashSet<OutPoint> {
+        self.map()
+            .get(wallet)
+            .map(|claims| {
+                claims
+                    .iter()
+                    .filter(|(_, owners)| {
+                        owners
+                            .keys()
+                            .any(|o| *o != owner && matches!(o, SpendOwner::Device(_)))
+                    })
                     .map(|(o, _)| *o)
                     .collect()
             })

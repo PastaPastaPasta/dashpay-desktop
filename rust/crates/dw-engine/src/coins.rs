@@ -1395,6 +1395,17 @@ impl NetworkSession {
         fence: &CoinFence,
         wallet: &PlatformWallet,
     ) -> Result<CoinSnapshot, EngineError> {
+        self.coin_snapshot_exempt(fence, wallet, None).await
+    }
+
+    /// [`Self::coin_snapshot`] with `exempt`'s own spend claims left out: a
+    /// coin only it holds reads as unclaimed.
+    pub(crate) async fn coin_snapshot_exempt(
+        &self,
+        fence: &CoinFence,
+        wallet: &PlatformWallet,
+        exempt: Option<crate::send::SpendOwner>,
+    ) -> Result<CoinSnapshot, EngineError> {
         let wallet_id = fence.wallet;
         debug_assert_eq!(
             wallet.wallet_id(),
@@ -1521,7 +1532,7 @@ impl NetworkSession {
         let swept = crate::coinjoin::held_inputs(&pending);
         let unspent: HashSet<OutPoint> = snapshot.coins.iter().map(|c| c.utxo.outpoint).collect();
         self.spends.retain_unspent(&wallet_id, &unspent);
-        let (reserved, mixing_only) = self.spends.snapshot_by_kind(&wallet_id);
+        let (reserved, mixing_only) = self.spends.snapshot_by_kind(&wallet_id, exempt);
         let unresolved = self.leases.unresolved_lock_inputs(wallet_id);
         // A replay re-credits a coin whose spender is still unconfirmed at
         // close until a block spends it (0.1.x-bal §1): held as Core holds it.
