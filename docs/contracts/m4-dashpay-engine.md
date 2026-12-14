@@ -6016,12 +6016,11 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     (`shielded_move::settle_for_spend`), so no other spend takes notes a move counts as its own. A transition signs
     only when the record's address is the wallet's own (a Core address its keys derive, its own Platform address of
     the network; else `shielded.invalid_address`, checked at every transition and in a finish before the grant is
-    read: an address that is never the wallet's, another network's, no address or not its Platform account's, stops
-    the move; a Core address of the network its keys do not derive now, one a reload has not resolved yet (#2275's
-    class), leaves it waiting, `can_finish` false, until they do; a Platform address is checked against the account's
-    own addresses as they are, never by deriving a new one), the fee of its notes is still the reviewed fee (else the
-    move stops), and the selection
-    under its hold is exactly its record's notes and amount. A resumed transition so never sends one that left already
+    read: no address, or one of another network, stops the move; an address of the network that the wallet's keys do
+    not derive now, a Core address a reload has not resolved yet (#2275's class) or a Platform address not among the
+    account's addresses read now, leaves it waiting, `can_finish` false, until they do; a Platform address is checked
+    against the account's addresses as they are, never by deriving a new one), the fee of its notes is still the
+    reviewed fee (else the move stops), and the selection under its hold is exactly its record's notes and amount. A resumed transition so never sends one that left already
     (its notes are not free, or Platform refuses their nullifiers); a note spent elsewhere stops the move before that
     transition is signed, the rest still in Shielded; another selection while all its notes are free (a note received
     since: the library chooses the notes itself) leaves the move unfinished. A finish runs only the record's
@@ -6033,9 +6032,12 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     after the call). A transition handed off or done with no row noted (the app quit during its library call) is given,
     at the next read, the one row that is outgoing, of the move's kind, to its address and spends exactly its notes,
     and no other transition's; with none or more than one it stays without. A view whose address cannot be read (an
-    error, not a refusal) keeps its line and Finish, which reads it again. A move under a signing-window grant ends its
-    lease when its call ends and gives back to the window what its transitions not handed off take, fee included, at
-    most the lease's credits (`Vault::return_window_charge`), so a finish's grant of the rest does not count it twice.
+    error, not a refusal) keeps its line and Finish, which reads it again. Arming a transition settles every record, the
+    running move's too: a record that gained only activity rows since the move read it is carried on from as stored,
+    never stopped on. A move ends its lease when its call ends, a lease passed in as its grant as well as one it
+    redeemed; under a signing-window grant it gives back to the window what its transitions not handed off take, fee
+    included, at most the lease's credits (`Vault::return_window_charge`), so a finish's grant of the rest does not
+    count it twice.
     Pay's sends from Shielded, the two-step payment and top-ups stay one transition.
 
     **The ceiling of transitions.** A move plans at most `MAX_TRANSITIONS` (8) transitions when its lease signs with
@@ -6063,6 +6065,14 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
       pruned with the others.
     - A record written by something else can pre-note a step done or sending to show a "moved" figure in History that
       never moved: display only.
+    - A move whose address (Core or Platform) the wallet's keys do not derive now waits with no Finish until they do;
+      Home's line says Syncing. For a record naming an address the keys never derive (a funds-less own one, or a
+      forged one), that is for good, with "To {address}" shown until ×. Waiting never pays.
+    - The signing window's give-back trusts the library's rule that a transition it refused sent nothing.
+    - History can show an open move's whole amount and, beside it, the own row of a transition that has no activity
+      row noted (display only; #2312).
+    - A record is plain JSON in `app.sqlite`; what a writer of that file can still have a move do is below, and the
+      MAC that closes it is #2311.
 
     **What a record can still be made to do (residual, recorded 2026-12-14).** A move record is plain JSON in
     `app.sqlite`. With every check above, something that can write that file but cannot open the vault can still have
@@ -6080,4 +6090,4 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
       payment, or a PIN or biometric unlock, does not have;
     - the quiet finish only for moves this install started in this session, every older one by the user's Finish;
     - the destination shown on Home's line and in Finish's prompt, so a user who is asked sees where the rest goes.
-    The funds review rules on it; if it is a must-fix, the MAC is the fix.
+    The funds review rules on it; if it is a must-fix, the MAC is the fix (#2311).

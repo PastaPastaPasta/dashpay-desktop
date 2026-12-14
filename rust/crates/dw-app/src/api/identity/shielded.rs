@@ -1294,6 +1294,9 @@ pub struct ShieldedMoveView {
     /// it would not (a note received since takes its notes' place), Finish
     /// would only refuse.
     pub can_finish: bool,
+    /// An unfinished move waits for its address to be the wallet's again: a
+    /// sync resolves it.
+    pub resolving: bool,
 }
 
 impl From<engine::ShieldedMoveView> for ShieldedMoveView {
@@ -1315,6 +1318,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             steps,
             activities,
             can_finish,
+            resolving,
         } = v;
         ShieldedMoveView {
             id,
@@ -1333,6 +1337,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             steps: steps.iter().map(u64::to_string).collect(),
             activities,
             can_finish,
+            resolving,
         }
     }
 }

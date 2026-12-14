@@ -751,7 +751,6 @@ fn views(fx: &Fixture, lib: &Arc<FakeShielded>) -> Vec<moves::ShieldedMoveView> 
 #[test]
 fn a_record_naming_an_address_not_the_wallets_is_never_paid() {
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
-    let other_platform = PlatformAddress::P2pkh([0x77; 20]);
     let mainnet_own = own_platform(0).to_bech32m_string(Network::Mainnet);
     let mainnet_core = Address::new(
         Network::Mainnet,
@@ -760,7 +759,6 @@ fn a_record_naming_an_address_not_the_wallets_is_never_paid() {
     for (to, address) in [
         (To::Core, mainnet_core.to_string()),
         (To::Core, "not an address".to_owned()),
-        (To::Platform, platform_text(other_platform)),
         (To::Platform, mainnet_own),
     ] {
         let fx = Fixture::new(0);
@@ -796,8 +794,8 @@ fn a_core_address_not_resolved_yet_waits_and_finishes_once_it_does() {
     put(&fx, &record);
     let shown = views(&fx, &lib);
     assert_eq!(
-        (shown[0].state, shown[0].can_finish),
-        (State::Unfinished, false)
+        (shown[0].state, shown[0].can_finish, shown[0].resolving),
+        (State::Unfinished, false, true)
     );
     let grant = fx.grant(10 * DASH);
     let e = finish(&fx, &lib, "feed", &grant).unwrap_err();
@@ -807,7 +805,50 @@ fn a_core_address_not_resolved_yet_waits_and_finishes_once_it_does() {
     assert!(!records(&fx)[0].dismissed, "it waits, not stopped");
     // The keys derive it again (a full sync re-warmed the account).
     lib.own_core.lock().unwrap().insert(address);
-    assert!(views(&fx, &lib)[0].can_finish);
+    let shown = views(&fx, &lib);
+    assert!(shown[0].can_finish && !shown[0].resolving);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 1);
+}
+
+/// A Platform address of the network that is not among the account's
+/// addresses read now waits, as a Core one does: never paid, no Finish, not
+/// stopped; once the account holds it again the move finishes as reviewed.
+#[test]
+fn a_platform_address_not_in_the_account_yet_waits_and_finishes_once_it_is() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - ufee(6) - ufee(3);
+    let mut steps = plan_of(&notes, all, To::Platform, version(LATEST)).unwrap();
+    steps[0].noted = StepNote::Done;
+    let address = own_platform(7);
+    let record = MoveRecord {
+        v: RECORD_V,
+        id: "feed".into(),
+        to: To::Platform,
+        address: platform_text(address),
+        created_at: 1,
+        steps,
+        dismissed: false,
+    };
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish, shown[0].resolving),
+        (State::Unfinished, false, true)
+    );
+    let grant = fx.grant(10 * DASH);
+    let e = finish(&fx, &lib, "feed", &grant).unwrap_err();
+    assert_eq!(e.code(), "shielded.invalid_address");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent().is_empty());
+    assert!(!records(&fx)[0].dismissed, "it waits, not stopped");
+    (lib.platform.lock().unwrap().as_mut().unwrap().addresses).insert(address);
+    let shown = views(&fx, &lib);
+    assert!(shown[0].can_finish && !shown[0].resolving);
     let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
     assert_eq!(done.view.state, State::Done);
     assert_eq!(lib.spent().len(), 1);
@@ -1175,8 +1216,8 @@ fn a_note_received_mid_move_waits_and_never_stops_the_move() {
     // Home offers no Finish that would refuse.
     let shown = views(&fx, &lib);
     assert_eq!(
-        (shown[0].state, shown[0].can_finish),
-        (State::Unfinished, false)
+        (shown[0].state, shown[0].can_finish, shown[0].resolving),
+        (State::Unfinished, false, false)
     );
     // The received note is spent elsewhere: the move finishes as reviewed.
     lib.notes_now
@@ -1329,6 +1370,42 @@ fn a_quit_during_a_transitions_call_still_gets_its_row() {
         Some(hex::encode([151; 32]))
     );
     assert_eq!(views(&fx, &lib)[0].activities, want);
+}
+
+/// A transition's row that the library writes after the move's own read and
+/// before the next transition arms is given to its step by the arming's
+/// settle; the move carries on from that record rather than stop on it.
+#[test]
+fn a_row_given_while_the_next_transition_arms_does_not_stop_the_move() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let mut row = spend_row("withdraw", &record.address, record.steps[0].credits);
+    row.id = [150; 32];
+    row.spent_nullifiers = (record.steps[0].notes.iter())
+        .map(|n| <[u8; 32]>::try_from(hex::decode(n).unwrap()).unwrap())
+        .collect();
+    let mut row = Some(row);
+    // Finish's check is the first; the run's own, after its settle, the
+    // second.
+    *lib.on_address_check.lock().unwrap() = Some(Box::new(move |n, lib: &FakeShielded| {
+        if n == 1
+            && let Some(row) = row.take()
+        {
+            lib.rows.lock().unwrap().push(row);
+        }
+    }));
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 1);
+    assert_eq!(
+        records(&fx)[0].steps[0].activity,
+        Some(hex::encode([150; 32]))
+    );
 }
 
 /// Two rows that could each be the step's: it stays without one, rather

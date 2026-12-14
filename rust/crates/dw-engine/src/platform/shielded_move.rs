@@ -283,6 +283,9 @@ pub struct ShieldedMoveView {
     /// since can take their place until it is spent). Read by the moves;
     /// `false` in a call's answer.
     pub can_finish: bool,
+    /// An unfinished move waits for its address to be the wallet's again, as
+    /// a sync resolves it ([`views`]); `false` in a call's answer.
+    pub resolving: bool,
 }
 
 /// What a move call did: the move, and what the last transition left.
@@ -710,6 +713,7 @@ pub(crate) fn view_of(
             .filter_map(|s| s.activity.clone())
             .collect(),
         can_finish: false,
+        resolving: false,
     }
 }
 
@@ -952,25 +956,6 @@ fn not_own() -> ShieldedError {
     }
 }
 
-/// The protocol fee of a transition of `notes` notes now.
-fn fee_of(
-    lib: &impl ShieldedLib,
-    kind: ShieldedFeeKind,
-    notes: usize,
-    version: &PlatformVersion,
-) -> Result<u64, ShieldedError> {
-    #[cfg(test)]
-    if lib.fee_read_fails() {
-        return Err(PlatformError::Internal {
-            detail: "the fee could not be read".into(),
-        }
-        .into());
-    }
-    #[cfg(not(test))]
-    let _ = lib;
-    bound::fee(kind, notes, version)
-}
-
 /// Why a record's address does not pass ([`destination`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NotOwn {
@@ -999,7 +984,7 @@ async fn destination(
         ShieldedMoveTo::Platform => match pool::platform_address(lib.network(), &record.address) {
             Err(_) => Err(NotOwn::Never),
             Ok(address) if lib.owns_platform_address(&address).await? => Ok(To::Platform(address)),
-            Ok(_) => Err(NotOwn::Never),
+            Ok(_) => Err(NotOwn::Unresolved),
         },
     })
 }
@@ -1116,6 +1101,23 @@ fn moves_rows(
             .then_some((id, notes))
         })
         .collect()
+}
+
+/// `stored` as stored now when a settle since it was read gave its
+/// transitions activity rows and changed nothing else; `None` otherwise.
+async fn rows_added(session: &NetworkSession, wallet: WalletId, stored: &Stored) -> Option<Stored> {
+    let now = (records(session, wallet).await.ok()?.known.into_iter())
+        .find(|s| s.record.id == stored.record.id)?;
+    if now.raw == stored.raw || now.record.steps.len() != stored.record.steps.len() {
+        return None;
+    }
+    let mut bare = now.record.clone();
+    for (b, s) in bare.steps.iter_mut().zip(&stored.record.steps) {
+        if s.activity.is_none() {
+            b.activity = None;
+        }
+    }
+    (bare == stored.record).then_some(now)
 }
 
 /// `record` with each transition handed off or done that has no activity
@@ -1262,7 +1264,7 @@ async fn run_steps(
                 },
             );
         }
-        let record = current.record().clone();
+        let mut record = current.record().clone();
         let states = states(&record, &notes);
         let Some(i) = states.iter().position(|s| *s != StepState::Done) else {
             break;
@@ -1306,7 +1308,7 @@ async fn run_steps(
                 break;
             }
         };
-        let fee_now = match fee_of(lib, kind, step.notes.len(), version) {
+        let fee_now = match lib.transition_fee(kind, step.notes.len(), version) {
             Ok(fee) => fee,
             Err(e) if first && fresh => return Err(e),
             Err(e) => {
@@ -1359,6 +1361,14 @@ async fn run_steps(
         if held.is_none() {
             *held = Some(armed.lease.clone());
             grant = armed.lease.id_string();
+        }
+        // Arming settled every record, this one too: one that gained only
+        // activity rows meanwhile is carried on from, as stored.
+        if let Some(stored) = current.stored()
+            && let Some(now) = rows_added(session, wallet, stored).await
+        {
+            record = now.record.clone();
+            current = Current::Stored(now);
         }
         let sending = noted(&record, i, StepNote::Sending, None);
         let stored = match replace(session, wallet, current.stored(), sending).await {
@@ -1513,6 +1523,7 @@ fn single_view(
         steps: vec![quote.credits],
         activities: Vec::new(),
         can_finish: false,
+        resolving: false,
     }
 }
 
@@ -1725,6 +1736,7 @@ fn other_view(other: &Other) -> ShieldedMoveView {
         steps: Vec::new(),
         activities: Vec::new(),
         can_finish: false,
+        resolving: false,
     }
 }
 
@@ -1822,19 +1834,20 @@ pub(crate) async fn views(
         // stopped; one not resolved yet waits, and offers no Finish; one
         // whose address could not be read keeps its Finish, which reads it
         // again.
-        let own = if unfinished {
+        let (own, resolving) = if unfinished {
             match destination(lib, &r).await {
-                Ok(Ok(_)) | Err(_) => true,
+                Ok(Ok(_)) | Err(_) => (true, false),
                 Ok(Err(NotOwn::Never)) => {
                     r.dismissed = true;
-                    false
+                    (false, false)
                 }
-                Ok(Err(NotOwn::Unresolved)) => false,
+                Ok(Err(NotOwn::Unresolved)) => (false, true),
             }
         } else {
-            false
+            (false, false)
         };
         let mut view = view_of(&r, &states, Some(&notes.free), version);
+        view.resolving = resolving && view.state == ShieldedMoveState::Unfinished;
         view.can_finish = view.state == ShieldedMoveState::Unfinished
             && own
             && version.is_some_and(|v| picks_its_own(&r, &states, &notes.unspent, v));

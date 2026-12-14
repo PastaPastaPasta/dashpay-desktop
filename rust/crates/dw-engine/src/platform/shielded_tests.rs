@@ -626,6 +626,10 @@ pub(crate) struct FakeShielded {
     pub(super) consumes: AtomicBool,
     /// Runs after each spend that succeeds, with its 0-based index.
     pub(super) after_spend: Mutex<Option<AfterSpend>>,
+    /// Run at each check of a Core address's ownership, with its count
+    /// from 0.
+    pub(super) on_address_check: Mutex<Option<AfterSpend>>,
+    address_checks: AtomicU32,
     /// The spend of this 0-based index fails with this error.
     pub(super) fail_at: Mutex<Option<(usize, PlatformWalletError)>>,
     /// Core addresses the wallet derives besides `receive`.
@@ -817,6 +821,8 @@ impl Default for FakeShielded {
             partly_used: Mutex::default(),
             consumes: AtomicBool::new(false),
             after_spend: Mutex::new(None),
+            on_address_check: Mutex::new(None),
+            address_checks: AtomicU32::new(0),
             fail_at: Mutex::new(None),
             own_core: Mutex::default(),
             unreadable_after_spend: AtomicBool::new(false),
@@ -1312,13 +1318,29 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
+        let n = self.address_checks.fetch_add(1, Ordering::SeqCst) as usize;
+        if let Some(check) = self.on_address_check.lock().unwrap().as_mut() {
+            check(n, self);
+        }
         let address = address.to_string();
         Ok(address == self.receive || self.own_core.lock().unwrap().contains(&address))
     }
 
-    fn fee_read_fails(&self) -> bool {
-        self.fee_fails_after_a_spend.load(Ordering::SeqCst)
+    fn transition_fee(
+        &self,
+        kind: ShieldedFeeKind,
+        notes: usize,
+        version: &PlatformVersion,
+    ) -> Result<u64, ShieldedError> {
+        if self.fee_fails_after_a_spend.load(Ordering::SeqCst)
             && !self.spent.lock().unwrap().is_empty()
+        {
+            return Err(PlatformError::Internal {
+                detail: "the fee could not be read".into(),
+            }
+            .into());
+        }
+        super::shielded_bound::fee(kind, notes, version)
     }
 
     async fn owns_platform_address(

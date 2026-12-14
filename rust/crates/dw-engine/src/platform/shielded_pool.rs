@@ -418,10 +418,15 @@ pub(crate) trait ShieldedLib: Send + Sync {
         &self,
         address: &PlatformAddress,
     ) -> impl Future<Output = Result<bool, PlatformError>> + Send;
-    /// Tests: a move's read of a transition's fee fails.
-    #[cfg(test)]
-    fn fee_read_fails(&self) -> bool {
-        false
+    /// The protocol fee of a transition of `notes` notes of `kind` at
+    /// `version`, as a move reads it before each transition.
+    fn transition_fee(
+        &self,
+        kind: ShieldedFeeKind,
+        notes: usize,
+        version: &PlatformVersion,
+    ) -> Result<u64, ShieldedError> {
+        bound::fee(kind, notes, version)
     }
     /// Shielded → Platform: the library's keyset unshield
     /// (`shielded_unshield_to_with_keyset`) to the Platform address `to`,

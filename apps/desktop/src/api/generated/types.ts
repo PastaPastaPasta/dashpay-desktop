@@ -5115,7 +5115,12 @@ activities: Array<string>,
  * it would not (a note received since takes its notes' place), Finish
  * would only refuse.
  */
-canFinish: boolean, };
+canFinish: boolean,
+/**
+ * An unfinished move waits for its address to be the wallet's again: a
+ * sync resolves it.
+ */
+resolving: boolean, };
 
 /**
  * Why a pending shielded spend was refused at broadcast while its signed
