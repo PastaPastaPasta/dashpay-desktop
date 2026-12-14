@@ -92,6 +92,21 @@ test(`an amount past the track shows its end while typed and its start once the 
   }
 });
 
+test("Delete held repeats as the OS keyboard's does: the amount empties, and stops when let go", async ({ page }) => {
+  await openTransfer(page);
+  const field = page.getByTestId("transfer-amount");
+  await key(page, "12345678.1234");
+  await expect(field).toHaveValue("12345678.1234");
+  const del = page.getByTestId("amount-key-delete");
+  await del.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
+  await expect(field).toHaveValue("");
+  await del.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true });
+  // Let go: nothing more is deleted; the next digit is typed after nothing.
+  await key(page, "7");
+  await page.waitForTimeout(600);
+  await expect(field).toHaveValue("7");
+});
+
 test("Send's amount takes the same two steps on one box, and the longest amount stays whole", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await openPhone(page, "funded", "light", "&textScale=1.3", os(test.info().project.name));
