@@ -183,7 +183,7 @@ test("IOS-057 a chunk of unknown outcome keeps its coins held", async ({ page })
 });
 
 test("IOS-057 no move card for a wallet that holds no mixing coins", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl("coinjoin-enabled", "light"));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
   await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();

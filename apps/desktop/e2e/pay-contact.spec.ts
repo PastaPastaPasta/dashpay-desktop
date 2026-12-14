@@ -47,6 +47,7 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
     const coin = (vout: number, amount: number, extra: object) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }), coin(2, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 })];
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -86,6 +87,7 @@ test("PAY-MIX r1 a refusal under Selected coins gives no normal-payment or mixin
       coin(2, 40_000_000, { coinjoinDenominated: false, coinjoinRounds: null }),
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "idle",
       stopReason: null,
@@ -464,6 +466,7 @@ test("ROW73 a payment of all the normal funds shows no refusal behind its result
     const b = wallet.summary.balances!;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: 150_001_000, total: b.total - b.confirmed + 150_001_000 } };
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,

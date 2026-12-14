@@ -7,7 +7,7 @@ import { device, type DeviceOs } from "../app/device";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { DashButton } from "./basics";
-import { CameraScanModel, grabFrame, type CameraState } from "./cameraScan";
+import { CameraScanModel, grabFrame, showStream, type CameraState } from "./cameraScan";
 import { Sheet } from "./sheet";
 import { SelectMenu } from "./SelectMenu";
 
@@ -57,10 +57,8 @@ export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; 
   const stream = model.stream;
   useEffect(() => {
     const el = video.current;
-    if (!el) return;
-    el.srcObject = stream;
-    if (stream) void el.play().catch(() => undefined);
-  }, [stream]);
+    return el ? showStream(el, stream, () => model.stalled()) : undefined;
+  }, [stream, model]);
 
   const state = model.state;
   const live = state.kind === "live";
