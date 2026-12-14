@@ -171,6 +171,9 @@ export function CreateProposalSheet({
     if (!refuseFields(preview.error)) setGeneral(isAppError(preview.error) && preview.error.code === "platform.timeout" ? t("common.tookTooLong") : governanceErrorText(preview.error) ?? failureText(preview.error, shown.chain, shown.amountUnit));
   }, [preview.isError, preview.error]);
 
+  // The first read of the figures ended at the engine's bound: Pay reads them again in place.
+  const readAgain = step === 3 && !figures && preview.isError && !preview.isFetching && isAppError(preview.error) && preview.error.code === "platform.timeout";
+
   const next = async () => {
     setGeneral(null);
     setReviewed(null);
@@ -566,6 +569,11 @@ export function CreateProposalSheet({
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
+          if (readAgain) {
+            setGeneral(null);
+            void preview.refetch();
+            return;
+          }
           void (step === 3 ? create() : next());
         }}
       >
@@ -615,7 +623,7 @@ export function CreateProposalSheet({
                 {t("masternodes.governance.createSheet.continue")}
               </DashButton>
             ) : (
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={busy || after !== null || !figures || !credential.ready}>
+              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)}>
                 {busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` })}
               </DashButton>
             )}
