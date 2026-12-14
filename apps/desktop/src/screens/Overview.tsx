@@ -28,7 +28,8 @@ import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
 import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { usePayoutNames } from "../history/payoutNames";
 import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
@@ -939,7 +940,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), [pages, shielded.data, shieldedStatus.data]);
+  const payouts = usePayoutNames(walletId);
+  const coreRows = useMemo(
+    () => withPayoutNames(withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), payouts.data ?? new Map()),
+    [pages, shielded.data, shieldedStatus.data, payouts.data],
+  );
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);

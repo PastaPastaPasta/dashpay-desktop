@@ -300,23 +300,32 @@ export interface FixtureLocateCall {
   fresh?: boolean;
 }
 
-/** The fixture build's phone location (`&locate=prompt|approximate|precise|denied|off`): an OS that
+/** The fixture build's phone location (`&locate=prompt|approximate|precise|denied|off|unavailable`): an OS that
  * answers each request as the shell's would (tauri-plugin-dw-device `locate`). Not asked yet, the
  * permission prompt (`&locateAnswer=approximate|precise|deny|close`, approximate by default; `close`
  * closes Android's dialog without a choice; `deny` is
  * final on iOS, and on Android "dismissed" the first time, final the second); allowed with Precise
  * off, the precise prompt (`&locateUpgrade=allow`: granted, for the session on iOS and for good on
  * Android; declined by default, the approximate fix); refused, "denied"; location off for the
- * whole phone, "off". `&locateRecent=1`: the OS has a recent fix, answered at
- * once (`recent`) where a request is not `fresh`. `&locateDelay=<ms>` holds each answer that waits
- * for a new fix. Each request lands in `window.__dwLocate`. */
+ * whole phone, "off"; allowed but with no fix, "unavailable". `&locateRecent=1`: the OS has a recent
+ * fix, answered at once (`recent`) where a request is not `fresh`. `&locateDelay=<ms>` holds each
+ * answer that waits for a new fix; `window.__dwLocateHeld` counts the answers held now. Each request
+ * lands in `window.__dwLocate`. */
 function fixtureLocate(web: DeviceBridge): DeviceBridge {
   const params = new URLSearchParams(search);
   let state = params.get("locate");
-  if (!web.info.mobile || typeof window === "undefined" || !["prompt", "approximate", "precise", "denied", "off"].includes(state ?? "")) return web;
+  if (!web.info.mobile || typeof window === "undefined" || !["prompt", "approximate", "precise", "denied", "off", "unavailable"].includes(state ?? "")) return web;
   const calls: FixtureLocateCall[] = [];
-  (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate = calls;
+  const w = window as { __dwLocate?: FixtureLocateCall[]; __dwLocateHeld?: number };
+  w.__dwLocate = calls;
+  w.__dwLocateHeld = 0;
   const delay = Number(params.get("locateDelay")) || 0;
+  const hold = async () => {
+    if (delay <= 0) return;
+    w.__dwLocateHeld! += 1;
+    await new Promise((done) => setTimeout(done, delay));
+    w.__dwLocateHeld! -= 1;
+  };
   const answer = params.get("locateAnswer") ?? "approximate";
   const upgrade = params.get("locateUpgrade") === "allow";
   const recent = params.get("locateRecent") === "1";
@@ -334,10 +343,10 @@ function fixtureLocate(web: DeviceBridge): DeviceBridge {
       if (fresh && (state === "prompt" || state === "approximate")) {
         kind = state === "prompt" ? "unavailable" : "found";
         calls.push({ asked, kind, fresh: true });
-        if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+        await hold();
         return kind === "found" ? { kind, at } : { kind };
       }
-      if (state === "off") kind = "off";
+      if (state === "off" || state === "unavailable") kind = state;
       else if (state === "denied") kind = "denied";
       else if (state === "prompt") {
         asked = "permission";
@@ -361,7 +370,7 @@ function fixtureLocate(web: DeviceBridge): DeviceBridge {
         return { kind, at: { lat: at.lat + 0.01, lon: at.lon }, recent: true };
       }
       calls.push({ asked, kind, ...(fresh ? { fresh: true } : {}) });
-      if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+      await hold();
       return kind === "found" ? { kind, at } : { kind };
     },
   };
