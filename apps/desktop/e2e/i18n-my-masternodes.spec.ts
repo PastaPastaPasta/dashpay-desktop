@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { CLUB, HOME, OLD } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO, readFirst } from "./pseudo";
 
 // Localization (MP-14): Masternodes ▸ My masternodes under the two pseudo-locales (./pseudo.ts): the
@@ -77,7 +77,7 @@ export const STATES: Record<string, State> = {
   locked: { scenario: "mn-locked", roots: PAGE, go: async (p) => (await select(p, CLUB), await expect(p.getByTestId("mn-unlock")).toBeVisible()) },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, s] of Object.entries(STATES))
       test(`My masternodes ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

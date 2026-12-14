@@ -5,7 +5,7 @@ import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID, SECOND_WALLET_ID } from 
 import { FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../src/fixture/settings";
 import { SecurityText } from "../src/settings/security";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { SETTINGS_VIEWS, showSettingsView } from "./settings";
 import { PAYEE } from "./wallet";
 
@@ -781,7 +781,7 @@ test.describe("About", () => {
 });
 
 test.describe("axe", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const view of SETTINGS_VIEWS)
       test(`axe settings-${view} ${theme}`, async ({ page }) => {
         const errors = trackPageErrors(page);

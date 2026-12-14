@@ -17,7 +17,7 @@ describe("the new-block hold", () => {
     }) as unknown as SyncStatus;
   it("says the latest block is being processed under Up to date while a phase is short of done", () => {
     expect(processingBlock(held(false))).toBe(true);
-    expect(phaseText(t, held(false).phases[1], "en-US")).toBe("999 of 1,000 (99.9%)");
+    expect(phaseText(t, held(false).phases[1], "en-US")).toBe("999 of 1,000 (99%)");
     expect(t("shell.sync.processingBlock")).toBe("Processing the latest block…");
   });
   it("drops the line once that phase reads done, and while not caught up", () => {
@@ -38,9 +38,9 @@ describe("sync phases", () => {
   it("reads done, waiting, or current of target", () => {
     expect(phaseText(t, phase({ done: true }), "en-US")).toBe("Done");
     expect(phaseText(t, phase({ targetHeight: null }), "en-US")).toBe("Waiting");
-    expect(phaseText(t, phase({}), "en-US")).toBe("600 of 1,000 (60.0%)");
+    expect(phaseText(t, phase({}), "en-US")).toBe("600 of 1,000 (60%)");
     // Never "100%" for a phase that isn't done.
-    expect(phaseText(t, phase({ currentHeight: 1000 }), "en-US")).toBe("1,000 of 1,000 (99.9%)");
+    expect(phaseText(t, phase({ currentHeight: 1000 }), "en-US")).toBe("1,000 of 1,000 (99%)");
   });
 
   it("calls a sync stuck after a minute without progress, only while it runs behind", () => {

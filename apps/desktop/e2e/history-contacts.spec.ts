@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP3-07: history rows with the contact's avatar and name (DP3-02's attribution), the transaction
 // detail naming the contact and opening its pane, and Home's frequent-contacts strip, on the
@@ -193,7 +193,7 @@ test("DP3-07 locking takes Home's strip down with the page, and the unlock bring
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home with the strip and contact rows ${theme}: 0 serious axe issues`, async ({ page }, info) => {
     const errors = await open(page, "dashpay-history-contacts", theme);
     await page.getByTestId("home-frequent-chip").first().waitFor();

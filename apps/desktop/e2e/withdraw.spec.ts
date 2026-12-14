@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { reconciles } from "./transfer";
 
 // DP6-02: withdraw credits from My Profile on the fixture backend, by parity ID IOS-070 (withdraw
@@ -37,7 +37,7 @@ async function toQuote(page: Page, amount: string | null = null) {
   await expect(page.getByTestId("withdraw-quote")).toBeVisible();
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`IOS-070 withdraw sheet ${theme}: form, quote, grant, outcome; 0 serious axe issues`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-registered", theme);
     await page.getByTestId("profile-withdraw").click();

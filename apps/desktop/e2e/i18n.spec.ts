@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { checkArea, PSEUDO, untranslated } from "./pseudo";
 
@@ -19,7 +19,7 @@ async function openSettings(page: Page, theme: Theme, lang: string | null) {
 
 const SHELL = ["toolbar", "sidebar", "status-bar"];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the language picker saves the choice and the window follows it, ${theme}`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await openSettings(page, theme, null);

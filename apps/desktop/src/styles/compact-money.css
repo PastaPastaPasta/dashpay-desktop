@@ -22,7 +22,7 @@
   box-shadow: var(--dw-shadow-card);
 }
 
-[data-layout="compact"] .fold-row:active:not(:disabled) {
+[data-layout="compact"] .fold-row[data-pressed]:not(:disabled) {
   background: var(--dw-role-card-raised);
 }
 
@@ -255,7 +255,7 @@
   font-weight: var(--dw-type-headline-weight);
 }
 
-[data-layout="compact"] .pay-recipient-tool:active:not(:disabled) {
+[data-layout="compact"] .pay-recipient-tool[data-pressed]:not(:disabled) {
   background: var(--dw-role-accent-tint);
 }
 
@@ -302,7 +302,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .pay-shortcut:active {
+[data-layout="compact"] .pay-shortcut[data-pressed] {
   background: var(--dw-role-neutral-tint);
 }
 
@@ -503,7 +503,7 @@
   font-size: 0;
 }
 
-[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle:active:not(:disabled) {
+[data-layout="compact"] .pay-amount-main .amount-entry .amount-toggle[data-pressed]:not(:disabled) {
   background: var(--dw-role-neutral-tint);
 }
 
@@ -1072,7 +1072,7 @@
   font-weight: var(--dw-type-headline-weight);
 }
 
-[data-layout="compact"] .scan-action:active:not(:disabled) {
+[data-layout="compact"] .scan-action[data-pressed]:not(:disabled) {
   background: color-mix(in srgb, var(--dw-c-white) 30%, transparent);
 }
 
@@ -1469,7 +1469,7 @@
   transition: background-color 150ms var(--compact-ease);
 }
 
-[data-layout="compact"] .receive-address-copy:active {
+[data-layout="compact"] .receive-address-copy[data-pressed] {
   background: var(--dw-role-field-fill);
 }
 
@@ -1761,7 +1761,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .request-row:active {
+[data-layout="compact"] .request-row[data-pressed] {
   background: var(--dw-role-card-raised);
 }
 
@@ -1846,7 +1846,7 @@
   }
 }
 
-[data-layout="compact"] .transfer-end:active:not(:disabled) {
+[data-layout="compact"] .transfer-end[data-pressed]:not(:disabled) {
   background: var(--ph-pressed);
 }
 
@@ -1872,7 +1872,7 @@
   }
 }
 
-[data-layout="compact"] .transfer-swap:active:not(:disabled) {
+[data-layout="compact"] .transfer-swap[data-pressed]:not(:disabled) {
   background: var(--ph-tint-button-pressed);
 }
 

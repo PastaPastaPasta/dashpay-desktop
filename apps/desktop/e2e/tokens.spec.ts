@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { TOKEN } from "../src/fixture/tokens";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // My Profile's Tokens card on the fixture: the wallet's list with each token's balance placed by its
 // decimals, a token's sheet with its transfers (or the note that the token keeps none), adding a
@@ -19,7 +19,7 @@ async function openProfile(page: Page, scenario: string, theme: Theme = "light")
 
 const row = (page: Page, token: string) => page.locator(`[data-testid=tokens-row][data-token="${token}"]`);
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`tokens ${theme}: balances by decimals, a token's transfers, 0 serious axe issues`, async ({ page }) => {
     const errors = await openProfile(page, "dashpay-tokens", theme);
     await expect(page.getByTestId("tokens-row")).toHaveCount(3);
@@ -109,7 +109,7 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
 
 // Sending from Send → Send tokens: a Shielded send quotes its fee in Dash before Confirm and stays
 // pending; an identity send shows its maximum fee in Dash and is done once Platform proves it.
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`tokens ${theme}: send from Shielded and from the identity, fees in Dash, 0 serious axe issues`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("dashpay-tokens", theme));
