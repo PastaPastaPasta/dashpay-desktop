@@ -280,7 +280,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
         </>
       )}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-dismiss={inline ? true : undefined} data-testid="topup-back" disabled={flow.running} onClick={() => inline ? inline.close(false) : flow.back()}>
+        <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => inline ? inline.close(false) : flow.back()}>
           {inline ? TOPUP_COPY.amount.cancel : TOPUP_COPY.confirm.back}
         </DashButton>
         {inline && quote.isError ? (
@@ -382,6 +382,10 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
   });
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const creditsAmount = (c: string) => amount(creditsToDuffs(c));
+  // The rows add up as shown: the Total rounds up to the duff (never below what the grant binds), the amount
+  // rounds down, and the fee is their difference.
+  const totalDuffs = q ? Number((BigInt(q.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF) : 0;
+  const feeDuffs = q ? totalDuffs - creditsToDuffs(q.credits) : 0;
   return (
     <>
       {quote.isError ? (
@@ -408,14 +412,14 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
               <div className="detail-row">
                 <dt className="detail-label">{FROM_SHIELDED_COPY.fee}</dt>
                 <dd className="detail-value">
-                  <bdi dir="ltr">{creditsAmount(q.feeCredits)}</bdi>
+                  <bdi dir="ltr">{amount(feeDuffs)}</bdi>
                 </dd>
               </div>
               {/* What the grant binds (its maxCredits), rounded up to the duff: never below it. */}
               <div className="detail-row topup-total review-summary-total">
                 <dt className="detail-label">{FROM_SHIELDED_COPY.total}</dt>
                 <dd className="detail-value">
-                  <bdi dir="ltr">{amount(Number((BigInt(q.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF))}</bdi>
+                  <bdi dir="ltr">{amount(totalDuffs)}</bdi>
                 </dd>
               </div>
             </dl>

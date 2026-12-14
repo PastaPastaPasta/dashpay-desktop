@@ -43,6 +43,10 @@ for (const source of ["core", "shielded"] as const)
     await settle(page);
     await expect(page.getByTestId("topup-back")).toBeVisible();
     await expectOneReviewLayout(page.getByTestId("topup-body"));
+    // Amount and fee add up to the Total as shown, to the duff.
+    const rows = (await page.getByTestId("topup-quote").locator(".detail-value").allTextContents()).map(shownDuffs);
+    expect(rows).toHaveLength(3);
+    expect(rows[0] + rows[1], "amount + fee = Total").toBe(rows[2]);
     const figure = shownDuffs((await page.getByTestId("topup-body").locator(".review-summary-total .detail-value").textContent()) ?? "");
     const before = await page.evaluate(() => window.__dwFixture!.world.grants.length);
     await page.getByTestId("topup-pay").tap();
@@ -104,3 +108,22 @@ for (const scale of ["1", "1.3"])
     await settle(page);
     expectSameParts(first, await parts());
   });
+
+// The inline top-up (a DashPay action short of credits) pays and arms: its Cancel stays beside "Confirm & pay"
+// on a phone, in its own slot, as a question sheet keeps Cancel beside a confirm that arms.
+test("the inline top-up keeps Cancel beside Confirm & pay", async ({ page }) => {
+  await openPhone(page, "dashpay-low-credits", "light", "", os(test.info().project.name));
+  await page.getByTestId("tab-contacts").tap();
+  await page.getByTestId("contact-row").filter({ hasText: "heidi" }).first().tap();
+  await page.getByTestId("contact-accept").tap();
+  // Accepting asks for Face ID; short of credits, it opens the inline top-up.
+  await page.getByTestId("grant-sheet-biometric").tap();
+  await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
+  const cancel = page.getByTestId("topup-back");
+  await expect(cancel).toBeVisible();
+  await expect(cancel).toHaveText("Cancel");
+  const pay = (await page.getByTestId("topup-pay").boundingBox())!;
+  const back = (await cancel.boundingBox())!;
+  // Two buttons, neither over the other.
+  expect(back.y + back.height <= pay.y + 0.5 || pay.y + pay.height <= back.y + 0.5 || back.x + back.width <= pay.x + 0.5 || pay.x + pay.width <= back.x + 0.5).toBe(true);
+});
