@@ -2112,6 +2112,56 @@ async fn an_ended_bound_never_serves_an_unverified_key() {
     assert_eq!(r.trusted.calls(), 0);
 }
 
+/// Trusted-only mode (debug builds) serves the trusted service's key at
+/// once, but not to a read whose bound already ended: cancelled, or past its
+/// deadline, it refuses as in every other mode and asks no one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn trusted_only_serves_no_key_to_an_ended_read() {
+    let ended_bounds = || {
+        let cancelled = WaitBound::new(Duration::from_secs(60));
+        cancelled.cancel();
+        [
+            ("cancelled", cancelled),
+            ("past its deadline", WaitBound::new(Duration::ZERO)),
+        ]
+    };
+    let mut served = Vec::new();
+    for (what, bound) in ended_bounds() {
+        let r = rig(TrustMode::Enforcing);
+        r.trusted.set(A, REAL);
+        r.trust.set_trusted_only(true);
+        assert!(r.trust.trusted_only());
+        let trust = Arc::clone(&r.trust);
+        let refused = WaitBound::scope(
+            bound,
+            async move { trust.quorum_public_key(A.0, A.1, 1000) },
+        )
+        .await;
+        if !matches!(refused, Err(ContextProviderError::Config(_)))
+            || (r.spv.calls(), r.trusted.calls()) != (0, 0)
+        {
+            served.push((what, refused.is_ok()));
+        }
+    }
+    assert!(
+        served.is_empty(),
+        "ended reads that were answered: {served:?}"
+    );
+
+    let r = rig(TrustMode::Enforcing);
+    r.trusted.set(A, REAL);
+    r.trust.set_trusted_only(true);
+    let trust = Arc::clone(&r.trust);
+    let served = WaitBound::scope(WaitBound::new(Duration::from_secs(60)), async move {
+        trust.quorum_public_key(A.0, A.1, 1000)
+    })
+    .await;
+    assert!(
+        served.is_ok(),
+        "a live bound still gets the trusted key: {served:?}"
+    );
+}
+
 /// A read the engine runs on its runtime (`on_runtime`, `on_wallet`,
 /// `on_lib`): the task it spawns for the read.
 fn on_runtime_lookup(
