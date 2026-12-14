@@ -10,7 +10,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 
 /** Amounts, fiat values, versions, the network's name and engine text. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs|USD))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs|USD))?$/u,
   /^≈? ?[$€£]?[\p{Nd}.,٫٬]+$/u,
   /^(t?DASH|USD)$/,
   /^⇅ ?$/,

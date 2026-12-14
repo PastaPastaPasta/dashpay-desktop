@@ -9,7 +9,7 @@ import { checkArea, PSEUDO, untranslated } from "./pseudo";
 
 /** Amounts, addresses, the fixture's withdrawal document, the engine's codes and a row's date. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/,
   /^tdash1[0-9a-z]+$/,
   /^Wd0001x+$/,

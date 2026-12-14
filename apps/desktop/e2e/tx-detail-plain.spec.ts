@@ -46,7 +46,7 @@ for (const theme of THEMES) {
     const sent = await openKind(page, "sent", theme);
     await expect(page.getByTestId("tx-detail-who")).toHaveText("Alice");
     await expect(page.getByTestId("tx-detail-title")).toHaveText("Sent");
-    await expect(page.getByTestId("tx-detail-amount")).toContainText("-");
+    await expect(page.getByTestId("tx-detail-amount")).toContainText("\u2212");
     await expect(page.getByTestId("tx-detail-when")).toContainText(" at ");
     await expect(page.getByTestId("tx-detail-status")).toHaveText("Confirmed");
     await expect(page.getByTestId("tx-detail")).not.toContainText("0/unconfirmed");
