@@ -584,6 +584,7 @@ so refuse the typed passphrase". At the moment each change writes the vault:
 | Change | Old secret | Slots that hold it then | How each can't refuse the passphrase that works |
 |---|---|---|---|
 | `pin_to_passphrase` | S | the PIN slot; its biometric item; a device slot a "Set a PIN" left | device slot forgotten before the mark (abort on failure); the PIN slot marked first, so the vault's refusal of S forgets it, and with it the biometric item and any device slot; the biometric item's refusal forgets the marked PIN slot the same way |
+| `pin_to_passphrase` after a "Set a PIN" that never committed (its PIN slot marked from the device lock) | S | the PIN slot; its biometric item; the device slot it came from | S is checked against the vault before any write (a refusal forgets the marked slots, as above); the device slot goes next (abort on failure), and only then is the mark made plain: the device origin kept the last attempt's clear from falling back to that slot, and once it is gone the origin would only let that clear turn the superseded PIN slot live again. A change refused without a write clears the mark, as S still opens the vault |
 | `passphrase_to_pin` | the typed passphrase | none (a passphrase wallet keeps no device or PIN slot; slot B holds its own key, not the passphrase, and goes after) | the new PIN slot is written marked before the change, so one stopped before it reads as no PIN |
 | `change_passphrase` (typed → typed) | the typed passphrase | none (slot B as above) | — |
 | `add_passphrase` (device lock → typed) | S | the device slot | marked before the change; the vault's refusal of S forgets a marked slot |
@@ -592,9 +593,15 @@ so refuse the typed passphrase". At the moment each change writes the vault:
 
 On the read side, a device slot the vault refuses while nothing marks it and no PIN slot exists
 (a damaged or replaced vault file, or a change this table missed) is set aside: its index is
-renamed `device-unlock.refused.json`, its entry kept as the only key to an earlier copy of the
-vault, and the wallet asks for its passphrase, so the vault's own answer to a typed one decides.
-A device-lock wallet's lock screen has no passphrase field otherwise.
+renamed `device-unlock.refused.<label>.json` (one file a slot, so one set aside earlier stays
+deletable), its entry kept as the only key to an earlier copy of the vault, and the wallet asks
+for its passphrase, so the vault's own answer to a typed one decides. A device-lock wallet's lock
+screen has no passphrase field otherwise. When the vault file is damaged rather than changed, no
+passphrase opens it: the message also points to restoring with the recovery phrase, which the
+lock screen offers. Wipe (`destroy_vault`), every new vault and every recovery delete each
+set-aside entry, then its file (kept while an entry could not be deleted, for the next one to
+try), so no secret of an earlier vault outlives them; an earlier build's
+`device-unlock.refused.json` goes the same way.
 
 ## Lifecycle
 
