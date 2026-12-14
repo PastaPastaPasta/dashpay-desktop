@@ -4,7 +4,7 @@ import { WORK_IDENTITY } from "../src/fixture/identities";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { toAdvanced } from "./identities";
-import { checkArea, PSEUDO_LONG } from "./pseudo";
+import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Settings ▸ Advanced (Identities), Wallets, CoinJoin and About under the two
 // pseudo-locales (./pseudo.ts), reached as identities.spec.ts, settings.spec.ts and coinjoin.spec.ts
@@ -141,7 +141,7 @@ export const STATES: Record<string, State> = {
 };
 
 for (const theme of FUNCTIONAL_THEMES)
-  for (const pseudo of PSEUDO_LONG)
+  for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`Settings ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

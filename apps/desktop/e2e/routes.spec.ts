@@ -5,13 +5,11 @@ import type { LinkRoute, Route, ShellCommand } from "../src/api/generated/types"
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
-import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors, openPaySection } from "./helpers";
 
-// U-01: every route of the shell (DASHPAY §4) renders with 0 serious axe
-// issues. The accessibility suite exercises both themes. Links, menu commands
-// and the toolbar route follow dw-app's shell contract. dw-app's routing of the
-// link text itself is tested in Rust (shell/links.rs); here the fixture hands
-// over the routes.
+// U-01: every route of the shell (DASHPAY §4) renders in light and dark with 0 serious axe
+// issues; links, menu commands and the toolbar route as dw-app's shell asks. dw-app's routing of
+// the link text itself is tested in Rust (shell/links.rs); here the fixture hands over the routes.
 
 const ROUTES: Route[] = [
   "home",
@@ -48,7 +46,7 @@ const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const IDENTITY = "8tvHgfq4BLx3bRBcxSs7ZsjaTnAZDSmLhNpAgXyNomeR";
 
-for (const theme of FUNCTIONAL_THEMES) {
+for (const theme of THEMES) {
   for (const route of ROUTES) {
     test(`route ${route} ${theme}: renders, 0 serious axe issues`, async ({ page }, info) => {
       // Masternodes is hidden until Show Masternodes is on: `governance` has it on.

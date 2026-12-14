@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { armed, authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -31,7 +31,7 @@ test.describe("copy feedback", () => {
     page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => void ((window as unknown as { __copied: string }).__copied = t) } });
     });
-  for (const theme of FUNCTIONAL_THEMES) {
+  for (const theme of THEMES) {
     test(`the button says Copied for a moment, and the toast stays (${theme})`, async ({ page }) => {
       await clipboard(page);
       await open(page, "funded", theme);
@@ -111,7 +111,7 @@ test.describe("sidebar", () => {
 
 test.describe("incoming payment", () => {
   const pay = (page: Page, duffs: number) => page.evaluate(`window.__dwFixture.receivePayment(${duffs})`) as Promise<string>;
-  for (const theme of FUNCTIONAL_THEMES) {
+  for (const theme of THEMES) {
     test(`Receive says Received before the next address; the toast and the bell follow (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);
       await page.getByTestId("sidebar-receive").click();
@@ -1233,7 +1233,7 @@ test.describe("Shielded", () => {
     await shot(page, "light-shielded-pool-small");
   });
 
-  for (const theme of FUNCTIONAL_THEMES) {
+  for (const theme of THEMES) {
     test(`while Shielded syncs its actions wait, say why, and stay readable (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-syncing", theme);
       // Not ready is not empty: the row waits, and the hero counts no Shielded yet.

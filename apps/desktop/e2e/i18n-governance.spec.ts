@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO_LONG } from "./pseudo";
+import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Masternodes ▸ Governance under the two pseudo-locales (./pseudo.ts): the
 // clock and budget, the list and its states, the pane, the vote sheet, Governance numbers, Create
@@ -174,7 +174,7 @@ export const STATES: Record<string, State> = {
 const GOV_ONLY = new Set(["status-item"]);
 
 for (const theme of FUNCTIONAL_THEMES)
-  for (const pseudo of PSEUDO_LONG)
+  for (const pseudo of PSEUDO)
     for (const [name, s] of Object.entries(STATES))
       test(`Governance ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

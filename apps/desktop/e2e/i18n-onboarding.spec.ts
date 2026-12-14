@@ -3,7 +3,7 @@ import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { CREATED_12, MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO_LONG } from "./pseudo";
+import { checkArea, PSEUDO } from "./pseudo";
 
 // Onboarding, Forgot passphrase, Show Recovery Phrase and the first-run notice under the two
 // pseudo-locales (./pseudo.ts), reached as e2e/onboarding.spec.ts reaches them.
@@ -218,7 +218,7 @@ const STATES: State[] = [
 const WORDS = new RegExp(`^(${[...new Set([...CREATED_12.split(" "), ...MAIN_PHRASE.split(" ")])].join("|")})$`);
 
 for (const theme of FUNCTIONAL_THEMES)
-  for (const pseudo of PSEUDO_LONG)
+  for (const pseudo of PSEUDO)
     for (const state of STATES)
       test(`${state.name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);

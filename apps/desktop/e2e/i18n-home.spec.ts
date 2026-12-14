@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
-import { checkArea, PSEUDO_LONG } from "./pseudo";
+import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Home under the two pseudo-locales (./pseudo.ts): the balance hero in each
 // sync state, its breakdown and Core line, discreet mode, the shortcuts, the History header and its
@@ -131,7 +131,7 @@ export const STATES: Record<string, State> = {
 };
 
 for (const theme of FUNCTIONAL_THEMES)
-  for (const pseudo of PSEUDO_LONG)
+  for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`Home ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
         test.setTimeout(120_000);
