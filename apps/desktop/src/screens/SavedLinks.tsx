@@ -97,7 +97,7 @@ export function SavedLinksSheet({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" data-testid="saved-links-later" onClick={onClose}>
+        <DashButton variant="tintedGray" size="large" data-testid="saved-links-later" data-dismiss onClick={onClose}>
           {SavedLinksText.later}
         </DashButton>
       </div>

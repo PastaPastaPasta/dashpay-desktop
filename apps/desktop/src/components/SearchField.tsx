@@ -13,6 +13,7 @@ export function SearchField({
   label,
   testId,
   className,
+  ref,
   ...input
 }: Omit<ComponentProps<"input">, "value" | "onChange" | "type"> & {
   value: string;
@@ -28,7 +29,11 @@ export function SearchField({
     <div className="ph-search">
       {compact && <VectorIcon name="search" size={18} className="ph-search-icon" />}
       <input
-        ref={field}
+        ref={(el) => {
+          field.current = el;
+          if (typeof ref === "function") ref(el);
+          else if (ref) ref.current = el;
+        }}
         type="search"
         enterKeyHint="search"
         autoComplete="off"
