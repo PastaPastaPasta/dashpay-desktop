@@ -387,11 +387,15 @@ PIN item and its attempt counter is in "App PIN (design)" below.
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
 - `pinReason` (status): why this device can't keep a new PIN, before any PIN pad shows. dw-app
-  writes and deletes one throwaway device-bound item (`dw-pinstate-ff…`) once a process, as a PIN's
-  seal and record are written; the store's `unavailable` answer is the reason (`noHardware` on the
-  Android emulator, whose KeyMint is software; `osTooOld`; `notSupported`). A PIN's items need no
-  screen lock, so a missing one is never the reason. `usePinAvailable()` offers a PIN only without
-  a reason: first run goes straight to the passphrase, and Security and the reset offer no PIN.
+  writes and deletes one throwaway device-bound item (`dw-pinstate-ff…`), as a PIN's seal and
+  record are written, and keeps a lasting answer for the process: the item kept, or the store's
+  `unavailable` for want of secure hardware (`noHardware` on the Android emulator, whose KeyMint is
+  software), of the OS (`osTooOld`) or of a phone (`notSupported`). A PIN's items need no screen
+  lock, so a missing one is never the reason: `unavailable: noSecureLockScreen` (an iPhone's locked
+  keychain reads so) is no answer. A PIN wallet made earlier still opens with its own items, and
+  keeps Change PIN. `usePinAvailable()` offers a PIN only without a reason: first run
+  goes straight to the passphrase, Security offers no move to a PIN, and the reset with the phrase
+  sets a passphrase.
   `noHardware` and `osTooOld` also become the status's `reason`, since the device lock's keys need
   the same hardware: a screen lock would not help, and the step says the phone can't protect the
   wallet with its lock. Any other probe failure answers nothing and asks again next time.

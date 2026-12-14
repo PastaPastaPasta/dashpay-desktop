@@ -2616,6 +2616,32 @@ fn a_phone_without_secure_hardware_says_so_before_a_pin_is_asked() {
     }
 }
 
+/// Only a lasting answer is kept: the probe meeting a locked keychain (which reads as no screen
+/// lock) or a store error says nothing, so the PIN stays on offer and the next status asks again;
+/// no secure hardware is kept for the process, with no second probe.
+#[test]
+fn only_a_lasting_probe_answer_is_kept() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let probes = || *store.probes.lock().unwrap();
+    let start = probes();
+    store.probe_failures.lock().unwrap().extend([
+        DeviceStoreError::Unavailable(DeviceUnavailableReason::NoSecureLockScreen),
+        DeviceStoreError::Failed("the keychain is locked".into()),
+        DeviceStoreError::Unavailable(DeviceUnavailableReason::NoHardware),
+    ]);
+    for asked in 1..=2 {
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(status.get("pinReason"), None, "{status}");
+        assert_eq!(probes(), start + asked);
+    }
+    for _ in 0..2 {
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(status["pinReason"], "noHardware", "{status}");
+        assert_eq!(probes(), start + 3);
+    }
+}
+
 /// A PIN the store refuses to keep (no secure hardware): no vault is made, and nothing the PIN made
 /// is left, neither the index nor a temporary file nor a store item, and no file holds the PIN.
 /// The device lock refused for want of a screen lock leaves nothing either.

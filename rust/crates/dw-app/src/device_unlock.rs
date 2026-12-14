@@ -741,10 +741,11 @@ impl DeviceUnlock {
 
     /// Why this device can't keep a new app PIN, `None` when it can: a
     /// throwaway device-bound item ([`PIN_PROBE`]) is written and deleted, as
-    /// a PIN's seal and attempt record are, and the store's `unavailable`
-    /// answer (no secure hardware, an OS too old, not a phone) is kept for the
-    /// process. Any other failure is not an answer: the PIN is offered, and
-    /// the next call asks again.
+    /// a PIN's seal and attempt record are. Only a lasting answer is kept for
+    /// the process: the item kept, or `unavailable` for want of secure
+    /// hardware, of a new enough OS, or of a phone. Anything else (a locked
+    /// keychain that reads as no screen lock, a store error) is not an answer:
+    /// the PIN is offered, and the next call asks again.
     pub(crate) async fn pin_reason(&self) -> Option<DeviceUnavailableReason> {
         if let Some(known) = *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) {
             return known;
@@ -758,7 +759,11 @@ impl DeviceUnlock {
                     }
                     Some(None)
                 }
-                Err(DeviceStoreError::Unavailable(reason)) => Some(Some(reason)),
+                Err(DeviceStoreError::Unavailable(
+                    reason @ (DeviceUnavailableReason::NoHardware
+                    | DeviceUnavailableReason::OsTooOld
+                    | DeviceUnavailableReason::NotSupported),
+                )) => Some(Some(reason)),
                 Err(e) => {
                     tracing::warn!(error = %e, "the PIN probe did not answer");
                     None
@@ -1968,6 +1973,10 @@ pub(crate) mod fake {
         pub no_bound_hardware: Mutex<bool>,
         /// Deleting these labels fails, as a store that refuses.
         pub refuse_delete: Mutex<Vec<String>>,
+        /// Writes of the PIN probe's item so far.
+        pub probes: Mutex<usize>,
+        /// The next PIN probes fail so, before anything else is asked.
+        pub probe_failures: Mutex<VecDeque<DeviceStoreError>>,
     }
 
     impl FakeStore {
@@ -2123,6 +2132,12 @@ pub(crate) mod fake {
 
         fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
             assert!(valid_label(label), "{label}");
+            if label == super::PIN_PROBE {
+                *self.probes.lock().unwrap() += 1;
+                if let Some(e) = self.probe_failures.lock().unwrap().pop_front() {
+                    return Err(e);
+                }
+            }
             if *self.no_bound_hardware.lock().unwrap() {
                 return Err(DeviceStoreError::Unavailable(
                     DeviceUnavailableReason::NoHardware,
