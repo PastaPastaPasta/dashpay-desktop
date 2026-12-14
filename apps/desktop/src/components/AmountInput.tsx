@@ -152,6 +152,8 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
         value={value}
         disabled={disabled}
         inputMode={keypad ? "none" : "decimal"}
+        // A number reads left to right in every language; a right-to-left field would turn the ends `showEnds` scrolls to.
+        dir={keypad ? "ltr" : undefined}
         // The phone's display sizes the field to its text (`.amount-sizer`), not to a default width.
         size={keypad ? 1 : undefined}
         onChange={(e) => onValue(e.target.value)}

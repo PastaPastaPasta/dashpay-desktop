@@ -57,9 +57,12 @@ for (const scale of ["1", "1.3"])
     expectSameAmountFrame(empty, one);
   });
 
-test("an amount past the track shows its end while typed and its start once the field lets go, in one frame", async ({ page }) => {
+for (const lang of ["en", "ar"])
+test(`an amount past the track shows its end while typed and its start once the field lets go, in one frame (${lang})`, async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
-  await openTransfer(page, "&textScale=1.3");
+  await openTransfer(page, `&textScale=1.3&lang=${lang}`);
+  // A number reads left to right in Arabic too: the field's ends are the number's.
+  expect(await page.getByTestId("transfer-amount").evaluate((el) => getComputedStyle(el).direction)).toBe("ltr");
   const empty = await amountRowBoxes(row(page));
   await key(page, "123456789012345678901234");
   await settle(page);
