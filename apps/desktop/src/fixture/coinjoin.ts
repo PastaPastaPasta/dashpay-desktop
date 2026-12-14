@@ -556,6 +556,18 @@ export function coinjoinScenarios(base: Base) {
     },
     /** "Move mixed coins": mixing stopped, with fully and partly mixed coins to move. */
     "coinjoin-move": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3),
+    /** "Move mixed coins" into Shielded refused by an unresumed/restored lock row (txid artifact). */
+    "coinjoin-move-shield-will-be-sent": (t: ThemeName | null) => {
+      const w = withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3);
+      w.pending.shielded!.shieldWillBeSent = "row";
+      return w;
+    },
+    /** "Move mixed coins" into Shielded refused by this install's recorded funding step (`shield/0/funding`). */
+    "coinjoin-move-shield-will-be-sent-step": (t: ThemeName | null) => {
+      const w = withMixedCoins(mixing(base(t), { state: "idle", stopReason: "userRequested", progress: PROGRESS_42 }), 3);
+      w.pending.shielded!.shieldWillBeSent = "drainStep";
+      return w;
+    },
     /** "Move mixed coins" while mixing runs: the sheet offers Stop Mixing. */
     "coinjoin-move-mixing": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { status: { kind: "waitingInQueue" }, progress: PROGRESS_42 }), 3),
     /** 600 coins in two chunks; the second is rejected: a partial move. */

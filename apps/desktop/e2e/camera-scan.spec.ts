@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PREVIEW_GIVE_UP_MS } from "../src/components/cameraScan";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
@@ -11,7 +12,7 @@ import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type The
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const LINK = (id: string, username: string) => `dashpay://user?id=${id}&username=${username}`;
 
-type Camera = "live" | "two" | "denied" | "none" | "busy" | "unsupported";
+type Camera = "live" | "two" | "denied" | "none" | "busy" | "unsupported" | "frozen";
 
 declare global {
   interface Window {
@@ -62,6 +63,18 @@ async function stubCamera(page: Page, camera: Camera) {
         for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) if ((x * 7 + y * 13 + x * y) % 3 === 0 || ((x < 7 || x > 13) && y < 7) || (x < 7 && y > 13)) ctx.fillRect(230 + x * 8.5, 150 + y * 8.5, 8.5, 8.5);
       };
       draw();
+      // "frozen": a preview that never gets a frame, as WebKit's sometimes stays: its video has none.
+      if (mode === "frozen") {
+        const frozen = canvas.captureStream(0);
+        const readyState = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "readyState")!;
+        Object.defineProperty(HTMLMediaElement.prototype, "readyState", {
+          configurable: true,
+          get(this: HTMLMediaElement) {
+            return this.srcObject === frozen ? 0 : readyState.get!.call(this);
+          },
+        });
+        return frozen;
+      }
       const s = canvas.captureStream(10);
       setInterval(draw, 100);
       return s;
@@ -244,6 +257,33 @@ for (const [camera, state, title] of [
     expect(errors).toEqual([]);
   });
 }
+
+test("a preview that never shows a frame keeps its place, then says the camera could not be started; Try again asks again", async ({ page }) => {
+  test.setTimeout(PREVIEW_GIVE_UP_MS + 45_000);
+  const errors = await openPay(page, "frozen");
+  await page.getByTestId("pay-scan-camera").click();
+  const box = view(page);
+  await expect(box).toHaveAttribute("data-state", "live");
+  const live = await box.boundingBox();
+  // Given its stream again (PREVIEW_STALL_MS apart): the preview stays where it is.
+  await page.waitForTimeout(2_000);
+  await expect(box).toHaveAttribute("data-state", "live");
+  expect(await box.boundingBox()).toEqual(live);
+  // A slow camera still has time: past its last re-attach the preview waits on.
+  await page.waitForTimeout(6_000);
+  await expect(box).toHaveAttribute("data-state", "live");
+  expect(await box.boundingBox()).toEqual(live);
+  await expect(box).toHaveAttribute("data-state", "unavailable", { timeout: PREVIEW_GIVE_UP_MS });
+  await expect(box).toContainText("The camera could not be started.");
+  expect(await tracksLive(page)).toBe(0);
+  await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
+  await expect(box).toHaveAttribute("data-state", "live");
+  expect(await page.evaluate(() => window.__camera!.requests.length)).toBe(2);
+  await sheet(page).getByTestId("pay-scan-camera-sheet-cancel").click();
+  await expect(sheet(page)).toHaveCount(0);
+  expect(await tracksLive(page)).toBe(0);
+  expect(errors).toEqual([]);
+});
 
 test("Add Contact: the camera's contact code is verified as a scanned image's", async ({ page }) => {
   await stubCamera(page, "live");

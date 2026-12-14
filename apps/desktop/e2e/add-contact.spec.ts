@@ -358,6 +358,54 @@ test("IOS-043 D10 on macOS the Scan tab points to the system's shortcut", async 
   await expect(page.getByTestId("add-contact-screen-shortcut")).toHaveText("Press Control-Shift-Command-4 to copy a region of the screen, then paste it here.");
 });
 
+test("IOS-043 the Scan tab's sources show once the system has said whether there is a camera and a region picker, as they stay", async ({ page }) => {
+  // A busy machine: the camera list and the region picker both answer late; there is no camera.
+  await page.addInitScript(() => {
+    let answer!: () => void;
+    const asked = new Promise<void>((r) => (answer = r));
+    Object.assign(window, { __answerDevices: answer });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new Error("no camera")), enumerateDevices: () => asked.then(() => []) },
+    });
+  });
+  await openAdd(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("screen_scan_mode"));
+  await tab(page, "scan").click();
+  const sources = page.getByTestId("add-contact-drop").locator(".qr-sources");
+  await expect(page.getByTestId("add-contact-drop")).toBeVisible();
+  const drop = await page.getByTestId("add-contact-drop").boundingBox();
+  await expect(sources).toBeHidden();
+  await release.evaluate((resume) => resume());
+  await expect(sources).toBeHidden();
+  await page.evaluate(() => (window as unknown as { __answerDevices: () => void }).__answerDevices());
+  await expect(sources).toBeVisible();
+  const look = () =>
+    Promise.all(["add-contact-camera", "add-contact-screen", "add-contact-open-image"].map(async (id) => {
+      const button = page.getByTestId(id);
+      return { id, box: await button.boundingBox(), filled: await button.evaluate((el) => el.classList.contains("dash-button-filledBlue")) };
+    }));
+  const first = await look();
+  expect(first.map((b) => b.filled)).toEqual([false, false, false]);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  expect(await look()).toEqual(first);
+  expect(await page.getByTestId("add-contact-drop").boundingBox()).toEqual(drop);
+});
+
+test("IOS-043 a camera list that never answers still shows the Scan tab's sources, Camera not the primary one", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new Error("no camera")), enumerateDevices: () => new Promise(() => undefined) },
+    });
+  });
+  await openAdd(page);
+  await tab(page, "scan").click();
+  await expect(page.getByTestId("add-contact-drop").locator(".qr-sources")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("add-contact-camera")).not.toHaveClass(/dash-button-filledBlue/);
+  await expect(page.getByTestId("add-contact-screen")).toBeVisible();
+});
+
 test("IOS-073 My QR shows the plain link as a QR code with Copy Link; no username says so", async ({ page }) => {
   await openAdd(page);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_my_user_link"));

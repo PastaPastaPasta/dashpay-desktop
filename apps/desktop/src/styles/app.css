@@ -9418,6 +9418,30 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.tokens-balances {
+  display: grid;
+  text-align: end;
+  gap: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
+}
+
+.tokens-balances bdi {
+  margin-inline-start: var(--dw-space-xs);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-primary);
+}
+
+.token-review .mono {
+  overflow-wrap: anywhere;
+}
+
+.token-send-problem {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .tokens-row-balance {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -12233,6 +12257,10 @@ button.hero-amount {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: var(--dw-space-s);
+}
+
+.qr-sources.is-settling {
+  visibility: hidden;
 }
 
 .qr-sources.is-fill {

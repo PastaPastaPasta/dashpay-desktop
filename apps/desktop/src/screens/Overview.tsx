@@ -246,7 +246,9 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // The total is drawn with the Dash balance: Shielded and Platform count with their last figure, or
   // not yet. Those kept figures and what is on its way between balances are waited for briefly (one
   // second at most), so the total does not jump.
-  const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
+  // Not read yet is not unavailable: until the Dash balance's first read answers, the total is the
+  // settling mark in the amount's own place.
+  const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending)) || balancesPending;
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
   // the balance says it is syncing, for as long as that lasts. A balance not in the total yet (still
@@ -380,7 +382,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         </span>
       </div>
       <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} network={network.kind === "mainnet" ? undefined : network.kind === "devnet" ? network.dirName : tr(`network.${network.kind}`)} />
-      {home && digits ? (
+      {(home && digits) || balancesPending ? (
         <button
           type="button"
           className={settling ? "hero-amount hero-settling" : "hero-amount"}
@@ -410,15 +412,10 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
             ui.set({ discreet: !discreet });
           }}
         >
-          {settling ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
+          {settling || !home || !digits ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
           {provisional && !settling && <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
-      ) : shown.phone && balancesPending ? (
-        // Not read yet is not unavailable: a phone draws the total's skeleton, at the total's height.
-        <div className="hero-amount hero-settling" data-testid="hero-amount" data-settling="">
-          <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} />
-        </div>
       ) : (
         <div className="hero-amount hero-unknown" data-testid="hero-amount" title={tr("home.hero.unavailableTitle")}>
           <span className="amount-number">—</span>

@@ -53,10 +53,10 @@ pub fn forward_stdio() {
     if spawned.is_err() {
         return;
     }
-    for fd in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
-        // SAFETY: `writer` is an open descriptor; dup2 replaces fd 1 or 2 with a copy of it.
-        unsafe { libc::dup2(writer.as_raw_fd(), fd) };
-    }
+    super::stdio::redirect(
+        writer.as_raw_fd(),
+        &[libc::STDOUT_FILENO, libc::STDERR_FILENO],
+    );
 }
 
 /// Logs `line` at once, for a message printed just before the process ends.

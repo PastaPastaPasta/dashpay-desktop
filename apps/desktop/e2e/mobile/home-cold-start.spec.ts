@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { HERO_FIRST_READ_MS } from "../../src/format/homeBalance";
 import { fixtureUrl } from "../helpers";
 import { openPhone, settle } from "./phone";
 
@@ -160,6 +161,23 @@ test("Shielded and Platform both held: the total is the Dash balance plus their 
   expect(first.settling).toBe(false);
   expect(first.text).toMatch(/32\.04/);
   await expect(page.getByTestId("breakdown-platform")).toHaveAttribute("data-syncing", "true");
+});
+
+test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable on a phone too, and the late answer still shows", async ({ page }) => {
+  await page.clock.install();
+  await openPhone(page, "funded", "light", "&hold=balance");
+  const hero = page.getByTestId("hero-amount");
+  await page.getByTestId("hero").waitFor();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await expect(hero).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  await page.clock.runFor(HERO_FIRST_READ_MS + 2_000);
+  await expect(hero).toHaveClass(/hero-unknown/);
+  await expect(hero).toContainText("Balance unavailable");
+  await expect(page.getByTestId("hero").getByRole("img", { name: "Loading" })).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await page.clock.resume();
+  await expect(hero).toHaveText(/32\.04/);
 });
 
 test("what is on its way between balances is waited for one second at most", async ({ page }) => {
