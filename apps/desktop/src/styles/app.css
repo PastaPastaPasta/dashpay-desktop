@@ -1903,6 +1903,22 @@ select.verbatim,
   transition: filter var(--dw-motion-hover);
 }
 
+/* A label as wide as the wider of it and the one it switches with (`SlotLabel`). */
+.dash-button-slot {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.dash-button-slot > span,
+.dash-button-slot::after {
+  grid-area: 1 / 1;
+}
+
+.dash-button-slot::after {
+  content: attr(data-other);
+  visibility: hidden;
+}
+
 /* The reason a disabled button waits (DEC-1058): a line beside it, wrapping under it in a button row. */
 .dash-button-why {
   flex: 1 0 100%;
