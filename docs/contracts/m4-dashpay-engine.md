@@ -3378,8 +3378,8 @@ impl Drop for Adding<'_>;
 impl DashPay {
     pub async fn token_balances(&self, identity: String) -> Result<Vec<TokenBalance>, PlatformError>;
     pub async fn token_history(&self, identity: String, token: String) -> Result<TokenHistory, PlatformError>;
-    pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError>;
-    pub async fn cancel_add_token(&self, token: String) -> Result<(), PlatformError>;
+    pub async fn add_token(&self, token: String, add: String) -> Result<TokenInfo, PlatformError>;
+    pub async fn cancel_add_token(&self, token: String, add: String) -> Result<(), PlatformError>;
     pub async fn remove_token(&self, token: String) -> Result<(), PlatformError>;
 }
 // src/platform/unfinished.rs
