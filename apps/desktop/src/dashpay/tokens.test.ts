@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
+import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, sendErrorText, sendProblem, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
@@ -14,14 +14,16 @@ const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
   pluralName: "Gems",
   decimals: 8,
   keepsTransferHistory: true,
+  hasShieldedPool: false,
+  transferable: true,
   source: "default",
   ...over,
 });
 const row = (balance: string | null, over: Partial<TokenInfo> = {}): TokenBalance => {
   const token = info(over);
-  return { tokenId: token.tokenId, source: token.source, token, unreadable: null, balance };
+  return { tokenId: token.tokenId, source: token.source, token, unreadable: null, shieldedBalance: null, shieldedReserved: "0", balance };
 };
-const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, unreadable: "notFound", balance: null });
+const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, unreadable: "notFound", shieldedBalance: null, shieldedReserved: "0", balance: null });
 
 describe("formatTokenAmount", () => {
   it("places the point by the decimals and drops trailing fractional zeros", () => {
@@ -94,5 +96,45 @@ describe("the add sheet", () => {
 
   it("says in one short line that a check with no answer took too long", () => {
     expect(addErrorText({ code: "platform.timeout", message: "platform timeout", data: null })).toBe("That took too long. Try again.");
+  });
+});
+
+describe("tokenUnits", () => {
+  it("keeps the smallest unit and the largest u64 exact", () => {
+    expect(tokenUnits("0.00000001", 8)).toBe("1");
+    expect(tokenUnits("0012.34", 4)).toBe("123400");
+    expect(tokenUnits("18446744073709551615", 0)).toBe("18446744073709551615");
+  });
+  it("never rounds or accepts ambiguous amounts", () => {
+    for (const input of ["1,000", "0", "-1", "1e3", "0.001", "18446744073709551616"]) expect(tokenUnits(input, 2)).toBeNull();
+  });
+});
+
+describe("sending", () => {
+  const shielded = row(null, { hasShieldedPool: true });
+  const ready = { source: "shielded" as const, recipient: "tdash1" + "q".repeat(70), amount: "1", note: "", token: shielded.token!, row: { ...shielded, shieldedBalance: "300000000", shieldedReserved: "100000000" }, identity: null };
+  it("checks the source, recipient, amount, spendable balance and note in turn", () => {
+    expect(sendProblem(ready)).toBeNull();
+    expect(sendProblem({ ...ready, source: "identity" })).toBe("unavailableSource");
+    expect(sendProblem({ ...ready, recipient: "XnotShielded" })).toBe("invalidRecipient");
+    expect(sendProblem({ ...ready, amount: "1,5" })).toBe("invalidAmount");
+    // shieldedBalance already leaves out the 1 token a pending spend holds.
+    expect(sendProblem({ ...ready, amount: "3" })).toBeNull();
+    expect(sendProblem({ ...ready, amount: "3.00000001" })).toBe("insufficient");
+    expect(sendProblem({ ...ready, note: "x".repeat(2049) })).toBe("longNote");
+    const identity = { ...ready, source: "identity" as const, recipient: "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN", identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", token: { ...ready.token, decimals: 0 }, row: { ...ready.row, balance: "18446744073709551615" } };
+    expect(sendProblem({ ...identity, amount: "281474976710655" })).toBeNull();
+    expect(sendProblem({ ...identity, amount: "281474976710656" })).toBe("tooLarge");
+    expect(sendProblem({ ...identity, amount: "1", recipient: identity.identity })).toBe("ownIdentity");
+  });
+  it("never shows engine text for a failed send", () => {
+    const err = (code: string) => ({ code, message: "needed 10000000 credits", data: null });
+    expect(sendErrorText(err("platform.insufficient_credits"), "send")).toMatch(/identity balance is too low/);
+    expect(sendErrorText(err("platform.grant_exceeded"), "send")).toMatch(/fee changed/);
+    expect(sendErrorText(err("platform.timeout"), "quote")).toBe("That took too long. Try again.");
+    for (const e of [err("platform.unavailable"), err("invalid_argument"), new Error("boom")]) {
+      expect(sendErrorText(e, "send")).not.toMatch(/credit|boom/i);
+      expect(sendErrorText(e, "quote")).not.toMatch(/credit|boom/i);
+    }
   });
 });

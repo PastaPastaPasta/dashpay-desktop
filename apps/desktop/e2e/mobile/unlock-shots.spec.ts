@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test, type Page } from "@playwright/test";
 import { THEMES, type Theme } from "../helpers";
-import { backUpNow, fromMore, openPhone, protectWallet, settle } from "./phone";
+import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, settle } from "./phone";
 
 // Unlocking, locking and first set-up on a phone, light and dark: DW_UNLOCK_SHOTS=<dir> writes
 // <dir>/<theme>/NN-name.png from the project DW_SHOT_PROJECT names (iphone-webkit by default);
@@ -23,9 +23,15 @@ const toPhrase = async (p: Page) => {
   await backUpNow(p);
 };
 
-const toLock = async (p: Page) => {
+/** Lock, then away and back: the lock screen asks by itself, as after an automatic lock. */
+const lockAndReturn = async (p: Page) => {
   await fromMore(p, "lock");
   await p.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(p);
+};
+
+const toLock = async (p: Page) => {
+  await lockAndReturn(p);
   // Let the phone's own prompt, if any, come and go.
   await p.getByTestId("fixture-system-prompt").waitFor({ state: "detached" }).catch(() => undefined);
   await p.waitForTimeout(700);
@@ -33,8 +39,7 @@ const toLock = async (p: Page) => {
 
 /** Lock, with the phone's prompt held open over the lock screen (`prompt=hold`). */
 const toPrompt = async (p: Page) => {
-  await fromMore(p, "lock");
-  await p.getByTestId("lock-screen").waitFor();
+  await lockAndReturn(p);
   await p.getByTestId("fixture-system-prompt").waitFor().catch(() => undefined);
   await p.waitForTimeout(400);
 };

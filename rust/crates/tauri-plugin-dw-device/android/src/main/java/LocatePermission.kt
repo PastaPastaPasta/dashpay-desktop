@@ -5,9 +5,15 @@ package org.dash.wallet.device
  * app's page in Settings can change it. The OS shows its dialog again after a first "Don't allow"
  * (`askAgain`). Once it said so, it stops saying so through a refusal for good, or when the
  * permission is reset to ask outside the app (Settings' "Ask every time"), so a refusal after it
- * once said so, with no grant since (`refusedBefore`), counts as for good: after such a reset, one
- * press opens Settings rather than asking. A first refusal is for good only if no dialog showed
- * (`dialogShown`): a dialog closed without a choice is no refusal.
+ * once said so, with no grant since (`refusedBefore`), counts as for good. A first refusal is for
+ * good only if no dialog showed (`dialogShown`): a dialog closed without a choice is no refusal.
+ *
+ * The cost (#2308): after such a reset, each dialog closed without a choice reads as for good and
+ * offers Settings, until a grant. The app cannot tell that close from a refusal for good on a busy
+ * phone: both answer -1 for every permission, neither OS answer would ask again before or after,
+ * and only their timing differs, which overlaps (a close in 443 ms; a refusal for good in 790 ms
+ * under load, on an Android 14 emulator). The flags that differ (USER_FIXED, ONE_TIME) are the
+ * system's own.
  */
 internal fun refusedForGood(askAgain: Boolean, refusedBefore: Boolean, dialogShown: Boolean): Boolean =
   !askAgain && (refusedBefore || !dialogShown)
