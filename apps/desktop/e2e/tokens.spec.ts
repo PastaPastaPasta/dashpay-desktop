@@ -155,6 +155,42 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
+// A Shielded send whose result the engine can't tell may still go through: the sheet ends as pending
+// with Done alone, and never offers Confirm again.
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`tokens ${theme}: a Shielded send of unknown result ends pending with Done only`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-tokens-send-unknown", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-tokens").click();
+    await row(page, TOKEN.gem).getByTestId("tokens-shielded-balance").waitFor();
+    await row(page, TOKEN.gem).click();
+    await page.getByTestId("token-send").click();
+    const sheet = page.getByTestId("token-send-sheet");
+    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    await page.getByTestId("token-send-amount").fill("100");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
+    await authorize(page, page.getByTestId("token-send-confirm"));
+    await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("token-send-success")).toContainText("Don't send it again");
+    await expect(sheet.getByTestId("token-send-confirm")).toHaveCount(0);
+    await expect(sheet.locator(".sheet-actions button")).toHaveText(["Done"]);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("token-reserved")).toContainText("100");
+
+    await page.getByTestId("token-send").click();
+    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    await page.getByTestId("token-send-amount").fill("50");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-error")).toHaveText("An earlier Shielded payment may still go through. Wait for it to settle before sending again.");
+    await expect(page.getByTestId("token-send-confirm")).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+}
+
 test("tokens: the add sheet closes while it checks, and with no answer ends at the bound with one line at the same height", async ({ page }) => {
   await page.clock.install();
   const errors = await openProfile(page, "dashpay-tokens-slow");
@@ -218,5 +254,33 @@ test("tokens: editing the ID while it checks leaves that add, and leaving the sh
   expect(await page.evaluate(() => Object.values(window.__dwFixture!.world.tokens!.added).flat())).toEqual([]);
   await expect(row(page, TOKEN.loyalty)).toHaveCount(0);
   await expect(row(page, TOKEN.unnamed)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("tokens: an add that answers after its sheet was left neither says so nor closes the sheet opened since", async ({ page }) => {
+  await page.clock.install();
+  const errors = await openProfile(page, "dashpay-registered");
+  await page.evaluate(() => (window.__dwFixture!.world.tokens!.checkMs = 10_000));
+  // The leave lands after the add's last check: the engine answers that add as a success.
+  await page.evaluate(() => {
+    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (c, a, o) => (c === "token_add_cancel" ? Promise.resolve(null) : invoke(c, a, o));
+  });
+  const sheet = page.getByTestId("token-add-sheet");
+  const submit = page.getByTestId("token-add-submit");
+  await page.getByTestId("tokens-add").click();
+  await page.getByTestId("token-add-input").fill(TOKEN.loyalty);
+  await submit.click();
+  await expect(submit).toHaveText("Checking…");
+  await page.getByTestId("token-add-cancel").click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId("tokens-add").click();
+  await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
+  await page.clock.runFor(10_500);
+  await expect(row(page, TOKEN.loyalty)).toHaveCount(1);
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.unnamed);
   expect(errors).toEqual([]);
 });

@@ -1401,6 +1401,9 @@ impl NetworkSession {
             wallet_id.0,
             "the fence of another wallet"
         );
+        if !self.gate.is_paused() {
+            self.spends.releases_settled(&wallet_id).await;
+        }
         let (mut snapshot, lock_inputs, unseen, applied, (mut excluded, round_candidates)) = {
             let state = crate::wallet_read::info_of(wallet).await?;
             let snapshot = read_coins(&state.core_wallet);

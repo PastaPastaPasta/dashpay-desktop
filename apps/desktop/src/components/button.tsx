@@ -14,6 +14,7 @@ export function DashButton({
   why,
   whyId,
   arm = false,
+  armKey,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant: ButtonStyle;
@@ -29,9 +30,11 @@ export function DashButton({
   /** A review's confirming action (QT-059): it takes no press for `ARM_MS` after it appears, or
    * after its `data-testid` changes, while looking ready (`data-arming` marks the moment). */
   arm?: boolean;
+  /** What else arms it again when it changes, such as the figures a review shows arriving. */
+  armKey?: unknown;
 }) {
   const ownId = useId();
-  const arming = !useArmed(arm, rest["data-testid" as keyof typeof rest]);
+  const arming = !useArmed(arm, armKey ?? rest["data-testid" as keyof typeof rest]);
   const reason = rest.disabled ? why : null;
   const ownLine = !!reason && !whyId;
   const describedBy = reason ? (whyId ?? ownId) : rest["aria-describedby"];
@@ -56,5 +59,14 @@ export function DashButton({
         </span>
       )}
     </>
+  );
+}
+
+/** `label`, in a slot as wide as the wider of it and `other`, so switching between them moves nothing. */
+export function SlotLabel({ label, other }: { label: string; other: string }) {
+  return (
+    <span className="dash-button-slot" data-other={other}>
+      <span>{label}</span>
+    </span>
   );
 }

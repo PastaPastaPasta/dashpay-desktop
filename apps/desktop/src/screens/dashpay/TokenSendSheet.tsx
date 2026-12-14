@@ -5,7 +5,7 @@ import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { sendErrorText, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
+import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantModel } from "../../tools/grant";
@@ -80,6 +80,11 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
         await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
       }
     } catch (e) {
+      if (sendMayHaveGone(e)) {
+        setOutcome("pending");
+        await client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
+        return;
+      }
       setError(sendErrorText(e, "send"));
       if (source === "shielded") void fetchQuote();
     } finally {
