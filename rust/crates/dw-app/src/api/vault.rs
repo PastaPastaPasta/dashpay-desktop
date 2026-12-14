@@ -256,6 +256,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the engine reads a grant's purpose to bind it to a lease",
     ),
     (
+        "Vault::grant_holds_key",
+        "internal: a Shielded move reads whether its grant holds its own key to set its ceiling of transitions",
+    ),
+    (
         "Vault::redeem_grant",
         "internal: the engine redeems the grants the commands pass it",
     ),

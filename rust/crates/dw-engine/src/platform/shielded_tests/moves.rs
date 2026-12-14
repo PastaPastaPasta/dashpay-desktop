@@ -76,7 +76,7 @@ fn quote(
     credits: u64,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
     run(fx, lib, move |_, lib| async move {
-        moves::move_quote(&*lib, to, credits).await
+        moves::move_quote(&*lib, to, credits, moves::MAX_TRANSITIONS).await
     })
 }
 
@@ -1132,6 +1132,12 @@ fn a_note_received_mid_move_waits_and_never_stops_the_move() {
     assert_eq!(got.stopped.as_deref(), Some("shielded.coins_changed"));
     assert_eq!(lib.spent().len(), 1);
     assert!(!records(&fx)[0].dismissed);
+    // Home offers no Finish that would refuse.
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, false)
+    );
     // The received note is spent elsewhere: the move finishes as reviewed.
     lib.notes_now
         .lock()
@@ -1139,9 +1145,73 @@ fn a_note_received_mid_move_waits_and_never_stops_the_move() {
         .as_mut()
         .unwrap()
         .retain(|n| n.position != 50);
+    assert!(views(&fx, &lib)[0].can_finish);
     let id = got.view.id.unwrap();
     let done = finish(&fx, &lib, &id, &fx.grant(got.view.remaining_credits)).unwrap();
     assert_eq!(done.view.state, State::Done);
     assert_eq!(lib.spent().len(), 2);
     assert_eq!(lib.spent()[1].credits, 3 * (DASH / 2) - wfee(3));
+}
+
+// MARK: a lease's own key
+
+/// A move whose lease will hold its own key (a locked vault opened for the
+/// payment alone) plans at most `MAX_TRANSITIONS_OWN_KEY` transitions, so it
+/// ends before that key lapses; on the vault's own key it plans up to
+/// `MAX_TRANSITIONS`. Max says so, and more is refused before anything.
+#[test]
+fn a_locked_vaults_move_plans_at_most_five_transitions() {
+    const PASS: &[u8] = b"move passphrase";
+    let fx = Fixture::new(0);
+    let lib = wallet_of((0..100).map(|n| note(n, DASH / 10)).collect());
+    let one = 6 * (DASH / 10) - wfee(6);
+    let most = |fx: &Fixture, lib: &Arc<FakeShielded>| {
+        run(fx, lib, move |s, lib| async move {
+            moves::most(&*lib, moves::ShieldedSpendKind::Core, moves::ceiling(&s)).await
+        })
+        .unwrap()
+    };
+    // The vault's own key: up to eight.
+    assert_eq!(moves::ceiling(&fx.s), moves::MAX_TRANSITIONS);
+    assert_eq!(most(&fx, &lib).whole, 8 * one);
+    let got = start(&fx, &lib, To::Core, 8 * one, &fx.grant(10 * DASH)).unwrap();
+    assert_eq!((got.view.state, got.view.transitions), (State::Done, 8));
+
+    // Encrypted and locked: the passphrase opens the payment alone.
+    fx.engine
+        .block_on(fx.s.vault_op(|v| {
+            let change = v.authorize(
+                dw_vault::GrantPurpose::ChangeCredential,
+                None,
+                dw_vault::Credential::None,
+            )?;
+            v.encrypt(PASS, &change.id)
+        }))
+        .unwrap();
+    fx.engine.block_on(fx.s.lock_vault()).unwrap();
+    assert_eq!(moves::ceiling(&fx.s), moves::MAX_TRANSITIONS_OWN_KEY);
+    let capped = most(&fx, &lib);
+    assert_eq!(capped.whole, 5 * one);
+    assert!(!capped.whole_every);
+    let grant = || {
+        let purpose = dw_vault::GrantPurpose::PlatformOp {
+            max_duffs: 0,
+            max_credits: 10 * DASH,
+        };
+        let credential = dw_vault::Credential::Passphrase(PASS);
+        (fx.s
+            .vault
+            .authorize(purpose, Some(&fx.wallet.0), credential))
+        .unwrap()
+        .id
+    };
+    let own = grant();
+    assert_eq!(fx.s.vault.grant_holds_key(&own), Some(true));
+    let e = start(&fx, &lib, To::Core, 6 * one, &own).unwrap_err();
+    assert_eq!(e.code(), "shielded.insufficient_funds");
+    assert!(fx.unused(&own), "refused before anything");
+    assert_eq!(lib.spent().len(), 8);
+    let got = start(&fx, &lib, To::Core, 5 * one, &grant()).unwrap();
+    assert_eq!((got.view.state, got.view.transitions), (State::Done, 5));
+    assert_eq!(lib.spent().len(), 13);
 }

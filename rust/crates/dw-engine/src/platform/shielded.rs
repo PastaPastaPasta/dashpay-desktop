@@ -981,16 +981,23 @@ impl DashPay {
 
     /// What moving `credits` from Shielded to the wallet's own Dash wallet
     /// or Platform address costs, in as many transitions as it takes (up to
-    /// [`super::MAX_TRANSITIONS`]): the amount, the sum of their fees, and
+    /// [`super::MAX_TRANSITIONS`], or [`super::MAX_TRANSITIONS_OWN_KEY`] while
+    /// a payment would be authorised by a lease's own key): the amount, the
+    /// sum of their fees, and
     /// what reaches Core ([`super::shielded_move`]).
     pub async fn shielded_move_quote(
         &self,
         to: super::ShieldedMoveTo,
         credits: u64,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
-            super::shielded_move::move_quote(&lib, to, credits).await
-        })
+        on_pool_keyset(
+            &self.session,
+            self.wallet_id,
+            move |session, lib| async move {
+                let ceiling = super::shielded_move::ceiling(&session);
+                super::shielded_move::move_quote(&lib, to, credits, ceiling).await
+            },
+        )
         .await
     }
 
@@ -1000,9 +1007,14 @@ impl DashPay {
         &self,
         kind: super::ShieldedSpendKind,
     ) -> Result<super::ShieldedMost, ShieldedError> {
-        on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
-            super::shielded_move::most(&lib, kind).await
-        })
+        on_pool_keyset(
+            &self.session,
+            self.wallet_id,
+            move |session, lib| async move {
+                let ceiling = super::shielded_move::ceiling(&session);
+                super::shielded_move::most(&lib, kind, ceiling).await
+            },
+        )
         .await
     }
 

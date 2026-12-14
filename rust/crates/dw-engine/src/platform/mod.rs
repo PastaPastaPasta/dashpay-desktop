@@ -235,8 +235,8 @@ pub use shielded::{
     UnresolvedSpend, UnshieldToPlatformOutcome,
 };
 pub use shielded_move::{
-    MAX_TRANSITIONS, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState, ShieldedMoveTo,
-    ShieldedMoveView, ShieldedSpendKind,
+    MAX_TRANSITIONS, MAX_TRANSITIONS_OWN_KEY, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveState,
+    ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,

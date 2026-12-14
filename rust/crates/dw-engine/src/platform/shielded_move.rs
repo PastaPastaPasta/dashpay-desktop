@@ -74,8 +74,22 @@ use super::shielded_pool::{self as pool, MEMO_BYTES, MIN_ACTIONS, Quoting, Shiel
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{EngineError, NetworkSession, WalletId};
 
-/// The most transitions one move plans: at 10 to 30 s each, a few minutes.
+/// The most transitions one move plans under a lease that signs with the
+/// vault's key (the vault unlocked, or unencrypted), which has no key
+/// lifetime of its own: at about 21 s each, about three minutes.
 pub const MAX_TRANSITIONS: usize = 8;
+
+/// The most transitions one move plans when its lease holds its own copy of
+/// the key (a locked vault opened for the payment alone: passphrase, PIN,
+/// Touch ID or Windows Hello), whose key lapses 120 s after the redemption
+/// (`LeaseConfig::key_ttl`). Measured on testnet at protocol 15
+/// (2026-12-13): a transition of six notes takes 17.5 to 24.0 s, about 21 s,
+/// hold and pass included; one of a single note about 8 s. A transition
+/// that is armed before the key lapses completes (its keys are out), so the
+/// arms fall at 0, 21, 42, 63 and 84 s; a sixth, at about 105 s, is too
+/// close to 120 s on a slow day, and one armed after it is refused, leaving
+/// the move unfinished for a second authorisation.
+pub const MAX_TRANSITIONS_OWN_KEY: usize = 5;
 
 /// Settings key prefix of a move record in its wallet's local scope.
 pub(crate) const MOVE_PREFIX: &str = "shielded-move:";
@@ -264,6 +278,11 @@ pub struct ShieldedMoveView {
     /// The activity row ids of the transitions handed off: the rows History
     /// groups.
     pub activities: Vec<String>,
+    /// An unfinished move's next transition would sign now as reviewed: the
+    /// library's own pick for its amount is its notes (a note received
+    /// since can take their place until it is spent). Read by the moves;
+    /// `false` in a call's answer.
+    pub can_finish: bool,
 }
 
 /// What a move call did: the move, and what the last transition left.
@@ -371,21 +390,22 @@ fn whole(
 }
 
 /// The transitions that move `credits` from `notes` ([module doc](self)),
-/// or `None` when they would be more than [`MAX_TRANSITIONS`] or one would
-/// fall outside `limits`.
+/// or `None` when they would be more than `ceiling` or one would fall
+/// outside `limits`.
 fn plan(
     notes: &[ShieldedNote],
     credits: u64,
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
     limits: Limits,
+    ceiling: usize,
 ) -> Result<Option<Vec<MoveStep>>, ShieldedError> {
     let max = bound::max_notes(kind, version)?;
     let mut pool = unspent(notes);
     let mut left = credits;
     let mut steps = Vec::new();
     while left > 0 {
-        if steps.len() == MAX_TRANSITIONS {
+        if steps.len() == ceiling {
             return Ok(None);
         }
         let (most, _) = most_in_one(&pool, max, kind, version)?;
@@ -435,6 +455,7 @@ pub(crate) async fn move_plan(
     lib: &impl ShieldedLib,
     to: ShieldedMoveTo,
     credits: u64,
+    ceiling: usize,
 ) -> Result<(ShieldedSpendQuote, Vec<MoveStep>), ShieldedError> {
     let version = pool::priced_gate(lib).await?;
     let limits = limits(to, version)?;
@@ -447,7 +468,7 @@ pub(crate) async fn move_plan(
     pool::ready_ledger(lib).await?;
     let notes = lib.unspent().await?;
     let kind = to.kind();
-    let (most, _) = whole(&notes, kind, version, limits, MAX_TRANSITIONS)?;
+    let (most, _) = whole(&notes, kind, version, limits, ceiling)?;
     let free = (notes.iter().filter(|n| !n.is_spent)).fold(0u64, |t, n| t.saturating_add(n.value));
     let short = || ShieldedError::InsufficientFunds {
         needed: credits.saturating_add(free.saturating_sub(most)),
@@ -456,7 +477,7 @@ pub(crate) async fn move_plan(
     if credits > most {
         return Err(short());
     }
-    let steps = plan(&notes, credits, kind, version, limits)?.ok_or_else(short)?;
+    let steps = plan(&notes, credits, kind, version, limits, ceiling)?.ok_or_else(short)?;
     let fee: u64 = steps.iter().map(|s| s.fee).sum();
     let expected = match to {
         ShieldedMoveTo::Core => {
@@ -475,15 +496,51 @@ pub(crate) async fn move_quote(
     lib: &impl ShieldedLib,
     to: ShieldedMoveTo,
     credits: u64,
+    ceiling: usize,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
     pool::keyset_closed(lib)?;
-    Ok(move_plan(lib, to, credits).await?.0)
+    Ok(move_plan(lib, to, credits, ceiling).await?.0)
 }
 
-/// [`ShieldedMost`] of `kind`.
+/// Whether a payment authorised now would be signed by a lease holding its
+/// own key: the vault holds no full-scope key in memory (locked or mixing
+/// only), or a device unlock opened it.
+fn own_key_expected(status: &dw_vault::VaultStatus) -> bool {
+    use dw_vault::LockState as L;
+    status.device_unlocked || !matches!(status.state, L::Unlocked | L::Unencrypted | L::NoKeys)
+}
+
+/// The ceiling of a move's transitions for a payment authorised now
+/// ([`MAX_TRANSITIONS_OWN_KEY`], [`MAX_TRANSITIONS`]): what quotes and Max
+/// read.
+pub(crate) fn ceiling(session: &NetworkSession) -> usize {
+    if own_key_expected(&session.vault().status()) {
+        MAX_TRANSITIONS_OWN_KEY
+    } else {
+        MAX_TRANSITIONS
+    }
+}
+
+/// The ceiling of a move under `grant`: a lease's or a vault grant's own
+/// key, else as [`ceiling`] reads the vault now.
+async fn grant_ceiling(session: &NetworkSession, wallet: WalletId, grant: &str) -> usize {
+    let own = match session.lease_for(&wallet, grant) {
+        Some(Ok(lease)) => lease.view().map(|v| v.own_key),
+        Some(Err(_)) => None,
+        None => session.vault().grant_holds_key(grant),
+    };
+    match own {
+        Some(true) => MAX_TRANSITIONS_OWN_KEY,
+        Some(false) => MAX_TRANSITIONS,
+        None => ceiling(session),
+    }
+}
+
+/// [`ShieldedMost`] of `kind`, a move's at most `ceiling` transitions.
 pub(crate) async fn most(
     lib: &impl ShieldedLib,
     kind: ShieldedSpendKind,
+    ceiling: usize,
 ) -> Result<ShieldedMost, ShieldedError> {
     pool::keyset_closed(lib)?;
     let version = pool::priced_gate(lib).await?;
@@ -501,7 +558,7 @@ pub(crate) async fn most(
     let (one, one_every) = whole(&notes, fee_kind, version, limits, 1)?;
     let (whole, whole_every) = match kind {
         ShieldedSpendKind::Send => (one, one_every),
-        _ => whole(&notes, fee_kind, version, limits, MAX_TRANSITIONS)?,
+        _ => whole(&notes, fee_kind, version, limits, ceiling)?,
     };
     Ok(ShieldedMost {
         one,
@@ -519,6 +576,8 @@ pub(crate) async fn most(
 pub(crate) struct Notes {
     pub(crate) free: HashMap<String, u64>,
     pub(crate) spent: HashSet<String>,
+    /// The free notes as the library selects from them.
+    unspent: Vec<ShieldedNote>,
 }
 
 async fn free_notes(lib: &impl ShieldedLib) -> Result<HashMap<String, u64>, ShieldedError> {
@@ -528,12 +587,41 @@ async fn free_notes(lib: &impl ShieldedLib) -> Result<HashMap<String, u64>, Shie
 }
 
 async fn notes_now(lib: &impl ShieldedLib) -> Result<Notes, ShieldedError> {
-    let free = free_notes(lib).await?;
+    let unspent = lib.unspent().await?;
+    let free = (unspent.iter())
+        .map(|n| (hex32(&n.nullifier), n.value))
+        .collect();
     let spent = (lib.all_notes().await?.iter())
         .filter(|n| n.is_spent)
         .map(|n| hex32(&n.nullifier))
         .collect();
-    Ok(Notes { free, spent })
+    Ok(Notes {
+        free,
+        spent,
+        unspent,
+    })
+}
+
+/// Whether the first transition not done would pass its check now
+/// ([`run`]): the library's pick for its amount is its notes at its fee. A
+/// fee that changed passes, as a finish then stops the move for good.
+fn picks_its_own(
+    record: &MoveRecord,
+    states: &[StepState],
+    unspent: &[ShieldedNote],
+    version: &PlatformVersion,
+) -> bool {
+    let Some(i) = states.iter().position(|s| *s != StepState::Done) else {
+        return false;
+    };
+    let (step, kind) = (&record.steps[i], record.to.kind());
+    if bound::fee(kind, step.notes.len(), version).ok() != Some(step.fee) {
+        return true;
+    }
+    matches!(
+        select_notes_with_fee(unspent, step.credits, MIN_ACTIONS, kind, version),
+        Ok((selected, _, fee)) if fee == step.fee && sorted_notes(selected.iter().copied()) == step.notes
+    )
 }
 
 fn handed(step: &MoveStep) -> bool {
@@ -621,6 +709,7 @@ pub(crate) fn view_of(
         activities: (record.steps.iter())
             .filter_map(|s| s.activity.clone())
             .collect(),
+        can_finish: false,
     }
 }
 
@@ -1233,6 +1322,7 @@ fn single_view(
         created_at: crate::coins::now_secs(),
         steps: vec![quote.credits],
         activities: Vec::new(),
+        can_finish: false,
     }
 }
 
@@ -1280,7 +1370,8 @@ pub(crate) async fn start(
     confirmed: bool,
 ) -> Result<ShieldedMoveOutcome, ShieldedError> {
     pool::unhooked(lib).await?;
-    let (quote, steps) = move_plan(lib, to, credits).await?;
+    let ceiling = grant_ceiling(session, wallet, grant).await;
+    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
@@ -1300,7 +1391,7 @@ pub(crate) async fn start(
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
     pool::confirm_unrecorded(session, wallet, confirmed).await?;
-    let (quote, steps) = move_plan(lib, to, credits).await?;
+    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if quote.total_credits > remaining {
         return Err(PlatformError::GrantExceeded {
@@ -1411,6 +1502,7 @@ fn other_view(other: &Other) -> ShieldedMoveView {
         created_at: other.created_at,
         steps: Vec::new(),
         activities: Vec::new(),
+        can_finish: false,
     }
 }
 
@@ -1501,12 +1593,14 @@ pub(crate) async fn views(
         let states = states(&r, &notes);
         // An unfinished one whose address is not the wallet's reads
         // stopped: nothing asks for a grant to finish it.
-        if move_state(&r, &states) == ShieldedMoveState::Unfinished
-            && destination(lib, &r).await.is_err()
-        {
+        let unfinished = move_state(&r, &states) == ShieldedMoveState::Unfinished;
+        if unfinished && destination(lib, &r).await.is_err() {
             r.dismissed = true;
         }
-        out.push(view_of(&r, &states, Some(&notes.free), version));
+        let mut view = view_of(&r, &states, Some(&notes.free), version);
+        view.can_finish = view.state == ShieldedMoveState::Unfinished
+            && version.is_some_and(|v| picks_its_own(&r, &states, &notes.unspent, v));
+        out.push(view);
     }
     out.extend(all.other.iter().map(other_view));
     Ok(out)
@@ -1528,6 +1622,7 @@ pub(crate) mod plan_tests {
             to.kind(),
             version,
             limits(to, version).unwrap(),
+            MAX_TRANSITIONS,
         )
         .unwrap()
     }

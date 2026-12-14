@@ -1364,7 +1364,7 @@ An own-key lease, one issued on a `Locked` or `UnlockedMixingOnly` vault, holds 
     reservation token (`build.rs:91-117`, `:144`), and the pin has no public API to track a prebuilt lock.
   - The fence enforces this in Mode A: an asset-lock transaction (special type 8) arriving as a row-less First is
     refused (§5.4).
-- **Without a proof wait:** `key_until = created + 120 s`, the grant TTL.
+- **Without a proof wait:** `key_until = created + 120 s`, the grant TTL. A Shielded move of several transitions therefore plans at most five of them under a lease holding its own key, so it ends before the key lapses (m4 §7 item 116, `MAX_TRANSITIONS_OWN_KEY`).
 - **The InstantSend window.**
   - **Mode A:** `create_funded_asset_lock_proof` calls `DispatchFence::proof_wait_started(wallet, txid, timeout)`
     right before its 300 s wait (L15). The fence sets the origin lease's `key_until = now + timeout` and moves it to

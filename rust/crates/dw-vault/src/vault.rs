@@ -2036,6 +2036,17 @@ impl Vault {
         Ok(issued)
     }
 
+    /// Whether the live grant `grant_id` holds its own copy of the data key
+    /// (a credential authorised it while the vault held no full-scope key),
+    /// so its redemption makes a lease that lapses with that key; `None` for
+    /// a grant that is not live. Consumes nothing.
+    pub fn grant_holds_key(&self, grant_id: &str) -> Option<bool> {
+        let now = self.now();
+        let mut inner = self.inner();
+        inner.drop_expired_grants(now);
+        inner.grants.get(grant_id).map(|g| g.key.is_some())
+    }
+
     /// Checks a grant without consuming it: it exists, has not expired, is of
     /// kind `expected`, is bound to `wallet`, and a key is available to use it
     /// (its own key, or the vault's). Lets a caller refuse early, before work

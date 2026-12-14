@@ -1290,6 +1290,10 @@ pub struct ShieldedMoveView {
     /// The ids of the activity rows of the transitions handed off: the rows
     /// that are this move's.
     pub activities: Vec<String>,
+    /// An unfinished move's next transition would sign now as reviewed; while
+    /// it would not (a note received since takes its notes' place), Finish
+    /// would only refuse.
+    pub can_finish: bool,
 }
 
 impl From<engine::ShieldedMoveView> for ShieldedMoveView {
@@ -1310,6 +1314,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             created_at,
             steps,
             activities,
+            can_finish,
         } = v;
         ShieldedMoveView {
             id,
@@ -1327,6 +1332,7 @@ impl From<engine::ShieldedMoveView> for ShieldedMoveView {
             created_at,
             steps: steps.iter().map(u64::to_string).collect(),
             activities,
+            can_finish,
         }
     }
 }
