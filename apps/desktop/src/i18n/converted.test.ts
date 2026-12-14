@@ -27,7 +27,7 @@ const AREAS: Record<string, string[]> = {
 
   home: ["screens/Overview.tsx", "screens/UnfinishedTransfersCard.tsx", "screens/ProtocolAdvisoryBanner.tsx", "screens/RestoredBanner.tsx", "screens/DroppedNoticeBanner.tsx", "screens/RestoredStatePanel.tsx"],
 
-  activity: ["screens/SourceDetailSheet.tsx"],
+  activity: ["screens/SourceDetailSheet.tsx", "screens/ActivityFilters.tsx"],
 
   receive: ["screens/Receive.tsx"],
 
@@ -48,6 +48,8 @@ const AREAS: Record<string, string[]> = {
   transfer: ["screens/TransferSheet.tsx", "screens/PlatformMoveSheet.tsx", "screens/PlatformFundSheet.tsx", "screens/ShieldedSheet.tsx"],
 
   walletconnect: ["walletconnect"],
+
+  explore: ["screens/explore", "screens/giftCards/Barcode.tsx"],
 };
 
 export const CONVERTED = Object.values(AREAS).flat();
@@ -64,15 +66,15 @@ const ALLOWED: Record<string, string[]> = {
     "Sent to", "Payment to yourself", "Mined", "CoinJoin Mixing", "CoinJoin Collateral Payment",
     "CoinJoin Make Collateral Inputs", "CoinJoin Create Denominations", "CoinJoin Send", "Platform Transfer",
     "Dust Receive", "Data", "Masternode Registration", "Masternode Update", "Asset Lock", "Other", "(n/a)",
-    "Received", "Sent", "Internal transfer", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
-    "Dash Platform funding", "Added to Shielded", "Pending", "InstantSend", "Conflicted", "Abandoned",
+    "Received", "Sent", "Mixing", "Masternode reward", "Provider transaction (ProTx)",
+    "Shield", "Unshield", "Top Up", "Withdraw", "Pending", "InstantSend", "Conflicted", "Abandoned",
     "Not accepted", "Locked", "Today", "Yesterday", "Username @", "to", "from",
+    "Identity created", "Invitation",
   ],
   "history/sourceRows.ts": [
-    "Received on Platform", "Sent from Platform", "Moved to Dash wallet", "Sent to a Platform address",
-    "Identity balance top-up", "Moved from Dash wallet", "From Shielded", "Moved to Shielded",
-    "Recovered from an unfinished transfer", "Username payment refund", "Added to Shielded", "Moved to Platform",
-    "Sent to Platform", "Received in Shielded", "Sent from Shielded", "Paid from Shielded", "Paid from Platform",
+    "Received on Platform", "Sent from Platform", "Sent to a Platform address",
+    "Recovered from an unfinished transfer", "Username payment refund",
+    "Sent to Platform", "Received in Shielded", "Sent from Shielded", "Paid from Shielded", "Shielded change", "Paid from Platform",
     "Cancel of an earlier move", "Cancel of an earlier payment",
     "Replaced by a retry", "May still go through",
   ],
@@ -89,8 +91,6 @@ const ALLOWED: Record<string, string[]> = {
 
 /** Messages that take another message as a value on purpose: `file: [the value's key, …]`. Say why. */
 const ALLOWED_FRAGMENTS: Record<string, string[]> = {
-  // The rates disclosure is a whole sentence, set before or after another whole sentence.
-  "fiat/consent.tsx": ["rates.disclosure"],
   // A choice's note and its vote count, set side by side with "·": no sentence around them.
   "screens/masternodes/NameVoteSheet.tsx": ["masternodes.names.sheet.choiceNote.…"],
 };

@@ -33,6 +33,7 @@ function utxo(n: number, amount: number, patch: Partial<Utxo> = {}): Utxo {
     spendable: true,
     excluded: null,
     pendingUnproven: false,
+    receivedUnconfirmed: false,
     assetLockSpendable: true,
     ...patch,
   };
@@ -106,7 +107,7 @@ describe("Coin Selection (QT-069…074)", () => {
     expect(m.groups).toHaveLength(2);
     expect(m.groups.find((g) => g.address === A1)).toMatchObject({ label: "Salary", total: 300 });
     expect(coinLabel(m.visible.find((u) => u.isChange)!)).toBe(CoinText.change);
-    expect(coinLabel(utxo(9, 1))).toBe(CoinText.noLabel);
+    expect(coinLabel(utxo(9, 1))).toBe("");
   });
 
   it("QT070_copyMenuAndLocks", async () => {
@@ -209,10 +210,23 @@ describe("Coin Selection (QT-069…074)", () => {
 
   it("toggleAll picks only the selectable coins shown", () => {
     const { m } = selection([utxo(1, 1000), utxo(2, 2000, { isCoinbase: true, spendable: false }), utxo(3, 3000, { coinjoinDenominated: true })]);
+    expect(m.allSelected).toBe(false);
     m.toggleAll();
     expect(m.selected).toEqual([key(1)]);
+    expect(m.allSelected).toBe(true);
     m.toggleAll();
     expect(m.selected).toEqual([]);
+    expect(m.allSelected).toBe(false);
+  });
+
+  it("toggleAll leaves a coin not locked yet for its own tick", () => {
+    const pending = { confirmations: 0, blockHeight: null, chainLocked: false, receivedUnconfirmed: true };
+    const { m } = selection([utxo(1, 1000), utxo(2, 2000, pending)]);
+    m.toggleAll();
+    expect(m.selected).toEqual([key(1)]);
+    expect(m.allSelected).toBe(true);
+    m.toggle(key(2));
+    expect(m.selected).toEqual([key(1), key(2)]);
   });
 
   it("QT069_aTreeAddressRowTogglesOnlyItsCoins", () => {

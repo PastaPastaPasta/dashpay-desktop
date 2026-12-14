@@ -1159,6 +1159,28 @@ fn the_synchronous_lock_returns_after_its_gate_and_done_carries_the_report() {
     assert_eq!(own.view().unwrap().key_expires_in_secs, None, "key dropped");
 }
 
+/// A close has sealed the session's gate and not yet locked: the admitted
+/// locks are refused, and the host's fail-closed lock still locks, revokes
+/// the leases and emits the lock.
+#[test]
+fn the_unadmitted_lock_locks_once_a_close_sealed_the_gate() {
+    let f = fixture(true);
+    let l = f
+        .lease(FlowKind::Registration, &[f.platform_op(1_000, 1_000)])
+        .unwrap();
+    let sealed = f.session.gate.pause().commit();
+    assert!(f.engine.block_on(f.session.auto_lock_vault()).is_err());
+    assert!(f.session.lock_vault_sync().is_err());
+    assert_eq!(f.session.vault().status().state, LockState::Unlocked);
+    let status = f.session.lock_vault_unadmitted();
+    assert_eq!(status.state, LockState::Locked);
+    assert_eq!(f.session.vault().status().state, LockState::Locked);
+    assert_eq!(l.state(), Some(LeaseState::Revoked(RevokeCause::Lock)));
+    assert_eq!(f.lock_events().last(), Some(&LockState::Locked));
+    drop(sealed);
+    f.eventually("LockProgress::Done", || !f.rec.done().is_empty());
+}
+
 #[test]
 fn the_background_lease_follows_the_vault_state() {
     let f = fixture(true);

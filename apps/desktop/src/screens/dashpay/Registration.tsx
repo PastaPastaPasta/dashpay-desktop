@@ -10,13 +10,20 @@ import { hasCode } from "../../api/backend";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { Sheet, useLayeredSheet } from "../../components/sheet";
+import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
+import { InsetGroup } from "../../components/InsetGroup";
+import { CredentialPlace, Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
-import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
-import { timeText } from "../../fiat/rates";
+import { useCoreGapText } from "../../payments/coreGap";
+import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
+import { FiatLine, timeText, useFiat } from "../../fiat/rates";
+import { useCompact } from "../../app/layout";
+import { useCostTable } from "../../dashpay/profileQueries";
 import { known } from "../../format/homeBalance";
-import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote, useVoteFor } from "../../dashpay/queries";
+import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor } from "../../dashpay/queries";
+import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
 import type { NetworkKind, NetworkInfo } from "../../api/generated/types";
@@ -26,6 +33,7 @@ import {
   canChoose,
   confirmModel,
   MAX_LABEL,
+  phoneOffer,
   platformRefusalText,
   REG_COPY,
   RULE_TEXT,
@@ -33,7 +41,7 @@ import {
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
-import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, type CardStep, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -46,12 +54,12 @@ import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 import { IdentityTransfer } from "./IdentityTransfer";
 
-export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; title: string; id: string }) {
+export function StepHeader({ n, title, id }: { n: 1 | 2; title: string; id: string }) {
   useT();
   return (
     <header className="registration-header">
       <p className="registration-step" data-testid="registration-step">
-        {REG_COPY.header(n, step)}
+        {REG_COPY.header(n)}
       </p>
       <h2 className="registration-title" id={id}>
         {title}
@@ -120,7 +128,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
   const c = instantCheck(wiz.label, candidate, check, availability, pending);
   return (
     <section className="registration card-l1" data-testid="registration-instant" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} step={REG_COPY.name.step} title={REG_COPY.name.instantTitle} id={`${id}-title`} />
+      <StepHeader n={1} title={REG_COPY.name.instantTitle} id={`${id}-title`} />
       <p className="registration-line verbatim" data-testid="registration-instant-explainer">
         {INSTANT_COPY.explainer(wiz.label)}
       </p>
@@ -150,14 +158,14 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
         <p className="registration-availability" id={`${id}-check`} role="status" data-testid="registration-instant-check" data-kind={c.kind} data-tone={c.line?.tone}>
           {c.line?.text}
         </p>
-        <div className="registration-actions">
+        <ActionBar className="registration-actions">
           <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
             {REG_COPY.confirm.back}
           </DashButton>
           <DashButton variant="filledBlue" type="submit" data-testid="registration-next" disabled={!c.ok}>
             {REG_COPY.name.next}
           </DashButton>
-        </div>
+        </ActionBar>
       </form>
     </section>
   );
@@ -199,7 +207,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   };
   return (
     <section className="registration card-l1" data-testid="registration-name" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} step={extra ? REG_COPY.name.addStep : REG_COPY.name.step} title={stepTitle} id={`${id}-title`} />
+      <StepHeader n={1} title={stepTitle} id={`${id}-title`} />
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -224,12 +232,17 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             onChange={(e) => wiz.setLabel(e.target.value)}
           />
         </label>
+        {/* One line, always there so nothing below moves: the first rule the typed name breaks. */}
         <ul className="registration-rules" id={`${id}-rules`} data-testid="registration-rules">
-          {(Object.keys(RULE_TEXT) as (keyof typeof RULE_TEXT)[]).map((rule) => (
-            <li key={rule} data-passed={label === "" ? undefined : String(passed(rule) ?? false)}>
-              {RULE_TEXT[rule]}
-            </li>
-          ))}
+          {label !== "" &&
+            (Object.keys(RULE_TEXT) as (keyof typeof RULE_TEXT)[])
+              .filter((rule) => passed(rule) === false)
+              .slice(0, 1)
+              .map((rule) => (
+                <li key={rule} data-passed="false">
+                  {RULE_TEXT[rule]}
+                </li>
+              ))}
         </ul>
         <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone}>
           {line?.text}
@@ -239,21 +252,25 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             {limited ? CLAIM_COPY.name.contestedRefused : REG_COPY.name.instantOnly}
           </p>
         )}
-        {check?.contested && !refused && (
-          <div className="registration-contested" data-testid="registration-contested">
-            <p className="registration-line">{REG_COPY.name.contested}</p>
-            <DashButton variant="tintedBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
-              {REG_COPY.name.votingLink}
-            </DashButton>
-          </div>
+        {/* Only a name that goes to a vote says so, once it can be chosen; the ⓘ explains voting. */}
+        {check?.contested && !refused && availability?.kind !== "taken" && availability?.kind !== "locked" && (
+          <p className="registration-contested" data-testid="registration-contested">
+            <span>{REG_COPY.name.contested}</span>
+            <button type="button" className="info-sheet-tip" data-testid="registration-voting-info" aria-label={REG_COPY.name.votingLink} aria-haspopup="dialog" onClick={() => setVotingInfo(true)}>
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.5" />
+                <path d="M10 9v5M10 6.5v.5" />
+              </svg>
+            </button>
+          </p>
         )}
         {waitingForSync && (
           <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
             {REG_COPY.name.syncWait}
           </p>
         )}
-        <div className="registration-actions">
-          {wiz.picked ? (
+        <ActionBar className="registration-actions">
+          {wiz.picked && !autoPicked.has(wiz.mode) ? (
             <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
               {REG_COPY.confirm.back}
             </DashButton>
@@ -271,7 +288,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           >
             {REG_COPY.name.next}
           </DashButton>
-        </div>
+        </ActionBar>
       </form>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
       {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} votePollMs={availability?.kind === "available" ? availability.votePollMs : undefined} />}
@@ -357,7 +374,7 @@ function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: Re
   const text = useRef<HTMLParagraphElement>(null);
   useFocusFallback(wiz, () => text.current?.closest<HTMLElement>('[role="dialog"]'));
   return (
-    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" onClose={() => wiz.dismissWedge()}>
+    <Sheet title={REG_COPY.wedge.title} width="small" testId="registration-wedge" grants={wiz.grants} onClose={() => wiz.dismissWedge()}>
       <p className="sheet-text" ref={text}>{REG_COPY.wedge.text}</p>
       <ErrorLine wiz={wiz} inputs={inputs} />
       <div className="sheet-actions">
@@ -367,7 +384,7 @@ function WedgeSheet({ wiz, quote, inputs }: { wiz: RegistrationWizard; quote: Re
         <DashButton
           variant="filledBlue"
           size="large"
-          data-testid="registration-wedge-ok"
+          data-testid="registration-wedge-ok" arm
           disabled={wiz.running !== null}
           onClick={() => void wiz.confirmWedge(quote)}
         >
@@ -410,6 +427,7 @@ function CostLines({
   const credits = useNameCredits(walletId, pair ? null : identity, wiz.label);
   const pools = usePoolBalances(walletId);
   const block = useShieldedBlock(wiz, quote.data, inputs);
+  const compact = useCompact();
   // Either read failing says so (review r2 L1); a balance quote's refusal says why.
   const failed = identity !== null && !pair ? credits : quote;
   if (failed.isError) {
@@ -439,17 +457,26 @@ function CostLines({
   const model = confirmModel(quote.data, inputs.amount, voteFor, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
     <>
-      <p className="registration-fee">
-        <span>{wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.fee}</span>
-        <span className="registration-fee-amount" data-testid="registration-fee">
-          {model.cost}
-        </span>
-      </p>
-      {model.lines.map((line) => (
-        <p key={line} className="registration-line">
-          {line}
-        </p>
-      ))}
+      {/* A phone leads with what the name gets and its price, with the network fee after it. */}
+      {compact && !wiz.identityOnly && phoneOffer(quote.data, undefined) ? (
+        <OfferLines walletId={walletId} quote={quote.data} voteFor={voteFor} inputs={inputs} />
+      ) : compact && !wiz.identityOnly ? (
+        <BalanceOfferLines quote={quote.data} model={model} voteFor={voteFor} />
+      ) : (
+        <>
+          <p className="registration-fee">
+            <span>{wiz.identityOnly ? t("dashpay.identityOnly.cost") : REG_COPY.confirm.fee}</span>
+            <span className="registration-fee-amount" data-testid="registration-fee">
+              {model.cost}
+            </span>
+          </p>
+          {model.lines.map((line) => (
+            <p key={line} className="registration-line">
+              {line}
+            </p>
+          ))}
+        </>
+      )}
       {model.shortfall && (
         <p className="registration-line registration-problem" data-testid="registration-shortfall">
           {wiz.identityOnly ? t("dashpay.identityOnly.short", { amount: model.cost }) : model.shortfall}
@@ -464,12 +491,87 @@ function CostLines({
   );
 }
 
+/** The phone's cost card for a username paid from Shielded or Platform: the amount that leaves the
+ * balance, the vote's warning for a contested name, and what that amount pays for under Details. */
+function BalanceOfferLines({ quote, model, voteFor }: { quote: RegistrationQuote; model: ReturnType<typeof confirmModel>; voteFor: string }) {
+  useT();
+  const contested = quote.contested ? REG_COPY.confirm.contested(voteFor) : null;
+  const lines = model.lines.filter((line) => line !== contested);
+  return (
+    <div className="registration-offer" data-testid="registration-offer-balance">
+      <p className="registration-offer-price">
+        <span className="registration-offer-label">{REG_COPY.confirm.fee}</span>
+        <span className="registration-fee-amount" data-testid="registration-fee">
+          {model.cost}
+        </span>
+      </p>
+      {contested && (
+        <p className="registration-offer-contested" data-testid="registration-confirm-contested">
+          {contested}
+        </p>
+      )}
+      {lines.length > 0 && (
+        <FoldOnPhone title={t("common.details")} testId="registration-cost-details">
+          <div className="registration-cost-details">
+            {lines.map((line) => (
+              <p key={line} className="registration-line">
+                {line}
+              </p>
+            ))}
+          </div>
+        </FoldOnPhone>
+      )}
+    </div>
+  );
+}
+
+/** The phone's fee card (the step's message names the username): what the name gets, its price
+ * with its value, then the network fee and the total; a contested name's vote in one sentence. */
+function OfferLines({ walletId, quote, voteFor, inputs }: { walletId: string; quote: RegistrationQuote; voteFor: string; inputs: StatusInputs }) {
+  useT();
+  const fiat = useFiat();
+  const costs = useCostTable(walletId);
+  const offer = phoneOffer(quote, costs.data?.contactRequest);
+  if (!offer) return null;
+  const O = REG_COPY.confirm.offer;
+  const value = (duffs: number, testId: string) => <FiatLine fiat={fiat} duffs={duffs} hidden={inputs.discreet} className="registration-offer-fiat" testId={testId} />;
+  const row = (label: string, duffs: number, testId: string, total = false) => (
+    <div className={total ? "registration-offer-row is-total" : "registration-offer-row"}>
+      <dt>{label}</dt>
+      <dd data-testid={testId}>
+        {inputs.amount(duffs)}
+        {value(duffs, `${testId}-fiat`)}
+      </dd>
+    </div>
+  );
+  return (
+    <div className="registration-offer" data-testid="registration-offer">
+      <p className="registration-offer-price">
+        <span className="registration-offer-label">{REG_COPY.confirm.fee}</span>
+        <span className="registration-fee-amount" data-testid="registration-fee">
+          {inputs.amount(offer.priceDuffs)}
+        </span>
+        {value(offer.priceDuffs, "registration-fee-fiat")}
+      </p>
+      <dl className="registration-offer-rows">
+        {row(O.networkFee, offer.feeDuffs, "registration-network-fee")}
+        {row(O.total, offer.totalDuffs, "registration-total", true)}
+      </dl>
+      {quote.contested && (
+        <p className="registration-offer-contested" data-testid="registration-confirm-contested">
+          {O.contested(voteFor)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Step 2 (IOS-067): the cost in Dash (D2) from the wallet's coins, or the identity's credits (D6). */
 function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   const id = useId();
-  const [accepted, setAccepted] = useState(false);
   const [requestedTopUp, setRequestedTopUp] = useState<bigint | null>(null);
+  const compact = useCompact();
   const identity = wiz.mode.kind === "credits" ? wiz.mode.identity : null;
   const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true;
   const pair = identity !== null && wiz.temporaryLabel !== null;
@@ -495,7 +597,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
     identity !== null && !pair
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount, voteFor).shortfall === null && block === null);
-  const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null || (contested && !accepted);
+  const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null;
   const pay = async () => {
     if (disabled) return;
     if (identity !== null && !pair && credits.data) {
@@ -503,34 +605,26 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
     } else if (quote.data) {
       await wiz.confirm(quote.data);
     }
-    if (identity !== null && hasCode(wiz.error, "platform.grant_exceeded")) {
-      setAccepted(false);
-      void (pair ? quote.refetch() : credits.refetch());
-    }
+    if (identity !== null && hasCode(wiz.error, "platform.grant_exceeded")) void (pair ? quote.refetch() : credits.refetch());
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
       {wiz.identityOnly ? <h2 className="registration-title" id={`${id}-title`}>{t("dashpay.identityOnly.confirm")}</h2> : (
-        <StepHeader n={2} step={REG_COPY.confirm.step} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
+        <StepHeader n={2} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
       )}
       <p className="registration-line verbatim">{wiz.identityOnly ? t("dashpay.identityOnly.message") : REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <div className="registration-cost" data-testid="registration-cost">
         <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
       </div>
-      {contested && (
-        <label className="registration-accept">
-          <input type="checkbox" data-testid="registration-accept" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          {REG_COPY.confirm.accept}
-        </label>
-      )}
+      {compact && wiz.mode.kind === "core" && <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       {waitingForSync && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
         </p>
       )}
       {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
@@ -541,7 +635,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         )}
         <DashButton
           variant="filledBlue"
-          data-testid="registration-pay"
+          data-testid="registration-pay" arm
           aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
           disabled={disabled}
           onClick={pay}
@@ -549,7 +643,9 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
         </DashButton>
-      </div>
+      </ActionBar>
+      {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
+      <CredentialPlace grants={wiz.grants} />
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {identity !== null && shortfall !== null && (
         <IdentityTopUp
@@ -560,10 +656,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           onClose={(applied) => {
             setRequestedTopUp(null);
             wiz.clearError();
-            if (applied) {
-              setAccepted(false);
-              void (pair ? quote.refetch() : credits.refetch());
-            }
+            if (applied) void (pair ? quote.refetch() : credits.refetch());
           }}
         />
       )}
@@ -571,8 +664,8 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   );
 }
 
-/** One source to pick: its label, its note or balance, and why it cannot pay. */
-function SourceChoice({ id, row, note, selected, wiz }: { id: string; row: PaySourceRow; note: string | null; selected: boolean; wiz: RegistrationWizard }) {
+/** One source to pick: its label, its note or balance, and why it cannot pay. `onPick` follows a pick. */
+function SourceChoice({ id, row, note, selected, wiz, onPick }: { id: string; row: PaySourceRow; note: string | null; selected: boolean; wiz: RegistrationWizard; onPick?: () => void }) {
   return (
     <label className="topup-choice pay-with-source" data-testid={`pay-with-${row.source}`} data-disabled={row.reason !== null || undefined}>
       <input
@@ -581,7 +674,10 @@ function SourceChoice({ id, row, note, selected, wiz }: { id: string; row: PaySo
         checked={selected}
         disabled={row.reason !== null}
         aria-describedby={`${id}-${row.source}-note`}
-        onChange={() => wiz.setSource(row.source)}
+        onChange={() => {
+          wiz.setSource(row.source);
+          onPick?.();
+        }}
       />
       <span className="topup-choice-amount">{row.label}</span>
       <span className="topup-choice-buys" id={`${id}-${row.source}-note`}>
@@ -596,6 +692,11 @@ function SourceChoice({ id, row, note, selected, wiz }: { id: string; row: PaySo
             {row.reason}
           </span>
         )}
+        {row.detail && (
+          <span className="pay-with-detail" data-testid={`pay-with-${row.source}-detail`}>
+            {row.detail}
+          </span>
+        )}
       </span>
     </label>
   );
@@ -603,33 +704,102 @@ function SourceChoice({ id, row, note, selected, wiz }: { id: string; row: PaySo
 
 const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => PRIVACY_COPY.shieldedNote, core: () => PRIVACY_COPY.coreNote };
 
-/** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
- * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
- * While Shielded cannot pay, a tip card replaces the sources, with "Shield your funds
- * first" (Transfer to Shielded) and "Continue without privacy". */
-function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind; onCore: () => void }) {
-  useT();
-  const id = useId();
+type CoreState = "reading" | "read" | "failed";
+
+/** What the source step reads: the step itself, one row per source (balances as a list shows
+ * them), and whether the Dash wallet's quote is read yet. */
+function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false) {
   const b = useBackend();
-  const [advanced, setAdvanced] = useState(false);
-  const core = useUsernameQuote(walletId, true, wiz.identityOnly) ?? null;
+  const shown = useDisplay(network);
+  const mainnet = network.kind === "mainnet";
+  const coreRead = useUsernameQuoteRead(walletId, true, identityOnly);
+  const core = coreRead.data ?? null;
+  const coreState: CoreState = core !== null ? "read" : coreRead.isError ? "failed" : "reading";
   const pools = usePoolBalances(walletId);
-  const readiness = useShieldedReadiness(walletId, network !== "mainnet", wiz.identityOnly);
-  const platform = usePlatformSource(walletId, network !== "mainnet", wiz.identityOnly);
-  const step = privacyStep({
-    identityOnly: wiz.identityOnly,
+  const readiness = useShieldedReadiness(walletId, !mainnet, identityOnly);
+  const platform = usePlatformSource(walletId, !mainnet, identityOnly);
+  const shieldedDuffs = known(pools.shielded) ? pools.shielded : null;
+  const platformDuffs = known(pools.platform) ? pools.platform : null;
+  const pay: PayWithInputs = {
+    identityOnly,
     core,
-    platformDuffs: known(pools.platform) ? pools.platform : null,
+    platformDuffs,
     platform,
-    shieldedDuffs: known(pools.shielded) ? pools.shielded : null,
+    shieldedDuffs,
     readiness,
     shieldedHold: pools.shieldedHold,
     amount: inputs.amount,
     clock: (secs) => timeText(secs, b.locale),
     discreet: inputs.discreet,
-    live: network === "mainnet" ? MAINNET_SOURCES : undefined,
-  });
+    live: mainnet ? MAINNET_SOURCES : undefined,
+  };
+  // A balance reads as everywhere else on the device (a phone's two decimals); what a source needs stays exact.
+  const held: Record<PaySource, number | null> = { core: core?.availableDuffs ?? null, platform: platformDuffs, shielded: shieldedDuffs };
+  const coreGap = useCoreGapText(walletId, network, core?.availableDuffs ?? null);
+  const brief = (r: PaySourceRow): PaySourceRow => {
+    const said = r.source === "core" && coreGap ? { ...r, detail: coreGap } : r;
+    return said.balance === null || held[said.source] === null ? said : { ...said, balance: `${shown.brief(held[said.source]!)} ${shown.name}` };
+  };
+  const step = privacyStep(pay);
+  const briefStep: SourceStep =
+    step.kind === "sources"
+      ? { ...step, rows: step.rows.map(brief), platform: step.platform && brief(step.platform) }
+      : { ...step, platform: step.platform && brief(step.platform) };
+  return { step: briefStep, rows: payWithRows(pay).map(brief), coreState };
+}
+
+/** A phone does not ask where a new username is paid from (owner: no user action needed for it):
+ * Shielded when it can pay now, else the Dash wallet when it can. `"wait"` while either is still
+ * being read; `null` when neither can pay, so the step shows why. The fee screen's "Pay with"
+ * row changes it. */
+export function autoSource(step: SourceStep, core: PaySourceRow, coreState: CoreState): PaySource | "wait" | null {
+  if (step.kind === "loading") return "wait";
+  if (step.kind === "sources" && step.preselect === "shielded") return "shielded";
+  if (coreState === "reading") return "wait";
+  return coreState === "read" && core.reason === null ? "core" : null;
+}
+
+/** The wizard sessions (their `mode`) a phone moved past the source step: Back from the name
+ * leaves instead of landing on a step it never showed. */
+const autoPicked = new WeakSet<object>();
+
+/** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
+ * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
+ * While Shielded cannot pay, a tip card replaces the sources, with "Shield your funds
+ * first" (Transfer to Shielded) and "Continue without privacy". A phone skips it (`autoSource`). */
+function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo; onCore: () => void }) {
+  useT();
+  const id = useId();
+  const b = useBackend();
+  const compact = useCompact();
+  const [advanced, setAdvanced] = useState(false);
+  const { step, rows, coreState } = usePaySources(walletId, inputs, network, wiz.identityOnly);
   const waitingForSync = isWaitingForSync(inputs.status);
+  const skips = compact && !wiz.sourceDeferred && !waitingForSync;
+  const leaving = skips && autoPicked.has(wiz.mode);
+  // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
+  const auto = skips && !leaving && wiz.source === null ? autoSource(step, rows[0], coreState) : null;
+  useEffect(() => {
+    if (leaving) return void wiz.close();
+    if (auto === null || auto === "wait") return;
+    autoPicked.add(wiz.mode);
+    wiz.setSource(auto);
+    wiz.pickSource();
+  }, [wiz, leaving, auto]);
+  if (leaving || auto !== null)
+    return (
+      <section className="registration card-l1" data-testid="registration-pay-with" data-kind="auto" aria-busy="true">
+        <p className="registration-line registration-auto-source" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <span className="sr-only">{t("transfer.loading")}</span>
+        </p>
+        <ActionBar className="registration-actions">
+          <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={() => wiz.close()}>
+            {REG_COPY.name.cancel}
+          </DashButton>
+        </ActionBar>
+      </section>
+    );
   const preselect = step.kind === "sources" ? step.preselect : null;
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
   const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
@@ -647,11 +817,6 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           {heading.title}
         </h2>
       </header>
-      {heading.body !== null && (
-        <p className="registration-line" data-testid="privacy-body">
-          {heading.body}
-        </p>
-      )}
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -683,7 +848,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
             {PRIVACY_COPY.advanced}
           </DashButton>
         )}
-        <div className="registration-actions">
+        <ActionBar className="registration-actions">
           {wiz.sourceDeferred ? (
             <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
               {REG_COPY.confirm.back}
@@ -712,9 +877,44 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
               {REG_COPY.name.next}
             </DashButton>
           )}
-        </div>
+        </ActionBar>
       </form>
     </section>
+  );
+}
+
+/** The fee screen's "Pay with" on a phone, which skipped the source step: the source chosen, and a
+ * sheet to change it. Platform is offered only when it can pay; a source this network lacks is not shown. */
+function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
+  useT();
+  const id = useId();
+  const { rows } = usePaySources(walletId, inputs, network, wiz.identityOnly);
+  const offered = rows.filter((r) => r.reason !== PAY_WITH_COPY.notOffered && (r.source !== "platform" || r.reason === null));
+  const chosen = offered.find((r) => r.source === (wiz.source ?? "core"));
+  if (offered.length < 2) return null;
+  return (
+    <InsetGroup className="registration-pay-with-row">
+      <FoldOnPhone title={PAY_WITH_COPY.title} value={chosen?.label} testId="registration-source" disabled={wiz.running !== null}>
+        {(close) => (
+          <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
+            {offered.map((r) => (
+              <SourceChoice
+                key={r.source}
+                id={id}
+                row={r}
+                note={SOURCE_NOTE[r.source]?.() ?? null}
+                selected={chosen === r}
+                wiz={wiz}
+                onPick={() => {
+                  wiz.clearError();
+                  close();
+                }}
+              />
+            ))}
+          </fieldset>
+        )}
+      </FoldOnPhone>
+    </InsetGroup>
   );
 }
 
@@ -725,12 +925,34 @@ export function WizardSteps({ wiz, walletId, inputs, network, onCore }: { wiz: R
   useModel(wiz);
   return (
     <>
-      {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} onCore={onCore} />}
+      {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={onCore} />}
       {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />}
       {wiz.step === "instant" && <InstantStep wiz={wiz} walletId={walletId} />}
       {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       <GrantSheet grants={wiz.grants} />
     </>
+  );
+}
+
+const STEP_STATE: Partial<Record<ScreenModel["kind"], "failed" | "waiting">> = { retry: "failed", failed: "failed", stopped: "failed", paused: "waiting", unlock: "waiting", repair: "waiting", held: "waiting" };
+
+/** The three steps of a registration as a phone's stepper: those passed ticked, the one under way
+ * running (or waiting on the user, or stopped), the rest to come. */
+function RegistrationStepper({ step, claim, kind }: { step: CardStep; claim: boolean; kind: ScreenModel["kind"] }) {
+  const tr = useT();
+  const names = [claim ? tr("dashpay.step.checkingInvitation") : tr("dashpay.step.payment"), tr("dashpay.step.identity"), tr("dashpay.step.username")];
+  return (
+    <ol className="registration-stepper" data-testid="registration-stepper" aria-label={tr("dashpay.step.progress")}>
+      {names.map((name, i) => {
+        const n = i + 1;
+        const state = n < step.n ? "done" : n > step.n ? "todo" : (STEP_STATE[kind] ?? "current");
+        return (
+          <li key={name} data-state={state} aria-current={n === step.n ? "step" : undefined}>
+            {name}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -775,6 +997,10 @@ export function RegistrationScreen({
   }, [sheetOpen]);
   const { step } = model;
   const welcome = model.kind === "done";
+  const compact = useCompact();
+  // A phone's stepper says the payment is confirming and the run goes on without the screen.
+  const quiet = compact && step !== null && model.kind === "progress" ? [tr("dashpay.wait.payment"), REG_COPY.progress.close] : [];
+  const lines = model.lines.filter((line) => !quiet.includes(line));
   const section = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [announced, setAnnounced] = useState("");
@@ -847,20 +1073,28 @@ export function RegistrationScreen({
           {model.title}
           {model.busy && <span className="spinner registration-spinner" aria-hidden="true" />}
         </h2>
+        {/* A phone's stepper below names every step: the line would say the current one again. */}
         {step && (
-          <div className="dashpay-card-step" data-testid="registration-progress-step">
-            <span>{tr("dashpay.step.shown", { step: `${step.n}/3`, text: step.text })}</span>
-            <progress className="dashpay-card-progress" max={3} value={step.n} aria-label={tr("dashpay.step.progress")} />
-          </div>
+          <RegularOnly>
+            <div className="dashpay-card-step" data-testid="registration-progress-step">
+              <span>{tr("dashpay.step.shown", { step: `${step.n}/3`, text: step.text })}</span>
+              <progress className="dashpay-card-progress" max={3} value={step.n} aria-label={tr("dashpay.step.progress")} />
+            </div>
+          </RegularOnly>
         )}
         <div data-testid="registration-lines" id={`${id}-lines`}>
-          {model.lines.map((line) => (
+          {lines.map((line) => (
             <p key={line} className="registration-line verbatim">
               {line}
             </p>
           ))}
         </div>
       </div>
+      {step && (
+        <CompactOnly>
+          <RegistrationStepper step={step} claim={claim} kind={model.kind} />
+        </CompactOnly>
+      )}
       {model.identity && <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />}
       {wiz.finished && (
         <p className="registration-line verbatim" role="status" data-testid="registration-finished">
@@ -876,11 +1110,12 @@ export function RegistrationScreen({
           onStep={(kind) => (kind === "share" ? setSharing(true) : onAction(kind))}
         />
       )}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton
             key={a.kind}
-            variant={i === 0 && !welcome ? "filledBlue" : "tintedBlue"}
+            // A window's welcome leads with its next steps; a phone's one way on is its primary.
+            variant={i === 0 && (!welcome || compact) ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
             disabled={wiz.running !== null}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}
@@ -889,7 +1124,7 @@ export function RegistrationScreen({
             {a.label}
           </DashButton>
         ))}
-      </div>
+      </ActionBar>
       <GrantSheet grants={wiz.grants} />
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
       {sharing && share && sheetOpen && (

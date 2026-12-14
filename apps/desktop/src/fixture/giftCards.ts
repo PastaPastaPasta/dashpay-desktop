@@ -1,16 +1,22 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount } from "../api/generated/types";
+import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const VALUES = [2500, 5000, 10000];
-const BRANDS = [{ id: "45", name: "Fixture Groceries" }, { id: "88", name: "Fixture Books" }];
-const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR42mNg6JlKWzRqwagFoxYMoAX/SQSjFoxaMGrBqAWjFoxWOKMWjHALANdRJNsWg4E4AAAAAElFTkSuQmCC";
+const BRANDS = [{ id: "45", name: "Hudson Market" }, { id: "88", name: "Pagebound Books" }];
+/** Each brand's own drawn logo (plainly made up); a brand without one shows its initials. */
+const LOGOS: Record<string, string> = {
+  hudson: HUDSON_MARKET_LOGO,
+  coffee: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEVrPyRsQSZ/Vzycel+8oYbZw6js2r/z48i3m4CBWj/TvKFvRSqKZUrr2r/Ir5SbeV54TjPu3cKvkXbgzLGaeNGMAAAA90lEQVRYw+2W2RKDIAxFEZfgBoj//6+d9kFDGxbnPnWG8+glkSxAlGo0GgU63Q/jRNM49Lp7bq4NcYx+Zj4v9M0y15uvhiTMWrt7SlEXx0ZpNtC+xoOmPKUoVipRyKQpOjBZ+zlau1vnlXd2j75m+4H3zxGuz+HgHVWZwTNSzro8mpR95CGdhY7t/0dkUSTPJosg/IihIob+zr+g8lpYuRTDvUBQbbmY4yU7QXWRA+kXarpkL6g+7kjJQV5VZQfwDuAcwFWA+wDuRPgswKcRvw/gGwm/E+FbGX8X4JcJfxvx1xmfD/AJRcEz0icObEp7A86JjcZ/8QI15R9ruDa2LAAAAABJRU5ErkJggg==",
+  arcade: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAADFBMVEU7H2v/T6P/0j8/0+ARe8bkAAAAQUlEQVRYw+3TMQoAMAgEQZP7/5/TXiMcqQR3SsG1sgrASMfZ/DoCBJYFZOKA84DSJQIEZgTU6J4svkqAwLYAgF8PlLYGkVf+JDQAAAAASUVORK5CYII=",
+};
 const IN_STOCK = BRANDS[0];
 const CTX_MERCHANTS: CtxMerchant[] = [
-  { id: "ctx-1", name: "Fixture Groceries", values: [], min: 500, max: 25_000, wholeDollarsOnly: false, discountBps: 500, hasLogo: true },
-  { id: "ctx-2", name: "Fixture Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
+  { id: "ctx-1", name: "Hudson Market", values: [], min: 500, max: 25_000, wholeDollarsOnly: false, discountBps: 500, hasLogo: true },
+  { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
   { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true },
@@ -19,8 +25,8 @@ const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
-    { id: "fixture-groceries-usa", name: "Fixture Groceries USA", country: "US", currency: "USD", inStock: true },
-    { id: "steam-usa", name: "Steam USA", country: "US", currency: "USD", inStock: true },
+    { id: "fixture-groceries-usa", name: "Hudson Market USA", country: "US", currency: "USD", inStock: true },
+    { id: "steam-usa", name: "Pixel Arcade USA", country: "US", currency: "USD", inStock: true },
   ],
   DE: [
     { id: "amazon_de-germany", name: "Amazon.de Germany", country: "DE", currency: "EUR", inStock: true },
@@ -37,7 +43,7 @@ const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
 const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
   "fixture-groceries-usa": {
     id: "fixture-groceries-usa",
-    name: "Fixture Groceries USA",
+    name: "Hudson Market USA",
     country: "US",
     currency: "USD",
     inStock: true,
@@ -49,11 +55,11 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     minMinor: null,
     maxMinor: null,
     stepMinor: null,
-    instructions: "Redeem at Fixture Groceries checkout.",
+    instructions: "Redeem at Hudson Market checkout.",
   },
   "steam-usa": {
     id: "steam-usa",
-    name: "Steam USA",
+    name: "Pixel Arcade USA",
     country: "US",
     currency: "USD",
     inStock: true,
@@ -66,7 +72,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     minMinor: 1500,
     maxMinor: 25_000,
     stepMinor: 100,
-    instructions: "Open Steam and select Redeem a Steam Wallet Code.",
+    instructions: "Cashier, please scan the QR code.",
   },
   "amazon_de-germany": {
     id: "amazon_de-germany",
@@ -165,6 +171,8 @@ function checkAffordable(world: World, walletId: string, duffs: number): void {
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
+/** CTX's account and orders as the app's store keeps them, so a relaunch finds them again. */
+export type CtxSaved = Omit<CtxState, "drafts">;
 type BitrefillState = {
   accounts: Map<string, BitrefillAccount>;
   orders: (BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null })[];
@@ -245,7 +253,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     gift_card_logo: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);
-      return brand === IN_STOCK.id ? LOGO : null;
+      return brand === IN_STOCK.id ? LOGOS.hudson : null;
     },
     gift_card_products: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);
@@ -287,8 +295,10 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoiceVerifiable: !order.paid && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
-          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid" }
-          : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null }] : [],
+          ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid", barcode: null, extras: [] }
+          : world.giftCardLongCode
+            ? { name: order.name, code: "6006491234567890123456789012345678", pin: "84210975316420", claimHost: null, barcode: null, extras: [] }
+            : { name: order.name, code: "FIXTURE-GIFT-CODE", pin: "0000", claimHost: null, barcode: { format: "code128", content: "FIXTURE-GIFT-CODE" }, extras: [] }] : [],
       };
     },
     gift_card_resend: ({ walletId, orderId }, { world }) => {
@@ -386,7 +396,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     ctx_gift_card_logo: ({ merchantId }, { world }) => {
       ctxState(world);
       const m = CTX_MERCHANTS.find((x) => x.id === merchantId);
-      return m?.hasLogo ? LOGO : null;
+      return m?.hasLogo ? (m.id === "ctx-1" ? LOGOS.hudson : LOGOS.coffee) : null;
     },
     ctx_gift_card_merchant: ({ merchantId }, { world }) => {
       ctxSignedIn(world);
@@ -443,11 +453,14 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("CTX order unavailable.");
       return {
         order,
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed && !world.ctxInvoiceProblem,
         finished: order.status === "fulfilled" || order.status === "rejected",
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
+        barcode: order.paid ? { format: "qr", content: "FIXTURE-CTX-CODE" } : null,
+        extras: [],
+        invoiceProblem: order.status === "unpaid" && !order.paid ? world.ctxInvoiceProblem ?? null : null,
       };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) =>
@@ -510,7 +523,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     cardsrelay_gift_card_logo: ({ merchantId }, { world }) => {
       cardsrelayState(world);
-      return CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId)?.hasLogo ? LOGO : null;
+      return CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId)?.hasLogo ? LOGOS.hudson : null;
     },
     cardsrelay_gift_card_merchant: ({ merchantId }, { world }) => {
       cardsrelayState(world);
@@ -639,7 +652,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     bitrefill_gift_card_logo: ({ merchantId }, { world }) => {
       bitrefillState(world);
-      return BITREFILL_DETAILS[merchantId] ? LOGO : null;
+      return merchantId === "fixture-groceries-usa" ? LOGOS.hudson : merchantId === "steam-usa" ? LOGOS.arcade : null;
     },
     bitrefill_gift_card_merchant: ({ merchantId }, { world }) => {
       bitrefillState(world);
@@ -692,7 +705,15 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
         finished: order.status === "complete" || order.status === "failed",
         cards: order.paid
-          ? [{ code: "FIXTURE-BITREFILL-CODE", pin: "4321", claimHost: order.claimHost, instructions: order.instructions }]
+          ? [{
+              code: "FIXTURE-BITREFILL-CODE",
+              pin: "4321",
+              claimHost: order.claimHost,
+              instructions: order.instructions,
+              barcode: world.bitrefillNoBarcode ? null : { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
+              expires: null,
+              extras: [],
+            }]
           : [],
       };
     },
@@ -799,7 +820,9 @@ function ctxState(world: World): CtxState {
   }
   let state = ctxStates.get(world);
   if (!state) {
-    state = { account: { kind: "signedOut" }, pendingEmail: null, orders: [], drafts: new Map(), nextOrderId: 1 };
+    const saved = (world.ctxGiftCards ??= { account: { kind: "signedOut" }, pendingEmail: null, orders: [], nextOrderId: 1 });
+    // Open drafts live in memory only, as in the app: not enumerable, so a relaunch drops them.
+    state = Object.defineProperty(saved, "drafts", { value: new Map<number, string>(), enumerable: false }) as CtxState;
     ctxStates.set(world, state);
   }
   return state;

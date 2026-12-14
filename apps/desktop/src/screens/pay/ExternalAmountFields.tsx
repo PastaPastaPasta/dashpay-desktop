@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { isAppError } from "../../api/backend";
 import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend, useSellEstimate } from "../../api/queries";
@@ -6,7 +7,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { DashButton } from "../../components/basics";
 import { ENTRY_TEXT } from "../../fiat/entryText";
 import { useFiat } from "../../fiat/rates";
-import type { Display } from "../../format/display";
+import { fieldAmount, type Display } from "../../format/display";
 import { minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { dashStringToDuffs } from "../../dex/amount";
@@ -297,7 +298,7 @@ export function useExternalPayAmount({
       setUnit("dash");
       if (pinned === null) {
         const preserved = lastValidDuffsRef.current;
-        setText(preserved !== null && preserved > 0 ? shown.full(preserved) : "");
+        setText(preserved !== null && preserved > 0 ? fieldAmount(shown, preserved) : "");
       }
     } else if (pinned !== null && value === "" && unit !== "dash") {
       setUnit("dash");
@@ -392,6 +393,8 @@ export function ExternalAmountFields({
 }) {
   const t = useT();
   const id = useId();
+  // Max fills the amount without closing the keypad under it.
+  const keepsKeypad = useKeepsKeypad();
   const fieldError = amount.maxError ?? amount.shownError;
   const described = fieldError ? `${id}-error` : amount.availableText ? `${id}-hint` : undefined;
 
@@ -439,19 +442,20 @@ export function ExternalAmountFields({
         </div>
       </div>
       <span className="amount-entry">
-        <input
+        {/* A phone's own keypad; a computer's plain field. */}
+        <AmountInput
           id={id}
-          ref={inputRef}
+          inputRef={inputRef}
           data-testid={`${prefix}-amount`}
           value={amount.value}
-          inputMode="decimal"
           autoComplete="off"
           placeholder={amount.placeholder}
           aria-invalid={!!amount.shownError}
           aria-describedby={described}
-          onChange={(e) => amount.onChange(e.target.value)}
+          onValue={(next) => amount.onChange(next)}
         />
         <DashButton
+          {...keepsKeypad}
           variant="tintedBlue"
           size="small"
           data-testid={`${prefix}-max`}

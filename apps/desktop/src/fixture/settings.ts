@@ -9,19 +9,20 @@
 
 import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
+import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
 import { BASE58, FIXTURE_NOW, makeIds, prng, secs } from "./wallet";
 
-/** dw-app's `settings.rs` defaults and bounds. */
+/** dw-app's `settings.rs` defaults and bounds (a computer's; a phone's Auto-Lock is fixture/phone.ts's). */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
   theme: null,
   unit: "dash",
   decimalDigits: 2,
   autohideBalance: false,
-  autoLockSecs: null,
+  autoLockSecs: defaultAutoLockSecs(false),
   subtractFeeByDefault: false,
   retainBlockFilters: false,
   // dw-app's default is On; the fixture keeps Auto so every scenario's sidebar stays as it was,
@@ -41,8 +42,13 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   // scenario's sidebar stays as it was, and e2e/cardsrelay.spec.ts turns it on.
   cardsrelayGiftCardsNetworks: [],
   walletConnectNetworks: [],
+  homeShortcuts: {},
 };
 const MAX_AUTO_LOCK_SECS = 86_400;
+/** dw-app `settings.rs`: at most 8 shortcuts for each of at most 256 wallets, ids of 1–64 letters or digits. */
+const shortcutsOk = (map: Record<string, string[]>) =>
+  Object.keys(map).length <= 256 &&
+  Object.entries(map).every(([wallet, ids]) => /^[0-9a-f]{1,64}$/.test(wallet) && ids.length <= 8 && ids.every((id) => /^[A-Za-z0-9]{1,64}$/.test(id)));
 /** The language tags `settings.rs` accepts: narrower than BCP 47. A 2–3 letter language, subtags of
  * 1–8 letters or digits, and each single-character subtag followed by a longer one. */
 export function isLanguageTag(tag: string): boolean {
@@ -100,6 +106,9 @@ export interface SettingsWorld {
   backupFolderMissing?: boolean;
   /** `open_backup_directory` finds the folder but no file manager opens it. */
   folderOpenFails?: boolean;
+  /** What a phone's share sheet did with a backup or Core export (`shared`). Unset: as the platform
+   * answers when the user shares (iOS `true`, Android `null`, a computer `null`). */
+  shareOutcome?: boolean | null;
   /** `<data root>/settings.json` (U-04 D2). */
   ui: UiSettings;
   /** Registered wallets `unload_wallet` closed: still in `World.wallets`, but every
@@ -182,12 +191,18 @@ export function withRestoreBackup(s: SettingsWorld, wallets: NonNullable<Fixture
   return s;
 }
 
+/** A share sheet's answer as dw-app reports it (`SettingsWorld.shareOutcome`). */
+function sharedAnswer(world: World): boolean | null {
+  if (world.settings.shareOutcome !== undefined) return world.settings.shareOutcome;
+  return world.phone?.os === "ios" ? true : null;
+}
+
 /** Two automatic backups of the first wallet, newest first (Backups tab). */
 export function withAutomaticBackups(s: SettingsWorld, walletId: string, phrase: string, passphrase: string): SettingsWorld {
   for (const [i, minutes] of [0, 1440].entries()) {
     const createdAt = secs(FIXTURE_NOW) - 3600 - minutes * 60;
     const path = `${FIXTURE_BACKUP_DIR}/Main-auto-${i + 1}.dwbackup`;
-    s.backups.push({ path, walletId, createdAt, sizeBytes: 3_187 + i, automatic: true });
+    s.backups.push({ path, walletId, createdAt, sizeBytes: 3_187 + i, automatic: true, shared: null });
     s.files[path] = backupFile([{ walletId, name: "Main", phrase }], passphrase, createdAt, true);
   }
   return s;
@@ -293,6 +308,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (settings.autoLockSecs !== null && (settings.autoLockSecs < 1 || settings.autoLockSecs > MAX_AUTO_LOCK_SECS))
         throw fail("invalid_argument", "auto lock must be 1 s to 24 hours");
       if (settings.language !== null && !isLanguageTag(settings.language)) throw fail("invalid_argument", "language must be a BCP 47 tag");
+      if (!shortcutsOk(settings.homeShortcuts)) throw fail("invalid_argument", "home shortcuts must be at most 8 known ids per wallet");
       world.settings.ui = { ...settings };
       return world.settings.ui;
     },
@@ -363,6 +379,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       useGrant(world, grantId);
       world.wallets = world.wallets.filter((x) => x.summary.walletId !== walletId);
       delete world.phrases[walletId];
+      if (world.phraseBackups) delete world.phraseBackups[walletId];
       world.lock = { ...world.lock, walletsWithSecrets: world.lock.walletsWithSecrets.filter((id) => id !== walletId) };
       world.settings.closed = world.settings.closed.filter((id) => id !== walletId);
       world.settings.notAtStartup = world.settings.notAtStartup.filter((id) => id !== walletId);
@@ -416,7 +433,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (world.settings.files[destPath]) throw fail("backup.destination_unwritable", `${destPath} exists`);
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
-      return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false };
+      return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: sharedAnswer(world) };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
       const { world } = ctx;
@@ -542,7 +559,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
         : format === "walletDat"
           ? { info: { kind: "walletDatSqlite", encrypted: false, hasMnemonic: true } }
           : { info: { kind: "unknown" } };
-      return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId) };
+      return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId), shared: sharedAnswer(world) };
     },
 
     // Options (QT-065, QT-075, QT-138)

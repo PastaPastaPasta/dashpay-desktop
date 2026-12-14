@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -30,6 +30,12 @@ describe("titles", () => {
     expect(txTitle({ ...recv, counterparty: bob })).toBe("Bob Builder");
     expect(txTitle({ ...recv, counterparty: { ...bob, displayName: null, username: null } })).toBe("Received");
     expect(txTitle({ ...recv, label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: bob }, true)).toBe("Bob Builder");
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined }, true)).toBe("Rent");
+    expect(txNoteLine({ label: "Rent", counterparty: bob })).toBe("Rent");
+    expect(txNoteLine({ label: "  ", counterparty: bob })).toBeNull();
+    expect(txNoteLine({ label: "Rent", counterparty: undefined })).toBeNull();
+    expect(txTitle({ ...recv, label: "Rent", counterparty: undefined })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
     expect(rowParty({ label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
     expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("yAddr");
@@ -67,7 +73,7 @@ describe("titles", () => {
     expect(detailWhat(recv)).toBe("Received");
     expect(detailWho({ ...recv, label: "Alice" })).toBe("Alice");
     expect(detailWhat({ txType: "sendToAddress", category: "sent", amount: -1 })).toBe("Sent");
-    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("Mixing");
+    expect(detailWhat({ txType: "coinJoinMixing", category: "coinJoin", amount: 0 })).toBe("CoinJoin");
     expect(detailWhat({ txType: "sendToSelf", category: "internalTransfer", amount: -226 })).toBe("Sent to yourself");
     const lock = { txType: "assetLock", category: "platform", amount: -1, purpose: { kind: "usernameRegistration", username: "dwdemo2611" } } as const;
     expect(detailWhat(lock)).toBe("Username @dwdemo2611");
@@ -75,19 +81,20 @@ describe("titles", () => {
   });
 
   it("maps dash-qt types to iOS titles", () => {
-    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("Mixing");
+    expect(typeTitle("coinJoinMixing", "coinJoin", 0)).toBe("CoinJoin");
     expect(typeTitle("recvWithAddress", "reward", 5)).toBe("Masternode reward");
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");
-    expect(typeTitle("assetLock", "platform", -1)).toBe("Dash Platform funding");
+    expect(typeTitle("assetLock", "platform", -1)).toBe("Top Up");
+    expect(typeTitle("platformTransfer", "platform", 5)).toBe("Received");
     const lock = { txType: "assetLock", category: "platform", amount: -1, label: null } as const;
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, label: "Rent", purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Rent");
-    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
-    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Shield");
+    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Shield");
     expect(txIcon("assetLock", status(), -1, { kind: "shield" })).toBe("internalTransfer");
-    expect(txTitle(lock)).toBe("Dash Platform funding");
+    expect(txTitle(lock)).toBe("Top Up");
   });
 });
 
@@ -245,7 +252,7 @@ describe("bounded undated history rows", () => {
     ...bounds,
   });
 
-  it("places an on-or-after row above its earliest possible day", () => {
+  it("puts a row whose day is not known under Date unknown, at the end: no heading dates it", () => {
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [
@@ -255,13 +262,13 @@ describe("bounded undated history rows", () => {
     ];
     const buckets = groupHistoryRows(rows, now);
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
-      ["after", "On or after November 24, 2026", ["sent"]],
       ["day", "November 24, 2026", ["shield2"]],
       ["day", "November 1, 2026", ["shield1"]],
+      ["undated", "Date unknown", ["sent"]],
     ]);
   });
 
-  it("places between, before, same-day, today-after, and unbounded buckets in chronological order", () => {
+  it("keeps a row in a day's card only when its day is known; the rest are under Date unknown, in-flight first, then newest bound first", () => {
     const dec10 = sec(2026, 11, 10, 9, 0);
     const nov24 = sec(2026, 10, 24, 16, 0);
     const nov1a = sec(2026, 10, 1, 11, 1);
@@ -280,16 +287,16 @@ describe("bounded undated history rows", () => {
     expect(buckets.map((b) => [b.kind, historyBucketTitle(b, now, "en-US"), b.items.map((r) => r.txid)])).toEqual([
       ["day", "Today", ["afterToday", "todayTx"]],
       ["day", "November 24, 2026", ["nov24Tx"]],
-      ["between", "November 1 – November 24, 2026", ["midRange"]],
       ["day", "November 1, 2026", ["nov1Tx", "sameDay"]],
-      ["before", "On or before November 1, 2026", ["beforeNov1"]],
-      ["undated", "Undated", ["unbounded"]],
+      ["undated", "Date unknown", ["unbounded", "midRange", "beforeNov1"]],
     ]);
   });
 
-  it("includes both years on a cross-year between heading", () => {
-    const b = groupHistoryRows([row("x", null, { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) })], new Date(2027, 0, 10))[0];
-    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("December 28, 2026 – January 3, 2027");
+  it("a window across two days dates no card: it is under Date unknown, its window in its details", () => {
+    const bounds = { notBefore: sec(2026, 11, 28), notAfter: sec(2027, 0, 3) };
+    const b = groupHistoryRows([row("x", null, bounds)], new Date(2027, 0, 10))[0];
+    expect(historyBucketTitle(b, new Date(2027, 0, 10), "en-US")).toBe("Date unknown");
+    expect(detailBoundDate(bounds, "en-US")).toContain("2027");
   });
 
   it("formats honest detail captions for bounded undated rows", () => {
@@ -308,5 +315,80 @@ describe("bounded undated history rows", () => {
     const nov1 = sec(2026, 10, 1, 11, 1);
     const rows = [row("sent", null, { notBefore: nov24 }), row("s2", nov24), row("s1", nov1)];
     expect(firstShownRows(rows, 2, now).map((r) => r.txid)).toEqual(["sent", "s2"]);
+  });
+});
+
+describe("a notification row's one value", () => {
+  const now = new Date(2026, 9, 6, 15, 0);
+  it("is the time today, or under a day's heading whatever the day", () => {
+    const today = new Date(2026, 9, 6, 9, 5);
+    expect(rowWhen(today, now, "en-US")).toBe(timeOfDay(today, "en-US"));
+    const old = new Date(2024, 2, 20, 9, 5);
+    expect(rowWhen(old, now, "en-US", true)).toBe(timeOfDay(old, "en-US"));
+  });
+
+  it("is the day alone on another day, with the year only when it isn't this one", () => {
+    expect(rowWhen(new Date(2026, 9, 5, 23, 59), now, "en-US")).toBe("Oct 5");
+    expect(rowWhen(new Date(2026, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20");
+    expect(rowWhen(new Date(2025, 2, 20, 8, 0), now, "en-US")).toBe("Mar 20, 2025");
+  });
+});
+
+describe("purposeTitle of the engine's own moves", () => {
+  it("names each in a few words", () => {
+    expect(purposeTitle({ kind: "shield" })).toBe("Shield");
+    expect(purposeTitle({ kind: "platformTopUp" })).toBe("Top Up");
+    expect(purposeTitle({ kind: "identityRegistration" })).toBe("Identity created");
+    expect(purposeTitle({ kind: "identityTopUp", identityIndex: 0 })).toBe("Top Up");
+    expect(purposeTitle({ kind: "identityTopUp", identityIndex: null })).toBe("Top Up");
+    expect(purposeTitle({ kind: "invitation" })).toBe("Invitation");
+    expect(purposeTitle({ kind: "fromPlatform" })).toBe("Withdraw");
+    expect(purposeTitle({ kind: "fromShielded" })).toBe("Unshield");
+  });
+
+  it("names every move Shield, Unshield, Top Up or Withdraw, never Internal transfer; an unlock with no record is Received", () => {
+    const types: TxTypeName[] = ["other", "generated", "sendToAddress", "sendToOther", "recvWithAddress", "recvFromOther", "sendToSelf", "recvWithCoinJoin", "coinJoinMixing", "coinJoinCollateralPayment", "coinJoinMakeCollaterals", "coinJoinCreateDenominations", "coinJoinSend", "platformTransfer", "dustReceive", "dataTransaction", "masternodeRegistration", "masternodeUpdate", "assetLock"];
+    const categories: TxCategoryName[] = ["sent", "received", "reward", "masternode", "internalTransfer", "coinJoin", "platform", "other"];
+    const purposes: (TxPurpose | undefined)[] = [undefined, { kind: "shield" }, { kind: "platformTopUp" }, { kind: "identityTopUp", identityIndex: 1 }, { kind: "fromPlatform" }, { kind: "fromShielded" }];
+    for (const txType of types)
+      for (const category of categories)
+        for (const amount of [-5, 5])
+          for (const purpose of purposes) {
+            const row = { txType, category, amount, label: null, purpose };
+            expect(txTitle(row)).not.toMatch(/internal transfer/i);
+            expect(detailWhat(row)).not.toMatch(/internal transfer/i);
+          }
+    const unlock = { txType: "platformTransfer", category: "platform", amount: 99_999_981, label: null } as const;
+    expect(txTitle(unlock)).toBe("Received");
+    expect(detailWhat({ ...unlock, purpose: { kind: "fromPlatform" } })).toBe("Withdraw");
+    expect(detailWhat({ ...unlock, purpose: { kind: "fromShielded" } })).toBe("Unshield");
+    expect(txIcon("platformTransfer", status(), 99_999_981)).toBe("internalTransfer");
+    expect(txTitle({ txType: "assetLock", category: "platform", amount: -5, label: null })).toBe("Top Up");
+    expect(txTitle({ txType: "sendToSelf", category: "internalTransfer", amount: -5, label: null })).toBe("Sent to yourself");
+  });
+});
+
+describe("one icon and sign per move, the same in the list and the details sheet (A-25)", () => {
+  type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose">, icon: TxIcon, signed: boolean];
+  const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose });
+  const cases: Case[] = [
+    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", true],
+    ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }), "internalTransfer", false],
+    ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "sent", true],
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "sent", true],
+    ["Top Up", core("assetLock", -500), "sent", true],
+    ["Received", core("platformTransfer", 500), "received", true],
+    ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", true],
+    ["a Platform row's move", { ...core("platformTransfer", 500), txid: "platform:fromShielded:a1" }, "internalTransfer", false],
+  ];
+  it.each(cases)("%s", (title, row, icon, signed) => {
+    const type = figureType(row);
+    if (!row.txid.includes(":")) expect(txTitle(row)).toBe(title);
+    expect(txIcon(type, status(), row.amount, row.purpose)).toBe(icon);
+    expect(shownAmount(row.amount, type).signed).toBe(signed);
+  });
+  it("draws a Received unlock with a plus", () => {
+    expect(shownAmount(99_999_981, figureType(core("platformTransfer", 99_999_981)))).toEqual({ duffs: 99_999_981, signed: true });
   });
 });

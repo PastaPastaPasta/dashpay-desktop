@@ -6,18 +6,24 @@
 // dashpay/profile.ts, dashpay/topup.ts and dashpay/withdraw.ts;
 // the Settings card (D20) is here too. Edit Profile (DP4-03) is a sheet over the page.
 
-import { TipButton } from "../dashpay/TipAddresses";
+import { TipButton, TipRow } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/generated/types";
 import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { device } from "../../app/device";
+import { FoldOnPhone } from "../../components/adaptive";
+import { RoundIconButton } from "../../components/RoundIconButton";
+import { useCompact } from "../../app/layout";
+import { InsetGroup } from "../../components/InsetGroup";
 import { CopyValue, DetailRow } from "../../components/detail";
-import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
+import { canAddUsername, creditBalance, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
 import { profileAvatarKey, useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
 import { useStatusInputs } from "../../dashpay/queries";
+import { useMyUserLink } from "../../contacts/queries";
 import type { CardActionKind, CardModel, StatusInputs } from "../../dashpay/status";
 import { outcomeText, topUpErrorText, topUpFor, type TopUpFlow } from "../../dashpay/topup";
 import { withdrawFor } from "../../dashpay/withdraw";
@@ -38,6 +44,7 @@ import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet, useCanShareUsername } from "./ShareSheet";
 import { CheckTransfers } from "./IdentityTransfer";
 import { ConnectAppSheet } from "./ConnectAppSheet";
+import { MyCode } from "./MyCode";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 import { feeInDash } from "../../dashpay/tokens";
 import { TokensCard } from "./TokensCard";
@@ -112,6 +119,8 @@ export function ProfileHeader({
   const edit = useRef<HTMLButtonElement>(null);
   const connect = useRef<HTMLButtonElement>(null);
   const canShare = useCanShareUsername(walletId, main, h.shareable);
+  // A phone hands the link to its share sheet (the QR is on the card).
+  const link = useMyUserLink(walletId, main.identity, h.shareable);
   useEffect(() => {
     if (!h.shareable) setSharing(false);
   }, [h.shareable]);
@@ -143,12 +152,19 @@ export function ProfileHeader({
         </DashButton>
         {tips}
         {canShare && (
-          <DashButton variant="tintedBlue" size="small" data-testid="profile-share" ref={share} onClick={() => setSharing(true)}>
+          <DashButton
+            variant="tintedBlue"
+            size="small"
+            data-testid="profile-share"
+            ref={share}
+            // Where the device has a share sheet (a phone), the link goes to it: the QR is on the card.
+            onClick={() => (device.info.capabilities.share && link.data ? void device.share({ title: PROFILE_COPY.share, text: link.data }) : setSharing(true))}
+          >
             {PROFILE_COPY.share}
           </DashButton>
         )}
         <DashButton variant="tintedBlue" size="small" data-testid="profile-connect-app" ref={connect} onClick={() => setConnecting(true)}>
-          {tr("dashpay.connect.entry.open")}
+          {tr("dashpay.profile.connectApp")}
         </DashButton>
       </div>
       {sharing && h.shareable && (
@@ -172,7 +188,8 @@ export function ProfileHeader({
   );
 }
 
-export function ProfileDetails({ walletId, main, contest }: { walletId: string; main: IdentitySummary; contest: string | null }) {
+/** Usernames and the DashPay ID. `usernamesOnly`: a phone's Usernames sheet (its page has a Details row). */
+export function ProfileDetails({ walletId, main, contest, usernamesOnly = false }: { walletId: string; main: IdentitySummary; contest: string | null; usernamesOnly?: boolean }) {
   useT();
   const b = useBackend();
   const [picking, setPicking] = useState<string | null>(null);
@@ -193,6 +210,11 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
     }
   };
   const showAdd = canAddUsername(main);
+  const identity = (
+    <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
+      <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+    </DetailRow>
+  );
   const add = (
     <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
       {PROFILE_COPY.addUsername}
@@ -257,9 +279,7 @@ export function ProfileDetails({ walletId, main, contest }: { walletId: string; 
             </div>
           )}
         </DetailRow>
-        <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
-          <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
-        </DetailRow>
+        {!usernamesOnly && identity}
       </dl>
     </section>
   );
@@ -352,7 +372,7 @@ function Credits({
                 {PROFILE_COPY.pending.arrived}
               </DashButton>
             )}
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(rows.get(p.txid)!)}>
               {PROFILE_COPY.pending.finish}
             </DashButton>
           </div>
@@ -489,6 +509,95 @@ function Outcomes({ walletId, identity, date }: { walletId: string; identity: st
   );
 }
 
+const PENCIL = (
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M3.5 16.5h3.2l9-9a2.3 2.3 0 0 0-3.2-3.2l-9 9v3.2ZM11.5 5.5l3 3" />
+  </svg>
+);
+
+const CHEVRON = (
+  <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+    <path d="m7.5 4 6 6-6 6" />
+  </svg>
+);
+
+/** A phone's My Profile: the identity block (the code, Share, a quiet Edit) and one list of rows,
+ * Usernames, the DashPay balance (short; the exact figure and its actions in its sheet), Connect an
+ * app, Tokens and Details. */
+function PhoneProfile({
+  walletId,
+  network,
+  main,
+  contest,
+  model,
+  credits,
+  tokens,
+  onEdit,
+}: {
+  walletId: string;
+  network: NetworkInfo;
+  main: IdentitySummary;
+  contest: ContestRef | null;
+  model: CreditsModel;
+  credits: ReactNode;
+  tokens: ReactNode;
+  onEdit: () => void;
+}) {
+  const tr = useT();
+  const b = useBackend();
+  const costs = useCostTable(walletId);
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const [connecting, setConnecting] = useState(false);
+  const h = headerModel(main, contest?.label ?? null);
+  const C = PROFILE_COPY.credits;
+  const balance = main.balance === null ? null : creditBalance(main.balance, costs.data, discreet, (duffs) => `${shown.brief(duffs)} ${shown.name}`, shown.masked());
+  const note = model.warning?.title ?? model.pending[0]?.title ?? model.stuck[0]?.title ?? null;
+  return (
+    <>
+      <MyCode
+        walletId={walletId}
+        main={main}
+        contest={contest?.label ?? null}
+        testId="profile-header"
+        edit={<RoundIconButton label={PROFILE_COPY.editProfile} icon={PENCIL} data-testid="profile-edit" onClick={onEdit} />}
+      >
+        {h.names === "none" && contest === null && (
+          <DashButton variant="tintedBlue" data-testid="profile-choose-name" onClick={() => chooseName(b, walletId, main.identity, false)}>
+            {PROFILE_COPY.chooseName}
+          </DashButton>
+        )}
+      </MyCode>
+      <InsetGroup className="profile-rows" testId="profile-rows">
+        <FoldOnPhone title={PROFILE_COPY.usernames} value={h.names === "named" ? <bdi dir="ltr">{h.username}</bdi> : null} testId="profile-usernames-row">
+          <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} usernamesOnly />
+        </FoldOnPhone>
+        <FoldOnPhone title={C.title} value={balance === null ? null : <bdi dir="ltr">{balance}</bdi>} note={note} testId="profile-balance-row">
+          {credits}
+        </FoldOnPhone>
+        <button type="button" className="fold-row" data-testid="profile-connect-app" aria-haspopup="dialog" onClick={() => setConnecting(true)}>
+          <span className="fold-row-text">
+            <span className="fold-row-title">{tr("dashpay.connect.entry.open")}</span>
+          </span>
+          {CHEVRON}
+        </button>
+        <TipRow walletId={walletId} identity={main.identity} network={network} />
+        <FoldOnPhone title={tr("tokens.title")} testId="profile-tokens-row">
+          {tokens}
+        </FoldOnPhone>
+        <FoldOnPhone title={tr("common.details")} testId="profile-details-more">
+          <dl className="detail-list">
+            <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
+              <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate line />
+            </DetailRow>
+          </dl>
+        </FoldOnPhone>
+      </InsetGroup>
+      {connecting && <ConnectAppSheet network={network.dirName} returnFocus={() => document.querySelector<HTMLElement>('[data-testid="profile-connect-app"]')} onClose={() => setConnecting(false)} />}
+    </>
+  );
+}
+
 function Ready({ walletId, network, main, contest, inputs }: { walletId: string; network: NetworkInfo; main: IdentitySummary; contest: ContestRef | null; inputs: StatusInputs }) {
   useT();
   const b = useBackend();
@@ -512,27 +621,47 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   });
   const rows = new Map((pending.data ?? []).map((p) => [p.txid, p]));
   const editor = useEditor(walletId);
+  const compact = useCompact();
+  const credits = (
+    <Credits
+      model={model}
+      flow={flow}
+      rows={rows}
+      inputs={inputs}
+      onTopUp={() => flow.begin(main.identity)}
+      withdraw={{
+        button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} />,
+        rows: <RecentWithdrawals flow={withdraw} walletId={walletId} identity={main.identity} costs={costs.data} amount={inputs.amount} date={inputs.date} />,
+      }}
+    />
+  );
+  const tokens = <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date, credits: feeInDash(shown, inputs.discreet) }} />;
+  const sheets = (
+    <>
+      <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
+      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
+      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
+    </>
+  );
+  // A phone composes the page as one identity block and one list of rows, each opening its sheet.
+  if (compact)
+    return (
+      <>
+        <PhoneProfile walletId={walletId} network={network} main={main} contest={contest} model={model} credits={credits} tokens={tokens} onEdit={() => editor.begin(main.identity, main.profile)} />
+        {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
+        <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
+        {sheets}
+      </>
+    );
   return (
     <>
       <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} network={network} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
       <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
-      <Credits
-        model={model}
-        flow={flow}
-        rows={rows}
-        inputs={inputs}
-        onTopUp={() => flow.begin(main.identity)}
-        withdraw={{
-          button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} />,
-          rows: <RecentWithdrawals flow={withdraw} walletId={walletId} identity={main.identity} costs={costs.data} amount={inputs.amount} date={inputs.date} />,
-        }}
-      />
+      {credits}
       <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
-      <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date, credits: feeInDash(shown, inputs.discreet) }} />
-      <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
-      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
-      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
+      {tokens}
+      {sheets}
     </>
   );
 }
@@ -563,7 +692,7 @@ export function MyProfilePage({ walletId, network }: { walletId: string; network
   };
   return (
     <Page route="profile">
-      <div className="profile-body" data-testid="profile-body" data-state={page.kind === "ready" ? (page.contest ? "contest" : "ready") : page.kind === "card" ? (page.noProfile ? "noProfile" : "error") : "loading"}>
+      <div className="profile-body" data-testid="profile-body" data-state={page.kind === "ready" ? (page.contest ? "contest" : "ready") : page.kind === "card" ? (page.noProfile ? "noProfile" : page.card.state) : "loading"}>
         {page.kind === "loading" && (
           <p className="placeholder-note" role="status">
             {PROFILE_COPY.loading}

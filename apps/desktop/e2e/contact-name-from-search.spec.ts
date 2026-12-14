@@ -25,8 +25,7 @@ async function addFromSearch(page: Page, prefix: string, name: string) {
     .getByTestId("add-contact-hit")
     .filter({ has: page.locator(".contact-row-name", { hasText: name }) })
     .click();
-  await page.getByTestId("add-contact-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("add-contact-send"));
   await expect(page.locator(".toast-host")).toContainText("Contact request sent");
   await page.getByTestId("add-contact-close").click();
 }

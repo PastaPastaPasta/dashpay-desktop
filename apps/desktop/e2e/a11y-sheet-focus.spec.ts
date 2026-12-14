@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE, type World } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // H-05: focus never leaves an open modal sheet, with the keyboard alone, whatever in it has focus:
@@ -39,6 +39,8 @@ const focusIn = (dialog: Locator) =>
 /** Presses Tab (Shift+Tab with `back`) until `target` has focus. */
 async function tabTo(page: Page, target: Locator, { back = false, max = 60 } = {}) {
   await target.waitFor();
+  // A review's confirming action takes no key until it has armed (QT-059).
+  await armed(target);
   for (let i = 0; i <= max; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
     await page.keyboard.press(back ? "Shift+Tab" : "Tab");
@@ -57,7 +59,7 @@ async function unlock(page: Page) {
 /** A pay link fills Pay ▸ To an address with 0.5 to PAYEE; Review is reached with Tab and pressed. */
 async function review(page: Page) {
   await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null, memo: null }, username: null }]), PAYEE);
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50");
   const next = page.getByTestId("pay-continue");
   await expect(next).toBeEnabled();
   await tabTo(page, next);
@@ -183,9 +185,13 @@ async function openTxDetail(page: Page) {
   await page.keyboard.press("Enter");
   await tabTo(page, page.locator("[data-txid]").first());
   await page.keyboard.press("Enter");
-  const details = page.getByTestId("tx-detail-technical");
-  await expect(details).not.toHaveAttribute("open");
-  return { sheet: page.getByTestId("tx-detail"), summary: details.locator("summary") };
+  await expect(page.getByTestId("tx-detail-technical-sheet")).toHaveCount(0);
+  // Details open as their own sheet now: a closed <details> with a control inside is put at the end
+  // of the sheet, so its hidden control still has to be skipped by the sheet's Tab trap.
+  await page.getByTestId("tx-detail").locator(".sheet-body").evaluate((body) => {
+    body.insertAdjacentHTML("beforeend", '<details data-testid="closed-disclosure"><summary>More</summary><button type="button">Hidden</button></details>');
+  });
+  return { sheet: page.getByTestId("tx-detail"), summary: page.getByTestId("closed-disclosure").locator("summary") };
 }
 
 test("keyboard only: Tab past a closed disclosure at the end of a sheet wraps to its first control", async ({ page }) => {

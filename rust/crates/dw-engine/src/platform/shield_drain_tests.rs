@@ -789,6 +789,7 @@ fn the_drain_reads_the_coinjoin_accounts_coins_and_what_holds_them() {
                 block_time: None,
                 chain_locked: false,
                 foreign_incoming: true,
+                own_unconfirmed: false,
                 user_locked: false,
                 dust_locked: false,
                 reserved: false,

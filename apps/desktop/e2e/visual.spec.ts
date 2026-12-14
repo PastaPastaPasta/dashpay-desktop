@@ -566,7 +566,7 @@ const SHOT = { animations: "disabled", caret: "hide" } as const;
 
 const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
   joined: { scenario: "dashpay-registered", ready: "join-share" },
-  join: { scenario: "dashpay-no-identity", ready: "join-cost" },
+  join: { scenario: "dashpay-no-identity", ready: "join-create" },
   // C-funding F16: neither balance can pay.
   "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },
   "join-waiting": { scenario: "dashpay-waiting-for-sync", ready: "join-waiting" },
@@ -638,14 +638,12 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
     reach: async (page) => {
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-accept").check();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
       });
-      await expect(page.getByTestId("registration-lines")).toContainText("In the meantime you are reachable");
+      await expect(page.getByTestId("registration-lines")).toContainText("Until then, friends can find you as");
     },
   },
   "voting-instant-failed": {
@@ -654,9 +652,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.evaluate(() => (window.__dwFixture!.world.dashpay.temporaryRefused = true));
       await instantForm(page);
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-accept").check();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
@@ -764,8 +760,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.getByTestId("registration-name-field").fill("alice-77");
       await expect(page.getByTestId("registration-next")).toBeEnabled();
       await page.getByTestId("registration-next").click();
-      await page.getByTestId("registration-pay").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-pay"));
       await page.evaluate(() => {
         const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
         while (window.__dwFixture!.advanceRegistration(d));
@@ -853,8 +848,9 @@ for (const theme of THEMES) {
     });
   }
   test(`visual dashpay-voting-info ${theme}`, async ({ page }) => {
-    await openJoin(page, "dashpay-no-identity", theme);
-    await page.getByTestId("join-voting-info").click();
+    await openJoin(page, "dashpay-contest-pending", theme);
+    await page.getByTestId("sidebar-home").click();
+    await page.getByTestId("dashpay-card-action").click();
     await page.getByTestId("voting-info").waitFor();
     await shoot(page, "dashpay-voting-info", theme);
   });
@@ -1085,8 +1081,7 @@ for (const theme of THEMES) {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
     await page.getByTestId("coinjoin-move-open").click();
-    await page.getByTestId("move-mixed-confirm").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("move-mixed-confirm"));
     await page.locator("[data-testid=move-mixed-body][data-outcome=partial]").waitFor();
     await moveCardSettled(page);
     await shoot(page, "move-mixed-partial", theme);
@@ -1223,8 +1218,7 @@ for (const theme of THEMES) {
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-confirm", theme);
 
-    await page.getByTestId("registration-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("registration-pay"));
     await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-done", theme);
@@ -1254,8 +1248,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-quote").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-top-up-confirm", theme);
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await page.getByTestId("topup-done").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-top-up-done", theme);
@@ -1272,8 +1265,7 @@ for (const theme of THEMES) {
     await page.getByTestId("withdraw-quote").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-withdraw-confirm", theme);
-    await page.getByTestId("withdraw-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("withdraw-go"));
     await page.getByTestId("withdraw-done").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-withdraw-done", theme);
@@ -1328,8 +1320,7 @@ const EDIT_PROFILE: Record<string, { scenario: string; reach: (page: Page) => Pr
     scenario: "dashpay-profile-save-error",
     reach: async (p) => {
       await p.getByTestId("edit-profile-name").fill("Alice");
-      await p.getByTestId("edit-profile-save").click();
-      await authorize(p);
+      await authorize(p, p.getByTestId("edit-profile-save"));
       await p.getByTestId("edit-profile-error").waitFor();
     },
   },
@@ -1451,7 +1442,8 @@ for (const theme of THEMES) {
     await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
     await shoot(page, "governance-create-details", theme);
     await page.getByTestId("create-continue").click();
-    await page.getByTestId("create-count").selectOption("3");
+    await page.getByTestId("create-count").click();
+    await page.getByTestId("create-count-3").click();
     await page.getByTestId("create-amount").fill("12.5");
     await expect(page.getByTestId("create-total")).toContainText("37.5");
     await page.mouse.move(0, 0);
@@ -1521,7 +1513,7 @@ for (const theme of THEMES) {
     await page.getByTestId("toolbar").waitFor();
     await page.getByTestId("sidebar-masternodes").click();
     await page.getByTestId("mn-page-more").click();
-    await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+    await page.getByRole("menuitem", { name: "Masternode keys" }).click();
     await page.getByTestId("mn-keys-role-operator").click();
     await page.getByTestId("mn-key-0-show").click();
     await page.getByTestId("mn-key-0-reveal").waitFor();
@@ -1595,49 +1587,34 @@ for (const theme of THEMES) {
   });
 }
 
-// Unfinished transfers on Home: the card for a restored Core → Shielded lock in each state, and
-// the Details sheet with a lock this version can't finish.
+// A restore's transfers on their way: Shielded's sheet with them, Home's one line for those the network
+// gave no answer for, and the Details sheet with a lock this version can't finish.
 for (const theme of THEMES) {
-  for (const scenario of ["recovery-one", "recovery-restored-mixed", "recovery-checking"]) {
-    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+  for (const scenario of ["recovery-one", "recovery-restored-mixed"]) {
+    test(`visual pending-sheet ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));
-      const card = page.getByTestId("unfinished-card");
-      await expect(card.getByTestId("unfinished-text")).toBeVisible();
+      await page.getByTestId("breakdown-shielded").click();
+      const sheet = page.getByTestId("balance-info-sheet");
+      await expect(sheet.getByTestId("pending-shielded")).toBeVisible();
       await fontsReady(page);
-      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+      await expect(sheet).toHaveScreenshot(`${theme}-pending-sheet-${scenario}.png`, SHOT);
     });
   }
-  // The background check of restored transfers: still running (no count, no action), and after it
-  // the transfers the network gave no answer for.
-  for (const [scenario, kind] of [
-    ["recovery-auto-checking", "verifying"],
-    ["recovery-auto-unresolved", "checking"],
-  ] as const) {
-    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+  for (const scenario of ["recovery-checking", "recovery-auto-unresolved"]) {
+    test(`visual transfer-attention ${scenario} ${theme}`, async ({ page }) => {
       await page.clock.setFixedTime(FIXTURE_NOW);
       await page.goto(fixtureUrl(scenario, theme));
-      const card = page.getByTestId("unfinished-card");
-      await expect(card).toHaveAttribute("data-kind", kind);
+      const card = page.getByTestId("transfer-attention");
+      await expect(card.getByTestId("restored-checking")).toBeVisible();
       await fontsReady(page);
-      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+      await expect(card).toHaveScreenshot(`${theme}-transfer-attention-${scenario}.png`, SHOT);
     });
   }
-  test(`visual unfinished-card recovery-auto-finished ${theme}`, async ({ page }) => {
-    await page.clock.setFixedTime(FIXTURE_NOW);
-    await page.goto(fixtureUrl("recovery-auto-ready", theme));
-    const card = page.getByTestId("unfinished-card");
-    await expect(card).toHaveAttribute("data-kind", "ready");
-    await card.getByTestId("unfinished-finish").click();
-    await page.getByTestId("restore-to-self").click();
-    await authorize(page);
-    await expect(card).toHaveAttribute("data-kind", "done");
-    await fontsReady(page);
-    await expect(card).toHaveScreenshot(`${theme}-unfinished-card-recovery-auto-finished.png`, SHOT);
-  });
   test(`visual unfinished-sheet recovery-unsupported ${theme}`, async ({ page }) => {
     await page.clock.setFixedTime(FIXTURE_NOW);
     await page.goto(fixtureUrl("recovery-unsupported", theme));
+    await page.getByTestId("breakdown-shielded").click();
     await page.getByTestId("unfinished-details").click();
     const sheet = page.getByTestId("unfinished-sheet");
     await expect(sheet.getByTestId("unfinished-row").first()).toBeVisible();
@@ -1664,8 +1641,7 @@ for (const theme of THEMES) {
 // refusal, a failed approval, and keys not confirmed in time.
 const approveConnect = async (page: Page) => {
   await quoted(page);
-  await page.getByTestId("connect-approve").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("connect-approve"));
 };
 const CONNECT: Record<string, { outcome: ConnectOutcome; returnsTo?: string | null; extra?: string; reach: (page: Page) => Promise<unknown> }> = {
   sheet: { outcome: "ok", reach: quoted },
@@ -1775,8 +1751,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
       await page.evaluate(() => {
         window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
       });
-      await page.getByTestId("disconnect-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("disconnect-confirm"));
       await page.getByTestId("disconnect-error").waitFor();
     },
   },
@@ -1785,8 +1760,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
       await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
-      await page.getByTestId("disconnect-confirm").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("disconnect-confirm"));
       await page.getByTestId("connected-apps-done").waitFor();
       await expect(page.getByTestId("connected-app-row")).toHaveCount(1);
       await expect(page.getByTestId("connected-apps-refresh")).toHaveText("Refresh");
@@ -1870,8 +1844,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
     reach: async (page) => {
       await openDetails(page, "platform:moveToCore:pm-held:mayland");
       await page.getByTestId("source-detail-cancel").click();
-      await page.getByTestId("platform-cancel-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-cancel-go"));
       await page.getByTestId("platform-cancel-outcome").waitFor();
     },
   },
@@ -1900,8 +1873,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
       await openDetails(page, "platform:cancelMove:pc-held:mayland");
       await page.getByTestId("source-detail-move-to-core").click();
       await page.getByTestId("transfer-continue").click();
-      await page.getByTestId("platform-move-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-move-go"));
       await page.getByTestId("platform-move-outcome-text").waitFor();
     },
   },
@@ -1921,8 +1893,7 @@ const HELD_EXIT: Record<string, { scenario: string; reach: (page: Page) => Promi
       await openDetails(page, "platform:moveToCore:pm-held:mayland");
       await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.cancelPreCheck = "rulesUnsupported"));
       await page.getByTestId("source-detail-cancel").click();
-      await page.getByTestId("platform-cancel-go").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("platform-cancel-go"));
       await page.getByTestId("platform-cancel-refused").waitFor();
     },
   },

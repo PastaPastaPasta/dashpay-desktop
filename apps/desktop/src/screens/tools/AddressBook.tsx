@@ -11,6 +11,8 @@ import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { DataList } from "../../components/DataList";
+import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState } from "../../components/history";
@@ -36,7 +38,6 @@ function AddressBookEmpty({ model, actions }: { model: AddressBookModel; actions
       testId="address-book-none"
       art={copy.art}
       title={copy.title}
-      message={copy.message}
       action={
         copy.action && go ? (
           <DashButton variant="filledBlue" data-testid={copy.action.testId} onClick={go}>
@@ -93,29 +94,29 @@ function AddressList({
         <AddressBookEmpty model={model} actions={steps} />
       ) : (
         <div className="table-card">
-          <table className="data-table address-book-table" data-testid="address-book-table">
-            <caption className="sr-only">{model.purpose === "send" ? t("tools.addressBook.sending") : t("tools.addressBook.receiving")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("tools.addressBook.columns.label")}</th>
-                <th scope="col">{t("tools.addressBook.columns.address")}</th>
-                <th scope="col">
-                  <span className="sr-only">{t("tools.addressBook.columns.actions")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((e) => (
-                <tr key={e.address} data-testid={`address-book-entry-${e.address}`} onDoubleClick={onOpen && (() => onOpen(e))}>
-                  <td>{e.label ? <bdi>{e.label}</bdi> : model.labelText(e)}</td>
-                  <td className="mono address-cell">
-                    <bdi>{e.address}</bdi>
-                  </td>
-                  <td className="row-actions">{actions(e)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataList
+            testId="address-book-table"
+            className="address-book-table"
+            caption={model.purpose === "send" ? t("tools.addressBook.sending") : t("tools.addressBook.receiving")}
+            rows={entries}
+            rowKey={(e) => e.address}
+            rowTestId={(e) => `address-book-entry-${e.address}`}
+            rowProps={(e) => ({ onDoubleClick: onOpen && (() => onOpen(e)) })}
+            onOpen={onOpen}
+            detailActions={(e) => actions(e)}
+            columns={[
+              { id: "label", header: t("tools.addressBook.columns.label"), cell: (e) => (e.label ? <bdi>{e.label}</bdi> : model.labelText(e)), phone: "title" },
+              {
+                id: "address",
+                header: t("tools.addressBook.columns.address"),
+                className: "mono address-cell",
+                cell: (e) => <bdi>{e.address}</bdi>,
+                phoneCell: (e) => <AddressLine address={e.address} />,
+                phone: "subtitle",
+              },
+              { id: "actions", header: t("tools.addressBook.columns.actions"), headerHidden: true, className: "row-actions", cell: actions, phone: "none" },
+            ]}
+          />
         </div>
       )}
     </>
@@ -259,9 +260,6 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
           {t("tools.addressBook.export")}
         </DashButton>
       </div>
-      <p className="placeholder-note" data-testid="address-book-header">
-        {model.header}
-      </p>
       <Outcome ok={false} text={editing === undefined ? model.error : null} testId="address-book-problem" />
       <AddressList
         model={model}
@@ -325,7 +323,6 @@ export function AddressBookPicker({
   return (
     <Sheet title={purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
       <div className="tool-stack">
-        <p className="placeholder-note">{model.header}</p>
         <Outcome ok={false} text={model.error} testId="address-book-problem" />
         <AddressList
           model={model}

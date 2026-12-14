@@ -5,9 +5,12 @@ import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
+import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { device } from "../app/device";
+import { NewPin } from "../components/PinPad";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
+import { Bip39Field, PhraseInput, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
 import { ForgotPassphraseModel, ForgotText } from "../onboarding/forgot";
@@ -24,6 +27,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
         checkMnemonic: (phrase) => backend.checkMnemonic(phrase),
         recoverWithMnemonic: (...args) => backend.recoverWithMnemonic(...args),
         listWallets: () => walletNamesForRecovery(backend),
+        setPinBiometric: backend.setPinBiometric && ((pin, on) => backend.setPinBiometric!(pin, on)),
       }),
   );
   useModel(model);
@@ -33,9 +37,12 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [model]);
   const [phrase, setPhrase] = useState("");
   const [bip39, setBip39] = useState("");
-  // The fields go once the phrase step ends: the model keeps the accepted phrase for the reset
-  // (and drops it on Back or after the reset), the screen has no use for it any more.
-  const entering = model.step === "phrase";
+  const pinSupported = backend.pinSupported === true && device.info.mobile;
+  const [usePassphrase, setUsePassphrase] = useState(false);
+  const pinFlow = pinSupported && !usePassphrase;
+  // The fields go once the phrase and the new credential are behind: Back from the new PIN or
+  // passphrase finds the phrase as typed. The model drops its copy after the reset or a refusal.
+  const entering = model.step === "phrase" || model.step === "newPassphrase";
   useEffect(() => {
     if (entering) return;
     setPhrase("");
@@ -45,7 +52,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   const protection = useSecretScreen();
   return (
     <Sheet
-      title={t("onboarding.forgot.title")}
+      title={pinFlow ? t("onboarding.forgot.titlePin") : t("onboarding.forgot.title")}
       width="medium"
       testId="forgot-passphrase"
       focusKey={`${model.step} ${protection}`}
@@ -55,8 +62,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
     >
       {protection === "on" || protection === "unavailable" ? (
         <>
-          {protection === "unavailable" && <CaptureUnavailableNotice />}
-          <ForgotStep model={model} phrase={phrase} setPhrase={setPhrase} bip39={bip39} setBip39={setBip39} onClose={onClose} />
+          <ForgotStep model={model} phrase={phrase} setPhrase={setPhrase} bip39={bip39} setBip39={setBip39} pinSupported={pinSupported} usePassphrase={usePassphrase} setUsePassphrase={setUsePassphrase} onClose={onClose} />
         </>
       ) : (
         <ProtectionPending protection={protection} />
@@ -71,6 +77,9 @@ function ForgotStep({
   setPhrase,
   bip39,
   setBip39,
+  pinSupported,
+  usePassphrase,
+  setUsePassphrase,
   onClose,
 }: {
   model: ForgotPassphraseModel;
@@ -78,15 +87,24 @@ function ForgotStep({
   setPhrase: (text: string) => void;
   bip39: string;
   setBip39: (text: string) => void;
+  /** A phone whose build makes PIN wallets: the reset sets a new PIN, a passphrase under Advanced. */
+  pinSupported: boolean;
+  usePassphrase: boolean;
+  setUsePassphrase: (use: boolean) => void;
   onClose: () => void;
 }) {
   const t = useT();
+  // A phone with a screen lock may protect the restored wallet with it (docs/design/MOBILE-UNLOCK.md).
+  const unlock = useDeviceUnlock();
+  const phoneLock = unlock?.available === true;
+  const biometrics = unlock?.biometrics === true || device.info.capabilities.biometrics;
+  const pinFlow = pinSupported && !usePassphrase;
   switch (model.step) {
     case "loading":
     case "working":
       return (
         <p className="sheet-text" role="status">
-          {model.step === "loading" ? t("onboarding.loading") : t("onboarding.forgot.resetting")}
+          {model.step === "loading" ? t("onboarding.loading") : pinFlow ? t("onboarding.forgot.resettingPin") : t("onboarding.forgot.resetting")}
         </p>
       );
     case "unavailable":
@@ -153,8 +171,32 @@ function ForgotStep({
         </>
       );
     case "newPassphrase":
+      // A phone whose build makes PIN wallets restores to a new PIN, a passphrase under Advanced.
+      if (pinSupported && !usePassphrase)
+        return (
+          <>
+            <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} />
+            <details className="onboarding-advanced" data-testid="forgot-pin-advanced">
+              <summary>{t("onboarding.advanced")}</summary>
+              <DashButton variant="tintedGray" data-testid="forgot-use-passphrase" onClick={() => setUsePassphrase(true)}>
+                {t("onboarding.device.usePassphrase")}
+              </DashButton>
+            </details>
+            <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
+              {t("onboarding.back")}
+            </DashButton>
+          </>
+        );
       return (
         <>
+          {phoneLock && !pinSupported && (
+            <>
+              <DashButton variant="filledBlue" size="large" fill data-testid="forgot-device-lock" onClick={() => void model.useDeviceLock()}>
+                {t("onboarding.device.use")}
+              </DashButton>
+              <p className="sheet-text">{t("onboarding.device.orPassphrase")}</p>
+            </>
+          )}
           <NewPassphraseForm
             testId="forgot-new"
             error={model.error}
@@ -171,7 +213,7 @@ function ForgotStep({
       return (
         <>
           <p className="sheet-text" role="status" data-testid="forgot-done">
-            {ForgotText.reset}
+            {pinFlow ? t("onboarding.forgot.resetPin") : ForgotText.reset}
           </p>
           {model.walletsWithoutSecrets.length > 0 && (
             <p className="sheet-warning" data-testid="forgot-watch-only">

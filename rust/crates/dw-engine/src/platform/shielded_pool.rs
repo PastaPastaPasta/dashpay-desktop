@@ -7262,9 +7262,17 @@ pub(crate) async fn drain_passes(passes: &tokio::sync::RwLock<()>, fence: &HookF
         _ = &mut write => return,
         () = tokio::time::sleep(SHIELDED_PASS_DRAIN) => {}
     }
+    // Also on stderr, as the phone shell's lock lines are: a device log then explains a long
+    // "lock finished".
     tracing::warn!("a shielded sync pass is still running; the drain waits for its end");
+    eprintln!("dw-engine: a shielded sync pass is still running; the drain waits for its end");
+    let waited = std::time::Instant::now();
     drop(write.await);
     tracing::info!("the shielded sync pass ended; the drain is done");
+    eprintln!(
+        "dw-engine: the shielded sync pass ended {} ms later; the drain is done",
+        waited.elapsed().as_millis()
+    );
 }
 
 /// How long a spend waits for a pass in flight before it holds the passes

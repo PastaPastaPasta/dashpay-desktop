@@ -273,7 +273,7 @@ describe("D4 steps and D5 failure copy", () => {
   it("counts Android's three steps; a failure counts as the phase it stopped in", () => {
     expect(stepOf("draft", null).n).toBe(1);
     expect(stepOf("fundingSent", null).n).toBe(1);
-    expect(stepOf("proofWaiting", null)).toEqual({ n: 2, text: "Creating identity" });
+    expect(stepOf("proofWaiting", null)).toEqual({ n: 2, text: "Creating your account" });
     expect(stepOf("identityRegistered", null).n).toBe(3);
     expect(stepOf("failed", failure("x", { phase: "proofWaiting" })).n).toBe(2);
     expect(stepOf("failed", null).n).toBe(3);
@@ -281,7 +281,7 @@ describe("D4 steps and D5 failure copy", () => {
 
   it("DP5-03 D10: a claim checks, then creates the identity; nothing is paid", () => {
     expect(stepOf("draft", null, true)).toEqual({ n: 1, text: "Checking the invitation" });
-    expect(stepOf("keysPrepared", null, true)).toEqual({ n: 2, text: "Creating identity" });
+    expect(stepOf("keysPrepared", null, true)).toEqual({ n: 2, text: "Creating your account" });
     expect(stepOf("identityRegistered", null, true)).toEqual({ n: 3, text: "Registering username" });
     expect(stepOf("failed", failure("x", { phase: "keysPrepared" }), true).n).toBe(2);
     expect(stepOf("draft", null).text).toBe("Processing payment");
@@ -291,14 +291,14 @@ describe("D4 steps and D5 failure copy", () => {
     expect(failureText(failure("registration.funding_insufficient"), amount)).toBe("Not enough Dash to pay for the username.");
     expect(failureText(failure("registration.islock_timeout"), amount)).toBe("The network did not confirm the payment in time.");
     expect(failureText(failure("platform.timeout"), amount)).toBe("The Dash network did not answer.");
-    expect(failureText(failure("rescan_interrupted"), amount)).toBe("The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.");
+    expect(failureText(failure("rescan_interrupted"), amount)).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
     // Credits are not Dash: no amounts for them.
-    expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The identity balance does not cover the username.");
-    expect(failureText(failure("platform.grant_exceeded"), amount)).toBe("The cost went above what you approved.");
+    expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The DashPay balance does not cover the username.");
+    expect(failureText(failure("platform.grant_exceeded"), amount)).toBe("The fee went above what you approved.");
     expect(failureText(failure("name.taken"), amount)).toBe("It stopped with name.taken.");
     // C-funding F10: a paid failure from the Platform balance; another source's has no copy yet.
     expect(failureText(failure("registration.refunded", { retryable: false }), amount, false, true)).toBe(
-      "Dash Platform could not create the identity with this wallet's keys and kept a Platform fee and a penalty from your Platform balance for the attempt. The rest of your Platform balance was not used.",
+      "The username couldn't be created. A fee and a penalty were taken from your Platform balance; the rest is untouched.",
     );
     expect(failureText(failure("registration.refunded", { retryable: false }), amount)).toBe("It stopped with registration.refunded.");
     // F12: a Shielded payment's coins spent with no identity: no refund is claimed.
@@ -306,7 +306,7 @@ describe("D4 steps and D5 failure copy", () => {
     // A run stopped by a changed Platform plan has its own line, not the code or Confirm's.
     const changed = failureText(failure("registration.quote_changed", { retryable: false }), amount, false, true);
     expect(changed).toBe(
-      "No identity was paid for. If you chose Move to Dash wallet for this registration, that Dash is in your Dash wallet now, less that move's fee. Review the cost and confirm to try again.",
+      "The username wasn't paid for. If you moved Dash to your Dash wallet for it, it's there now, less the move's fee. Review the fee and confirm to try again.",
     );
     expect(changed).not.toBe(t("dashpay.registration.startError.quoteChanged"));
     expect(changed).not.toContain("registration.quote_changed");
@@ -328,10 +328,9 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(roundedCost(3_100_000)).toBe(3_100_000);
   });
 
-  it("J1: the cost, rounded up, and a shortfall only when what the funding can spend does not cover it (D18, DP1-09 D5)", () => {
+  it("J1: no fee line (the fee screen shows it), and a shortfall only when what the funding can spend does not cover it (D18, DP1-09 D5)", () => {
     expect(joinModel(inputs(noIdentity()), 3_002_260, 10e8)).toEqual({
       kind: "join",
-      cost: JOIN_COPY.cost("0.031 tDASH"),
       shortfall: null,
       waiting: false,
     });
@@ -378,7 +377,6 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     // Short balance, not syncing: plain shortfall is shown.
     expect(joinModel(inputs(noIdentity(), { amount: mainAmount }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
       kind: "join",
-      cost: JOIN_COPY.cost("0.031 DASH"),
       shortfall: JOIN_COPY.shortfall("0.031 DASH"),
       waiting: false,
     });
@@ -399,9 +397,9 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
   it("J2: Create username waits for sync, with no shortfall from a partial balance; J7: an unread or failed quote says only that votes cost more", () => {
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 10e8)).toMatchObject({ waiting: true });
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 0)).toMatchObject({ waiting: true, shortfall: null });
-    expect(joinModel(inputs(noIdentity()), null, 10e8)).toEqual({ kind: "join", cost: JOIN_COPY.costUnknown, shortfall: null, waiting: false });
+    expect(joinModel(inputs(noIdentity()), null, 10e8)).toEqual({ kind: "join", shortfall: null, waiting: false });
     // The status unread: the intro, its button held.
-    expect(joinModel(inputs(undefined), null, null)).toEqual({ kind: "join", cost: JOIN_COPY.costUnknown, shortfall: null, waiting: true });
+    expect(joinModel(inputs(undefined), null, null)).toEqual({ kind: "join", shortfall: null, waiting: true });
   });
 
   it("J3 watch-only; J4–J6 the Home card for the state (J6 a failed read); joined", () => {
@@ -446,7 +444,7 @@ describe("the voting card's instant username (D4 reversed)", () => {
 
   it("credits short of a name: the short line and Top up", () => {
     expect(homeCard(inputs(CONTEST, { main: named(null, "100"), instant: on }))).toMatchObject({
-      lines: [...base, "Your identity balance cannot cover an instant username."],
+      lines: [...base, "Your DashPay balance cannot cover an instant username."],
       action: { kind: "buyCredits", label: "Top up" },
       secondary: { kind: "votingInfo" },
     });
@@ -477,7 +475,7 @@ describe("the voting card's instant username (D4 reversed)", () => {
     // Failed with credits short of the name: Top up, as for a new one, not Try again.
     expect(homeCard(inputs(CONTEST, { main: named(null, "100"), instant: asked("failed") }))).toMatchObject({
       tone: "problem",
-      lines: [...base, INSTANT_COPY.failure("alice2"), "Your identity balance cannot cover an instant username."],
+      lines: [...base, INSTANT_COPY.failure("alice2"), "Your DashPay balance cannot cover an instant username."],
       action: { kind: "buyCredits", label: "Top up" },
       secondary: { kind: "votingInfo" },
     });

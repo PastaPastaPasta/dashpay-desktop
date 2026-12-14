@@ -2,30 +2,149 @@
 // a card with a title, a "not yet" row naming its owning task (ROADMAP §0), and the wallet a tab
 // needs.
 
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useDeviceApproval, useSyncStatus } from "../../api/queries";
 import { ui } from "../../app/ui";
+import { isPinWallet } from "../../app/pin";
+import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { Sheet } from "../../components/sheet";
+import { AUTOFOCUS, FOCUSABLE, hostOpen, Sheet, tabbable, takePress, useSheetHosts, type SheetHost } from "../../components/sheet";
+import { useBackHandler } from "../../app/navigation";
+import { device } from "../../app/device";
 import { messageTable, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { grantPurposes, PAYMENT_PROMPT, type GrantModel, type GrantRequest } from "../../tools/grant";
+import { grantPurposes, PAYMENT_PROMPT, PIN_ONLY, type GrantModel, type GrantRequest } from "../../tools/grant";
 import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect"]);
 
-/** The passphrase for the grant a tab is waiting on, with U-02's lockout policy. */
+/** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
+ * own review is open (a sheet or page step that hosts `grants`), it is that review's next step, in
+ * place: the review's actions give way to it, the rest of the review is inert, a phone asks its
+ * biometric once by itself when the press that asked was in that review (or opened it), and closing
+ * the review cancels the request. Otherwise it is a sheet of its own. */
 export function GrantSheet({ grants }: { grants: GrantModel }) {
+  const t = useT();
   // The grant model passes on its lock model's changes.
   useModel(grants);
+  const hosts = useSheetHosts();
   const request = grants.pending;
-  if (!request) return null;
-  return <GrantSheetOpen grants={grants} request={request} />;
+  // Where the request began: fixed for the request.
+  const began = useRef<{ request: GrantRequest; host: SheetHost | null; id: number } | null>(null);
+  if (request && began.current?.request !== request)
+    began.current = { request, host: hosts.findLast((h) => h.grants.includes(grants)) ?? null, id: (began.current?.id ?? 0) + 1 };
+  if (!request) began.current = null;
+  const at = began.current?.host ?? null;
+  // The review closed under the step (drag, Back, its own close, under another sheet): nothing waits
+  // for the answer. A layout effect, so it runs before a prompt's own effect could ask.
+  useLayoutEffect(() => {
+    if (at && !hostOpen(at) && request && grants.pending === request) grants.cancel();
+  });
+  if (!request || (at && !hosts.includes(at))) return null;
+  if (at) return <GrantInPlace key={began.current!.id} grants={grants} request={request} host={at} />;
+  return (
+    // Not closed while the passphrase is checked: the grant it brings has to find its request.
+    <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!grants.lock.working} onClose={() => grants.cancel()}>
+      <GrantCredential grants={grants} request={request} askAtOnce={false} />
+    </Sheet>
+  );
 }
 
-function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: GrantRequest }) {
+function GrantInPlace({ grants, request, host }: { grants: GrantModel; request: GrantRequest; host: SheetHost }) {
+  const t = useT();
+  const step = useRef<HTMLDivElement>(null);
+  // The action that asked (a review's Confirm): focus goes back to it when the step is cancelled.
+  const opener = useRef<HTMLElement | null>(null);
+  // A phone asks by itself once, for the press that asked, while its review is still open (read at
+  // commit: a review closing in this commit is already gone).
+  const [asks, setAsks] = useState(false);
+  useLayoutEffect(() => {
+    if (device.info.mobile && hostOpen(host) && takePress(host)) setAsks(true);
+  }, [host]);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    // Read once: a second run (StrictMode) would find the step itself focused.
+    opener.current ??= active instanceof HTMLElement && host.panel.contains(active) ? active : null;
+    host.panel.dataset.authorizing = "";
+    // The review behind the step takes no press, focus or key while the step shows, nor does what
+    // it adds meanwhile.
+    const parent = host.slot.parentElement;
+    const covered = new Set<Element>();
+    const cover = () => {
+      for (const el of parent?.children ?? []) {
+        // A sheet opened from the review meanwhile is above the step, not behind it.
+        if (el === host.slot || covered.has(el) || el.hasAttribute("inert") || el.classList.contains("sheet-scrim")) continue;
+        el.setAttribute("inert", "");
+        covered.add(el);
+      }
+    };
+    cover();
+    const watch = new MutationObserver(cover);
+    if (parent) watch.observe(parent, { childList: true });
+    // A keyboard's focus goes to the step; a phone's to the step itself (it is announced), never to
+    // a secret field by itself.
+    const el = step.current;
+    if (el && !device.info.mobile) (el.querySelector<HTMLElement>(AUTOFOCUS) ?? el.querySelector<HTMLElement>("input, button:not(:disabled)"))?.focus();
+    else el?.focus({ preventScroll: true });
+    return () => {
+      watch.disconnect();
+      for (const el of covered) el.removeAttribute("inert");
+      delete host.panel.dataset.authorizing;
+    };
+  }, [host]);
+  const back = () => {
+    if (grants.lock.working) return;
+    grants.cancel();
+    // Once the review's own actions are back.
+    requestAnimationFrame(() => {
+      if (opener.current?.isConnected) opener.current.focus();
+    });
+  };
+  // System back backs out of the step, as Escape does.
+  useBackHandler(true, back);
+  // On a page the step takes the page's action bar (pinned under the thumb on a phone).
+  const page = !host.panel.classList.contains("sheet");
+  return createPortal(
+    <div
+      ref={step}
+      className={page ? "grant-in-place action-bar" : "grant-in-place"}
+      data-testid="grant-sheet"
+      role="group"
+      tabIndex={-1}
+      aria-label={t("tools.grant.title")}
+      onKeyDown={(e) => {
+        // Tab stays in the review: the step is in its panel but, a portal of a component outside
+        // it, not under its own key handling.
+        if (e.key === "Tab") {
+          const items = [...host.panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          if (at === (e.shiftKey ? 0 : items.length - 1)) {
+            e.preventDefault();
+            items.at(e.shiftKey ? -1 : 0)?.focus();
+          }
+          return;
+        }
+        // Escape backs out of the step, not out of the sheet it is in.
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        back();
+      }}
+    >
+      <GrantCredential grants={grants} request={request} askAtOnce={asks} />
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid="grant-sheet-cancel" disabled={grants.lock.working} onClick={back}>
+          {t("common.cancel")}
+        </DashButton>
+      </div>
+    </div>,
+    host.slot,
+  );
+}
+
+function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; request: GrantRequest; askAtOnce: boolean }) {
   const t = useT();
   const { lock } = grants;
   const { purpose } = request;
@@ -33,10 +152,11 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
     ? purpose.credits ? [{ kind: "platformOp", maxDuffs: 0, maxCredits: purpose.credits }] : null
     : grantPurposes(purpose));
   const prompt = grants.prompt === PAYMENT_PROMPT ? t("tools.grant.spend") : grants.prompt;
+  // A PIN wallet's pad says what it takes: no line about a passphrase.
+  const pinWallet = isPinWallet(useDeviceUnlock());
   return (
-    // Not closed while the passphrase is checked: the grant it brings has to find its request.
-    <Sheet title={t("tools.grant.title")} width="small" testId="grant-sheet" closable={!lock.working} onClose={() => grants.cancel()}>
-      <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>
+    <>
+      {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
       {provider && (
         <DashButton type="button" variant="tintedBlue" fill data-testid="grant-device" disabled={lock.working || lock.blocked} onClick={() => void grants.submit(null)}>
           {t("settings.security.deviceUse", { provider })}
@@ -44,13 +164,15 @@ function GrantSheetOpen({ grants, request }: { grants: GrantModel; request: Gran
       )}
       <PassphrasePrompt
         testId="grant-sheet"
+        pinOnly={PIN_ONLY.has(request.purpose.kind)}
         error={lock.message}
         busy={lock.working}
         disabled={lock.blocked}
         submitLabel={t("tools.grant.submit")}
+        askAtOnce={askAtOnce}
         onSubmit={(p) => grants.submit(p)}
       />
-    </Sheet>
+    </>
   );
 }
 
@@ -62,16 +184,6 @@ export function ToolCard({ title, testId, actions, children }: { title: string; 
         {actions && <div className="card-actions">{actions}</div>}
       </header>
       {children}
-    </section>
-  );
-}
-
-/** A row whose engine call or data source comes with a later task: said, not stubbed. */
-export function NotYet({ title, children, testId }: { title: string; children: ReactNode; testId: string }) {
-  return (
-    <section className="tool-card tool-not-yet card-l1" data-testid={testId} aria-label={title}>
-      <h2 className="card-title">{title}</h2>
-      <p className="placeholder-note">{children}</p>
     </section>
   );
 }

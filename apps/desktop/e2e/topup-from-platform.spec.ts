@@ -70,8 +70,7 @@ async function heldTopUp(page: Page, theme: Theme) {
   const errors = await openTopUp(page, theme, "held");
   await page.getByTestId("topup-source-platform").click();
   await page.getByTestId("topup-next").click();
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-move-to-core")).toBeVisible();
   return errors;
 }
@@ -123,8 +122,7 @@ for (const theme of THEMES) {
     await shot(page, theme, "platform-confirm");
     expect(await seriousAxeViolations(page)).toEqual([]);
 
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     await shot(page, theme, "platform-done");
@@ -141,8 +139,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-source-platform").click();
     await page.getByTestId("topup-next").click();
     await expect(page.getByTestId("topup-quote")).toBeVisible();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(page.getByTestId("topup-outcome-title")).toHaveText("The funds were not added yet");
     await expect(page.getByTestId("topup-outcome-text")).toContainText("move this Dash to your Dash wallet");
     await expect(page.getByTestId("topup-move-to-core")).toBeVisible();
@@ -158,7 +155,7 @@ for (const theme of THEMES) {
     // Until it settles the Platform source says why it can't pay.
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
     await page.getByTestId("profile-top-up").click();
-    await expect(page.getByTestId("topup-source-platform")).toContainText("This top-up hasn't gone through yet");
+    await expect(page.getByTestId("topup-source-platform")).toContainText("This top-up may still go through");
     await expect(page.getByTestId("topup-source-platform").locator("input")).toBeDisabled();
     await expect(page.getByTestId("topup-source-move-to-core")).toBeVisible();
     await shot(page, theme, "pay-with-platform-held");
@@ -179,16 +176,14 @@ for (const theme of THEMES) {
       const p = window.__dwFixture!.world.pending.platform!;
       p.addresses = [...p.addresses, { address: "tdash1" + "0".repeat(56), credits: "20000000000" }];
     });
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
-    await expect(page.getByTestId("topup-refusal")).toHaveText("What you can pay from your Platform addresses changed since you reviewed this top-up. Review it again.");
+    await authorize(page, page.getByTestId("topup-pay"));
+    await expect(page.getByTestId("topup-refusal")).toHaveText("What you can pay from Platform changed. Review it again.");
     await shot(page, theme, "platform-fee-input-changed");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("topup-refused-back").click();
     await expect(sheet(page)).toHaveAttribute("data-step", "amount");
     await page.getByTestId("topup-next").click();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     expect(errors).toEqual([]);
   });
@@ -199,8 +194,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-max").click();
     await page.getByTestId("topup-next").click();
     await expect(page.getByTestId("topup-quote")).toBeVisible();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     expect(errors).toEqual([]);
@@ -217,7 +211,7 @@ for (const theme of THEMES) {
     const amountRow = page.getByTestId("topup-quote").locator(".detail-row").first().locator(".detail-value");
     expect((await amountRow.textContent())!.replace(/\D/g, "")).toBe("");
     // Masked amounts; only the fee address keeps its digits.
-    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from your Platform addresses? About #.## leaves them");
+    await expect(page.getByTestId("topup-platform-message")).toContainText("with #.## from Platform? About #.## leaves it");
     expect(errors).toEqual([]);
   });
 
@@ -225,8 +219,7 @@ for (const theme of THEMES) {
     const errors = await openTopUp(page, theme, "failed");
     await page.getByTestId("topup-source-platform").click();
     await page.getByTestId("topup-next").click();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(page.getByTestId("topup-outcome-text")).toHaveText("Nothing left your Platform addresses.");
     await expect(page.getByTestId("topup-move-to-core")).toHaveCount(0);
     await shot(page, theme, "platform-failed");
@@ -234,12 +227,11 @@ for (const theme of THEMES) {
     await page.getByTestId("profile-top-up").click();
     await page.getByTestId("topup-source-platform").click();
     await page.getByTestId("topup-next").click();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await page.getByTestId("topup-done").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Identity balance top-up" }).first();
+    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Top Up" }).first();
     await expect(row).toBeVisible();
     if (shots) {
       await fontsReady(page);
@@ -252,8 +244,7 @@ for (const theme of THEMES) {
     const errors = await openTopUp(page, theme, "pending");
     await page.getByTestId("topup-source-platform").click();
     await page.getByTestId("topup-next").click();
-    await page.getByTestId("topup-pay").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("topup-pay"));
     await expect(page.getByTestId("topup-outcome-title")).toHaveText("Top-up sent");
     await expect(page.getByTestId("topup-move-to-core")).toHaveCount(0);
     await shot(page, theme, "platform-pending");
@@ -265,9 +256,8 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-move-to-core").click();
     await moveConfirm(page);
     await topUpLands(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await authorize(page, page.getByTestId("platform-move-go"));
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     await expect(page.getByTestId("platform-move-refused-back")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.some((a) => a.kind === "moveToCore"))).toBe(false);
     await moveShot(page, theme, "exit-quote-changed");
@@ -285,9 +275,8 @@ for (const theme of THEMES) {
     await openTransfer(page, "platformToCore");
     await moveConfirm(page);
     await topUpLands(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await authorize(page, page.getByTestId("platform-move-go"));
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     expect(errors).toEqual([]);
   });
 
@@ -296,8 +285,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-move-to-core").click();
     await moveConfirm(page);
     const quoted = await page.getByTestId("platform-move-quote-duffs").innerText();
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("On its way");
     await expect(page.getByTestId("platform-move-outcome-text")).toContainText("will arrive in your Dash wallet");
     expect(await page.getByTestId("platform-move-outcome-text").innerText()).toContain(quoted);
@@ -315,9 +303,8 @@ for (const theme of THEMES) {
       const inputs = p.heldInputs?.[held.id] ?? [];
       p.addresses = p.addresses.map((a) => (inputs.includes(a.address) ? { ...a, credits: String(BigInt(a.credits) / 2n) } : a));
     });
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move from your Platform addresses changed since you reviewed this move. Review it again.");
+    await authorize(page, page.getByTestId("platform-move-go"));
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("What you can move changed. Review it again.");
     expect(errors).toEqual([]);
   });
 
@@ -326,8 +313,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.nextMove = "pending"));
     await page.getByTestId("topup-move-to-core").click();
     await moveConfirm(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
@@ -352,10 +338,9 @@ for (const theme of THEMES) {
     await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
     await page.getByTestId("topup-move-to-core").click();
     await moveConfirm(page);
-    await page.getByTestId("platform-move-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
-    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from your Platform balance went first, possibly from another device using the same recovery phrase. Check your Platform balance: anything still there can be moved again.");
+    await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from Platform went first, maybe from another device with the same recovery phrase. Anything still on Platform can be moved again.");
     const failed = page.getByTestId("platform-move-progress").locator('[data-state="failed"]');
     await expect(failed).toHaveAttribute("data-stage", "confirmPlatformWithdrawal");
     await expect(failed.getByRole("alert")).toBeVisible();

@@ -176,6 +176,7 @@ input[type="radio"]:disabled {
 .pay-frequent-name,
 .tx-row-title,
 .tx-row-party,
+.tx-row-note,
 .tx-table-party,
 .tx-detail-title,
 .tx-detail-who-name,
@@ -189,7 +190,8 @@ select.verbatim,
 .tool-field.verbatim,
 .search-field input.verbatim,
 .mg-field input.verbatim,
-.mg-field select.verbatim {
+.mg-field select.verbatim,
+.select-menu.verbatim :is(.select-trigger-value, .dropdown-option) {
   font-variant-ligatures: no-contextual;
 }
 
@@ -226,13 +228,24 @@ select.verbatim,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  border-bottom: 1px solid var(--dw-role-separator);
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar {
   height: 56px;
   padding: 0 var(--dw-space-xl);
   border-bottom: 1px solid var(--dw-role-separator);
   background: var(--dw-role-card);
 }
 
-.toolbar-brand {
+:where(:root[data-layout="compact"]) .toolbar {
+  height: 40px;
+  padding: 0 var(--dw-space-l);
+  border-bottom: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-brand {
   flex: none;
   width: 82px;
   height: 22px;
@@ -240,8 +253,8 @@ select.verbatim,
 }
 
 @media (max-width: 760px) {
-  .toolbar-brand { display: none; }
-  .toolbar-start .toolbar-wallet-switcher { padding-inline-start: 0; border: 0; }
+  :where(:root:not([data-layout="compact"])) .toolbar-brand { display: none; }
+  :where(:root:not([data-layout="compact"])) .toolbar-start .toolbar-wallet-switcher { padding-inline-start: 0; border: 0; }
 }
 
 .toolbar-wallet {
@@ -258,7 +271,16 @@ select.verbatim,
 }
 
 .toolbar-start {
+  min-width: 0;
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-start {
   gap: var(--dw-space-xl);
+  min-width: 0;
+}
+
+:where(:root[data-layout="compact"]) .toolbar-start {
+  gap: var(--dw-space-m);
   min-width: 0;
 }
 
@@ -279,8 +301,10 @@ select.verbatim,
   white-space: nowrap;
 }
 
-.identity-chip:hover {
-  background: var(--dw-role-accent-tint-strong);
+@media (hover: hover) {
+  .identity-chip:hover {
+    background: var(--dw-role-accent-tint-strong);
+  }
 }
 
 .identity-chip-avatar {
@@ -305,11 +329,18 @@ select.verbatim,
   display: inline-flex;
   align-items: center;
   min-width: 0;
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-wallet-switcher {
   padding-inline-start: var(--dw-space-xl);
   border-inline-start: 1px solid var(--dw-role-separator);
 }
 
 .toolbar-wallet-trigger {
+  max-width: var(--dw-layout-sidebar-ideal-width);
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-wallet-trigger {
   min-width: 0;
   max-width: var(--dw-layout-sidebar-ideal-width);
   height: 34px;
@@ -318,7 +349,7 @@ select.verbatim,
   background: var(--dw-role-canvas);
 }
 
-.toolbar-wallet-trigger .identity-chip-avatar {
+:where(:root:not([data-layout="compact"])) .toolbar-wallet-trigger .identity-chip-avatar {
   width: 24px;
   height: 24px;
 }
@@ -384,10 +415,16 @@ select.verbatim,
   flex-shrink: 0;
 }
 
-.wallet-menu-item:hover,
 .wallet-menu-item:focus-visible {
   background: var(--dw-role-accent-tint);
   outline: none;
+}
+
+@media (hover: hover) {
+  .wallet-menu-item:hover {
+    background: var(--dw-role-accent-tint);
+    outline: none;
+  }
 }
 
 .wallet-menu-item:focus-visible {
@@ -452,6 +489,14 @@ select.verbatim,
   position: relative;
   display: grid;
   place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-button {
   width: 34px;
   height: 34px;
   padding: 0;
@@ -461,11 +506,33 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.toolbar-button[aria-pressed="true"],
-.toolbar-button[aria-expanded="true"],
-.toolbar-button:hover:not(:disabled) {
+:where(:root[data-layout="compact"]) .toolbar-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+@media (hover: hover) {
+  :where(:root[data-layout="compact"]) .toolbar-button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
+:where(:root:not([data-layout="compact"])) .toolbar-button[aria-pressed="true"],
+:where(:root:not([data-layout="compact"])) .toolbar-button[aria-expanded="true"] {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .toolbar-button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
 .toolbar-button:disabled {
@@ -521,16 +588,32 @@ select.verbatim,
   flex-direction: column;
   width: var(--shell-sidebar-width);
   border-inline-end: 1px solid var(--dw-role-separator);
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar {
   background: var(--dw-role-card);
+}
+
+:where(:root[data-layout="compact"]) .sidebar {
+  background: var(--dw-role-canvas);
 }
 
 .sidebar-header {
   flex: none;
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-header {
   grid-template-columns: calc(var(--shell-rail-width) - 1px) minmax(0, 1fr);
   padding-block: var(--dw-space-m);
 }
 
-.sidebar-heading {
+:where(:root[data-layout="compact"]) .sidebar-header {
+  justify-items: center;
+  inline-size: calc(var(--shell-rail-width) - 1px);
+  padding-block: var(--dw-space-sm) var(--dw-space-s);
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-heading {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   font-weight: var(--dw-type-callout-medium-weight);
@@ -554,13 +637,26 @@ select.verbatim,
 .sidebar-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-list {
   gap: var(--dw-space-xxs);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.sidebar-entry[data-group-end] {
+:where(:root[data-layout="compact"]) .sidebar-list {
+  gap: var(--dw-space-xxxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-entry[data-group-end] {
   padding-block-end: var(--dw-space-m);
   margin-block-end: var(--dw-space-s);
   border-block-end: 1px solid var(--dw-role-separator);
@@ -572,16 +668,16 @@ select.verbatim,
   padding-top: var(--dw-space-sm);
 }
 
-.sidebar-update {
+:where(:root:not([data-layout="compact"])) .sidebar-update {
   margin-bottom: var(--dw-space-xs);
   overflow-wrap: anywhere;
 }
 
-.sidebar-update .sidebar-icon {
+:where(:root:not([data-layout="compact"])) .sidebar-update .sidebar-icon {
   flex: none;
 }
 
-.sidebar.is-collapsed .sidebar-update .dash-button {
+:where(:root:not([data-layout="compact"])) .sidebar.is-collapsed .sidebar-update .dash-button {
   padding-inline: 0;
   min-height: 36px;
 }
@@ -591,6 +687,14 @@ select.verbatim,
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border: 0;
+  background: transparent;
+  text-align: start;
+  transition: background-color var(--dw-motion-hover);
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-item {
   min-height: 42px;
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 0;
@@ -602,14 +706,31 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
+:where(:root[data-layout="compact"]) .sidebar-item {
+  min-height: 32px;
+  padding: var(--dw-space-xs) var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+  transition: background-color var(--dw-motion-hover);
+}
+
 .sidebar-item > .sidebar-icon {
   flex: none;
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-item > .sidebar-icon {
   width: var(--dw-space-xl);
   height: var(--dw-space-xl);
 }
 
 .sidebar-title {
   flex: 1;
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-title {
   overflow-wrap: anywhere;
 }
 
@@ -638,6 +759,15 @@ select.verbatim,
 
 .sidebar-toggle {
   display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-secondary);
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-toggle {
   justify-self: center;
   place-items: center;
   width: 32px;
@@ -649,10 +779,23 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.sidebar-toggle:hover,
+:where(:root[data-layout="compact"]) .sidebar-toggle {
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-secondary);
+}
+
 .sidebar-toggle:focus-visible {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .sidebar-toggle:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .sidebar-toggle:dir(rtl) svg {
@@ -693,29 +836,48 @@ select.verbatim,
   display: block;
 }
 
-.sidebar-item:hover:not(.is-current) {
-  background: var(--dw-role-canvas);
-  color: var(--dw-role-text-primary);
+:where(:root[data-layout="compact"]) .sidebar-item .sidebar-icon {
+  color: var(--dw-role-accent);
 }
 
-.sidebar-item.is-current {
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .sidebar-item:hover:not(.is-current) {
+    background: var(--dw-role-canvas);
+    color: var(--dw-role-text-primary);
+  }
+
+  :where(:root[data-layout="compact"]) .sidebar-item:hover:not(.is-current) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-item.is-current {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
   box-shadow: inset 3px 0 var(--dw-role-accent);
 }
 
-.sidebar-item.is-current:dir(rtl) {
+:where(:root[data-layout="compact"]) .sidebar-item.is-current {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+:where(:root[data-layout="compact"]) .sidebar-item.is-current .sidebar-icon {
+  color: var(--dw-role-text-on-hero);
+}
+
+:where(:root:not([data-layout="compact"])) .sidebar-item.is-current:dir(rtl) {
   box-shadow: inset -3px 0 var(--dw-role-accent);
 }
 
 @media (max-height: 680px) {
-  .sidebar-item { min-height: 36px; }
-  .sidebar-header { padding-block: var(--dw-space-xs); }
-  .sidebar-nav .sidebar-tooltip {
+  :where(:root:not([data-layout="compact"])) .sidebar-item { min-height: 36px; }
+  :where(:root:not([data-layout="compact"])) .sidebar-header { padding-block: var(--dw-space-xs); }
+  :where(:root:not([data-layout="compact"])) .sidebar-nav .sidebar-tooltip {
     inset-inline-start: calc(var(--shell-rail-width) - var(--dw-space-s));
     padding-inline: var(--dw-space-xs);
   }
-  .sidebar-nav .sidebar-tooltip::before { inline-size: var(--dw-space-xs); }
+  :where(:root:not([data-layout="compact"])) .sidebar-nav .sidebar-tooltip::before { inline-size: var(--dw-space-xs); }
 }
 
 .sidebar-item[aria-disabled="true"] {
@@ -734,6 +896,12 @@ select.verbatim,
   height: var(--dw-layout-status-bar-height);
   padding: 0 var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
+  font-size: var(--dw-type-caption1-size);
+  font-weight: var(--dw-type-caption1-weight);
+  line-height: var(--dw-type-caption1-line);
+}
+
+:where(:root:not([data-layout="compact"])) .status-bar {
   background: var(--dw-role-card);
   font-size: var(--dw-type-caption1-size);
   font-weight: var(--dw-type-caption1-weight);
@@ -741,11 +909,19 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.status-left[data-sync] {
+:where(:root[data-layout="compact"]) .status-bar {
+  background: var(--dw-role-canvas);
+  font-size: var(--dw-type-caption1-size);
+  font-weight: var(--dw-type-caption1-weight);
+  line-height: var(--dw-type-caption1-line);
+  color: var(--dw-role-text-primary);
+}
+
+:where(:root:not([data-layout="compact"])) .status-left[data-sync] {
   gap: var(--dw-space-s);
 }
 
-.status-left[data-sync]::before {
+:where(:root:not([data-layout="compact"])) .status-left[data-sync]::before {
   content: "";
   flex: none;
   width: var(--dw-space-s);
@@ -754,8 +930,8 @@ select.verbatim,
   background: var(--dw-role-warning);
 }
 
-.status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
-.status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
+:where(:root:not([data-layout="compact"])) .status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
+:where(:root:not([data-layout="compact"])) .status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
 
 .status-left,
 .status-right {
@@ -783,9 +959,11 @@ select.verbatim,
   font: inherit;
 }
 
-.status-sync-trigger:hover {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  .status-sync-trigger:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
 /* ------------------------------------------------------------------ pages */
@@ -821,6 +999,11 @@ select.verbatim,
   display: flex;
   gap: var(--dw-space-xxs);
   margin-bottom: var(--dw-space-l);
+  width: fit-content;
+  flex-wrap: wrap;
+}
+
+:where(:root:not([data-layout="compact"])) .tabs {
   padding: var(--dw-space-xxs);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
@@ -829,7 +1012,24 @@ select.verbatim,
   flex-wrap: wrap;
 }
 
+:where(:root[data-layout="compact"]) .tabs {
+  padding: var(--dw-space-xxxs);
+  border-radius: var(--dw-radius-switcher);
+  background: var(--dw-role-neutral-tint);
+  width: fit-content;
+  flex-wrap: wrap;
+}
+
 .tab {
+  border: 0;
+  border-radius: var(--dw-radius-switcher);
+  background: transparent;
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+:where(:root:not([data-layout="compact"])) .tab {
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-switcher);
@@ -840,9 +1040,25 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
-.tab[aria-selected="true"] {
+:where(:root[data-layout="compact"]) .tab {
+  padding: var(--dw-space-xxs) var(--dw-space-m);
+  border: 0;
+  border-radius: var(--dw-radius-switcher);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+:where(:root:not([data-layout="compact"])) .tab[aria-selected="true"] {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
+}
+
+:where(:root[data-layout="compact"]) .tab[aria-selected="true"] {
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
 }
 
 @media (width < 980px) {
@@ -908,6 +1124,13 @@ select.verbatim,
   font-size: var(--dw-type-body-size);
   font-weight: var(--dw-type-body-weight);
   line-height: var(--dw-type-body-line);
+}
+
+/* The withdraw sheet's To: the field and, on a phone, its one-line address over it. */
+.withdraw-to-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 .form-field input.mono {
@@ -1135,8 +1358,7 @@ select.verbatim,
 }
 
 .add-contact-action-note,
-.add-contact-claim-slot,
-.add-contact-unverified-slot {
+.add-contact-claim-slot {
   overflow: auto;
   overflow-wrap: anywhere;
 }
@@ -1147,10 +1369,6 @@ select.verbatim,
 
 .add-contact-action-slot:empty + .add-contact-action-note {
   grid-area: 1 / 1 / 2 / -1;
-}
-
-.add-contact-unverified-slot {
-  block-size: calc(4 * var(--dw-type-footnote-line) + 2 * var(--dw-space-sm));
 }
 
 .add-contact-claim-slot {
@@ -1364,10 +1582,6 @@ select.verbatim,
   background: linear-gradient(var(--dw-role-danger-tint), var(--dw-role-danger-tint)), var(--dw-role-card);
 }
 
-.contact-row .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
-}
-
 .contact-row-username,
 .contact-row-note,
 .contacts-network-note,
@@ -1393,7 +1607,7 @@ select.verbatim,
   padding: var(--dw-space-xs) var(--dw-space-l) var(--dw-space-s);
 }
 
-.contacts-network .contact-row {
+:where(:root:not([data-layout="compact"])) .contacts-network .contact-row {
   min-height: calc(2 * var(--dw-space-transaction-row-vertical) + var(--dw-type-subhead-medium-line) + var(--dw-space-xxxs) + var(--dw-type-footnote-line));
 }
 
@@ -1409,8 +1623,10 @@ select.verbatim,
 
 /* The network search's rows while it runs: a result row's box, with nothing to press. The button's
    room is kept by its hidden label, so a narrow list wraps as the result will. */
-.contact-row-skeleton > .contact-row:hover {
-  background: transparent;
+@media (hover: hover) {
+  .contact-row-skeleton > .contact-row:hover {
+    background: transparent;
+  }
 }
 
 .contact-row-skeleton > .contact-row-actions {
@@ -1601,11 +1817,17 @@ select.verbatim,
   text-align: end;
 }
 
-.top-intro-title {
+:where(:root:not([data-layout="compact"])) .top-intro-title {
   font-size: var(--dw-type-title1-size);
   font-weight: var(--dw-type-title1-weight);
   line-height: var(--dw-type-title1-line);
   letter-spacing: -0.025em;
+}
+
+:where(:root[data-layout="compact"]) .top-intro-title {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
 }
 
 /* ------------------------------------------------------------------ amounts (C10) */
@@ -1690,8 +1912,16 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.dash-button:hover:not(:disabled):not([aria-disabled="true"]) {
-  filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
+@media (hover: hover) {
+  .dash-button:hover:not(:disabled):not([aria-disabled="true"]) {
+    filter: brightness(0.96); /* UX-SPEC §3.2: buttons darken 4 % on hover */
+  }
+}
+
+/* An action bar (components/ActionBar.tsx) around a control that sits in its parent's own flow in a
+   window: no box of its own there; the compact layout pins it. */
+.action-bar-inline {
+  display: contents;
 }
 
 .dash-button-fill {
@@ -1726,12 +1956,21 @@ select.verbatim,
 .dash-button-filledBlue {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
+}
+
+:where(:root:not([data-layout="compact"])) .dash-button-filledBlue {
   font-weight: var(--dw-type-callout-medium-weight);
 }
 
 .dash-button-filledBlue:disabled {
   background: var(--dw-c-button-filled-blue-background-disabled);
   color: var(--dw-c-button-filled-blue-content-disabled);
+}
+
+/* Send in its first moment (ConfirmSheet's ARM_MS): it takes no press yet but looks ready. */
+[data-testid="pay-confirm-send"].dash-button.dash-button-filledBlue[data-arming]:disabled:not(.dash-button-plainBlue) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
 }
 
 .dash-button-tintedBlue {
@@ -1810,6 +2049,12 @@ select.verbatim,
 .hero-band {
   display: flex;
   flex-direction: column;
+  color: var(--dw-role-text-on-hero);
+  --hero-held-line: 0px;
+  --hero-tile-action: 0px;
+}
+
+:where(:root:not([data-layout="compact"])) .hero-band {
   justify-content: space-between;
   gap: var(--dw-space-s);
   width: calc(100% - 2 * var(--dw-layout-page-padding-h));
@@ -1824,12 +2069,25 @@ select.verbatim,
   --hero-tile-action: 0px;
 }
 
+:where(:root[data-layout="compact"]) .hero-band {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: calc(var(--dw-layout-hero-height) + var(--hero-held-line) + var(--hero-tile-action));
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) 0;
+  background: var(--dw-role-hero);
+  color: var(--dw-role-text-on-hero);
+  --hero-held-line: 0px;
+  --hero-tile-action: 0px;
+}
+
 /* No breakdown strip (every pool empty, or Core alone): the band's shorter height. */
-.hero-band:has(.hero[data-no-strip]) {
+:where(:root:not([data-layout="compact"])) .hero-band:has(.hero[data-no-strip]) {
   --hero-base: var(--dw-layout-hero-height-hidden);
 }
 
-.hero-band {
+:where(:root:not([data-layout="compact"])) .hero-band {
   background-color: var(--dw-role-hero);
   background-image:
     radial-gradient(ellipse at 95% -50%, var(--dw-c-white-alpha15) 0 36%, transparent 36.2%),
@@ -1850,8 +2108,19 @@ select.verbatim,
 .hero {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: var(--dw-layout-page-max-width);
+}
+
+:where(:root:not([data-layout="compact"])) .hero {
   align-items: flex-start;
   padding-inline: var(--dw-space-xl);
+  width: 100%;
+  max-width: var(--dw-layout-page-max-width);
+}
+
+:where(:root[data-layout="compact"]) .hero {
+  align-items: center;
   width: 100%;
   max-width: var(--dw-layout-page-max-width);
 }
@@ -1861,7 +2130,7 @@ select.verbatim,
   outline-color: var(--dw-role-text-on-hero);
 }
 
-.hero-heading {
+:where(:root:not([data-layout="compact"])) .hero-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1871,14 +2140,47 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
+/* The phone band's placeholder for a mainnet capsule (compact-design.css); the desktop heading has none. */
+:where(:root:not([data-layout="compact"])) .network-capsule-slot {
+  display: none;
+}
+
+:where(:root[data-layout="compact"]) .network-capsule-slot {
+  display: block;
+  height: 19px;
+}
+
 .hero-caption {
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+:where(:root:not([data-layout="compact"])) .hero-caption {
   margin-inline-start: auto;
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
+:where(:root[data-layout="compact"]) .hero-caption {
+  height: var(--dw-type-caption1-line);
+  margin-top: var(--dw-space-xs);
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+  opacity: var(--dw-opacity-hero-secondary-text);
+}
+
 .hero-amount {
+  padding: 0 var(--dw-space-s);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-on-hero);
+  font-size: var(--dw-type-large-title-size);
+  font-weight: var(--dw-type-large-title-weight);
+  line-height: var(--dw-type-large-title-line);
+}
+
+:where(:root:not([data-layout="compact"])) .hero-amount {
   display: flex;
   align-items: center;
   gap: var(--dw-space-m);
@@ -1893,7 +2195,7 @@ select.verbatim,
   line-height: var(--dw-type-large-title-line);
 }
 
-.hero-amount .toolbar-icon {
+:where(:root:not([data-layout="compact"])) .hero-amount .toolbar-icon {
   opacity: var(--dw-opacity-hero-secondary-text);
 }
 
@@ -1902,6 +2204,27 @@ select.verbatim,
   font-size: var(--dw-type-title2-size);
   line-height: var(--dw-type-title2-line);
   opacity: var(--dw-opacity-hero-secondary-text);
+}
+
+.hero-settling {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 1lh;
+}
+
+.hero-skeleton {
+  display: inline-block;
+  inline-size: 5.2ch;
+  block-size: 0.72em;
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
+  vertical-align: middle;
+}
+
+.hero-skeleton-fiat {
+  inline-size: 4.5em;
+  block-size: 0.8em;
 }
 
 .hero-unknown {
@@ -1918,8 +2241,12 @@ select.verbatim,
 }
 
 /* MP-01: the fiat row under the hero amount; the band grows by its line only while it shows. */
-.hero-band:has(.hero-fiat) {
+:where(:root:not([data-layout="compact"])) .hero-band:has(.hero-fiat) {
   min-height: calc(var(--hero-base) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
+}
+
+:where(:root[data-layout="compact"]) .hero-band:has(.hero-fiat) {
+  height: calc(var(--dw-layout-hero-height) + var(--dw-type-footnote-line) + var(--hero-held-line) + var(--hero-tile-action));
 }
 
 .hero-held {
@@ -1984,12 +2311,25 @@ select.verbatim,
 }
 
 .hero-breakdown {
+  display: flex;
+  width: 100%;
+  max-width: var(--dw-layout-page-max-width);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
+}
+
+:where(:root:not([data-layout="compact"])) .hero-breakdown {
   position: relative;
   display: flex;
   width: 100%;
-  /* Home's one column: the strip, the action bar and the history share the page column width. */
   max-width: var(--dw-layout-page-max-width);
   margin-top: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
+}
+
+:where(:root[data-layout="compact"]) .hero-breakdown {
+  margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
 }
@@ -1999,6 +2339,18 @@ select.verbatim,
 }
 
 .breakdown-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: var(--dw-space-s);
+  padding: var(--dw-space-sm) var(--dw-space-l);
+}
+
+:where(:root[data-layout="compact"]) .breakdown-cell {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   display: grid;
@@ -2117,6 +2469,21 @@ select.verbatim,
 }
 
 .breakdown-tooltip {
+  position: absolute;
+  z-index: var(--z-popover);
+  inline-size: max-content;
+  padding: var(--dw-space-s);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  box-shadow: var(--dw-shadow-card);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+:where(:root:not([data-layout="compact"])) .breakdown-tooltip {
   visibility: hidden;
   transition: visibility 0s var(--dw-motion-overlay);
   position: absolute;
@@ -2136,15 +2503,44 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
-.breakdown-cell:is(:hover, :focus):not([data-dismissed]) .breakdown-tooltip {
+:where(:root[data-layout="compact"]) .breakdown-tooltip {
+  display: none;
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--z-popover);
+  inline-size: max-content;
+  max-inline-size: min(280px, 100%);
+  padding: var(--dw-space-s);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  box-shadow: var(--dw-shadow-card);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+:where(:root:not([data-layout="compact"])) .breakdown-cell:is(:hover, :focus):not([data-dismissed]) .breakdown-tooltip {
   visibility: visible;
   transition-delay: 0s;
 }
 
-.breakdown-cell[data-dismissed] .breakdown-tooltip,
-.hero-breakdown:has(.breakdown-cell:hover .breakdown-tooltip) .breakdown-cell:not(:hover) .breakdown-tooltip {
+:where(:root[data-layout="compact"]) .breakdown-cell:is(:hover, :focus):not([data-dismissed]) .breakdown-tooltip {
+  display: block;
+}
+
+:where(:root:not([data-layout="compact"])) .breakdown-cell[data-dismissed] .breakdown-tooltip {
   visibility: hidden;
   transition-delay: 0s;
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .hero-breakdown:has(.breakdown-cell:hover .breakdown-tooltip) .breakdown-cell:not(:hover) .breakdown-tooltip {
+    visibility: hidden;
+    transition-delay: 0s;
+  }
 }
 
 .breakdown-amount {
@@ -2166,12 +2562,20 @@ select.verbatim,
   .contacts-pane { position: static; }
 }
 
+@media (max-width: 979px) {
+:where(:root[data-layout="compact"]) .hero-band,
+:where(:root[data-layout="compact"]) .hero-band:has(.hero-fiat) {
+    height: auto;
+    padding-bottom: var(--dw-space-l);
+  }
+}
+
 /* Narrow windows stack the strip's cells (UX-SPEC §4.5; the sidebar takes 220 of the 980). */
 @media (max-width: 979px) {
   .hero-breakdown {
     flex-direction: column;
   }
-  .breakdown-subtitle {
+  :where(:root:not([data-layout="compact"])) .breakdown-subtitle {
     min-block-size: var(--dw-type-caption2-line);
   }
   .breakdown-cell, .breakdown-slot {
@@ -2189,6 +2593,13 @@ select.verbatim,
 
 .shortcut-card {
   display: grid;
+  max-width: var(--dw-layout-page-max-width);
+  border: var(--dw-border-floating);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-floating);
+}
+
+:where(:root:not([data-layout="compact"])) .shortcut-card {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--dw-space-s);
   max-width: var(--dw-layout-page-max-width);
@@ -2199,8 +2610,35 @@ select.verbatim,
   box-shadow: var(--dw-shadow-floating);
 }
 
+:where(:root[data-layout="compact"]) .shortcut-card {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: calc(100% - 2 * var(--dw-layout-page-padding-h));
+  max-width: var(--dw-layout-page-max-width);
+  padding: var(--dw-space-xxs);
+  border: var(--dw-border-floating);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-floating);
+  transform: translate(-50%, 50%);
+}
+
+.shortcut-anchor {
+  display: contents;
+}
+
 .shortcut-item {
   display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--dw-radius-text-field);
+  transition: background-color var(--dw-motion-hover);
+}
+
+:where(:root:not([data-layout="compact"])) .shortcut-item {
   justify-content: center;
   align-items: center;
   gap: var(--dw-space-s);
@@ -2212,20 +2650,55 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
-.shortcut-item:hover {
-  background: var(--dw-role-accent-tint);
+:where(:root[data-layout="compact"]) .shortcut-item {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-sm) var(--dw-space-xxs);
+  border: 0;
+  border-radius: var(--dw-radius-text-field);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  transition: background-color var(--dw-motion-hover);
 }
 
-.shortcut-send {
+@media (hover: hover) {
+  :where(:root[data-layout="compact"]) .shortcut-item:hover:not([aria-disabled="true"]) {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
+:where(:root[data-layout="compact"]) .shortcut-item[aria-disabled="true"] {
+  color: var(--dw-role-text-secondary);
+}
+
+:where(:root[data-layout="compact"]) .shortcut-item[aria-disabled="true"] .shortcut-icon {
+  opacity: 0.5;
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .shortcut-item:hover {
+    background: var(--dw-role-accent-tint);
+  }
+}
+
+:where(:root:not([data-layout="compact"])) .shortcut-send {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
 }
 
-.shortcut-send:hover {
-  background: var(--dw-role-hero);
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .shortcut-send:hover {
+    background: var(--dw-role-hero);
+  }
 }
 
 .shortcut-icon {
+  width: var(--dw-layout-shortcut-icon-size);
+  height: var(--dw-layout-shortcut-icon-size);
+}
+
+:where(:root:not([data-layout="compact"])) .shortcut-icon {
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -2236,16 +2709,22 @@ select.verbatim,
   height: var(--dw-layout-shortcut-icon-size);
 }
 
-.shortcut-title {
+:where(:root:not([data-layout="compact"])) .shortcut-title {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
   overflow-wrap: anywhere;
 }
 
+:where(:root[data-layout="compact"]) .shortcut-title {
+  font-size: var(--dw-type-caption2-size);
+  font-weight: 600;
+  line-height: var(--dw-type-caption2-line);
+}
+
 @media (max-width: 860px) {
-  .shortcut-item { flex-direction: column; }
-  .hero { padding-inline: var(--dw-space-m); }
+  :where(:root:not([data-layout="compact"])) .shortcut-item { flex-direction: column; }
+  :where(:root:not([data-layout="compact"])) .hero { padding-inline: var(--dw-space-m); }
 }
 
 /* Home scrolls inside the page so its notices can sit below it, in view, without moving it. */
@@ -2264,8 +2743,13 @@ select.verbatim,
   scrollbar-gutter: stable;
 }
 
-.page-overview .page-column {
+:where(:root:not([data-layout="compact"])) .page-overview .page-column {
   padding-top: var(--dw-space-xl);
+}
+
+:where(:root[data-layout="compact"]) .page-overview .page-column {
+  max-width: var(--dw-layout-page-max-width);
+  padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
 }
 
 .home-notices:not(:empty) {
@@ -2316,8 +2800,15 @@ select.verbatim,
   margin-bottom: var(--dw-space-s);
 }
 
-.history-title,
-.home-frequent .contacts-group-title {
+:where(:root[data-layout="compact"]) .history-title {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-subhead-size);
+  font-weight: var(--dw-type-subhead-weight);
+  line-height: var(--dw-type-subhead-line);
+}
+
+:where(:root:not([data-layout="compact"])) .history-title,
+:where(:root:not([data-layout="compact"])) .home-frequent .contacts-group-title {
   color: var(--dw-role-text-primary);
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
@@ -2357,10 +2848,17 @@ select.verbatim,
   align-items: center;
   justify-content: space-between;
   height: var(--dw-layout-day-header-height);
+}
+
+:where(:root:not([data-layout="compact"])) .tx-group-header {
   padding: 0 var(--dw-space-l);
   background: var(--dw-role-card-raised);
   border-radius: var(--dw-radius-group) var(--dw-radius-group) 0 0;
   border-bottom: 1px solid var(--dw-role-separator);
+}
+
+:where(:root[data-layout="compact"]) .tx-group-header {
+  padding: var(--dw-space-xs) var(--dw-space-l) 0;
 }
 
 .tx-group-day {
@@ -2378,11 +2876,20 @@ select.verbatim,
 
 .tx-group-rows {
   margin: 0;
+  list-style: none;
+}
+
+:where(:root:not([data-layout="compact"])) .tx-group-rows {
   padding: var(--dw-space-xxs) var(--dw-space-xs);
   list-style: none;
 }
 
-.tx-group-rows > li + li {
+:where(:root[data-layout="compact"]) .tx-group-rows {
+  padding: 0 var(--dw-space-xs) var(--dw-space-xs);
+  list-style: none;
+}
+
+:where(:root:not([data-layout="compact"])) .tx-group-rows > li + li {
   border-block-start: 1px solid var(--dw-role-separator);
 }
 
@@ -2407,8 +2914,15 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover);
 }
 
-.tx-row:hover {
-  background: var(--dw-role-accent-tint);
+/* The row's leading avatar or icon, and on a phone the direction badge on its corner. */
+.tx-row-lead {
+  display: contents;
+}
+
+@media (hover: hover) {
+  .tx-row:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 /* Keep info chips on the card's opaque backing so row hover or fade transitions never double the tint. */
@@ -2432,9 +2946,22 @@ select.verbatim,
 .tx-row-title {
   overflow: hidden;
   color: var(--dw-role-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(:root:not([data-layout="compact"])) .tx-row-title {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(:root[data-layout="compact"]) .tx-row-title {
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2449,7 +2976,8 @@ select.verbatim,
   gap: var(--dw-space-xs);
 }
 
-.tx-row-party {
+.tx-row-party,
+.tx-row-note {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2457,6 +2985,7 @@ select.verbatim,
 }
 
 .tx-row-party,
+.tx-row-note,
 .tx-row-time {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -2468,7 +2997,14 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+
+:where(:root:not([data-layout="compact"])) .tx-row-trailing {
   align-self: center;
+}
+
+:where(:root[data-layout="compact"]) .tx-row-trailing {
+  align-self: start;
 }
 
 .tx-row-status {
@@ -2480,9 +3016,18 @@ select.verbatim,
 
 .tx-row-amount {
   color: var(--dw-role-text-primary);
+}
+
+:where(:root:not([data-layout="compact"])) .tx-row-amount {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-callout-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
+}
+
+:where(:root[data-layout="compact"]) .tx-row-amount {
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
 }
 
 /* The value now under the amount (MP-01). */
@@ -2566,6 +3111,15 @@ select.verbatim,
   line-height: var(--dw-type-subhead-line);
 }
 
+/* Send's names while DashPay starts: the busy mark and its few words, quietly. */
+.pay-contact-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+}
+
 .loading-state {
   display: flex;
   align-items: center;
@@ -2577,13 +3131,33 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* The one busy mark: a ring whose colour runs from nothing to full round the circle, with a round
+   head. Its size is the box; `--spinner-stroke` is the ring's width. */
 .spinner {
+  --spinner-stroke: 2px;
+  --spinner-color: var(--dw-role-text-link);
+  --spinner-ring: radial-gradient(farthest-side, transparent calc(100% - var(--spinner-stroke) - 0.5px), var(--spinner-color) calc(100% - var(--spinner-stroke)));
+  position: relative;
+  display: inline-block;
+  flex: none;
   width: var(--dw-space-l);
   height: var(--dw-space-l);
-  border: 2px solid var(--dw-role-progress-track);
-  border-top-color: var(--dw-role-accent);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  background: conic-gradient(from 0deg, transparent 8%, var(--spinner-color) 96%);
+  -webkit-mask: var(--spinner-ring);
+  mask: var(--spinner-ring);
+  animation: spin 0.9s linear infinite;
+}
+
+.spinner::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(50% - var(--spinner-stroke) / 2);
+  width: var(--spinner-stroke);
+  height: var(--spinner-stroke);
+  border-radius: 50%;
+  background: var(--spinner-color);
 }
 
 @keyframes spin {
@@ -2612,14 +3186,31 @@ select.verbatim,
   flex: 1 1 260px;
   align-items: center;
   gap: var(--dw-space-s);
-  height: 32px; /* UX-SPEC C18: 32 h */
+  height: 32px;
   padding: 0 var(--dw-space-sm);
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-field-fill);
+}
+
+:where(:root:not([data-layout="compact"])) .search-field {
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-search-field);
   background: var(--dw-role-field-fill);
 }
 
+:where(:root[data-layout="compact"]) .search-field {
+  border: 1px solid transparent;
+  border-radius: var(--dw-radius-search-field);
+  background: var(--dw-role-field-fill);
+}
+
 .search-field:focus-within {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
+:where(:root[data-layout="compact"]) .search-field:focus-within {
+  border-color: var(--dw-role-field-stroke);
   outline: 2px solid var(--dw-role-accent);
   outline-offset: 2px;
 }
@@ -2634,7 +3225,11 @@ select.verbatim,
   outline: none;
 }
 
-::placeholder {
+:where(:root[data-layout="compact"]) .search-field input::placeholder {
+  color: var(--dw-role-text-tertiary);
+}
+
+:where(:root:not([data-layout="compact"])) ::placeholder {
   color: var(--dw-role-text-tertiary);
   opacity: 1;
 }
@@ -2649,6 +3244,12 @@ select.verbatim,
   padding: 0 var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-capsule);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+:where(:root:not([data-layout="compact"])) .filter-chip {
   background: var(--dw-role-card);
   box-shadow: inset 0 0 0 1px var(--dw-role-separator);
   color: var(--dw-role-text-primary);
@@ -2656,7 +3257,19 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
+:where(:root[data-layout="compact"]) .filter-chip {
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
 .filter-chip.is-selected {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+}
+
+:where(:root:not([data-layout="compact"])) .filter-chip.is-selected {
   box-shadow: none;
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
@@ -2725,6 +3338,12 @@ select.verbatim,
 
 .sheet-header {
   display: grid;
+  align-items: center;
+  flex: none;
+  padding: 0 var(--dw-space-sm);
+}
+
+:where(:root:not([data-layout="compact"])) .sheet-header {
   grid-template-columns: minmax(0, 1fr) 44px;
   align-items: center;
   flex: none;
@@ -2735,11 +3354,26 @@ select.verbatim,
   background: var(--dw-role-card-raised);
 }
 
-.sheet-title {
+:where(:root[data-layout="compact"]) .sheet-header {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  flex: none;
+  height: var(--dw-layout-sheet-header-height);
+  padding: 0 var(--dw-space-sm);
+}
+
+:where(:root:not([data-layout="compact"])) .sheet-title {
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
   overflow-wrap: anywhere;
+}
+
+:where(:root[data-layout="compact"]) .sheet-title {
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+  text-align: center;
 }
 
 .sheet-close {
@@ -2753,15 +3387,26 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.sheet-close:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .sheet-close:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .sheet-body {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-l);
+  overflow: auto;
+}
+
+:where(:root:not([data-layout="compact"])) .sheet-body {
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+  overflow: auto;
+}
+
+:where(:root[data-layout="compact"]) .sheet-body {
+  padding: 0 var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
   overflow: auto;
 }
 
@@ -2868,9 +3513,14 @@ select.verbatim,
   text-underline-offset: 0.15em;
 }
 
-.tx-detail-explorer:hover:not(:disabled),
 .tx-detail-explorer:focus-visible {
   text-decoration: underline;
+}
+
+@media (hover: hover) {
+  .tx-detail-explorer:hover:not(:disabled) {
+    text-decoration: underline;
+  }
 }
 
 .tx-detail-explorer:disabled {
@@ -2953,10 +3603,16 @@ select.verbatim,
   color: var(--dw-role-text-secondary);
 }
 
-.copy-button:hover,
 .copy-button:focus-visible {
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .copy-button:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .copy-icon,
@@ -2989,6 +3645,46 @@ select.verbatim,
   padding: var(--dw-space-m) var(--dw-layout-card-padding);
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+/* Details that open as their own sheet (components/DetailsSheet.tsx): a row with a chevron. */
+.details-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  width: 100%;
+  padding: var(--dw-space-m) var(--dw-layout-card-padding);
+  border: 0;
+  border-radius: var(--dw-radius-card);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.details-sheet-row-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--dw-role-text-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[dir="rtl"] .details-sheet-row-chevron {
+  transform: scaleX(-1);
+}
+
+.details-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
 }
 
 .io-list {
@@ -3181,6 +3877,69 @@ select.verbatim,
   user-select: text;
 }
 
+/* An address, a txid or a link on one line (components/AddressLine.tsx), in a window as on a phone:
+   whole when it fits, else its middle elided; its text (and what it copies) is always the whole. */
+.address-line {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  /* A whole number of characters wide (and a hair, for rounding), so the ellipsis ends flush against the tail. */
+  max-width: calc(round(down, 100%, 1ch) + 0.5px);
+  vertical-align: top;
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address-line-tail {
+  flex: none;
+}
+
+.address-full:has(> .address-line),
+.copy-value.copy-value-line {
+  display: flex;
+  min-width: 0;
+}
+
+/* A saved address among Send's suggestions: its name over the address, one line each. */
+.pay-saved-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pay-saved-text > .address-line {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.copy-value.copy-value-line > .address-line {
+  flex: 0 1 auto;
+}
+
+:is([data-testid="receive-address"], [data-testid="platform-receive-address"]):has(> .address-line),
+.withdraw-to > .copy-value.copy-value-line {
+  justify-content: center;
+}
+
+/* An address line never sizes its block past the card: it is elided instead. */
+:is(.address-full, .withdraw-to):has(.address-line) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.copy-value.copy-value-line {
+  max-width: 100%;
+}
+
 /* ------------------------------------------------------------------ pay (§4.7) */
 
 .pay-card {
@@ -3236,12 +3995,6 @@ select.verbatim,
   padding-inline-end: var(--dw-space-xs);
 }
 
-/* The picked recipient's tint under a warning chip drops its text below AA (axe); the chip sits on
-   the card's own colour, as on contact rows. */
-.pay-recipient-control .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
-}
-
 .pay-recipient-control.is-picked > input {
   border: 0;
   background: transparent;
@@ -3275,6 +4028,11 @@ select.verbatim,
   gap: var(--dw-space-s);
   min-height: calc(2 * var(--dw-type-footnote-line));
   height: auto;
+}
+
+:where(:root[data-layout="compact"]) .pay-recipient-feedback > .dash-button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .pay-recipient:not(:focus-within) .pay-scan-hint.is-resting,
@@ -3355,6 +4113,53 @@ select.verbatim,
   font-variant-numeric: tabular-nums;
 }
 
+/* The confirm sheet's credential area is one block a phone sets apart; a window lays it out as before. */
+.confirm-credential {
+  display: contents;
+}
+
+/* The sent state's check mark is the phone's (compact-money.css). */
+.success-mark {
+  display: none;
+}
+
+/* The ⓘ that opens a short sheet (InfoTip), and Home's pending line with Dash alone: drawn on a
+   phone's regular layout too (an iPad); compact-money.css and compact-core.css size them for a phone. */
+.info-sheet-tip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-accent);
+  vertical-align: middle;
+}
+
+.info-sheet-tip svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.hero-sub {
+  display: contents;
+}
+
+.hero-pending {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* The other currency at zero, before an amount is typed: a phone shows it (compact-money.css). */
+.amount-secondary.is-zero {
+  display: none;
+}
+
 .field-hint > .field-hint {
   display: block;
 }
@@ -3399,6 +4204,65 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
+}
+
+/* Coin control's choices keep their room: "Selected coins" carries its count and Choose coins on its
+   own row (out of sight until chosen), and the fee's and the change's fields are always in place,
+   off until their choice is made, the rate's problem in a line kept for it. */
+.coin-choice-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  min-height: 32px;
+}
+
+.coin-choice-chosen {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.coin-choice-chosen[data-hidden] {
+  visibility: hidden;
+}
+
+.field-error-slot {
+  min-height: calc(2 * var(--dw-type-footnote-line));
+}
+
+.fee-fields-detail:has(:disabled),
+.change-choice-field:has(input:disabled) {
+  opacity: 0.55;
+}
+
+.change-choice-field {
+  flex-direction: row;
+  align-items: center;
+}
+
+.change-choice-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coins-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.fee-sheet-line {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  min-height: var(--dw-type-footnote-line);
+  text-align: center;
 }
 
 .pay-footer {
@@ -3489,8 +4353,10 @@ select.verbatim,
   background: linear-gradient(var(--dw-c-button-tinted-blue-background), var(--dw-c-button-tinted-blue-background)), var(--dw-role-card);
 }
 
-.pay-amount-main .amount-entry .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+@media (hover: hover) {
+  .pay-amount-main .amount-entry .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+  }
 }
 
 /* Under a field: what it says, and a small control of its own on the same line (form.tsx `aside`). */
@@ -3584,8 +4450,10 @@ select.verbatim,
   transition: background-color var(--dw-motion-hover), border-color var(--dw-motion-hover);
 }
 
-.pay-from-row:hover:not(:has(input:checked)) {
-  background: var(--dw-role-field-fill);
+@media (hover: hover) {
+  .pay-from-row:hover:not(:has(input:checked)) {
+    background: var(--dw-role-field-fill);
+  }
 }
 
 .pay-from-row:has(input:checked) {
@@ -3594,7 +4462,7 @@ select.verbatim,
   box-shadow: inset 0 0 0 1px var(--dw-role-accent);
 }
 
-.pay-from-row:has(input:checked) .pay-from-name {
+:where(:root:not([data-layout="compact"])) .pay-from-row:has(input:checked) .pay-from-name {
   color: var(--dw-role-text-link);
 }
 
@@ -3618,10 +4486,19 @@ select.verbatim,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* A balance is one line in any engine: it shrinks a little to fit its card rather than wrap, so a
+   card's height never depends on its balance (or on one still unread). */
+.pay-from-row {
+  container: pay-from-card / inline-size;
+}
+
 .pay-from-balance {
   grid-column: 2;
+  overflow: hidden;
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
+  font-size: min(var(--dw-type-footnote-size), calc((100cqi - 24px) / (var(--balance-chars, 17) * 0.595)));
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   font-variant-numeric: tabular-nums;
@@ -3658,58 +4535,37 @@ select.verbatim,
   flex-basis: 100%;
 }
 
-.pay-routes {
+:where(:root[data-layout="compact"]) .pay-route-warning {
   display: grid;
   gap: var(--dw-space-m);
-  margin-top: var(--dw-space-l);
-  padding: var(--dw-layout-card-padding);
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
+  border: 1px solid var(--dw-role-warning);
 }
 
-.pay-routes-title {
+:where(:root[data-layout="compact"]) .pay-route-warning-title {
   margin: 0;
-  font-size: var(--dw-type-headline-size);
-  font-weight: var(--dw-type-headline-weight);
-  line-height: var(--dw-type-headline-line);
+  color: var(--dw-role-warning);
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-medium-weight);
+  line-height: var(--dw-type-title3-line);
 }
 
-.pay-routes-list {
-  display: grid;
-  gap: var(--dw-space-m);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pay-route-row {
-  display: grid;
-  gap: var(--dw-space-xs);
-}
-
-.pay-route-row + .pay-route-row {
-  padding-top: var(--dw-space-m);
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-.pay-route-row > p {
+:where(:root[data-layout="compact"]) .pay-route-warning-text,
+:where(:root[data-layout="compact"]) .pay-route-warning > .field-hint {
   margin: 0;
 }
 
-.pay-route-row-title {
-  font-weight: var(--dw-type-headline-weight);
-}
-
-.pay-route-row-to {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-  overflow-wrap: anywhere;
-}
-
-.pay-route-row-actions {
+:where(:root[data-layout="compact"]) .pay-route-warning-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
-  margin-top: var(--dw-space-xs);
+}
+
+/* Pay's one line per two-step payment that needs the user, under the form. */
+.pay-route-lines {
+  margin-top: var(--dw-space-l);
 }
 
 /* A payment on its way or paid, in the sheet that sent it: one footprint for both, so nothing
@@ -3833,7 +4689,14 @@ select.verbatim,
   padding: var(--dw-space-m) var(--dw-space-xxl);
   border-top: 1px solid var(--dw-role-separator);
   border-radius: 0 0 var(--dw-radius-card) var(--dw-radius-card);
+}
+
+:where(:root:not([data-layout="compact"])) .pay-panel > .pay-footer {
   background: var(--dw-role-card-raised);
+}
+
+:where(:root[data-layout="compact"]) .pay-panel > .pay-footer {
+  background: var(--dw-role-card);
 }
 
 .pay-panel > .pay-footer .pay-footer-text {
@@ -3870,6 +4733,15 @@ select.verbatim,
 .pay-frequent-chip {
   display: flex;
   align-items: center;
+  padding: var(--dw-space-xs);
+  border: 0;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+:where(:root:not([data-layout="compact"])) .pay-frequent-chip {
   gap: var(--dw-space-s);
   max-width: 180px;
   padding: var(--dw-space-xs);
@@ -3884,8 +4756,29 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
-.pay-frequent-chip:hover {
-  background: var(--dw-role-accent-tint);
+:where(:root[data-layout="compact"]) .pay-frequent-chip {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  width: 80px;
+  padding: var(--dw-space-xs);
+  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .pay-frequent-chip:hover {
+    background: var(--dw-role-accent-tint);
+  }
+
+  :where(:root[data-layout="compact"]) .pay-frequent-chip:hover {
+    background: var(--dw-role-field-fill);
+  }
 }
 
 .pay-frequent-name {
@@ -3917,6 +4810,10 @@ select.verbatim,
 
 /* Home's frequent strip (DP3-07 D7): DP3-06's strip in a card above History. */
 .home-frequent {
+  border-radius: var(--dw-radius-card);
+}
+
+:where(:root:not([data-layout="compact"])) .home-frequent {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3926,11 +4823,21 @@ select.verbatim,
   border-radius: var(--dw-radius-card);
 }
 
-.home-frequent .contacts-group-title {
+:where(:root[data-layout="compact"]) .home-frequent {
+  margin-bottom: var(--dw-layout-section-gap);
+  padding-bottom: var(--dw-space-s);
+  border-radius: var(--dw-radius-card);
+}
+
+:where(:root[data-layout="compact"]) .home-frequent .pay-frequent-chips {
+  padding: 0 var(--dw-space-s);
+}
+
+:where(:root:not([data-layout="compact"])) .home-frequent .contacts-group-title {
   padding: 0;
 }
 
-.pay-frequent-chip .contact-avatar-pane {
+:where(:root:not([data-layout="compact"])) .pay-frequent-chip .contact-avatar-pane {
   width: 32px;
   height: 32px;
   font-size: var(--dw-type-footnote-size);
@@ -4074,17 +4981,25 @@ select.verbatim,
   border-radius: var(--dw-radius-card);
 }
 
-.receive-columns > .receive-card {
+:where(:root:not([data-layout="compact"])) .receive-columns > .receive-card {
   text-align: center;
 }
 
-.receive-columns > .receive-card .qr {
+:where(:root:not([data-layout="compact"])) .receive-columns > .receive-card .qr {
   border-radius: var(--dw-radius-standard);
 }
 
 .receive-request {
   display: grid;
   align-self: start;
+}
+
+:where(:root[data-layout="compact"]) .receive-request > * {
+  grid-area: 1 / 1;
+}
+
+:where(:root[data-layout="compact"]) .request-form[inert] {
+  visibility: hidden;
 }
 
 /* Below the 760 px content maximum, keep the form inside its grid track. */
@@ -4108,13 +5023,17 @@ select.verbatim,
   }
 }
 
-.receive-note {
+:where(:root[data-layout="compact"]) .request-unavailable p {
+  margin: 0;
+}
+
+:where(:root:not([data-layout="compact"])) .receive-note {
   margin: 0;
   text-align: center;
   text-wrap: balance;
 }
 
-.receive-note .sheet-text {
+:where(:root:not([data-layout="compact"])) .receive-note .sheet-text {
   margin: 0;
   font: inherit;
 }
@@ -4135,7 +5054,12 @@ select.verbatim,
   justify-content: center;
 }
 
-.receive-columns > .receive-card > :is(.shielded-receive-scan, .shielded-receive-why) {
+:where(:root[data-layout="compact"]) .receive-columns > .receive-card > .shielded-receive-scan {
+  align-items: center;
+  text-align: center;
+}
+
+:where(:root:not([data-layout="compact"])) .receive-columns > .receive-card > :is(.shielded-receive-scan, .shielded-receive-why) {
   align-items: center;
   text-align: center;
 }
@@ -4241,8 +5165,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
-.segment[aria-pressed="true"] {
+.segment[aria-pressed="true"],
+.network-picker .segment[aria-checked="true"] {
   background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+}
+
+:where(:root:not([data-layout="compact"])) .segment[aria-pressed="true"],
+:where(:root:not([data-layout="compact"])) .network-picker .segment[aria-checked="true"] {
   color: var(--dw-role-text-link);
   box-shadow: var(--dw-shadow-card);
 }
@@ -4340,8 +5270,10 @@ select.verbatim,
   white-space: nowrap;
 }
 
-.table-open:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .table-open:hover {
+    text-decoration: underline;
+  }
 }
 
 /* ------------------------------------------------------------------ detail notes and actions (QT-105) */
@@ -4446,22 +5378,33 @@ select.verbatim,
   background-image: linear-gradient(115deg, var(--dw-role-hero-edge), var(--dw-role-hero));
 }
 
-.lock-screen::before,
-.lock-screen::after {
+:where(:root:not([data-layout="compact"])) .lock-screen::before,
+:where(:root:not([data-layout="compact"])) .lock-screen::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.lock-screen::before {
+:where(:root:not([data-layout="compact"])) .lock-screen::before {
   background: var(--dw-c-white-alpha10);
   clip-path: ellipse(61.22% 105.44% at 90% -55%);
 }
 
-.lock-screen::after {
+:where(:root:not([data-layout="compact"])) .lock-screen::after {
   background: var(--dw-c-white-alpha15);
   clip-path: ellipse(48.5% 76.58% at 95% -50%);
+}
+
+/* A tablet's lock screen is the phone's column, centred (main's window layout is the desktop's). */
+.lock-screen:where(:not([data-window])) {
+  grid-template-rows: none;
+  place-items: center;
+}
+
+:where(:root[data-layout="compact"]) .lock-screen {
+  background: var(--dw-role-hero);
+  color: var(--dw-role-text-on-hero);
 }
 
 .lock-screen .sheet {
@@ -4499,7 +5442,8 @@ select.verbatim,
   background: var(--dw-role-hero-edge);
 }
 
-.lock-column {
+/* main #2227's window lock screen; the phone keeps its own (compact-core.css on top). */
+:where(.lock-screen[data-window]) .lock-column {
   z-index: var(--z-raised);
   display: flex;
   flex-direction: column;
@@ -4508,6 +5452,15 @@ select.verbatim,
   margin: auto;
   padding-block: var(--dw-space-xl) var(--dw-space-xxxl);
   overflow-wrap: anywhere;
+}
+
+:where(.lock-screen:not([data-window])) .lock-column {
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 360px; /* UX-SPEC §4.4: the field is 360 wide */
 }
 
 .lock-icon {
@@ -4529,12 +5482,18 @@ select.verbatim,
   box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20), 0 0 0 var(--dw-space-s) var(--dw-c-white-alpha10);
 }
 
-.lock-title {
+:where(.lock-screen[data-window]) .lock-title {
   margin-block: var(--dw-space-xxl);
   text-align: center;
   font-size: var(--dw-type-title1-size);
   font-weight: var(--dw-type-title1-weight);
   line-height: var(--dw-type-title1-line);
+}
+
+:where(.lock-screen:not([data-window])) .lock-title {
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
 }
 
 .lock-prompt {
@@ -4553,7 +5512,11 @@ select.verbatim,
   width: 100%;
 }
 
-.lock-field {
+:where(.lock-screen:not([data-window])) .lock-form {
+  margin-top: var(--dw-space-s);
+}
+
+:where(.lock-screen[data-window]) .lock-field {
   min-width: 0;
   height: 52px;
   padding: 0 var(--dw-space-l);
@@ -4565,12 +5528,27 @@ select.verbatim,
   font-size: var(--dw-type-callout-size);
 }
 
-.lock-field:focus-visible {
+:where(.lock-screen:not([data-window])) .lock-field {
+  height: 48px; /* callout line 21 + 2 × 13.5 padding, iOS field height */
+  padding: 0 var(--dw-space-l);
+  border: 0;
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-c-white);
+  color: var(--dw-c-black);
+  font: inherit;
+  font-size: var(--dw-type-callout-size);
+}
+
+:where(.lock-screen[data-window]) .lock-field:focus-visible {
   outline-offset: -2px;
 }
 
-.lock-field::placeholder {
+:where(.lock-screen[data-window]) .lock-field::placeholder {
   color: color-mix(in srgb, var(--dw-role-text-on-hero) 80%, transparent);
+}
+
+:where(.lock-screen:not([data-window])) .lock-field::placeholder {
+  color: var(--dw-c-gray400);
 }
 
 .lock-form .lock-action {
@@ -4609,11 +5587,26 @@ select.verbatim,
   text-decoration-thickness: 2px;
 }
 
+/* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */
+.lock-links {
+  display: contents;
+}
+
 .lock-error {
-  min-height: calc(3 * var(--dw-type-footnote-line));
-  text-align: center;
+  min-height: var(--dw-type-footnote-line);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+:where(.lock-screen[data-window]) .lock-error {
+  min-height: calc(3 * var(--dw-type-footnote-line));
+  text-align: center;
+}
+
+/* A line that is no longer news (a timed-out prompt): gone from sight and from assistive tech, its
+   room kept so nothing below it moves. */
+.lock-error[data-faded] {
+  visibility: hidden;
 }
 
 /* What the last lock did to running flows (E0-13 D3); hero text colours as .lock-prompt. */
@@ -4710,7 +5703,14 @@ select.verbatim,
   place-items: center;
   padding: var(--dw-space-xxxl) var(--dw-space-l);
   overflow: auto;
+}
+
+:where(:root:not([data-layout="compact"])) .onboarding {
   background: radial-gradient(ellipse at top, var(--dw-role-accent-tint), transparent 70%), var(--dw-role-canvas);
+}
+
+:where(:root[data-layout="compact"]) .onboarding {
+  background: var(--dw-role-canvas);
 }
 
 .onboarding-panel {
@@ -4968,9 +5968,11 @@ select.verbatim,
   line-height: var(--dw-type-subhead-line);
 }
 
-.phrase-suggestion:hover,
-.verify-chip:hover:not(:disabled) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .phrase-suggestion:hover,
+  .verify-chip:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .verify-chip:disabled {
@@ -5041,7 +6043,12 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
-.scan-input {
+.scan-date {
+  display: contents;
+}
+
+.scan-input,
+.scan-date > input {
   margin-inline-start: calc(16px + var(--dw-space-s)); /* under the radio's label */
   padding: var(--dw-space-xs) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
@@ -5074,8 +6081,10 @@ select.verbatim,
   border-bottom: 0;
 }
 
-.choice-row:hover {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .choice-row:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .settings-card {
@@ -5089,6 +6098,12 @@ select.verbatim,
 }
 
 .settings-card-title {
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+}
+
+:where(:root:not([data-layout="compact"])) .settings-card-title {
   width: 100%;
   padding-block-end: var(--dw-space-m);
   border-block-end: 1px solid var(--dw-role-separator);
@@ -5108,6 +6123,13 @@ select.verbatim,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
+}
+
+/* The switching sheet: a spinner under its title while the network opens. */
+.network-switching {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
 }
 
 /* The card's width, not its longest line: a refusal under the picker wraps there and leaves the
@@ -5142,18 +6164,6 @@ select.verbatim,
 
 .settings-row-value .copy-value {
   align-items: center;
-}
-
-.settings-not-yet {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--dw-space-xxxs);
-  max-width: none;
-}
-
-.settings-not-yet + .settings-not-yet {
-  padding-top: var(--dw-space-s);
-  border-top: 1px solid var(--dw-role-separator);
 }
 
 .settings-select {
@@ -5635,6 +6645,12 @@ select.verbatim,
   gap: var(--dw-space-s);
 }
 
+/* A phone's strip of a tool's secondary actions (compact-polish.css); a window lays them out in the
+ * row as before. */
+.tool-chips {
+  display: contents;
+}
+
 .tool-inline-form label {
   font-size: var(--dw-type-footnote-size);
   color: var(--dw-role-text-secondary);
@@ -5850,9 +6866,14 @@ select.verbatim,
   text-align: start;
 }
 
-.row-menu-items button:hover:not(:disabled),
 .row-menu-items button:focus-visible {
   background: var(--dw-role-accent-tint);
+}
+
+@media (hover: hover) {
+  .row-menu-items button:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .row-menu-items button:disabled {
@@ -5932,10 +6953,6 @@ select.verbatim,
 .contact-pane-message {
   block-size: calc(2 * var(--dw-type-footnote-line));
   overflow: auto;
-}
-
-.contact-pane-message.is-unverified {
-  block-size: calc(5 * var(--dw-type-footnote-line) + 2 * var(--dw-space-sm));
 }
 
 .contact-pane-message p {
@@ -6087,19 +7104,20 @@ select.verbatim,
   text-align: start;
 }
 
-button.bell-row-open:hover,
 button.bell-row-open:focus-visible {
   background: var(--dw-role-accent-tint);
+}
+
+@media (hover: hover) {
+  button.bell-row-open:hover {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .bell-row-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.bell-row-title .chip-warning {
-  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card-raised);
 }
 
 .bell-row-title {
@@ -6150,27 +7168,38 @@ button.bell-row-open:focus-visible {
   margin-top: var(--dw-space-l);
 }
 
-.notifications > .bell-section,
-.inbox-history {
+:where(:root:not([data-layout="compact"])) .notifications > .bell-section,
+:where(:root:not([data-layout="compact"])) .inbox-history {
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
-.notifications .bell-section {
+:where(:root:not([data-layout="compact"])) .notifications .bell-section {
   padding: var(--dw-space-l) var(--dw-space-s) var(--dw-space-s);
   gap: var(--dw-space-s);
 }
 
-.inbox-history .bell-section + .bell-section {
+:where(:root[data-layout="compact"]) .notifications .bell-section {
+  padding: var(--dw-layout-card-padding) var(--dw-space-xs) var(--dw-space-sm);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+:where(:root:not([data-layout="compact"])) .inbox-history .bell-section + .bell-section {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-.notifications .bell-section-title,
-.notifications .bell-more {
+:where(:root:not([data-layout="compact"])) .notifications .bell-section-title,
+:where(:root:not([data-layout="compact"])) .notifications .bell-more {
   padding-inline: var(--dw-space-m);
 }
 
-.notifications .bell-section-title {
+:where(:root[data-layout="compact"]) .notifications .bell-section-title,
+:where(:root[data-layout="compact"]) .notifications .bell-more {
+  padding-inline: var(--dw-space-transaction-row-horizontal);
+}
+
+:where(:root:not([data-layout="compact"])) .notifications .bell-section-title {
   display: flex;
   align-items: center;
   gap: var(--dw-space-s);
@@ -6180,7 +7209,7 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-headline-line);
 }
 
-.inbox-count {
+:where(:root:not([data-layout="compact"])) .inbox-count {
   padding-inline: var(--dw-space-s);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-accent-tint);
@@ -6193,18 +7222,22 @@ button.bell-row-open:focus-visible {
   padding-bottom: var(--dw-space-xs);
 }
 
-.notifications .bell-row-open {
+:where(:root:not([data-layout="compact"])) .notifications .bell-row-open {
   gap: var(--dw-space-m);
   padding: var(--dw-space-sm) var(--dw-space-m);
   padding-inline-start: var(--dw-space-xl);
   border-radius: var(--dw-radius-standard);
 }
 
-.notifications .bell-row + .bell-row {
+:where(:root[data-layout="compact"]) .notifications .bell-row-open {
+  padding: var(--dw-space-xs) var(--dw-space-transaction-row-horizontal);
+}
+
+:where(:root:not([data-layout="compact"])) .notifications .bell-row + .bell-row {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-.notifications .contact-avatar {
+:where(:root:not([data-layout="compact"])) .notifications .contact-avatar {
   flex: none;
   width: var(--dw-space-xxxl);
   height: var(--dw-space-xxxl);
@@ -6212,16 +7245,16 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-callout-medium-weight);
 }
 
-.notifications .bell-dot {
+:where(:root:not([data-layout="compact"])) .notifications .bell-dot {
   inset-inline-start: var(--dw-space-xxs);
 }
 
-.notifications .bell-row-text {
+:where(:root:not([data-layout="compact"])) .notifications .bell-row-text {
   flex: 1;
   overflow-wrap: anywhere;
 }
 
-.notifications .bell-row:not(.has-actions) .bell-row-text {
+:where(:root:not([data-layout="compact"])) .notifications .bell-row:not(.has-actions) .bell-row-text {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -6229,12 +7262,12 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-space-xxxl);
 }
 
-.notifications .bell-row:is(.is-new, .has-actions) .bell-row-title {
+:where(:root:not([data-layout="compact"])) .notifications .bell-row:is(.is-new, .has-actions) .bell-row-title {
   font-weight: var(--dw-type-callout-medium-weight);
 }
 
-.notifications .bell-row-open > .bell-row-sub,
-.notifications .bell-row:not(.has-actions) .bell-row-sub {
+:where(:root:not([data-layout="compact"])) .notifications .bell-row-open > .bell-row-sub,
+:where(:root:not([data-layout="compact"])) .notifications .bell-row:not(.has-actions) .bell-row-sub {
   margin: 0;
   text-align: end;
   flex-shrink: 0;
@@ -6242,19 +7275,23 @@ button.bell-row-open:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.notifications .contact-row-actions {
+:where(:root:not([data-layout="compact"])) .notifications .contact-row-actions {
   padding-inline-end: var(--dw-space-m);
 }
 
+:where(:root[data-layout="compact"]) .notifications .contact-row-actions {
+  padding-inline-end: var(--dw-space-transaction-row-horizontal);
+}
+
 @media (max-width: 1100px) {
-  .notifications .bell-row:not(.has-actions) .bell-row-text {
+  :where(:root:not([data-layout="compact"])) .notifications .bell-row:not(.has-actions) .bell-row-text {
     flex-direction: column;
     align-items: flex-start;
     justify-content: center;
     gap: var(--dw-space-xxs);
   }
 
-  .notifications .bell-row:not(.has-actions) .bell-row-sub {
+  :where(:root:not([data-layout="compact"])) .notifications .bell-row:not(.has-actions) .bell-row-sub {
     text-align: start;
     max-width: none;
   }
@@ -6350,8 +7387,10 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.dashpay-card-note:hover {
-  background: var(--dw-role-accent-tint-strong);
+@media (hover: hover) {
+  .dashpay-card-note:hover {
+    background: var(--dw-role-accent-tint-strong);
+  }
 }
 
 .dashpay-card-action {
@@ -6365,35 +7404,74 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-s);
 }
 
-.join-shielded-readiness {
+:where(:root[data-layout="compact"]) .join-intro,
+:where(:root[data-layout="compact"]) .join-shielded-readiness {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-layout-section-gap);
+  padding: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+}
+
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness {
   margin-bottom: var(--dw-layout-section-gap);
   border-radius: var(--dw-radius-card);
 }
 
-.join-shielded-readiness summary {
+/* A phone's picture above the pitch (compact-dashpay.css); a window's card has none. */
+.join-hero {
+  display: none;
+}
+
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness summary {
   padding: var(--dw-space-l) var(--dw-space-xxl);
   font-weight: var(--dw-type-callout-medium-weight);
   cursor: pointer;
 }
 
-.join-shielded-readiness .join-line {
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness .join-line {
   display: block;
   margin-top: var(--dw-space-xxs);
   color: var(--dw-role-text-secondary);
   font-weight: var(--dw-type-body-weight);
 }
 
-.join-intro-headline {
+.join-intro-headline,
+.join-shielded-readiness-title {
   margin: 0;
+}
+
+:where(:root:not([data-layout="compact"])) .join-intro-headline,
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness-title {
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);
   line-height: var(--dw-type-title3-line);
 }
 
+:where(:root[data-layout="compact"]) .join-intro-headline,
+:where(:root[data-layout="compact"]) .join-shielded-readiness-title {
+  font-size: var(--dw-type-title3-medium-size);
+  font-weight: var(--dw-type-title3-medium-weight);
+  line-height: var(--dw-type-title3-medium-line);
+}
+
 .join-shielded-checks {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+:where(:root:not([data-layout="compact"])) .join-shielded-checks {
   margin: 0 var(--dw-space-xxl);
   padding: 0 0 var(--dw-space-m);
   list-style: none;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+:where(:root[data-layout="compact"]) .join-shielded-checks {
+  margin: 0;
+  padding-inline-start: var(--dw-space-l);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
@@ -6409,7 +7487,8 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-callout-line);
 }
 
-.about-dashpay-list {
+:where(:root[data-layout="compact"]) .join-features,
+:where(:root[data-layout="compact"]) .about-dashpay-list {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
@@ -6418,7 +7497,23 @@ button.bell-row-open:focus-visible {
   list-style: none;
 }
 
-.about-dashpay-list > li {
+:where(:root[data-layout="compact"]) .join-feature,
+:where(:root[data-layout="compact"]) .about-dashpay-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-layout-form-heading-gap);
+}
+
+:where(:root:not([data-layout="compact"])) .about-dashpay-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  margin: var(--dw-space-s) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(:root:not([data-layout="compact"])) .about-dashpay-list > li {
   display: flex;
   flex-direction: column;
   gap: var(--dw-layout-form-heading-gap);
@@ -6432,7 +7527,6 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-subhead-medium-line);
 }
 
-.join-feature-text,
 .about-dashpay-item-text {
   margin: 0;
   color: var(--dw-role-text-secondary);
@@ -6440,7 +7534,11 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
-.join-shielded-check {
+:where(:root[data-layout="compact"]) .join-shielded-check + .join-shielded-check {
+  margin-block-start: var(--dw-space-xxs);
+}
+
+:where(:root:not([data-layout="compact"])) .join-shielded-check {
   display: grid;
   grid-template-columns: 1fr 2fr;
   gap: var(--dw-space-m);
@@ -6448,11 +7546,15 @@ button.bell-row-open:focus-visible {
   border-top: 1px solid var(--dw-role-separator);
 }
 
-.join-shielded-check-state {
+:where(:root:not([data-layout="compact"])) .join-shielded-check-state {
   color: var(--dw-role-text-secondary);
 }
 
-.join-shielded-readiness .field-hint {
+:where(:root[data-layout="compact"]) .join-shielded-check-state {
+  margin-inline-start: var(--dw-space-s);
+}
+
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness .field-hint {
   padding: 0 var(--dw-space-xxl) var(--dw-space-l);
 }
 
@@ -6462,31 +7564,35 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-s);
 }
 
-.page-joinDashPay .top-intro:has(+ .join-readiness),
-.join-readiness,
-.join-links,
-.join-shielded-readiness {
+:where(:root[data-layout="compact"]) .join-readiness {
+  margin-bottom: var(--dw-layout-section-gap);
+}
+
+:where(:root:not([data-layout="compact"])) .page-joinDashPay .top-intro:has(+ .join-readiness),
+:where(:root:not([data-layout="compact"])) .join-readiness,
+:where(:root:not([data-layout="compact"])) .join-links,
+:where(:root:not([data-layout="compact"])) .join-shielded-readiness {
   max-width: var(--dw-layout-content-max-width);
   margin-inline: auto;
 }
 
-.join-readiness.card-l1 {
+:where(:root:not([data-layout="compact"])) .join-readiness.card-l1 {
   padding: var(--dw-space-xxl);
   border-radius: var(--dw-radius-card);
 }
 
-.join-intro {
+:where(:root:not([data-layout="compact"])) .join-intro {
   margin-bottom: var(--dw-space-m);
   padding-bottom: var(--dw-space-xl);
   border-bottom: 1px solid var(--dw-role-separator);
 }
 
-.join-member .profile-name {
+:where(:root:not([data-layout="compact"])) .join-member .profile-name {
   font-weight: var(--dw-type-title3-weight);
 }
 
-.join-features,
-.join-shortcuts {
+:where(:root:not([data-layout="compact"])) .join-features,
+:where(:root:not([data-layout="compact"])) .join-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--dw-space-l);
@@ -6495,7 +7601,7 @@ button.bell-row-open:focus-visible {
   list-style: none;
 }
 
-.join-icon {
+:where(:root:not([data-layout="compact"])) .join-icon {
   width: var(--dw-space-xxxl);
   height: var(--dw-space-xxxl);
   padding: var(--dw-space-s);
@@ -6509,8 +7615,8 @@ button.bell-row-open:focus-visible {
   stroke-linejoin: round;
 }
 
-.join-feature,
-.join-shortcuts button {
+:where(:root:not([data-layout="compact"])) .join-feature,
+:where(:root:not([data-layout="compact"])) .join-shortcuts button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -6518,22 +7624,22 @@ button.bell-row-open:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.join-feature-title {
+:where(:root:not([data-layout="compact"])) .join-feature-title {
   margin-top: var(--dw-space-s);
   font-weight: var(--dw-type-callout-medium-weight);
 }
 
-.join-member .profile-header {
+:where(:root:not([data-layout="compact"])) .join-member .profile-header {
   align-items: center;
   gap: var(--dw-space-l);
   padding: 0;
 }
 
-.join-shortcuts {
+:where(:root:not([data-layout="compact"])) .join-shortcuts {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.join-shortcuts button {
+:where(:root:not([data-layout="compact"])) .join-shortcuts button {
   position: relative;
   padding: var(--dw-space-l);
   border: 1px solid var(--dw-role-separator);
@@ -6542,7 +7648,7 @@ button.bell-row-open:focus-visible {
   text-align: start;
 }
 
-.join-shortcuts button::after {
+:where(:root:not([data-layout="compact"])) .join-shortcuts button::after {
   content: "";
   position: absolute;
   inset-block-start: calc(var(--dw-space-l) * 2);
@@ -6554,16 +7660,16 @@ button.bell-row-open:focus-visible {
   transform: rotate(45deg);
 }
 
-.join-shortcuts button:dir(rtl)::after {
+:where(:root:not([data-layout="compact"])) .join-shortcuts button:dir(rtl)::after {
   transform: rotate(-45deg);
 }
 
-.join-shortcuts button:enabled:is(:hover, :focus-visible) {
+:where(:root:not([data-layout="compact"])) .join-shortcuts button:enabled:is(:hover, :focus-visible) {
   background: var(--dw-role-accent-tint);
   border-color: var(--dw-role-accent);
 }
 
-.join-shortcuts button:disabled {
+:where(:root:not([data-layout="compact"])) .join-shortcuts button:disabled {
   opacity: 0.6;
 }
 
@@ -6617,6 +7723,10 @@ button.bell-row-open:focus-visible {
 .join-links {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--dw-space-m);
+}
+
+:where(:root:not([data-layout="compact"])) .join-links {
   justify-content: center;
   gap: var(--dw-space-m);
   padding-block: var(--dw-space-l);
@@ -6646,6 +7756,17 @@ button.bell-row-open:focus-visible {
 
 .registration-form {
   gap: var(--dw-space-m);
+}
+
+/* A contested name: one line under its availability, with the ⓘ that explains voting. */
+.registration-contested {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
 }
 
 .registration-sync-wait {
@@ -6710,6 +7831,7 @@ button.bell-row-open:focus-visible {
 }
 
 .registration-rules {
+  min-block-size: var(--dw-type-footnote-line);
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xxs);
@@ -6725,14 +7847,6 @@ button.bell-row-open:focus-visible {
   display: inline-block;
   width: 1.25em;
   content: "•";
-}
-
-.registration-rules li[data-passed="true"] {
-  color: var(--dw-role-text-primary);
-}
-
-.registration-rules li[data-passed="true"]::before {
-  content: "✓";
 }
 
 .registration-rules li[data-passed="false"] {
@@ -6825,8 +7939,10 @@ button.bell-row-open:focus-visible {
   transition: background-color var(--dw-motion-hover);
 }
 
-.welcome-step:hover:not(:disabled) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .welcome-step:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .welcome-step:disabled {
@@ -6866,12 +7982,6 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
-}
-
-.welcome-step-detail {
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
 }
 
 .welcome-step-chevron {
@@ -6995,6 +8105,59 @@ button.bell-row-open:focus-visible {
   flex: 1 1 auto;
 }
 
+/* Home's lines for transfers that need the user: one line each, its action at the end. */
+.transfer-attention {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+}
+
+.transfer-attention-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  color: var(--dw-role-text-primary);
+}
+
+.transfer-attention-text {
+  min-width: 0;
+}
+
+.transfer-attention-line > .dash-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A balance's sheet: what is on its way to it, Finish at the row's end. */
+.pending-transfers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin-block-start: var(--dw-space-m);
+}
+
+.pending-transfer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin: 0;
+}
+
+.pending-transfer-row > .dash-button,
+.pending-transfer-actions > .dash-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pending-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dw-space-xs);
+}
+
 /* A pool card's head (CardHead.tsx): the title is the button that opens Transfer from the pool, and
    its hit area, hover and focus ring cover the whole head, title and text. */
 
@@ -7009,8 +8172,10 @@ button.bell-row-open:focus-visible {
   transition: background-color var(--dw-motion-hover);
 }
 
-.card-head:has(.card-transfer:hover) {
-  background: var(--dw-role-accent-tint);
+@media (hover: hover) {
+  .card-head:has(.card-transfer:hover) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .card-transfer {
@@ -7096,8 +8261,14 @@ button.bell-row-open:focus-visible {
   text-align: start;
 }
 
-.transfer-end[aria-expanded="true"],
-.transfer-picker-item[aria-pressed="true"] {
+/* A phone's end is its dropdown's trigger: room for the chevron it draws. */
+:where(:root[data-layout="compact"]) .transfer-end {
+  position: relative;
+  width: 100%;
+  padding-inline-end: calc(var(--dw-space-m) + 12px + var(--dw-space-xs));
+}
+
+.transfer-end[aria-expanded="true"] {
   border-color: var(--dw-role-accent);
 }
 
@@ -7111,7 +8282,8 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-caption2-line);
 }
 
-.transfer-end-label::after {
+/* A window's end draws its own chevron (a phone's dropdown has DropdownChevron). */
+:where(:root:not([data-layout="compact"])) .transfer-end-label::after {
   content: "";
   width: 6px;
   height: 6px;
@@ -7120,7 +8292,7 @@ button.bell-row-open:focus-visible {
   transform: translateY(-2px) rotate(45deg);
 }
 
-.transfer-end[aria-expanded="true"] .transfer-end-label::after {
+:where(:root:not([data-layout="compact"])) .transfer-end[aria-expanded="true"] .transfer-end-label::after {
   transform: translateY(2px) rotate(225deg);
 }
 
@@ -7160,8 +8332,19 @@ button.bell-row-open:focus-visible {
   opacity: 0.4;
 }
 
-/* Keep room for choices when an unavailable route has only a hint below the buttons. */
-.transfer-ends + .field-hint:last-child {
+.transfer-end-menu .dropdown-option-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-primary);
+}
+
+/* A window's anchored list: room for choices when an unavailable route has only a hint below the buttons. */
+:where(:root:not([data-layout="compact"])) .transfer-ends + .field-hint:last-child {
   min-block-size: 6rem;
 }
 
@@ -7182,6 +8365,21 @@ button.bell-row-open:focus-visible {
   box-shadow: var(--dw-shadow-floating);
 }
 
+.dropdown-option[aria-disabled="true"] .dropdown-option-icon {
+  opacity: 0.5;
+}
+
+.dropdown-option-body {
+  gap: var(--dw-space-xxs);
+}
+
+.transfer-end-chevron {
+  position: absolute;
+  inset-inline-end: var(--dw-space-m);
+  top: 50%;
+  translate: 0 -50%;
+}
+
 .transfer-picker-item {
   width: 100%;
   gap: var(--dw-space-xxxs);
@@ -7192,6 +8390,11 @@ button.bell-row-open:focus-visible {
 
 .transfer-picker-item[aria-pressed="true"] {
   background: var(--dw-role-accent-tint);
+}
+
+/* A source with nothing to move or explain is listed but not offered. */
+.transfer-picker-item:disabled {
+  opacity: 0.5;
 }
 
 .transfer-amount-row {
@@ -7331,6 +8534,9 @@ details[open]:not(.row-menu) > summary::before,
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
+}
+
+:where(:root:not([data-layout="compact"])) .pay-external-amount-head {
   margin-bottom: calc(var(--dw-space-s) - var(--dw-layout-form-label-gap));
 }
 
@@ -7403,6 +8609,64 @@ details[open]:not(.row-menu) > summary::before,
   white-space: nowrap;
 }
 
+/* A pending payment's "To <address>": one line, the address's middle elided when it doesn't fit. */
+.route-to {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.route-to-word {
+  flex: none;
+}
+
+.route-to > .address-line {
+  display: flex;
+  min-width: 0;
+}
+
+/* Beside a Finish in the window the address is whole, and wraps. */
+.route-to > .withdraw-to {
+  min-width: 0;
+  white-space: normal;
+}
+
+.route-to .address-line-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.route-to .address-line-tail {
+  flex: none;
+}
+
+.route-finish-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A notice's dismiss as an icon (the one-line notices). */
+.notice-dismiss {
+  display: grid;
+  place-items: center;
+  width: var(--dw-space-xxl);
+  height: var(--dw-space-xxl);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dw-role-text-tertiary);
+}
+
+.notice-dismiss:disabled {
+  opacity: var(--dw-opacity-disabled);
+}
+
 .protocol-advisory-link {
   margin: 0;
   padding: var(--dw-space-xxs) var(--dw-space-s);
@@ -7459,29 +8723,6 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* ------------------------------------------------------------------ Prices (MP-01) */
-
-.rates-consent-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-  margin-bottom: var(--dw-layout-section-gap);
-  padding: var(--dw-layout-card-padding);
-  border-radius: var(--dw-radius-card);
-}
-
-.rates-consent-card .shielded-card-actions {
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-
-.onboarding-rates {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-xxs);
-  width: 100%;
-}
 
 .currency-picker {
   display: flex;
@@ -7584,8 +8825,10 @@ details[open]:not(.row-menu) > summary::before,
   text-align: start;
 }
 
-.coinjoin-card-open:hover {
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  .coinjoin-card-open:hover {
+    color: var(--dw-role-text-link);
+  }
 }
 
 .coinjoin-spinner {
@@ -7631,16 +8874,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .coinjoin-status-action {
   align-self: center;
-}
-
-.coinjoin-subtitle {
-  margin: 0 0 var(--dw-space-s);
-  color: var(--dw-role-text-secondary);
-}
-
-.coinjoin-explainer-link {
-  align-self: flex-start;
-  margin-bottom: var(--dw-space-l);
 }
 
 .coinjoin-explainer p {
@@ -7725,30 +8958,20 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
-/* Session details: a folded section of the card, hairlines across the card's width above and below
-   it (as Pay's are), its label, rows and table on the edge of the card's other rows. */
-.coinjoin-more > .coinjoin-details {
-  align-self: stretch;
-  margin-inline: calc(-1 * var(--dw-layout-card-padding));
-  padding-inline: var(--dw-layout-card-padding);
-  border-block: 1px solid var(--dw-role-separator);
-  border-radius: 0;
+.coinjoin-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
 }
 
-.coinjoin-more > .coinjoin-details > summary {
+/* Session details' sheet: its rows and table on the sheet's own edges; the table's cells wrap
+   rather than scroll. */
+.coinjoin-details .coinjoin-details-list,
+.coinjoin-details .coinjoin-sessions {
   padding-inline: 0;
 }
 
-.coinjoin-more .coinjoin-details-list {
-  padding-inline: 0;
-}
-
-/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
-.coinjoin-more .coinjoin-sessions {
-  padding-inline: 0;
-}
-
-.coinjoin-more .coinjoin-sessions :is(th, td) {
+.coinjoin-details .coinjoin-sessions :is(th, td) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -7799,10 +9022,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-}
-
-.coinjoin-details {
-  margin-bottom: var(--dw-space-l);
 }
 
 .coinjoin-details-list {
@@ -8013,10 +9232,16 @@ details[open]:not(.row-menu) > summary::before,
   cursor: help;
 }
 
-.info-tip-trigger:hover,
 .info-tip-trigger:focus-visible {
   border-color: var(--dw-role-text-secondary);
   color: var(--dw-role-text-primary);
+}
+
+@media (hover: hover) {
+  .info-tip-trigger:hover {
+    border-color: var(--dw-role-text-secondary);
+    color: var(--dw-role-text-primary);
+  }
 }
 
 .info-tip-bubble {
@@ -8271,6 +9496,12 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
+}
+
+/* Transfer's line about the route keeps two lines' room, so a route whose line wraps moves
+   nothing under it. */
+[data-testid="transfer-body"] .topup-form > .sheet-text:first-child {
+  min-height: calc(2 * var(--dw-type-subhead-line));
 }
 
 .mix-amount-fields {
@@ -9063,7 +10294,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-field input,
-.mg-field select {
+.mg-field select,
+.mg-field .select-trigger {
   padding: var(--dw-space-s) var(--dw-space-m);
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-text-field);
@@ -9077,6 +10309,11 @@ details[open]:not(.row-menu) > summary::before,
 .mg-field input.mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-caption1-size);
+}
+
+/* A field whose control is a SelectMenu: its label, control and help are boxes, a step apart. */
+.mg-field:has(> .select-menu) {
+  gap: var(--dw-space-s);
 }
 
 .mg-field-help {
@@ -9241,17 +10478,175 @@ details[open]:not(.row-menu) > summary::before,
   grid-template-columns: 20px minmax(0, 1fr) 64px 160px;
 }
 
-/* The masternode list's height line keeps its place while its read is out, failed or unsynced:
- * nothing below it moves when the read answers. */
-.mg-list-height {
-  min-height: var(--dw-type-footnote-line);
-  margin-bottom: var(--dw-space-s);
+/* A phone's keypad keys, the amount keypad's and the PIN pad's: one look per OS, here only. Both
+   are flat, as the OS keypads are (iOS: borderless digits; Android: plain digits on the sheet),
+   with a press that tints the key; Android's press is a full round tint. */
+:root {
+  --keypad-key-radius: var(--dw-radius-standard);
+  --keypad-key-size: 28px;
+  --keypad-key-pressed: var(--dw-role-neutral-tint);
+}
+
+[data-os="android"] {
+  --keypad-key-radius: var(--dw-radius-capsule);
+  --keypad-key-size: var(--dw-type-title2-size);
+}
+
+/* A dropdown (components/Dropdown.tsx): its list drawn over what is under the trigger, never
+   moving it; above the trigger when there is no room below. */
+.dropdown {
+  position: relative;
+  min-width: 0;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + var(--dw-space-xxs));
+  inset-inline-start: 0;
+  z-index: var(--z-menu);
+  box-sizing: border-box;
+  min-width: max(100%, 220px);
+  margin: 0;
+  padding: var(--dw-space-xxs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--dw-border-floating);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--dw-role-text-primary) 14%, transparent), 0 0 0 1px var(--dw-role-separator);
+  list-style: none;
+  animation: dropdown-in var(--dw-motion-hover) ease-out;
+}
+
+.dropdown-menu[data-align="end"] {
+  inset-inline: auto 0;
+}
+
+.dropdown-menu[data-placement="above"] {
+  top: auto;
+  bottom: calc(100% + var(--dw-space-xxs));
+}
+
+@keyframes dropdown-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dropdown-option {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  min-height: 40px;
+  padding: var(--dw-space-xs) var(--dw-space-s);
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-primary);
+  cursor: default;
+  outline: none;
+}
+
+.dropdown-option:focus-visible {
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+}
+
+.dropdown-option[aria-disabled="true"] {
+  color: var(--dw-role-text-tertiary);
+}
+
+.dropdown-option[aria-disabled="true"] :is(.transfer-end-balance, .field-hint) {
+  color: inherit;
+}
+
+.dropdown-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dw-role-accent);
+}
+
+.dropdown-check svg,
+.dropdown-chevron {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dropdown-check svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+.dropdown-option-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.dropdown-chevron {
+  width: 12px;
+  height: 16px;
+  color: var(--dw-role-text-tertiary);
+  stroke-width: 1.8;
+}
+
+.dropdown-chevron-pair {
+  display: none;
+}
+
+/* A select drawn as a dropdown (components/SelectMenu.tsx): a field with the chosen value and the
+   dropdown's mark. */
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-xs);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+  text-align: start;
+  cursor: default;
+}
+
+.select-trigger:disabled {
+  color: var(--dw-role-text-tertiary);
+}
+
+.select-trigger[aria-invalid="true"] {
+  border-color: var(--dw-role-danger);
+}
+
+.select-trigger-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select .select-trigger {
+  width: auto;
 }
 
 /* A "More" button's menu (mg-00.css's .mg-menu, with real menu items). */
 .mg-menu-anchor {
   position: relative;
   display: inline-flex;
+  min-width: auto;
 }
 
 .mg-menu {
@@ -9283,21 +10678,34 @@ details[open]:not(.row-menu) > summary::before,
   text-align: start;
 }
 
-.mg-menu button:hover,
 .mg-menu button:focus-visible {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
   outline: none;
 }
 
+@media (hover: hover) {
+  .mg-menu button:hover {
+    background: var(--dw-role-accent);
+    color: var(--dw-role-text-on-hero);
+    outline: none;
+  }
+}
+
 .mg-menu button[aria-disabled="true"] {
   color: var(--dw-role-text-secondary);
 }
 
-.mg-menu button[aria-disabled="true"]:hover,
 .mg-menu button[aria-disabled="true"]:focus-visible {
   background: none;
   color: var(--dw-role-text-secondary);
+}
+
+@media (hover: hover) {
+  .mg-menu button[aria-disabled="true"]:hover {
+    background: none;
+    color: var(--dw-role-text-secondary);
+  }
 }
 
 .mg-menu button[aria-disabled="true"]:focus-visible {
@@ -9421,11 +10829,6 @@ details[open]:not(.row-menu) > summary::before,
 /* A selected row's tint under its "Ends in" chip keeps the text at AA, as a contact row's (axe). */
 .mg-row .chip-warning {
   background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
-}
-
-.mg-names-intro {
-  max-width: var(--dw-layout-form-max-width);
-  margin: 0 0 var(--dw-space-m);
 }
 
 .mg-tally {
@@ -9872,6 +11275,10 @@ details[open]:not(.row-menu) > summary::before,
 
 /* The tabs switch the whole page's address, above both columns. */
 .receive-selector {
+  margin-bottom: var(--dw-space-l);
+}
+
+:where(:root:not([data-layout="compact"])) .receive-selector {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: var(--dw-space-xxs);
@@ -9880,7 +11287,25 @@ details[open]:not(.row-menu) > summary::before,
   margin-bottom: var(--dw-space-l);
 }
 
-.receive-selector button {
+:where(:root[data-layout="compact"]) .receive-selector {
+  width: fit-content;
+  margin-bottom: var(--dw-space-l);
+}
+
+@media (max-width: 979px) {
+:where(:root[data-layout="compact"]) .shortcut-card {
+    position: static;
+    width: 100%;
+    margin-top: var(--dw-space-l);
+    transform: none;
+  }
+}
+
+@media (max-width: 979px) {
+:where(:root[data-layout="compact"]) .page-overview .page-column { padding-top: var(--dw-space-l); }
+}
+
+:where(:root:not([data-layout="compact"])) .receive-selector button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9896,22 +11321,24 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.receive-selector button:enabled:hover {
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
+@media (hover: hover) {
+  :where(:root:not([data-layout="compact"])) .receive-selector button:enabled:hover {
+    background: var(--dw-role-accent-tint);
+    color: var(--dw-role-text-link);
+  }
 }
 
-.receive-selector button[aria-pressed="true"]:enabled {
+:where(:root:not([data-layout="compact"])) .receive-selector button[aria-pressed="true"]:enabled {
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
 }
 
-.receive-selector button:disabled {
+:where(:root:not([data-layout="compact"])) .receive-selector button:disabled {
   color: var(--dw-role-text-tertiary);
 }
 
 @media (max-width: 720px) {
-  .receive-selector button {
+  :where(:root:not([data-layout="compact"])) .receive-selector button {
     flex-direction: column;
     gap: var(--dw-space-xxs);
   }
@@ -9978,29 +11405,6 @@ details[open]:not(.row-menu) > summary::before,
 .mg-empty p {
   max-width: 520px;
   margin: 0;
-  color: var(--dw-role-text-secondary);
-}
-
-.mg-empty-points {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--dw-space-l);
-  max-width: 680px;
-  margin: var(--dw-space-s) 0;
-  padding: 0;
-  list-style: none;
-  text-align: left;
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
-.mg-empty-points strong {
-  display: block;
-  margin-bottom: var(--dw-space-xxxs);
-  font-weight: var(--dw-type-footnote-medium-weight);
-}
-
-.mg-empty-points span {
   color: var(--dw-role-text-secondary);
 }
 
@@ -10446,14 +11850,6 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-footnote-line);
 }
 
-.marketplace-why {
-  max-width: 72ch;
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
-}
-
 .marketplace-detail-head {
   display: flex;
   align-items: center;
@@ -10645,9 +12041,11 @@ button.hero-amount {
   transition: background-color var(--dw-motion-hover);
 }
 
-.breakdown-cell:hover:not([aria-disabled="true"]),
-button.hero-amount:hover:not(:disabled) {
-  background: var(--dw-c-white-alpha15);
+@media (hover: hover) {
+  .breakdown-cell:hover:not([aria-disabled="true"]),
+  button.hero-amount:hover:not(:disabled) {
+    background: var(--dw-c-white-alpha15);
+  }
 }
 
 /* Shared DashButton variants (filledBlue uses the existing 4% brightness darken on .dash-button;
@@ -10662,21 +12060,23 @@ button.hero-amount:hover:not(:disabled) {
   transition: filter var(--dw-motion-hover);
 }
 
-.dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
-.dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-accent-tint);
-}
+@media (hover: hover) {
+  .dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
+  .dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-accent-tint);
+  }
 
-.dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-neutral-tint);
-}
+  .dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-neutral-tint);
+  }
 
-.dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-role-danger-tint);
-}
+  .dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-role-danger-tint);
+  }
 
-.dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--dw-c-white-alpha20);
+  .dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dw-c-white-alpha20);
+  }
 }
 
 /* Shared hover states for tabs, segments, filter chips, pickers, rows, cards, disclosures and links. */
@@ -10685,7 +12085,7 @@ button.hero-amount:hover:not(:disabled) {
   .segment,
   .filter-chip,
   .transfer-end,
-  .transfer-picker-item,
+  .dropdown-option,
   .transfer-swap,
   .currency-row,
   .marketplace-card,
@@ -10697,40 +12097,42 @@ button.hero-amount:hover:not(:disabled) {
   transition: background-color var(--dw-motion-hover), color var(--dw-motion-hover);
 }
 
-.tab:hover:not(:disabled):not([aria-selected="true"]),
-.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
-.transfer-end:hover:not(:disabled),
-.transfer-picker-item:hover:not(:disabled),
-.transfer-swap:hover:not(:disabled),
-.currency-row:hover:not(:disabled),
-.topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
-.coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
-.tx-table tbody tr:hover {
-  background: var(--dw-role-accent-tint);
-}
+@media (hover: hover) {
+  .tab:hover:not(:disabled):not([aria-selected="true"]),
+  .segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
+  .transfer-end:hover:not(:disabled),
+  .dropdown-option:hover:not([aria-disabled="true"]),
+  .transfer-swap:hover:not(:disabled),
+  .currency-row:hover:not(:disabled),
+  .topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+  .coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+  .tx-table tbody tr:hover {
+    background: var(--dw-role-accent-tint);
+  }
 
-.marketplace-card:hover:not(:disabled) {
-  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
-}
+  .marketplace-card:hover:not(:disabled) {
+    background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+  }
 
-.filter-chip:hover:not(:disabled):not(.is-selected) {
-  background: var(--dw-role-neutral-tint);
-}
+  .filter-chip:hover:not(:disabled):not(.is-selected) {
+    background: var(--dw-role-neutral-tint);
+  }
 
-.filter-chip.is-selected:hover:not(:disabled) {
-  filter: brightness(0.96);
-}
+  .filter-chip.is-selected:hover:not(:disabled) {
+    filter: brightness(0.96);
+  }
 
-.sort-button:hover:not(:disabled),
-.sort-header:hover:not(:disabled),
-.disclosure-toggle:hover:not(:disabled),
-details > summary:hover,
-a[href]:hover {
-  color: var(--dw-role-text-link);
-}
+  .sort-button:hover:not(:disabled),
+  .sort-header:hover:not(:disabled),
+  .disclosure-toggle:hover:not(:disabled),
+  details > summary:hover,
+  a[href]:hover {
+    color: var(--dw-role-text-link);
+  }
 
-a[href]:hover {
-  text-decoration: underline;
+  a[href]:hover {
+    text-decoration: underline;
+  }
 }
 
 /* Scan with Camera: the preview keeps one size while the camera starts, runs or refuses, so nothing
@@ -10858,4 +12260,173 @@ a[href]:hover {
 /* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
 .claim-qr-footer {
   margin-top: var(--dw-space-m);
+}
+
+/* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window
+   never shows it, and compact-*.css lays it out. */
+html:not([data-layout="compact"]) .compact-only {
+  display: none !important;
+}
+
+/* The recovery-phrase field's label row: the label alone in a window (a phone adds Paste beside it). */
+.phrase-input-head {
+  display: contents;
+}
+
+/* Accepting a contact request, in place: the control keeps its box while its label gives way to a
+   ring; the ring closes into a check on a success green; the new contact's row fades in. Transform
+   and opacity only, except the leaving row's one height collapse (RequestButtons). */
+.accept-button {
+  position: relative;
+}
+
+.accept-mark {
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  margin: auto;
+  opacity: 0;
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.accept-button:not([data-phase="idle"]) .accept-label {
+  visibility: hidden;
+}
+
+.accept-button:not([data-phase="idle"]) .accept-mark {
+  opacity: 1;
+}
+
+.accept-button.dash-button-filledBlue:disabled:not([data-phase="idle"]) {
+  background: var(--dw-role-accent);
+  color: var(--dw-role-text-on-hero);
+  opacity: 1;
+}
+
+.accept-button.dash-button-filledBlue[data-phase="done"]:disabled {
+  background: var(--dw-role-success);
+  transition: background-color 200ms ease-out;
+}
+
+.accept-mark-ring {
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: 40;
+  transform-origin: 12px 12px;
+}
+
+.accept-button[data-phase="accepting"] .accept-mark-ring {
+  animation: accept-spin 800ms linear infinite;
+}
+
+.accept-button[data-phase="done"] .accept-mark-ring {
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition: stroke-dashoffset 160ms ease-out, opacity 120ms ease-out 160ms;
+}
+
+.accept-mark-check {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+}
+
+.accept-button[data-phase="done"] .accept-mark-check {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 180ms ease-out 140ms;
+}
+
+.contact-row[data-arriving] {
+  animation: contact-arrive 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes accept-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes contact-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes contact-arrive-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .accept-button[data-phase="accepting"] .accept-mark-ring {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+  }
+
+  .accept-button[data-phase="done"] :is(.accept-mark-ring, .accept-mark-check) {
+    transition: opacity 120ms linear;
+  }
+
+  .contact-row[data-arriving] {
+    animation-name: contact-arrive-fade;
+  }
+}
+
+/* Under Transfer's From figure, what of Home's Dash it leaves out: one line, its room kept. */
+.transfer-from-gap {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Paste: the clipboard glyph, and in a window its word beside it. */
+.paste-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xxs);
+}
+
+.paste-glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A sheet's credential step (tools `GrantSheet`): nothing until a grant is asked from inside the
+   sheet; then the sheet's own actions give way to it. */
+.sheet-credential:empty {
+  display: none;
+}
+
+.sheet[data-authorizing] .sheet-body > :not(.sheet-credential) .sheet-actions,
+.sheet[data-authorizing] .sheet-body > .sheet-actions {
+  display: none;
+}
+
+.grant-in-place,
+:root .grant-in-place.action-bar {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--dw-space-l);
+}
+
+/* Above the compact layout's own action-bar rules (compact.css), which come later. */
+:root [data-authorizing] [data-gives-way] {
+  display: none;
 }

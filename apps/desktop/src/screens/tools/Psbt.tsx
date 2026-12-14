@@ -5,6 +5,7 @@
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { device } from "../../app/device";
 import { openFile } from "../../app/files";
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -17,6 +18,7 @@ import { useAcrossLock } from "../../app/acrossLock";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { Outcome, ToolCard } from "./common";
+import { PasteButton } from "../../components/PasteButton";
 
 export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; walletId: string | null; network: NetworkInfo }) {
   const t = useT();
@@ -53,17 +55,26 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
   };
 
   const { step } = model;
-  const device = model.analysis?.signability === "trezor" && (network.kind === "mainnet" || network.kind === "testnet");
+  const trezor = model.analysis?.signability === "trezor" && (network.kind === "mainnet" || network.kind === "testnet");
   const busy = step === "loading" || step === "signing" || step === "broadcasting";
+  // A phone has no file manager: the PSBT comes from the clipboard and leaves through the share sheet.
+  const { fileManager, pasteText, pasteButton, share } = device.info.capabilities;
+  const paste = (text: string | null) => {
+    if (!text) return;
+    setPasted(text);
+    void model.loadText(text);
+  };
   return (
     <div className="tool-stack" data-testid="tools-psbt">
       <ToolCard
         title={t("tools.psbt.loadTitle")}
         testId="psbt-load"
         actions={
-          <DashButton variant="tintedBlue" size="small" data-testid="psbt-open-file" disabled={busy} onClick={() => void load()}>
-            {t("tools.psbt.loadFromFile")}
-          </DashButton>
+          fileManager && (
+            <DashButton variant="tintedBlue" size="small" data-testid="psbt-open-file" disabled={busy} onClick={() => void load()}>
+              {t("tools.psbt.loadFromFile")}
+            </DashButton>
+          )
         }
       >
         <form
@@ -84,6 +95,9 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             onChange={(e) => setPasted(e.target.value)}
           />
           <div className="tool-actions">
+            {!fileManager && (pasteText || pasteButton) && (
+              <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="psbt-paste-button" disabled={busy} label={t("tools.psbt.paste")} onText={paste} />
+            )}
             <DashButton type="submit" variant="tintedBlue" size="small" data-testid="psbt-load-text" disabled={busy || pasted.trim() === ""}>
               {t("tools.psbt.loadButton")}
             </DashButton>
@@ -109,7 +123,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           </ul>
           {model.status && (
             <p className="placeholder-note" data-testid="psbt-status">
-              {device && model.analysis?.status === "needsSignatures" ? t("tools.psbt.hardware") : model.status}
+              {trezor && model.analysis?.status === "needsSignatures" ? t("tools.psbt.hardware") : model.status}
             </p>
           )}
           {model.notice && (
@@ -118,8 +132,8 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             </p>
           )}
           <div className="tool-actions">
-            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={device ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(device)}>
-              {device ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
+            <DashButton variant="filledBlue" size="small" data-testid="psbt-sign" disabled={trezor ? !model.canSignOnDevice : !model.canSign} onClick={() => void model.sign(trezor)}>
+              {trezor ? t(step === "signing" ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(step === "signing" ? "tools.psbt.signing" : "tools.psbt.signButton")}
             </DashButton>
             <DashButton variant="filledBlue" size="small" data-testid="psbt-broadcast" disabled={!model.canBroadcast} onClick={() => void model.broadcast()}>
               {step === "broadcasting" ? t("tools.psbt.broadcasting") : t("tools.psbt.broadcastButton")}
@@ -134,9 +148,17 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
             >
               {copied ? <CopiedLabel /> : t("tools.psbt.copyToClipboard")}
             </DashButton>
-            <DashButton variant="tintedGray" size="small" data-testid="psbt-save" disabled={busy || !model.psbt} onClick={() => void model.save()}>
-              {t("tools.psbt.save")}
-            </DashButton>
+            {fileManager ? (
+              <DashButton variant="tintedGray" size="small" data-testid="psbt-save" disabled={busy || !model.psbt} onClick={() => void model.save()}>
+                {t("tools.psbt.save")}
+              </DashButton>
+            ) : (
+              share && (
+                <DashButton variant="tintedGray" size="small" data-testid="psbt-share" disabled={busy || !model.psbt} onClick={() => void device.share({ text: model.psbt! })}>
+                  {t("tools.psbt.share")}
+                </DashButton>
+              )
+            )}
           </div>
           <Outcome ok text={model.message} testId="psbt-message" reserved />
         </ToolCard>

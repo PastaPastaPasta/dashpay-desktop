@@ -10,14 +10,25 @@ export const TxTitle = {
   received: "Received",
   sent: "Sent",
   sentToYourself: "Sent to yourself",
-  internalTransfer: "Internal transfer",
-  mixing: "Mixing",
+  /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
+  get mixing() {
+    return t("components.history.coinjoin");
+  },
   coinJoinSend: "CoinJoin Send",
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  assetLock: "Dash Platform funding",
-  shield: "Added to Shielded",
+  /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
+  shield: "Shield",
+  /** Shielded out to the wallet's Dash or Platform balance. */
+  unshield: "Unshield",
+  /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
+  topUp: "Top Up",
+  /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
+   * someone else's payment from Platform or Shielded arrives as one too. */
+  withdraw: "Withdraw",
+  identityRegistration: "Identity created",
+  invitation: "Invitation",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -58,9 +69,9 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
     case "masternodeUpdate":
       return TxTitle.providerTransaction;
     case "assetLock":
-      return TxTitle.assetLock;
+      return TxTitle.topUp;
     case "platformTransfer":
-      return TxTitle.internalTransfer;
+      return TxTitle.received;
     default:
       return MIXING.includes(type) ? TxTitle.mixing : amount >= 0 ? TxTitle.received : TxTitle.sent;
   }
@@ -76,6 +87,19 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
       return TxTitle.shield;
     case "shieldPayment":
       return t("pay.route.sentToShielded");
+    case "platformTopUp":
+    case "identityTopUp":
+      return TxTitle.topUp;
+    case "identityRegistration":
+      return TxTitle.identityRegistration;
+    case "invitation":
+      return TxTitle.invitation;
+    case "fromPlatform":
+      return TxTitle.withdraw;
+    case "fromShielded":
+      return TxTitle.unshield;
+    default:
+      return null;
   }
 }
 
@@ -96,9 +120,16 @@ export function contactLetters(c: TxCounterparty | undefined): string | null {
 }
 
 /** Label first, then the DashPay contact's name (DP3-02), then the type title. Never the raw
- * address. A row's title comes only from here (U-03 D14). */
-export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">): string {
-  return row.label || contactName(row.counterparty) || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+ * address. A row's title comes only from here (U-03 D14). On a phone the contact comes first and
+ * its note goes under it (`txNoteLine`). */
+export function txTitle(row: Pick<TxRow, "txType" | "category" | "amount" | "label" | "counterparty" | "purpose">, contactFirst = false): string {
+  const contact = contactName(row.counterparty);
+  return (contactFirst && contact) || row.label || contact || purposeTitle(row.purpose) || typeTitle(row.txType, row.category, row.amount);
+}
+
+export function txNoteLine(row: Pick<TxRow, "label" | "counterparty">): string | null {
+  const note = row.label?.trim() || null;
+  return note !== null && contactName(row.counterparty) !== null ? note : null;
 }
 
 /** Who a payment is with, in the activity row's words: the DashPay contact (`contactName`),
@@ -262,6 +293,13 @@ export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
 }
 
+/** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. A Shielded
+ * or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
+  return row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":") ? "recvWithAddress" : row.txType;
+}
+
 /** A payment to yourself or an internal move (the icon and chip). */
 export function isInternal(type: TxTypeName): boolean {
   return type === "sendToSelf" || type === "platformTransfer";
@@ -307,18 +345,30 @@ export function shortAddress(address: string): string {
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-export function dayTitle(day: Date, now: Date, locale?: string): string {
-  const today = startOfDay(now).getTime();
+/** Today or Yesterday: a day whose title names it without a date (and needs no weekday beside it). */
+export function relativeDay(day: Date, now: Date): "today" | "yesterday" | null {
   const that = startOfDay(day).getTime();
-  if (that === today) return TxTitle.today;
-  const yesterday = startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)).getTime();
-  if (that === yesterday) return TxTitle.yesterday;
+  if (that === startOfDay(now).getTime()) return "today";
+  if (that === startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)).getTime()) return "yesterday";
+  return null;
+}
+
+export function dayTitle(day: Date, now: Date, locale?: string): string {
+  const relative = relativeDay(day, now);
+  if (relative) return TxTitle[relative];
   return day.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 }
 
 export const weekday = (day: Date, locale?: string) => day.toLocaleDateString(locale, { weekday: "long" });
 
 export const timeOfDay = (d: Date, locale?: string) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+
+/** A notification row's one value, never a date its heading already says: the time today or under a
+ * day's heading (`timeOnly`), else the day alone ("Oct 5", with the year only when it isn't this one). */
+export function rowWhen(at: Date, now: Date, locale: string | undefined, timeOnly = false): string {
+  if (timeOnly || at.toDateString() === now.toDateString()) return timeOfDay(at, locale);
+  return at.toLocaleDateString(locale, { month: "short", day: "numeric", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
 
 /** "Oct 6, 2026 at 1:39 AM" (UX-SPEC §5.7 detail style). */
 export function detailDate(d: Date, locale?: string): string {
@@ -339,12 +389,15 @@ export interface TimeBounded {
   notAfter?: number;
 }
 
-export type HistoryBucket<T> =
-  | { kind: "day"; day: Date; items: T[] }
+/** A history card: a calendar day, or "Date unknown" for every row whose day is not known. */
+export type HistoryBucket<T> = { kind: "day"; day: Date; items: T[] } | { kind: "undated"; items: T[] };
+
+/** The chronological groups rows are taken in: a row with bounds but no known day sits by them. */
+type ChronoBucket<T> =
+  | HistoryBucket<T>
   | { kind: "after"; fromDay: Date; items: T[] }
   | { kind: "before"; toDay: Date; items: T[] }
-  | { kind: "between"; fromDay: Date; toDay: Date; items: T[] }
-  | { kind: "undated"; items: T[] };
+  | { kind: "between"; fromDay: Date; toDay: Date; items: T[] };
 
 /** Groups by calendar day, newest day first, keeping the order inside a day. */
 export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBucket<T>[] {
@@ -363,13 +416,26 @@ export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBu
   return order.map((k) => ({ day: k === null ? null : new Date(k), items: byDay.get(k)! }));
 }
 
-const longDate = (d: Date, locale?: string) => d.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 const shortDate = (d: Date, locale?: string) => d.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
 
-/** Groups history rows by calendar day or chronological bound window, newest first, with completely
- * unbounded rows last. Same-day bounds (and `after` starting today) join that calendar day's card. */
+/** Groups history rows by calendar day, newest first. A row whose day is known joins that day's card: its time,
+ * bounds within one day, or `after` starting today. Every other row (no time, and bounds that span days or
+ * leave one open) is under one "Date unknown" card at the end, as the phone wallets have it: no heading
+ * dates it. In it the rows with no bounds at all (in flight) come first, then the rest newest bound first;
+ * a row's bounds are said in its details (`detailBoundDate`). */
 export function groupHistoryRows<T extends TimeBounded>(items: T[], now?: Date): HistoryBucket<T>[] {
-  type Entry = { bucket: HistoryBucket<T>; dayMs: number; rank: number; tieMs: number };
+  const days: HistoryBucket<T>[] = [];
+  const unbounded: T[] = [];
+  const bounded: T[] = [];
+  for (const b of chronoBuckets(items, now)) {
+    if (b.kind === "day") days.push(b);
+    else (b.kind === "undated" ? unbounded : bounded).push(...b.items);
+  }
+  return unbounded.length + bounded.length ? [...days, { kind: "undated", items: [...unbounded, ...bounded] }] : days;
+}
+
+function chronoBuckets<T extends TimeBounded>(items: T[], now?: Date): ChronoBucket<T>[] {
+  type Entry = { bucket: ChronoBucket<T>; dayMs: number; rank: number; tieMs: number };
   const todayMs = now ? startOfDay(now).getTime() : null;
   const entries = new Map<string, Entry>();
   const add = (key: string, make: () => Entry, item: T) => {
@@ -424,39 +490,12 @@ export function groupHistoryRows<T extends TimeBounded>(items: T[], now?: Date):
 
 /** Stable React key for a history group card. */
 export function historyBucketKey(b: HistoryBucket<unknown>): string {
-  switch (b.kind) {
-    case "day":
-      return `day:${b.day.getTime()}`;
-    case "after":
-      return `after:${b.fromDay.getTime()}`;
-    case "before":
-      return `before:${b.toDay.getTime()}`;
-    case "between":
-      return `between:${b.fromDay.getTime()}:${b.toDay.getTime()}`;
-    case "undated":
-      return "undated";
-  }
+  return b.kind === "day" ? `day:${b.day.getTime()}` : "undated";
 }
 
 /** Heading text for a history group card. */
 export function historyBucketTitle(b: HistoryBucket<unknown>, now: Date, locale?: string): string {
-  switch (b.kind) {
-    case "day":
-      return dayTitle(b.day, now, locale);
-    case "after":
-      return t("components.date.onOrAfter", { date: longDate(b.fromDay, locale) });
-    case "before":
-      return t("components.date.onOrBefore", { date: longDate(b.toDay, locale) });
-    case "between": {
-      const from =
-        b.fromDay.getFullYear() === b.toDay.getFullYear()
-          ? b.fromDay.toLocaleDateString(locale, { month: "long", day: "numeric" })
-          : longDate(b.fromDay, locale);
-      return t("components.date.between", { from, to: longDate(b.toDay, locale) });
-    }
-    case "undated":
-      return t("components.history.undated");
-  }
+  return b.kind === "day" ? dayTitle(b.day, now, locale) : t("components.history.undated");
 }
 
 /** Honest time-window caption for an undated row in its details sheet, or `null` when unbounded. */
@@ -484,7 +523,7 @@ export const rowDate = (row: Pick<TxRow, "timestamp">) => (row.timestamp ? new D
 export function firstShownRows<T extends TxRow & TimeBounded>(rows: T[], count: number, now?: Date): T[] {
   const shown: T[] = [];
   let items = 0;
-  const buckets = groupHistoryRows(rows, now);
+  const buckets = chronoBuckets(rows, now);
   for (const bucket of [...buckets.filter((b) => b.kind === "undated"), ...buckets.filter((b) => b.kind !== "undated")])
     for (const item of groupConsecutiveMixing(bucket.items)) {
       if (items === count) return shown;

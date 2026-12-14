@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+// Receive (U-03 D11, UX-SPEC §4.8): the receiving address as a QR code and text, copy and new
+// address; Request payment stores a request on a fresh address and shows it; the requested
+// payments list keeps them (dash-qt's Receive tab, QT-081…085). The Dash, Shielded and Platform
+// tabs above both columns switch the address, and a request is for the address on show.
+
+import { AddressLine } from "../components/AddressLine";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { errorMessage, hasCode } from "../api/backend";
 import type { AddressInfo, NetworkInfo, ReceivePool, ReceiveRequest } from "../api/generated/types";
@@ -6,20 +12,27 @@ import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQ
 import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
+import { device } from "../app/device";
+import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
+import { InsetGroup } from "../components/InsetGroup";
+import { useCompact } from "../app/layout";
+import { AmountInput } from "../components/AmountInput";
 import { AmountText, DashButton, Glyph } from "../components/basics";
 import { CopyValue, DetailRow } from "../components/detail";
-import { QrCode, QrPlaceholder } from "../components/qr";
+import { MarkedQrCode, QrCode, QrPlaceholder } from "../components/qr";
 import { Sheet } from "../components/sheet";
-import { CopyDashButton } from "../components/copy";
+import { CopyDashButton, useCopy } from "../components/copy";
 import { useUi } from "../app/ui";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../fiat/entry";
 import { FiatLine, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
+import { EmptyArt } from "../components/emptyArt";
 import { useT } from "../i18n";
-import { useHeldAddress } from "../payments/hold";
+import { RECEIVED_HOLD_MS, useHeldAddress } from "../payments/hold";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
-import { useLookupPending, useReceived } from "../payments/received";
-import { receivedText } from "./notifications/Received";
+import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/received";
+import { receivedText, seenText } from "./notifications/Received";
+import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
 import { WalletTokens } from "./dashpay/TokensCard";
 import { Page } from "./Routes";
@@ -30,7 +43,12 @@ const QR_SIDE = 200;
 /** The QR of `text`, or why there is none (dash-qt "Resulting URI too long"). */
 export function Qr({ text, label, testId }: { text: string | undefined; label: string; testId: string }) {
   const t = useT();
+  const compact = useCompact();
   const qr = useQrMatrix(text);
+  // A phone's code is read by another phone: level H with the Dash mark, or M where H's centre holds an
+  // alignment square (a Shielded address), so every receive code carries the mark (dw-uri's matrix,
+  // level L, says whether the text fits a code at all).
+  if (qr.data && compact && text) return <MarkedQrCode text={text} label={label} testId={testId} lowerLevel />;
   if (qr.data) return <QrCode matrix={qr.data} size={QR_SIDE} label={label} testId={testId} />;
   if (qr.isError)
     return (
@@ -86,7 +104,15 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const [fresh, setFresh] = useState<AddressInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // A payment to the address on show is said first; the engine's next address follows (DEC-1058 #6).
-  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, useReceived(walletId), useLookupPending(walletId));
+  // Received only once the payment can no longer be taken back (InstantSend-locked or confirmed); before, it is
+  // seen, and its code stays on show until then.
+  const received = useReceived(walletId);
+  const reading = useSettled(walletId, received.map((p) => p.txid));
+  // A payment that can no longer land (double-spent, abandoned) holds nothing and is not said.
+  const done = (txid: string) => reading.settled.has(txid) || reading.dead.has(txid);
+  const live = received.filter((p) => !reading.dead.has(p.txid));
+  const { shown, paid } = useHeldAddress(current.data, current.isSuccess && !current.isFetching, fresh, live, useLookupPending(walletId), done);
+  const paidAll = shown ? received.filter((p) => p.address === shown.address) : [];
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   // The QR carries the wallet's DashPay username as `user=` (DP3-03). The engine reads none
@@ -112,14 +138,49 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === shown?.address && (typeof user === "string" || prevQuery?.queryKey[2] === null) ? prev : undefined,
   });
+  // One address per request: a tap while the automatic one is being issued does not issue a second.
+  const issuing = useRef(false);
   const newAddress = async () => {
+    if (issuing.current) return;
+    issuing.current = true;
     setProblem(null);
     try {
       setFresh(await b.nextReceiveAddress(walletId, null));
     } catch (e) {
       setProblem(hasCode(e, "gap_limit") ? t("receive.dash.gapLimit") : errorMessage(e));
+    } finally {
+      issuing.current = false;
     }
   };
+  const compact = useCompact();
+  const paidDuffs = paid.reduce((n, p) => n + p.duffs, 0);
+  const settled = paid.length > 0 && paid.every((p) => reading.settled.has(p.txid));
+  const qrBox = useRef<HTMLDivElement>(null);
+  // A phone says the payment on the code itself, so the shell's toast does not say it again.
+  useEffect(() => {
+    if (!compact || !shown) return;
+    return showingPaymentsTo(walletId, shown.address, () => qrBox.current);
+  }, [compact, walletId, shown]);
+  // A payment that just came, not one seen before Receive opened again.
+  const newest = paid.reduce((at, p) => Math.max(at, p.at), 0);
+  // The success tap comes with the check: at once for a payment that came locked, else when the lock lands.
+  const wasSeen = useRef(false);
+  const allRead = paid.every((p) => reading.read.has(p.txid));
+  useEffect(() => {
+    if (compact && settled && (wasSeen.current || Date.now() - newest < RECEIVED_HOLD_MS)) device.haptic("success");
+    // Seen means read and not settled: a payment whose details are still loading is not "seen" yet.
+    wasSeen.current = paid.length > 0 && !settled && allRead;
+  }, [compact, newest, settled, paid.length, allRead]);
+  // The engine still names the paid address once the payment has been said: a phone asks for the next
+  // one, so the code on show is never one already used.
+  const stuck = compact && paidAll.length > 0 && paidAll.every((p) => done(p.txid)) && !fresh && current.isSuccess && !current.isFetching && current.data?.address === shown?.address;
+  const rotate = useRef(newAddress);
+  rotate.current = newAddress;
+  useEffect(() => {
+    if (!stuck) return;
+    const timer = window.setTimeout(() => void rotate.current(), RECEIVED_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [stuck]);
   return {
     ready: true,
     before: <>
@@ -137,21 +198,45 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
       ) : (
         <>
           {paid.length > 0 && (
-            <p className="receive-received" data-testid="receive-received">
-              <span aria-hidden="true">✓</span> {receivedText(paid.reduce((n, p) => n + p.duffs, 0), display, discreet)}
+            <p className="receive-received" data-testid="receive-received" data-state={settled ? "received" : "seen"}>
+              {settled ? <><span aria-hidden="true">✓</span> {receivedText(paidDuffs, display, discreet)}</> : seenText(paidDuffs, display, discreet)}
             </p>
           )}
-          <div className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
+          <div ref={qrBox} className={paid.length > 0 ? "receive-qr is-used" : "receive-qr"}>
             <Qr text={uri.data} label={t("receive.qr.ofAddress", { address: shown.address })} testId="receive-qr" />
+            <CompactOnly>
+              {/* Always there, so a screen reader hears the moment when it fills in. */}
+              <div className="received-moment-host" role="status">
+                {paid.length > 0 && !problem && <ReceivedMoment duffs={paidDuffs} network={network} settled={settled} />}
+              </div>
+            </CompactOnly>
           </div>
+          {typeof user === "string" && (
+            <CompactOnly>
+              <p className="receive-username verbatim" data-testid="receive-username">{`@${user}`}</p>
+            </CompactOnly>
+          )}
         </>
       )}
     </>,
     after: <>
-      {shown && (!current.isError || fresh) && (
+      {shown && (!current.isError || fresh) && (compact ? (
+        <>
+          <AddressCopy address={shown.address} testId="receive-copy-address" addressTestId="receive-address" />
+          {paid.length === 0 && <p className="receive-watching" data-testid="receive-watching">{t("receive.dash.watching")}</p>}
+          <div className="receive-primary">
+            <ShareButton
+              testId="receive-share"
+              title={t("receive.dash.title")}
+              text={uri.data ?? shown.address}
+              primary
+            />
+          </div>
+        </>
+      ) : (
         <>
           <p className="address-full" data-testid="receive-address">
-            {shown.address}
+            <AddressLine address={shown.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-address" text={shown.address}>
@@ -160,20 +245,90 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
               {t("receive.dash.copyLink")}
             </CopyDashButton>
+            <ShareButton testId="receive-share" title={t("receive.dash.title")} text={uri.data ?? shown.address} />
             <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
             <VerifyAddress key={`${walletId}:${shown.address}`} walletId={walletId} address={shown.address} network={network} />
           </div>
         </>
-      )}
+      ))}
       {problem && (
         <p className="form-problem" role="alert">
           {problem}
         </p>
       )}
     </>,
+    /** A phone's row under the card: another address, for a payer who should not see the last one. */
+    rows: shown && (!current.isError || fresh) ? (
+      <button type="button" className="fold-row is-new-address" data-testid="receive-new-address" onClick={() => void newAddress()}>
+        <span className="fold-row-text">
+          <span className="fold-row-title">{t("receive.dash.newAddress")}</span>
+        </span>
+      </button>
+    ) : null,
   };
+}
+
+/** A payment to the code on show, said on the code (a phone): the amount, its value, then the next address.
+ * Until it is locked or confirmed it is only seen: the spinner in the check's place, no title (the payer can
+ * still take it back). */
+function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: NetworkInfo; settled: boolean }) {
+  const t = useT();
+  const display = useDisplay(network);
+  const fiat = useFiat();
+  const discreet = useUi((s) => s.discreet);
+  return (
+    <div className="received-moment" data-testid="receive-moment" data-state={settled ? "received" : "seen"}>
+      {settled ? (
+        <svg className="received-moment-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <circle className="received-moment-ring" cx="24" cy="24" r="22" />
+          <path className="received-moment-check" pathLength={1} d="M14.5 24.5 21 31l12.5-13" />
+        </svg>
+      ) : (
+        <span className="received-moment-mark received-moment-seen" aria-hidden="true">
+          <span className="spinner" />
+        </span>
+      )}
+      {/* Seen, the title keeps its line (no shift when the lock lands) but is not said. */}
+      <span className="received-moment-title" data-hidden={settled ? undefined : ""}>{t("receive.moment.title")}</span>
+      {!settled && <span className="sr-only">{seenText(duffs, display, discreet)}</span>}
+      {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
+      <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
+    </div>
+  );
+}
+
+/** The address as a phone shows it: one line and a copy icon, the whole of it a button. */
+function AddressCopy({ address, testId, addressTestId }: { address: string; testId: string; addressTestId: string }) {
+  const t = useT();
+  const { copied, copy } = useCopy();
+  return (
+    <button type="button" className="receive-address-copy" data-testid={testId} data-copied={copied || undefined} aria-label={t("receive.copyAddressOf", { address })} onClick={() => void copy(address)}>
+      <span className="receive-address-text">
+        <AddressLine address={address} testId={addressTestId} />
+      </span>
+      {copied ? <CopiedGlyph /> : <CopyGlyph />}
+      <span className="sr-only" role="status">{copied && t("components.copy.copied")}</span>
+    </button>
+  );
+}
+
+function CopyGlyph() {
+  return (
+    <svg className="receive-copy-glyph" viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="7" y="7" width="10" height="10" rx="2.5" />
+      <path d="M13 4.5A1.5 1.5 0 0 0 11.5 3h-6A2.5 2.5 0 0 0 3 5.5v6A1.5 1.5 0 0 0 4.5 13" />
+    </svg>
+  );
+}
+
+function CopiedGlyph() {
+  return (
+    <svg className="receive-copy-glyph is-copied" viewBox="0 0 20 20" aria-hidden="true" data-testid="copied">
+      <path d="M4 10.5l4 4 8-9" />
+    </svg>
+  );
 }
 
 /** The selected Platform address uses a bare QR. `off`: the build
@@ -181,6 +336,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
  * nothing is read. */
 function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
   const t = useT();
+  const compact = useCompact();
   const b = useBackend();
   const client = useQueryClient();
   const address = usePlatformReceiveAddress(walletId, enabled && !off);
@@ -226,19 +382,32 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       )}
     </>,
     after: <>
-      {!address.isError && address.data && (
+      {!address.isError && address.data && (compact ? (
+        <>
+          <AddressCopy address={address.data.address} testId="platform-receive-copy" addressTestId="platform-receive-address" />
+          <div className="receive-primary">
+            <ShareButton
+              testId="platform-receive-share"
+              title={t("receive.platform.title")}
+              text={address.data.address}
+              primary
+            />
+          </div>
+        </>
+      ) : (
         <>
           <p className="address-full" data-testid="platform-receive-address">
-            {address.data.address}
+            <AddressLine address={address.data.address} />
           </p>
           <div className="card-actions">
             <CopyDashButton variant="tintedBlue" data-testid="platform-receive-copy" text={address.data.address}>
               {t("receive.copyAddress")}
             </CopyDashButton>
+            <ShareButton testId="platform-receive-share" title={t("receive.platform.title")} text={address.data.address} />
           </div>
           <p className="receive-note field-hint" data-testid="platform-receive-warning">{t("receive.platform.warning")}</p>
         </>
-      )}
+      ))}
     </>,
   };
 }
@@ -265,8 +434,15 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
   const [amountText, setAmountText] = useState("");
   const [message, setMessage] = useState("");
   const allowed = useUsernameAllowed(walletId);
+  // The username choice is offered only to a wallet that has one (its main DashPay name).
+  const dashpay = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
+  const hasUsername = dashpay.data?.kind === "ready";
   const [includeUsername, setIncludeUsername] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  // A phone asks for the amount first on its own keypad; the note (and the username choice) is one
+  // optional row that opens its own sheet.
+  const compact = useCompact();
+  const [noting, setNoting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const amt = amountText.trim();
   const checked = useDebounced(amt, 300);
@@ -277,6 +453,12 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
     enabled: checked !== "",
     staleTime: Infinity,
   });
+  // While a typed amount is still being read, its other currency keeps the last one read (never a
+  // flash of zero between keys).
+  const lastDuffs = useRef<number | null | undefined>(undefined);
+  if (amt === "") lastDuffs.current = undefined;
+  else if (checked === amt && !parsed.isPending) lastDuffs.current = parsed.data;
+  const readDuffs = amt === "" ? undefined : checked === amt && !parsed.isPending ? parsed.data : lastDuffs.current;
   // The amount may be typed in fiat (MP-01): the request keeps the duffs it converts to.
   const fiat = useFiatEntry(shown, { text: amountText, setText: setAmountText, duffs: checked !== "" ? parsed.data : undefined });
   const amountError =
@@ -315,55 +497,101 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
   return (
     <form
       className="receive-card card-l1 request-form"
-      aria-labelledby={`${id}-title`}
+      aria-labelledby={compact ? undefined : `${id}-title`}
       data-testid="request-form"
       onSubmit={(e) => {
         e.preventDefault();
         void create();
       }}
     >
-      <h2 id={`${id}-title`} className="card-title">
-        {t("receive.request.title")}
-      </h2>
-      <p className="placeholder-note">{t("receive.request.intro")}</p>
-      <div className="form-field">
-        <label htmlFor={`${id}-label`}>{t("receive.request.label")}</label>
-        <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
-      </div>
+      {!compact && (
+        <>
+          <h2 id={`${id}-title`} className="card-title">
+            {t("receive.request.title")}
+          </h2>
+          <p className="placeholder-note">{t("receive.request.intro")}</p>
+        </>
+      )}
+      {!compact && (
+        <div className="form-field">
+          <label htmlFor={`${id}-label`}>{t("receive.request.label")}</label>
+          <input id={`${id}-label`} data-testid="request-label" value={label} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />
+        </div>
+      )}
       <div className="form-field">
         <label htmlFor={`${id}-amount`}>{t("receive.request.amount", { unit: fiat.unitName })}</label>
         <span className="amount-entry">
-          <input
+          <AmountInput
             id={`${id}-amount`}
             data-testid="request-amount"
+            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
             value={fiat.value}
-            inputMode="decimal"
-            placeholder={t("receive.request.amountPlaceholder")}
+            dock={compact}
+            data-autofocus={compact || undefined}
+            placeholder={compact ? shown.placeholder : t("receive.request.amountPlaceholder")}
             autoComplete="off"
             aria-invalid={!!amountError}
             aria-describedby={amountError ? `${id}-amount-error` : undefined}
-            onChange={(e) => fiat.onChange(e.target.value)}
+            onValue={fiat.onChange}
           />
           <FiatToggle entry={fiat} shown={shown} testId="request-amount-toggle" />
         </span>
-        <FiatSecondary entry={fiat} duffs={checked !== "" ? parsed.data : undefined} testId="request-amount-other" />
+        <span className="request-amount-other" data-empty={fiat.value.trim() === "" || undefined}>
+          <FiatSecondary entry={fiat} duffs={readDuffs} testId="request-amount-other" />
+        </span>
         {amountError && (
           <span id={`${id}-amount-error`} className="field-error">
             {amountError}
           </span>
         )}
       </div>
-      <div className="form-field">
-        <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
-        <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
-      </div>
-      {pool === "shielded" ? (
-        <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
+      {compact ? (
+        <InsetGroup>
+          <ActionOnPhone variant="tintedGray" label={t("receive.request.note")} value={message.trim() || undefined} aria-haspopup="dialog" data-testid="request-note" onClick={() => setNoting(true)} />
+        </InsetGroup>
       ) : (
-        <label className="checkbox-row">
-          <input type="checkbox" data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
-          {t("receive.request.includeUsername")}
-        </label>
+        <>
+          <div className="form-field">
+            <label htmlFor={`${id}-message`}>{t("receive.request.message")}</label>
+            <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
+          </div>
+          {hasUsername && (pool === "shielded" ? (
+            <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
+          ) : (
+              <label className="checkbox-row">
+                <SwitchInput data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+                {t("receive.request.includeUsername")}
+              </label>
+            )
+          )}
+        </>
+      )}
+      {noting && (
+        <Sheet title={t("receive.request.note")} width="small" testId="request-note-sheet" onClose={() => setNoting(false)}>
+          <div className="form-stack">
+            <div className="form-field">
+              <label className="sr-only" htmlFor={`${id}-message`}>
+                {t("receive.request.note")}
+              </label>
+              <input id={`${id}-message`} data-testid="request-message" value={message} autoComplete="off" data-autofocus enterKeyHint="done" aria-describedby={`${id}-message-hint`} onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), setNoting(false))} />
+              <p className="field-hint" id={`${id}-message-hint`} data-testid="request-message-hint">{t("receive.request.noteHint")}</p>
+            </div>
+            {hasUsername && (pool === "shielded" ? (
+              <span className="checkbox-row text-secondary">{t("receive.request.private")}</span>
+            ) : (
+                <label className="checkbox-row">
+                  <SwitchInput data-testid="request-include-username" disabled={allowed === undefined} checked={includeUsername ?? allowed === true} onChange={(e) => setIncludeUsername(e.target.checked)} />
+                  {t("receive.request.includeUsername")}
+                </label>
+              )
+            )}
+            <div className="sheet-actions">
+              <DashButton variant="filledBlue" size="large" data-testid="request-note-done" onClick={() => setNoting(false)}>
+                {t("pay.coins.done")}
+              </DashButton>
+            </div>
+          </div>
+        </Sheet>
       )}
       {problem && (
         <p className="form-problem" role="alert">
@@ -371,9 +599,11 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
         </p>
       )}
       <div className="card-actions">
-        <DashButton variant="tintedGray" onClick={clear}>
-          {t("receive.request.clear")}
-        </DashButton>
+        {!compact && (
+          <DashButton variant="tintedGray" onClick={clear}>
+            {t("receive.request.clear")}
+          </DashButton>
+        )}
         <DashButton type="submit" variant="filledBlue" data-testid="request-create" disabled={!ready} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
@@ -383,28 +613,54 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
 }
 
 function RequestSheet({ walletId, request: read, network, onClose }: { walletId: string; request: ReceiveRequest; network: NetworkInfo; onClose: () => void }) {
+  const removing = useRemoveRequest(walletId);
   const t = useT();
   const shown = useDisplay(network);
   // A request's explicit choice overrides the wallet default; legacy requests follow it.
   const allowed = useUsernameAllowed(walletId);
   const request = (read.includeUsername ?? allowed) === true ? read : withoutUsername(read);
-  const title = t("receive.sheet.title", { to: request.label || shortAddress(request.address) });
+  const fiat = useFiat();
+  const discreet = useUi((s) => s.discreet);
+  const title = t("receive.sheet.title");
   return (
     <Sheet title={title} width="medium" testId="request-sheet" onClose={onClose}>
       <div className="request-qr">
         <Qr text={request.uri} label={t("receive.sheet.qrLabel", { address: request.address })} testId="request-qr" />
       </div>
+      <CompactOnly>
+        {request.amount !== null && (
+          <p className="request-ask" data-testid="request-ask">
+            <AmountText text={shown.compact(request.amount)} unitName={shown.name} glyphFactor={0.8} />
+            <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
+          </p>
+        )}
+        <AddressCopy address={request.address} testId="request-copy-address" addressTestId="request-address-text" />
+        <div className="request-share receive-primary">
+          <ShareButton
+            testId="request-share"
+            title={title}
+            text={request.uri}
+            primary
+            label={t("receive.sheet.share")}
+            fallback={
+              <CopyDashButton variant="filledBlue" data-testid="request-copy-link" text={request.uri}>
+                {t("receive.sheet.copyLink")}
+              </CopyDashButton>
+            }
+          />
+        </div>
+      </CompactOnly>
       <VerifyAddress key={`${walletId}:${request.address}`} walletId={walletId} address={request.address} network={network} />
       <dl className="detail-list card-l1" data-testid="request-facts">
         <DetailRow label={t("receive.sheet.link")} testId="request-uri">
-          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} />
+          <CopyValue value={request.uri} action={t("receive.sheet.copyLink")} line />
         </DetailRow>
         <DetailRow label={t(`receive.sheet.address.${request.pool}`)} testId="request-address">
-          <CopyValue value={request.address} action={t("receive.copyAddress")} />
+          <CopyValue value={request.address} action={t("receive.copyAddress")} line />
         </DetailRow>
         {request.amount !== null && (
           <DetailRow label={t("receive.sheet.amount")} testId="request-amount-value">
-            <AmountText text={shown.full(request.amount)} unitName={shown.name} glyph={false} />
+            <AmountText text={shown.exact(request.amount)} unitName={shown.name} glyph={false} />
           </DetailRow>
         )}
         {request.label && (
@@ -423,28 +679,57 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
           </DetailRow>
         )}
       </dl>
+      <CompactOnly>
+        {removing.problem && (
+          <p className="form-problem" role="alert">
+            {removing.problem}
+          </p>
+        )}
+        <DashButton
+          variant="plainRed"
+          className="request-remove"
+          data-testid={`request-remove-${read.id}`}
+          onClick={() => void removing.remove(read).then((ok) => {
+            if (!ok) return;
+            device.haptic("success");
+            onClose();
+          })}
+        >
+          {t("receive.sheet.remove")}
+        </DashButton>
+      </CompactOnly>
     </Sheet>
   );
+}
+
+/** Removes a stored request; `problem` says why one could not be. */
+function useRemoveRequest(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  const [problem, setProblem] = useState<string | null>(null);
+  const remove = async (r: ReceiveRequest): Promise<boolean> => {
+    setProblem(null);
+    try {
+      await b.deleteReceiveRequest(walletId, r.id);
+      void client.invalidateQueries({ queryKey: keys.receiveRequests(walletId) });
+      return true;
+    } catch (e) {
+      setProblem(errorMessage(e));
+      return false;
+    }
+  };
+  return { remove, problem };
 }
 
 function RequestList({ walletId, network, onShow }: { walletId: string; network: NetworkInfo; onShow: (r: ReceiveRequest) => void }) {
   const t = useT();
   const b = useBackend();
-  const client = useQueryClient();
   const requests = useReceiveRequests(walletId);
   const shown = useDisplay(network);
   const fiat = useFiat();
   const discreet = useUi((s) => s.discreet);
-  const [problem, setProblem] = useState<string | null>(null);
-  const remove = async (r: ReceiveRequest) => {
-    setProblem(null);
-    try {
-      await b.deleteReceiveRequest(walletId, r.id);
-      void client.invalidateQueries({ queryKey: keys.receiveRequests(walletId) });
-    } catch (e) {
-      setProblem(errorMessage(e));
-    }
-  };
+  const { remove, problem } = useRemoveRequest(walletId);
+  const day = (r: ReceiveRequest) => new Date(r.createdAt * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" });
   const rows = requests.data ?? [];
   return (
     <section className="requests" aria-labelledby="requests-title" data-testid="requests">
@@ -454,10 +739,52 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
       {requests.isError ? (
         <p className="form-problem">{t("receive.list.loadFailed", { error: errorMessage(requests.error) })}</p>
       ) : rows.length === 0 ? (
-        <p className="placeholder-note" data-testid="requests-empty">
-          {requests.isPending ? t("receive.list.loading") : t("receive.list.empty")}
-        </p>
+        <>
+          {!requests.isPending && (
+            <CompactOnly>
+              <EmptyArt id="requests" size={48} />
+            </CompactOnly>
+          )}
+          <p className="placeholder-note" data-testid="requests-empty">
+            {requests.isPending ? t("receive.list.loading") : t("receive.list.empty")}
+          </p>
+        </>
       ) : (
+        <>
+        <CompactOnly>
+          <ul className="request-rows card-l1" data-testid="requests-rows">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <button type="button" className="request-row" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
+                  <span className="request-row-text">
+                    <span className="request-row-title">{r.label ? <bdi>{r.label}</bdi> : day(r)}</span>
+                    {(r.label || r.message) && (
+                      <span className="request-row-note">
+                        {r.label && day(r)}
+                        {r.label && r.message && " · "}
+                        {r.message && <bdi>{r.message}</bdi>}
+                      </span>
+                    )}
+                  </span>
+                  <span className="request-row-amount">
+                    {r.amount === null ? (
+                      <span className="text-secondary">{t("receive.list.anyAmount")}</span>
+                    ) : (
+                      <>
+                        <AmountText text={shown.compact(r.amount)} unitName={shown.name} glyphFactor={0.75} />
+                        <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
+                      </>
+                    )}
+                  </span>
+                  <svg className="fold-row-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m9 6 6 6-6 6" />
+                  </svg>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </CompactOnly>
+        <RegularOnly>
         <div className="card-l1 table-card">
           <table className="data-table" data-testid="requests-table">
             <thead>
@@ -476,7 +803,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} data-testid={`request-row-${r.id}`}>
-                  <td>{new Date(r.createdAt * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" })}</td>
+                  <td>{day(r)}</td>
                   <td>
                     {r.label ? <bdi>{r.label}</bdi> : <span className="text-secondary">{t("receive.list.noLabel")}</span>}
                     <div className="field-hint">{t(`receive.selector.${r.pool}`)}</div>
@@ -487,7 +814,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.noAmount")}</span>
                     ) : (
                       <>
-                        <bdi dir="ltr">{shown.full(r.amount)}</bdi>
+                        <bdi dir="ltr">{shown.exact(r.amount)}</bdi>
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}
@@ -505,6 +832,8 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
             </tbody>
           </table>
         </div>
+        </RegularOnly>
+        </>
       )}
       {problem && (
         <p className="form-problem" role="alert">
@@ -515,24 +844,29 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
   );
 }
 
+const RECEIVE_KINDS = ["dash", "shielded", "platform"] as const;
+
 export function ReceivePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const [shown, setShown] = useState<ReceiveRequest | null>(null);
   const [pool, setPool] = useState<ReceivePool>("dash");
   const platform = usePlatformAddresses(walletId);
   const shielded = useShieldedSyncInfo(walletId);
+  const compact = useCompact();
+  // Every kind is always offered, on a phone too: an empty balance is no reason to hide the way to fill it.
   const selector = (
-    <div className="receive-selector card-l1" role="group" aria-label={t("receive.selector.label")}>
-      {(["dash", "platform", "shielded"] as const).map((option) => (
+    <div className={compact ? "segmented receive-selector" : "receive-selector card-l1"} role="group" aria-label={t("receive.selector.label")}>
+      {RECEIVE_KINDS.map((option) => (
         <button
           type="button"
           key={option}
+          className={compact ? "segment" : undefined}
           aria-pressed={pool === option}
           data-testid={option === "dash" ? "receive-select-dash" : option === "platform" ? "platform-receive-toggle" : "shielded-receive-open"}
           disabled={option === "platform" ? !platform.data : option === "shielded" ? !shielded.data?.active : false}
           onClick={() => setPool(option)}
         >
-          <PoolIcon pool={option} />
+          {!compact && <PoolIcon pool={option} />}
           {t(`receive.selector.${option}`)}
         </button>
       ))}
@@ -542,22 +876,41 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
+  const shieldedTokens = shieldedContent.ready && (
+    <>
+      <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
+      <WalletTokens walletId={walletId} network={network} receive />
+    </>
+  );
+  const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     ready: shieldedContent.ready,
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.shielded.title")}</h2>
       {shieldedContent.before}
     </>,
-    after: <>
-      {shieldedContent.after}
-      {shieldedContent.ready && (
-        <>
-          <div className="receive-note field-hint">{shieldedContent.text}</div>
-          <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
-          <WalletTokens walletId={walletId} network={network} receive />
-        </>
-      )}
-    </>,
+    after: compact && shieldedAddress ? (
+      // A phone draws the Shielded address as Dash's: whole, a tap copies it, Share under it.
+      <>
+        <AddressCopy address={shieldedAddress} testId="shielded-receive-copy" addressTestId="shielded-receive-address-text" />
+        <div className="receive-primary">
+          <ShareButton
+            testId="shielded-receive-share"
+            title={t("receive.shielded.title")}
+            text={shieldedAddress}
+            primary
+          />
+        </div>
+        <div className="receive-shielded-rest">{shieldedContent.after}</div>
+        {shieldedTokens}
+      </>
+    ) : (
+      <>
+        {shieldedContent.after}
+        {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+        {shieldedTokens}
+      </>
+    ),
   };
   return (
     <Page route="receive">
@@ -568,11 +921,43 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           {content.after}
         </section>
         <div className="receive-request" data-testid="receive-request-column">
-          <RequestForm walletId={walletId} network={network} onCreated={setShown} pool={pool} available={content.ready} />
+          <InsetGroup className="receive-rows" testId="receive-rows">
+          <FoldOnPhone title={t("receive.request.phoneTitle")} testId="request-fold" disabled={!content.ready}>
+            {(close) => (
+              <RequestForm
+                walletId={walletId}
+                network={network}
+                pool={pool}
+                available={content.ready}
+                onCreated={(r) => {
+                  close();
+                  setShown(r);
+                }}
+              />
+            )}
+          </FoldOnPhone>
+          {pool === "dash" && <CompactOnly>{dashContent.rows}</CompactOnly>}
+          </InsetGroup>
         </div>
       </div>
       <RequestList walletId={walletId} network={network} onShow={setShown} />
       {shown && <RequestSheet walletId={walletId} request={shown} network={network} onClose={() => setShown(null)} />}
     </Page>
+  );
+}
+
+/** The OS share sheet for `text`, where the device has one (a phone); `fallback` elsewhere. */
+function ShareButton({ testId, title, text, primary = false, label, fallback = null }: { testId: string; title: string; text: string; primary?: boolean; label?: string; fallback?: ReactNode }) {
+  const t = useT();
+  if (!device.info.capabilities.share) return <>{fallback}</>;
+  return (
+    <DashButton variant={primary ? "filledBlue" : "tintedBlue"} data-testid={testId} onClick={() => void device.share({ title, text })}>
+      {primary && (
+        <svg className="receive-share-glyph" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 2.75v9.5M6.5 6.25 10 2.75l3.5 3.5M6.5 9H5.75A1.75 1.75 0 0 0 4 10.75v4.5C4 16.22 4.78 17 5.75 17h8.5c.97 0 1.75-.78 1.75-1.75v-4.5C16 9.78 15.22 9 14.25 9h-.75" />
+        </svg>
+      )}
+      {label ?? (primary ? t("receive.shareAddress") : t("receive.share"))}
+    </DashButton>
   );
 }

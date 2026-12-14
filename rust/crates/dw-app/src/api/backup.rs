@@ -37,6 +37,10 @@ pub struct BackupSummary {
     pub size_bytes: u64,
     /// Written by the automatic rotation rather than on request.
     pub automatic: bool,
+    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+    /// completed or not; `false` too when the sheet could not be shown); the file stays in the
+    /// app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
+    pub shared: Option<bool>,
 }
 
 impl From<BackupInfo> for BackupSummary {
@@ -54,6 +58,7 @@ impl From<BackupInfo> for BackupSummary {
             created_at,
             size_bytes,
             automatic,
+            shared: None,
         }
     }
 }
@@ -327,6 +332,10 @@ pub struct CoreExportReport {
     pub format: CoreExportFormatName,
     pub key_count: u32,
     pub warnings: Vec<CoreExportWarningName>,
+    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+    /// completed or not; `false` too when the sheet could not be shown); the app keeps no copy
+    /// past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
+    pub shared: Option<bool>,
 }
 
 impl From<ExportReport> for CoreExportReport {
@@ -342,6 +351,7 @@ impl From<ExportReport> for CoreExportReport {
             format: format.into(),
             key_count,
             warnings: warnings.into_iter().map(Into::into).collect(),
+            shared: None,
         }
     }
 }
@@ -459,12 +469,21 @@ commands! {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        if crate::api::vault::device_protected(&state, &session).await {
+            return Err(AppError::app(
+                AppCode::DeviceProtectedBackup,
+                "a device-protected wallet's backup would open only on this device",
+            ));
+        }
         let dest = backup_destination(&session.backup_directory(), &file_name)?;
         prepare_backup_directory(&session, |e| BackupFailure::DestinationUnwritable(e).into()).await?;
-        Ok(session
-            .backup_wallet(id, dest, passphrase)
-            .await?
-            .into())
+        #[cfg_attr(not(mobile), allow(unused_mut))]
+        let mut summary: BackupSummary = session.backup_wallet(id, dest, passphrase).await?.into();
+        #[cfg(mobile)]
+        {
+            summary.shared = share_written(&state, Path::new(&summary.path), false).await;
+        }
+        Ok(summary)
     }
 
     /// Restores the wallets of a `.dwbackup`: verifies it, stores each
@@ -525,7 +544,7 @@ commands! {
             Err(e) => Err(AppError::app(AppCode::FolderOpen, e.to_string())),
             Ok(m) if !m.is_dir() => Err(AppError::app(AppCode::FolderOpen, "the backup path is not a folder".to_string())),
             // Detached: the file manager can outlive this command.
-            Ok(_) => open::that_detached(&dir).map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string())),
+            Ok(_) => crate::shell::open_detached(&dir).map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string())),
         })
         .await
         .map_err(|e| AppError::app(AppCode::FolderOpen, e.to_string()))?
@@ -638,7 +657,9 @@ commands! {
     /// Writes the wallet for dash-qt to `fileName` inside the session's backup
     /// directory (bare file name only, mode 0600, never over an existing
     /// file). The file holds private keys: needs a `revealSecret` grant for
-    /// the wallet (`grantId`), redeemed after the checks.
+    /// the wallet (`grantId`), redeemed after the checks. A phone writes it
+    /// in the share sheet's own directory instead, hands it to the sheet and
+    /// keeps no copy (`shared`).
     #[facade("NetworkSession::export_for_core")]
     fn export_for_core(
         state,
@@ -649,18 +670,110 @@ commands! {
     ) -> CoreExportReport {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
-        let dest = backup_destination(&session.backup_directory(), &file_name)?;
-        prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
-        Ok(session
-            .export_for_core(id, format.into(), dest, grant_id)
+        #[cfg(not(mobile))]
+        let dest = {
+            let dest = backup_destination(&session.backup_directory(), &file_name)?;
+            prepare_backup_directory(&session, |e| CompatFailure::DestinationUnwritable(e).into()).await?;
+            dest
+        };
+        // The file holds private keys and a phone's user cannot see or delete it inside the app:
+        // it is written where only the share sheet's copies live (`cache/share/`, emptied once
+        // the sheet closed and at every launch), never in the backups.
+        #[cfg(mobile)]
+        let dest = share_destination(&file_name).await?;
+        #[cfg_attr(not(mobile), allow(unused_mut))]
+        let mut report: CoreExportReport = session
+            .export_for_core(id, format.into(), dest.clone(), grant_id)
             .await?
-            .into())
+            .into();
+        #[cfg(mobile)]
+        {
+            report.shared = share_written(&state, &dest, true).await;
+        }
+        Ok(report)
+    }
+}
+
+/// A phone's Core export: `fileName` in the share sheet's directory (`cache/share/`), made
+/// owner-only when missing.
+#[cfg(mobile)]
+async fn share_destination(file_name: &str) -> Result<PathBuf, AppError> {
+    let unwritable =
+        |why: String| AppError::from(dw_engine::EngineError::from(CompatFailure::DestinationUnwritable(why)));
+    let dir = crate::shell::mobile::share_dir().ok_or_else(|| unwritable("no cache directory".into()))?;
+    let dest = backup_destination(&dir, file_name)?;
+    tokio::task::spawn_blocking(move || dw_fs::create_private_dir(&dir))
+        .await
+        .map_err(dw_engine::EngineError::from)?
+        .map_err(|e| unwritable(e.to_string()))?;
+    Ok(dest)
+}
+
+/// On a phone the backup directory is inside the app, out of the user's
+/// reach: a file written there is also handed to the share sheet, so the
+/// user keeps a copy where they choose. Whether it went out ([`shared_of`]). `keys`: a Core
+/// export, plaintext private keys: the file goes as soon as it is read, before the sheet shows
+/// (only the sheet's own copy in `cache/share/` is left, which goes once the sheet closed and at
+/// every launch), and the sheet offers no copy, print or contact.
+#[cfg(mobile)]
+async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) -> Option<bool> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let read = path.to_owned();
+    let data = tauri::async_runtime::spawn_blocking(move || {
+        let data = std::fs::read(&read).map(Zeroizing::new);
+        if keys
+            && let Err(e) = std::fs::remove_file(&read)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("dw-app: the written export was not removed: {e}");
+        }
+        data
+    })
+    .await;
+    let Ok(Ok(data)) = data else {
+        eprintln!("dw-app: the written file could not be read to share");
+        return Some(false);
+    };
+    shared_of(
+        crate::api::device::share_file(state, &name, &data, keys).await,
+        !cfg!(target_os = "android"),
+    )
+}
+
+/// What a share sheet's answer says of the file. `certain`: the platform's "shared" and
+/// "cancelled" are the file's (iOS: an activity completed or not). Android's chooser reports only
+/// that a target was picked, and may hear of one too late, so neither answer is the file's there:
+/// `None`. A sheet that could not be shown sent nothing anywhere.
+#[cfg(any(mobile, test))]
+fn shared_of(outcome: Result<bool, AppError>, certain: bool) -> Option<bool> {
+    match outcome {
+        Ok(sent) => certain.then_some(sent),
+        Err(e) => {
+            eprintln!("dw-app: share of the written file: {}", e.code_str());
+            Some(false)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A share sheet's answer as the file's: sent or not where the platform can tell (iOS),
+    /// unknown where it cannot (Android's chooser), and not sent when the sheet never showed.
+    #[test]
+    fn a_share_counts_only_as_far_as_the_platform_can_tell() {
+        let no_sheet = || Err(AppError::app(AppCode::Device, "no sheet"));
+        assert_eq!(shared_of(Ok(true), true), Some(true));
+        assert_eq!(shared_of(Ok(false), true), Some(false));
+        assert_eq!(shared_of(no_sheet(), true), Some(false));
+        assert_eq!(shared_of(Ok(true), false), None);
+        assert_eq!(shared_of(Ok(false), false), None);
+        assert_eq!(shared_of(no_sheet(), false), Some(false));
+    }
 
     #[test]
     fn key_material_decodes_by_kind_and_never_prints() {

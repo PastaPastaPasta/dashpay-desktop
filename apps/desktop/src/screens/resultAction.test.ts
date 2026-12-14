@@ -249,7 +249,7 @@ describe("Dash wallet to Platform", () => {
   });
 
   it("Close is marked alone and reads the outcome, not beside Finish once the approval ended", () => {
-    soleResult(fund({ kind: "applied", credits: "50000000000" }), "platform-fund-done", "Added to Platform");
+    soleResult(fund({ kind: "applied", credits: "50000000000" }), "platform-fund-done", "Topped Up");
     const ended = fund({ kind: "notApplied", error: "platform.cancelled" });
     expect(button(ended, "platform-fund-outcome-finish")).toBeDefined();
     expect(marked(ended)).toEqual([]);
@@ -336,7 +336,7 @@ describe("Shielded moves", () => {
       f.step = "done";
       f.result = { kind: "shield", outcome: { txid: TXID, state: { kind: "applied", balance: "29900000000" } } };
     });
-    soleResult(html, "shielded-done", "Added to Shielded");
+    soleResult(html, "shielded-done", "Shielded");
     expect(html).not.toContain("New balance");
   });
 });
@@ -419,7 +419,7 @@ describe("Move mixed coins", () => {
   });
 });
 
-describe("Return to Core", () => {
+describe("Return to wallet", () => {
   const back = (state: (flow: ReturnToCoreFlow) => void) => {
     const flow = new ReturnToCoreFlow(backend as unknown as ReturnToCoreApi, WALLET);
     flow.open = true;

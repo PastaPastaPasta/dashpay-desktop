@@ -727,6 +727,8 @@ pub enum PlatformAddrCmd {
     Status,
     /// The activity rows, newest first (a pending move settled first).
     Activity,
+    /// Money on its way between the wallet's own balances, oldest first.
+    Incoming,
     /// Run a sync pass now and print the balance after it.
     Sync,
     /// "Move to Dash wallet": withdraw to the wallet's own Core receiving
@@ -1757,6 +1759,7 @@ fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError>
     match cmd {
         PlatformAddrCmd::Status => out(ctx.block_on(dp.platform_addresses())?),
         PlatformAddrCmd::Activity => out(ctx.block_on(dp.platform_activity())?),
+        PlatformAddrCmd::Incoming => out(ctx.block_on(dp.incoming_transfers())?),
         PlatformAddrCmd::Sync => out(ctx.block_on(dp.sync_platform_addresses())?),
         PlatformAddrCmd::MoveToCore {
             credits,
@@ -2796,6 +2799,7 @@ mod tests {
             r#"{"ok":true,"result":{"credits":0,"movable_credits":0,"duffs":0,"addresses":[],"synced_at":null,"syncing":false,"sends_active":true,"sends_off":null}}"#,
         ),
         ("platform-addr activity", r#"{"ok":true,"result":[]}"#),
+        ("platform-addr incoming", r#"{"ok":true,"result":[]}"#),
         // Offline (DAPI refuses): the pass and the plan's proved read.
         ("platform-addr sync", UNAVAILABLE),
         (
@@ -3049,6 +3053,7 @@ mod tests {
     const TABLE: &[(&str, &str)] = &[
         ("platform-addr status", "DashPay.platform_addresses"),
         ("platform-addr activity", "DashPay.platform_activity"),
+        ("platform-addr incoming", "DashPay.incoming_transfers"),
         ("platform-addr sync", "DashPay.sync_platform_addresses"),
         (
             "platform-addr move-to-core --credits 5 --quote-only",
@@ -3356,6 +3361,8 @@ mod tests {
             total_sent: 7,
             external_sent: 7,
             total_debit: 10,
+            waits_for_incoming: false,
+            spends_fully_mixed: false,
         };
         let r = cancelled(&s);
         assert_eq!(

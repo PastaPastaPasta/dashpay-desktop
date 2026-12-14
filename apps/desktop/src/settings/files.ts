@@ -4,23 +4,30 @@
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
 import { hasCode, type Backend } from "../api/backend";
+import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
+import { productName } from "../i18n/deviceCopy";
 import { completeBackupReminder } from "../app/backupReminder";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
+/** `text` with the app's name as this device calls it. */
+const named = (text: string) => productName(text, "en", device.info.mobile);
+
 export const FilesText = {
-  backedUp: (path: string) => `The backup was written to ${path}.`,
-  backupPassphraseHint: "This wallet has no passphrase: choose one to protect the backup. You need it to restore the backup.",
+  backedUp: (path: string) => t("settings.backups.backedUp", { path }),
+  backupPassphraseHint: "You need this passphrase to restore the backup.",
   backupUnlocked: "The backup is protected with your wallet passphrase.",
   /** QT-078. */
   psbtFile: "This is a partially signed transaction. Open it in Tools ▸ PSBT.",
-  unknownFile: "DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.",
-  otherNetwork: (name: string) => `This file is for ${name}, not for the network this window uses.`,
+  get unknownFile() {
+    return named("DashPay Desktop does not recognise this file. It reads DashPay Desktop backups, dumpwallet files and wallet.dat files.");
+  },
+  otherNetwork: (name: string) => t("onboarding.file.otherNetwork", { network: name }),
   emptyBackup: "This backup holds no wallet.",
   restored: (n: number) => (n === 1 ? "The wallet was restored." : `${n} wallets were restored.`),
   /** QT-107. */
@@ -39,7 +46,10 @@ export const FilesText = {
   invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
   invalidDescriptors: "Paste the whole output of listdescriptors true.",
   /** QT-109. */
-  exported: (keys: number, path: string) => `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`,
+  exported: (keys: number, path: string) =>
+    device.info.capabilities.fileManager
+      ? `${keys} keys were written to ${path}. Keep this file safe: it holds your private keys.`
+      : `${keys} keys were offered to the share sheet; the app keeps no copy. Keep any copy you made safe: it holds your private keys.`,
   exportWarning: "This file holds your private keys. Anyone who gets it can take your Dash.",
   /** D30: a lower count deletes files at once. */
   keepTitle: "Delete automatic backups?",
@@ -55,8 +65,9 @@ export const FilesText = {
   },
   keepConfirm: "Delete backups",
   warnings: {
-    mnemonicNotCoreCompatible:
-      "Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.",
+    get mnemonicNotCoreCompatible() {
+      return named("Dash Core cannot rebuild this wallet from its recovery phrase. The exported keys still work, but keep this wallet's phrase for DashPay Desktop.");
+    },
     coinJoinAccountNotScannedByLegacyCore: "Dash Core before v20 does not scan the CoinJoin account: mixed coins may not show there.",
   } satisfies Record<CoreExportWarningName, string>,
 };
@@ -118,6 +129,16 @@ export class BackupModel extends Model {
     this.changed();
   }
 
+  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  get unsure(): boolean {
+    return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user says the backup left the phone: the backup reminder is done. */
+  savedIt() {
+    if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
+  }
+
   /** `passphrase` and `confirmation` are `null` on an encrypted vault. */
   async backup(walletId: string, name: string, passphrase: string | null, confirmation: string | null) {
     if (this.working) return;
@@ -131,7 +152,8 @@ export class BackupModel extends Model {
     this.changed();
     try {
       this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      const shared = this.done.shared;
+      if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }
@@ -177,7 +199,7 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
             ? FilesText.otherNetwork("a network this version does not know")
             : (other(info.network) ?? (info.walletCount === 0 ? FilesText.emptyBackup : null)),
         passphrase: "Backup passphrase",
-        summary: info.walletCount === 1 ? "A DashPay Desktop backup of 1 wallet." : `A DashPay Desktop backup of ${info.walletCount} wallets.`,
+        summary: named(info.walletCount === 1 ? "A DashPay Desktop backup of 1 wallet." : `A DashPay Desktop backup of ${info.walletCount} wallets.`),
       };
     case "dumpWallet":
       return { ...base, refusal: otherFamily(info.network), named: true, summary: "A Dash Core dumpwallet file." };
@@ -518,8 +540,12 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
-      this.step = "done";
+      const done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
+      if (done.shared === false) this.step = "confirm";
+      else {
+        this.done = done;
+        this.step = "done";
+      }
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
       this.error = failureText(e);

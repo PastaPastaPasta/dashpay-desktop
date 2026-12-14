@@ -1,11 +1,18 @@
+import { AddressLine } from "../../components/AddressLine";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { navigate, openPaymentRequest } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { QrSources } from "../../components/qrSources";
+import { DashButton, Glyph, VisuallyHidden } from "../../components/basics";
+import { CrossIcon, RoundIconButton } from "../../components/RoundIconButton";
+import { CompactOnly } from "../../components/adaptive";
+import { middleTruncate } from "../../components/detail";
+import { CameraIcon, QrSources } from "../../components/qrSources";
+import { ScanScreen } from "../../components/ScanScreen";
+import { device } from "../../app/device";
+import { useCompact } from "../../app/layout";
 import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useUsernameCheck } from "../../dashpay/queries";
@@ -19,8 +26,9 @@ import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSugge
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
+import { PasteButton } from "../../components/PasteButton";
 
-type PickedPayee = { payee: Payee; unverified: boolean };
+type PickedPayee = { payee: Payee };
 
 type Props = {
   walletId: string;
@@ -64,14 +72,27 @@ export function RecipientField({
   const listbox = useRef<HTMLDivElement>(null);
   const selectedUser = contact ?? (found && {
     payee: payeeOf({ contact: found.identity, alias: null, displayName: found.displayName, username: found.username }),
-    unverified: found.unverified,
   });
   const close = () => {
     setPopup(null);
     setActive(null);
   };
+  const clear = () => {
+    close();
+    scanner.dismiss();
+    onClear();
+  };
+  const clearTestId = contact ? "pay-payee-change" : "pay-recipient-clear";
 
   const scanMode = useScreenScanMode();
+  // On a phone the field has its own Paste and Scan, and its suggestions open on focus.
+  const phone = useCompact();
+  const [scanning, setScanning] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // A picked user replaces the input, which may unmount focused without a blur.
+  useEffect(() => {
+    if (selectedUser) setFocused(false);
+  }, [selectedUser]);
   const scan = scanner.state;
   const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
   const dropImage = (e: DragEvent<HTMLElement>) => {
@@ -119,24 +140,25 @@ export function RecipientField({
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = addressFallback && options.length > 0;
-  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
+  // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once.
+  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && (((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
-  const optionRows = [
-    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), unverified: c.unverified, reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c), unverified: c.unverified }) })),
+  const optionRows: { key: string; payee: Payee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
+    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
     ...options.map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;
-        return { key: payee.contact, payee, unverified: payee.unverified, reason: payee.reason, group: o.group, pick: () => onContact({ payee, unverified: payee.unverified }) };
+        return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
       }
       const { hit } = o;
       const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
-      return { key: hit.identity, payee, unverified: hit.unverified, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
+      return { key: hit.identity, payee, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
     ...(browsing ? [] : saved).map((e) => ({
       key: `saved-${e.address}`,
       payee: { contact: "", letters: initials(e.label), name: e.label, sub: shortAddress(e.address) },
-      unverified: false,
+      address: e.address,
       reason: null,
       group: "saved",
       pick: () => onSaved(e.address, e.label),
@@ -220,8 +242,22 @@ export function RecipientField({
       if (hasOptions && (activeRow || optionRows.length === 1)) select(activeRow ?? optionRows[0]);
     }
   };
+  const pasteIn = (pasted: string | null) => {
+    if (!pasted) return;
+    close();
+    scanner.dismiss();
+    // A phone asks for no keyboard after a paste: an address that resolves moves on to the amount's own
+    // keypad, and a field left focused (Paste keeps the focus where it was) kept Android's keyboard up
+    // over it. A computer keeps the focus in the field.
+    if (device.info.mobile) inputRef.current?.blur();
+    if (/^(dash|pay):/i.test(pasted)) void scanner.codes([pasted]);
+    else {
+      onText(pasted);
+      setPopup("search");
+      if (!device.info.mobile) inputRef.current?.focus();
+    }
+  };
   const title = t("pay.toAddress.payTo");
-  const warning = selectedUser?.unverified ? t("pay.contact.unverified") : null;
   const ownerNote = owner.kind !== "identity" && owner.kind !== "starting" ? noOwner(owner) : null;
   const joinButton = (
     <DashButton variant="tintedBlue" size="small" data-testid="pay-contact-join" onClick={() => navigate("joinDashPay")}>
@@ -278,7 +314,6 @@ export function RecipientField({
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
               <span className="pay-payee-name" data-testid="pay-payee-name">{selectedUser.payee.name}</span>
               {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
-              {warning && <Chip tone="warning">{warning}</Chip>}
             </span>
           ) : (
             <input
@@ -289,6 +324,9 @@ export function RecipientField({
               value={text}
               role="combobox"
               autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              enterKeyHint="next"
               spellCheck={false}
               placeholder={t("pay.recipient.placeholder")}
               aria-autocomplete="list"
@@ -305,7 +343,9 @@ export function RecipientField({
                 onText(e.target.value);
               }}
               onFocus={() => {
+                setFocused(true);
                 if ((search || fallbackMatched) && popup === null) setPopup("search");
+                else if (phone && text.trim() === "" && popup === null) setPopup("contacts");
               }}
               onPaste={(e) => {
                 const file = imageOf(e.clipboardData);
@@ -315,20 +355,65 @@ export function RecipientField({
                 void scanner.imageFile(file);
               }}
               onKeyDown={onKey}
+              onBlur={() => setFocused(false)}
             />
           )}
-          {(address || external || selectedUser) && (
-            <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
-              close();
-              scanner.dismiss();
-              onClear();
-            }}>
+          {(address || external) && !focused && (
+            <CompactOnly>
+              {/* What was picked, as a row: what kind of address, its ends, the kind in words. */}
+              <span className="pay-recipient-picked" aria-hidden="true">
+                <span className={`pay-recipient-icon is-${external ? "external" : address!.route}`}>
+                  {!external && address!.route === "core" && <Glyph factor={0.62} />}
+                </span>
+                <span className="pay-recipient-lines">
+                  <bdi className="pay-recipient-short" dir="ltr">
+                    {middleTruncate(text.trim(), 10)}
+                  </bdi>
+                  <span className="pay-recipient-kind" data-testid="pay-recipient-kind">
+                    {external ? t("pay.recipient.kind.external", { chain: external.chainName }) : t(`pay.recipient.kind.${address!.route}`)}
+                  </span>
+                </span>
+              </span>
+            </CompactOnly>
+          )}
+          {!selectedUser && !address && !external && (
+            <CompactOnly>
+              <span className="pay-recipient-tools">
+                {(device.info.capabilities.pasteText || device.info.capabilities.pasteButton) && (
+                  <PasteButton className="pay-recipient-tool" data-testid="pay-paste" disabled={disabled || scanner.busy} label={t("components.scanner.paste")} onMouseDown={(e) => e.preventDefault()} onText={pasteIn} />
+                )}
+                <button type="button" className="pay-recipient-tool is-scan" data-testid="pay-scan-open" aria-label={t("components.scanner.title")} disabled={disabled || scanner.busy} onClick={() => { close(); scanner.dismiss(); setScanning(true); }}>
+                  <CameraIcon />
+                </button>
+              </span>
+            </CompactOnly>
+          )}
+          {(address || external || selectedUser) && (phone ? (
+            <RoundIconButton label={t("pay.recipient.clear")} icon={<CrossIcon />} data-testid={clearTestId} disabled={disabled} onClick={clear} />
+          ) : (
+            <DashButton variant="tintedGray" size="small" data-testid={clearTestId} disabled={disabled} onClick={clear}>
               {t("pay.recipient.clear")}
             </DashButton>
-          )}
+          ))}
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">
+            {browsing && (
+              <CompactOnly>
+                <div className="pay-recipient-shortcuts">
+                  <button type="button" className="pay-shortcut" data-testid="pay-shortcut-address-book" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); onAddressBook(); }}>
+                    <ShortcutIcon kind="book" />
+                    {t("pay.recipient.addressBookRow")}
+                  </button>
+                  {onMyself && (
+                    <button type="button" className="pay-shortcut" data-testid="pay-shortcut-myself" onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); scanner.dismiss(); onMyself(); }}>
+                      <ShortcutIcon kind="myself" />
+                      {t("pay.recipient.myselfLong")}
+                    </button>
+                  )}
+                </div>
+              </CompactOnly>
+            )}
             {hasOptions && <div
               id={`${id}-options`}
               ref={listbox}
@@ -355,11 +440,18 @@ export function RecipientField({
                         onClick={() => select(row)}
                       >
                         <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
-                        <span>
-                          <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
-                          {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
-                        </span>
-                        {row.unverified && <Chip tone="warning">{t("pay.contact.unverified")}</Chip>}
+                        {row.address ? (
+                          // A saved address: its name, then the address on one line (AddressLine).
+                          <span className="pay-saved-text">
+                            <span className="contact-row-name">{row.payee.name}</span>{" "}
+                            <AddressLine address={row.address} />
+                          </span>
+                        ) : (
+                          <span>
+                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
+                            {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
+                          </span>
+                        )}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}
                       </div>
                     ))}
@@ -373,7 +465,12 @@ export function RecipientField({
               </DashButton>
             )}
             {identity === null ? (
-              owner.kind === "starting" ? <p role="status">{t("pay.contact.starting")}</p> : (
+              owner.kind === "starting" ? (
+                <p role="status" className="pay-contact-starting" data-testid="pay-contact-starting">
+                  <span className="spinner" aria-hidden="true" />
+                  {t("pay.contact.starting")}
+                </p>
+              ) : (
                 <div data-testid="pay-contact-none">
                   <p>{ownerNote?.next === "join" ? t("pay.contact.joinLine") : ownerNote?.message ?? ownerNote?.title}</p>
                   {owner.kind === "error" && <DashButton variant="tintedBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}
@@ -407,6 +504,16 @@ export function RecipientField({
           </div>
         )}
       </div>
+      {scanning && phone && (
+        <ScanScreen
+          testId="pay-scanner"
+          onClose={() => setScanning(false)}
+          onCodes={async (texts) => {
+            await scanner.codes(texts);
+            return scanner.state.kind === "failed" ? scanner.state.text : null;
+          }}
+        />
+      )}
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
         {error ? (
@@ -427,10 +534,24 @@ export function RecipientField({
               </DashButton>
             </span>
           ) : (
-            checking ? <span className="pay-scan-hint">{t("pay.recipient.checking")}</span> : <span className="pay-scan-hint is-resting">{t("pay.scan.hint")}</span>
+            checking ? <span className="pay-scan-hint">{t("pay.recipient.checking")}</span> : <span className="pay-scan-hint is-resting">{t(network === "mainnet" ? "pay.scan.hint" : "pay.scan.hintDashOnly")}</span>
           )
         )}
       </div>
     </div>
+  );
+}
+
+function ShortcutIcon({ kind }: { kind: "book" | "myself" }) {
+  return (
+    <span className="pay-shortcut-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        {kind === "book" ? (
+          <path d="M6 4.5h11a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H6a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1ZM9 4.5v15M11.5 9h4M11.5 12h4" />
+        ) : (
+          <path d="M7 4.5v15m0 0-3.5-3.5M7 19.5l3.5-3.5M17 19.5v-15m0 0-3.5 3.5M17 4.5l3.5 3.5" />
+        )}
+      </svg>
+    </span>
   );
 }

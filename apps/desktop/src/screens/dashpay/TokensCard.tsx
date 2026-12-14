@@ -87,7 +87,6 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
       {read.isSuccess && rows.length === 0 && (
         <div className="tokens-empty" data-testid="tokens-empty">
           <p className="profile-row-title">{t("tokens.empty")}</p>
-          <p className="profile-credits-line">{t("tokens.emptyText")}</p>
         </div>
       )}
       {rows.length > 0 && (
@@ -109,9 +108,6 @@ export function TokensCard({ walletId, identity, show, embedded = false }: { wal
           ))}
         </ul>
       )}
-      <p className="profile-credits-line" data-testid="tokens-why">
-        {t("tokens.why")}
-      </p>
       <div className="profile-credits-actions">
         <DashButton variant="tintedBlue" data-testid="tokens-add" disabled={!read.isSuccess} onClick={() => setAdding(true)}>
           {t("tokens.add")}
@@ -217,12 +213,12 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
           <CopyValue value={identity} label={t("tokens.detail.identityId")} mono truncate />
         </DetailRow>}
         <DetailRow label={t("tokens.detail.tokenId")} testId="token-id">
-          <CopyValue value={row.tokenId} label={t("tokens.detail.tokenId")} mono truncate />
+          <CopyValue value={row.tokenId} label={t("tokens.detail.tokenId")} mono truncate line />
         </DetailRow>
         {token && (
           <>
             <DetailRow label={t("tokens.detail.contract")} testId="token-contract">
-              <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate />
+              <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate line />
             </DetailRow>
             <DetailRow label={t("tokens.detail.position")}>{String(token.position)}</DetailRow>
             <DetailRow label={t("tokens.detail.decimals")} testId="token-decimals">

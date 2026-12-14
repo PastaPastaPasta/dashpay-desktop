@@ -15,6 +15,8 @@ const DATA = [
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
   /^(Bob Builder|Alice Liddell)$/,
+  // An avatar's initials, when its picture is not loaded.
+  /^[A-Z]{1,2}$/,
   /^[a-z]+\.[a-z_]+$/,
   /^›$/,
   /^https?:\/\/\S+$/,
@@ -72,9 +74,7 @@ async function offered(page: Page) {
 
 async function started(page: Page, label = LABEL) {
   await confirm(page, label);
-  if (label === "alice") await page.getByTestId("registration-accept").check();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
 }
 
 /** The Join page's voting card, once it offers `action`. */
@@ -119,7 +119,7 @@ const card = (name: string): State => ({
 
 export const STATES: Record<string, State> = {
   ...Object.fromEntries(Object.keys(CARDS).map((name) => [`card-${name}`, card(name)])),
-  join: { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("join-cost").waitFor()) },
+  join: { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("join-create").waitFor()) },
   "join-shortfall": {
     scenario: "empty",
     roots: ["page-joinDashPay"],
@@ -133,11 +133,10 @@ export const STATES: Record<string, State> = {
   "join-joined": { scenario: "dashpay-registered", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("join-joined").waitFor()) },
   "join-card": { scenario: "dashpay-not-started", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("dashpay-card").waitFor()) },
   "voting-info": {
-    scenario: "dashpay-no-identity",
+    scenario: "dashpay-contest-pending",
     roots: ["voting-info"],
     go: async (page) => {
-      await toJoin(page);
-      await page.getByTestId("join-voting-info").click();
+      await page.getByTestId("dashpay-card-action").click();
       await page.getByTestId("voting-info").waitFor();
     },
   },
@@ -272,8 +271,7 @@ export const STATES: Record<string, State> = {
     roots: ["page-joinDashPay"],
     go: async (page) => {
       await onScreen(page, "repair");
-      await page.getByTestId("registration-finish").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("registration-finish"));
       await page.getByTestId("registration-finished").waitFor();
     },
   },
@@ -445,10 +443,9 @@ test("the DashPay card and the Join page follow a language change with no reload
   await expect(page.getByTestId("dashpay-card-action")).toHaveText(/^⟦.+⟧$/);
   await toJoin(page);
   await expect(page.locator(".join-feature-title").first()).toHaveText(/^⟦.+⟧$/);
-  await expect(page.getByTestId("join-cost")).toHaveText(/^⟦.+⟧$/);
   await language("");
   await toJoin(page);
-  await expect(page.locator(".join-feature-title").first()).toHaveText("Pay to usernames");
+  await expect(page.locator(".join-feature-title").first()).toHaveText("Pay by username");
   expect(errors).toEqual([]);
 });
 
