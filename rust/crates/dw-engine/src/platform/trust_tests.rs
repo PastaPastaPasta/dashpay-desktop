@@ -24,10 +24,13 @@ use super::provenance::{Entity, Provenance, contact_request_key, kind};
 use super::reverify::{Held, Refetcher, ShownProfile, confirmed, record_all, reverify};
 use super::startup::QuorumSource;
 use super::trust::{
-    BoxFuture, DEFAULT_MODE, INTERACTIVE_QUORUM_WAIT, SpvAnswer, SpvQuorums, TrustMode,
-    TrustProvider, TrustedQuorums, WaitBound, is_trust_mismatch, scoped,
+    BoxFuture, DEFAULT_MODE, SpvAnswer, SpvQuorums, TrustMode, TrustProvider, TrustedQuorums,
+    WaitBound, is_trust_mismatch, scoped,
 };
-use crate::bounded_read::{READ_BUDGET, ReadStart, abortable, bounded, interactive, read_handles};
+use crate::bounded_read::{
+    READ_BUDGET, ReadStart, abortable, bounded, interactive, interactive_with, read_handles,
+    read_handles_with,
+};
 use crate::gate::OpGate;
 use crate::{DashNetwork, EngineEvent, EventSink, NoticeCode};
 
@@ -1992,10 +1995,16 @@ async fn a_read_out_of_budget_gives_back_its_worker_and_slot() {
     assert!(started.elapsed() < Duration::from_millis(800));
 }
 
+/// How long the tests' reads wait for a quorum: production's
+/// [`INTERACTIVE_QUORUM_WAIT`](super::trust::INTERACTIVE_QUORUM_WAIT) (10 s,
+/// `bounded_read`'s tests pin it) in
+/// miniature, so the tests do not sleep through it.
+const SHORT_WAIT: Duration = Duration::from_millis(400);
+
 /// An interactive read whose quorum SPV has not verified ends
-/// `platform.timeout` at [`INTERACTIVE_QUORUM_WAIT`] (10 s), not at the
-/// background passes' wait; the same quorum verified a moment later is the
-/// next read's at once.
+/// `platform.timeout` at its quorum-wait deadline, not at the background
+/// passes' wait; the same quorum verified a moment later is the next read's
+/// at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_quorum() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -2005,7 +2014,7 @@ async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_
     r.spv.set(A, SpvAnswer::Held(REAL));
     let (gate, inside) = (Arc::new(OpGate::default()), Arc::new(AtomicUsize::new(0)));
     let started = Instant::now();
-    let read = bounded_lookup(&r.trust, &gate, &inside, read_handles().1);
+    let read = bounded_lookup(&r.trust, &gate, &inside, read_handles_with(SHORT_WAIT).1);
     let ended = tokio::time::timeout(Duration::from_secs(15), read)
         .await
         .expect("the read waited past its deadline")
@@ -2013,8 +2022,8 @@ async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_
     let took = started.elapsed();
     assert_eq!(ended, Err(PlatformError::Timeout));
     assert!(
-        took >= INTERACTIVE_QUORUM_WAIT - Duration::from_millis(100)
-            && took < INTERACTIVE_QUORUM_WAIT + Duration::from_millis(500),
+        took >= SHORT_WAIT - Duration::from_millis(100)
+            && took < SHORT_WAIT + Duration::from_millis(500),
         "{took:?}"
     );
     assert_eq!((gate.admitted(), r.trusted.calls()), (0, 0));
@@ -2029,8 +2038,8 @@ async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_
 /// A background pass (no read's bound on its task: the sync passes, and a
 /// task a read starts with a plain spawn; the engine's runtime helpers carry
 /// a read's bound on purpose, `WaitBound::carry`) keeps its whole wait:
-/// still waiting past the interactive deadline, and served once SPV
-/// verifies the quorum.
+/// still waiting long after the bound its caller had (already past) would
+/// have ended it, and served once SPV verifies the quorum.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_pass_keeps_its_whole_wait() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -2049,7 +2058,7 @@ async fn a_background_pass_keeps_its_whole_wait() {
     let pass = pass.unwrap();
     let spv = Arc::clone(&r.spv);
     let verify = tokio::spawn(async move {
-        tokio::time::sleep(INTERACTIVE_QUORUM_WAIT + Duration::from_secs(1)).await;
+        tokio::time::sleep(SHORT_WAIT * 3).await;
         spv.set(A, SpvAnswer::Verified(REAL));
     });
     assert_eq!(
@@ -2057,7 +2066,7 @@ async fn a_background_pass_keeps_its_whole_wait() {
         REAL,
         "it waited and was served"
     );
-    assert!(started.elapsed() > INTERACTIVE_QUORUM_WAIT + Duration::from_secs(1));
+    assert!(started.elapsed() > SHORT_WAIT * 3);
     verify.await.unwrap();
 }
 
@@ -2179,8 +2188,8 @@ fn on_runtime_lookup(
 }
 
 /// An interactive read ([`interactive`]) whose proof runs in the runtime
-/// task the engine spawns for it ends `platform.timeout` at
-/// [`INTERACTIVE_QUORUM_WAIT`], within its 30 s budget and the 25 s wait.
+/// task the engine spawns for it ends `platform.timeout` at its quorum-wait
+/// deadline, within its 30 s budget and the 25 s wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interactive_read_carries_its_deadline_into_the_runtime_task() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -2189,7 +2198,7 @@ async fn an_interactive_read_carries_its_deadline_into_the_runtime_task() {
     r.spv.set(A, SpvAnswer::Held(REAL));
     let inside = Arc::new(AtomicUsize::new(0));
     let started = Instant::now();
-    let read = interactive(READ_BUDGET, async {
+    let read = interactive_with(SHORT_WAIT, READ_BUDGET, async {
         on_runtime_lookup(&r.trust, &inside).await
     });
     let ended = tokio::time::timeout(Duration::from_secs(15), read)
@@ -2198,7 +2207,8 @@ async fn an_interactive_read_carries_its_deadline_into_the_runtime_task() {
     let took = started.elapsed();
     assert_eq!(ended, Err(PlatformError::Timeout));
     assert!(
-        took < INTERACTIVE_QUORUM_WAIT + Duration::from_millis(500),
+        took >= SHORT_WAIT - Duration::from_millis(100)
+            && took < SHORT_WAIT + Duration::from_millis(500),
         "{took:?}"
     );
     let deadline = Instant::now() + Duration::from_secs(2);

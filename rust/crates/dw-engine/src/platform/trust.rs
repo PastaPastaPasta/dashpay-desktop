@@ -820,6 +820,12 @@ tokio::task_local! {
 }
 
 impl WaitBound {
+    /// Tests: when its waits end.
+    #[cfg(test)]
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     /// A bound whose waits end `wait` from now.
     pub(crate) fn new(wait: Duration) -> Arc<Self> {
         Arc::new(Self {
