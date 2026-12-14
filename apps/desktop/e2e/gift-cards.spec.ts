@@ -711,6 +711,31 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent, never as
   await expect(page.getByTestId("gift-order-delete")).toHaveCount(0);
 });
 
+test("a CTX request that expires before it is paid needs a new price", async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, "light");
+  await page.evaluate(() => (window.__dwFixture!.world.ctxRequestValidSecs = 5));
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await toStores(page);
+  await page.evaluate(() => (window.__dwFixture!.world.ctxPaymentRequest = "acknowledged"));
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await page.clock.runFor(6_000);
+  await expect(checkout.getByTestId("ctx-new-price")).toHaveText("Get a new price");
+  await expect(checkout.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+});
+
 const REQUEST_EXITS: [Bip70Failure, string, string][] = [
   [{ kind: "fetchFailed" }, "ctx-request-retry", "Try again"],
   [{ kind: "expired" }, "ctx-new-price", "Get a new price"],

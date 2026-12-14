@@ -255,6 +255,8 @@ export interface World {
   ctxPaymentRequest?: "acknowledged" | "notYetAcknowledged" | "notAcknowledged";
   /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
   ctxRequestFailure?: Bip70Failure;
+  /** Seconds CTX's payment request stays valid once opened (giftCards.ts); unset: 15 minutes. */
+  ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */

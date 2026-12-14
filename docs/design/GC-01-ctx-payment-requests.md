@@ -34,17 +34,35 @@ To turn it on for mainnet, set `DW_CTX_REQUEST_PAY_MAINNET=1`:
    A request this wallet already paid through Send (under the request's own BIP70 key) is not
    opened.
 3. **Before signing** (`check_fresh`, run from `draft_prepare`). CTX must have answered for the
-   request within 10 seconds (`PROVIDER_FRESH`). Otherwise the order is read and the request
-   fetched again, and the request must ask for the same payment. If CTX can't be reached, the
-   wallet signs nothing: "Can't reach CTX. Nothing was paid."
+   order within 10 seconds (`PROVIDER_FRESH`). Otherwise the order is read again: unpaid, at the
+   same price, naming the same request link. If CTX can't be reached, the wallet signs nothing:
+   "Can't reach CTX. Nothing was paid." The request is fetched once, when the order is opened.
+   Neither official wallet fetches it twice, so CTX's server has never been asked for it twice.
+   What is signed is that request, the one shown. Its own expiry is checked against the clock when
+   it is signed: once it has passed, nothing is signed and the order offers "Get a new price".
 4. **Broadcast.** CTX is read again: unpaid, the same price, the same request. Then:
    - The `Payment` (transaction, CTX's merchant data, a refund address) is saved with the order.
    - The transaction is broadcast under the CTX order's key (`ctx_invoice_key(order_id)`, not the
-     request's own BIP70 key), inside the order's quote window and the request's expiry. The engine
-     records that key durably before the hand-off, so an order has one payment at most, across
-     restarts.
-   - If a broadcast fails and the engine has no record of it, nothing left the wallet, and the
-     saved `Payment` is dropped.
+     request's own BIP70 key), inside the order's quote window and the request's expiry.
+   - **The mark precedes the hand-off.** The engine's mark is written before any byte of the
+     transaction leaves the wallet:
+     - **Where:** `TxDraft::broadcast_inner_with_invoice`, `rust/crates/dw-engine/src/send/mod.rs`.
+       `mark_sent` (:2502) comes before `fenced` (:2521) and `dispatch` (:2533).
+     - **What it writes:** the claimed coins, the raw transaction, its inputs and the binding of the
+       order key to the txid.
+     - **How:** one SQLite transaction committed with `synchronous=FULL`
+       (`set_scoped_settings_if_durable`, `AppDb::durably`).
+     - **When it fails:** a mark that can't be written refuses the broadcast.
+     - **When it is dropped:** only for a transaction that never left (`drop_mark`: a first attempt
+       refused before the network took it).
+     - **No other way out:** no command returns signed bytes (E0-04 §2), and the `Payment` is posted
+       only for the txid the mark recorded.
+   - So an order has one payment at most, across restarts. A saved `Payment` whose order has no
+     mark never left the wallet. It is dropped, either when the broadcast fails or on the next read
+     after a restart, and the order is as before: payable inside its price window, "This price
+     expired." with "Buy again" after it.
+   - A mark with no outcome (the app stopped after the mark, at the hand-off) reads as maybe sent,
+     never as payable.
 5. **Telling CTX.** The `Payment` is posted right after the broadcast. Later it is posted again on
    reads of the order and of the order list, at 30 s, 2 min, 10 min, 30 min and 2 h, until CTX
    acknowledges it or shows the order paid. Six posts in all.
@@ -138,13 +156,28 @@ The owner makes one small real CTX purchase with the switch on:
 | 3a | Request not fetched (`fetchFailed`, or an error) | The reason | "Try again" fetches it again |
 | 3b | Request expired, or its total is not CTX's price (`invalidAmount`: "CTX changed this order's price.") | The reason | "Get a new price" starts a new order at that merchant (or "Choose another store" when the merchant is unknown) |
 | 3c | Request refused: off CTX's domains, a signature that fails, an untrusted certificate, malformed, wrong network, an unsupported output, too large | The reason | "Choose another store" |
-| 4 | Refused before signing | "Payment not sent": "Can't reach CTX. Nothing was paid." or "CTX changed this order's payment request. Open the order again." | "Try again" on the result |
+| 4a | Refused before signing: CTX out of reach, or CTX now names another request | "Payment not sent": "Can't reach CTX. Nothing was paid." or "CTX changed this order's payment request. Open the order again." | "Try again" on the result |
+| 4b | The request shown expired before it was signed | The expiry; nothing is signed | "Get a new price" |
 | 5 | CTX's link can't be paid here (paying requests off on this network included) | "CTX asks for a payment this wallet can't make. Nothing was paid." | "Choose another store" |
 | 6 | CTX repriced the order | "CTX changed this order's price." | "Get a new price" |
 | 7 | Quote expired unpaid | "This price expired." | "Buy again" |
-| 8 | Paid, CTX not told yet (posts left), or a `Payment` saved with no recorded transaction | Chip "Payment submitted". "Your payment may have been sent and could still reach CTX. Check Activity or contact support@ctx.com with order {id}." The list shows "Payment submitted", or "Status unavailable" while no transaction is recorded. | Refresh. No Pay, no Delete. |
+| 8 | Marked sent, CTX not told yet (posts left), or the outcome unknown | Chip "Payment submitted". "Your payment may have been sent and could still reach CTX. Check Activity or contact support@ctx.com with order {id}." The list shows "Payment submitted". | Refresh. No Pay, no Delete. |
 | 9 | Paid, no post left with CTX still showing it unpaid, or CTX rejected or expired it | Contact CTX, with the order id and the txid copyable | No Pay, no Delete |
 | 10 | Acknowledged, then paid, then fulfilled | Progress, then the card | Delete under Details once fulfilled |
 | 11 | Rejected with no payment | "Cancelled" | Delete |
 
-A paid order can be deleted only once CTX fulfilled or refunded it.
+A paid order can be deleted only once CTX fulfilled or refunded it. A `Payment` saved without a
+mark is dropped on the next read, and the order goes back to row 1 (or row 7 past its window).
+
+## Known limits
+
+- **Send does not know a CTX order's request.** Pasting a CTX order's `r=` link into Send opens it
+  under the request's own BIP70 key, not the CTX order's key. So an order already paid from its
+  order screen could be paid a second time through Send. The other direction is closed: a request
+  already paid through Send is not opened for its order.
+  - Closing it means `bip70_open` refusing a link that an open CTX order of the wallet names, with
+    "Pay this from its order."
+  - `bip70_open` has no wallet id, and a stored order does not keep its `r=` link. So it would need
+    the selected wallet passed in, the link kept with the order (or read again from CTX), and a scan
+    of that wallet's CTX orders.
+  - About 120 to 200 lines.

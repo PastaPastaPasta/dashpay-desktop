@@ -474,7 +474,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const failure = world.ctxInvoiceProblem === "changed" ? { kind: "invalidAmount" as const } : world.ctxRequestFailure;
       if (failure) return { kind: "failed", reason: failure, fallback: null };
       const ack = world.ctxPaymentRequest === "acknowledged" || world.ctxPaymentRequest === undefined ? "acknowledged" : "notAcknowledged";
-      const request = openProviderRequest(world, `ctx:${orderId}`, order.request.host, null, [{ address: ADDRESS, amount: order.request.duffs }], ack);
+      const request = openProviderRequest(world, `ctx:${orderId}`, order.request.host, null, [{ address: ADDRESS, amount: order.request.duffs }], ack, world.ctxRequestValidSecs);
       return { kind: "ready", request };
     },
     ctx_gift_card_request_broadcast: ({ orderId, requestId, draft, prepared }, ctx) => {

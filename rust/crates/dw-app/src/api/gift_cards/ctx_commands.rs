@@ -643,13 +643,6 @@ pub(super) async fn ctx_delete_order(
             .await.is_ok_and(|data| ctx_settled(&data.status))
     })
     .await?;
-    if stored.pending_payment.is_some()
-        && !context.order_status(&order_id).await.is_ok_and(|data| ctx_settled(&data.status))
-    {
-        return Err(fail(
-            "This CTX order's payment may have been sent. Delete it once CTX completes or refunds it.",
-        ));
-    }
     check_ctx_enabled(state, &context.session)?;
     let writes = vec![(context.store.wallet(), format!("{CTX_ORDER}{order_id}"), None)];
     context
@@ -694,11 +687,10 @@ pub(super) async fn ctx_order_details(
         });
     view.status = status.clone();
     view.txid = payment;
-    view.payment_unknown = view.txid.is_none() && stored.is_some_and(|s| s.pending_payment.is_some());
+    view.payment_unknown = false;
     if let Some(stored) = stored
         && matches!(status, CtxOrderStatus::Unpaid)
         && view.txid.is_none()
-        && !view.payment_unknown
         && stored.view.created_at > 0
     {
         state.gift_cards.resume_quote(key, stored.view.expires_at);
@@ -732,7 +724,6 @@ pub(super) async fn ctx_order_details(
     let invoice_problem = (matches!(status, CtxOrderStatus::Unpaid)
         && !invoice_verifiable
         && view.txid.is_none()
-        && !view.payment_unknown
         && view.expires_at > 0)
         .then(|| ctx_invoice_problem(&data, &view, &requests))
         .flatten();
@@ -743,7 +734,7 @@ pub(super) async fn ctx_order_details(
         if !matches!(status, CtxOrderStatus::Unknown) {
             updated.view.status = status.clone();
         }
-        if matches!(status, CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled) {
+        if view.txid.is_none() || matches!(status, CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled) {
             updated.pending_payment = None;
             pending = None;
         }
@@ -894,6 +885,7 @@ pub(super) async fn ctx_orders(
     let payments = context.session.invoice_payments(&keys).await;
     let mut views = Vec::with_capacity(orders.len());
     let mut due = Vec::new();
+    let mut unsent = Vec::new();
     for o in &orders {
         let mut view = o.view.clone();
         let key = o.invoice_key();
@@ -903,7 +895,10 @@ pub(super) async fn ctx_orders(
                     if let Some(txid) = map.get(&key) {
                         view.txid = Some(txid.clone());
                     }
-                    view.payment_unknown = view.txid.is_none() && o.pending_payment.is_some();
+                    view.payment_unknown = false;
+                    if view.txid.is_none() && o.pending_payment.is_some() {
+                        unsent.push(o.clone());
+                    }
                 }
                 Err(_) => {
                     view.payment_unknown = true;
@@ -925,6 +920,11 @@ pub(super) async fn ctx_orders(
             view.expires_at = 0;
         }
         views.push(view);
+    }
+    for mut stored in unsent {
+        if let Err(e) = request::drop_unsent(&context, &mut stored).await {
+            tracing::warn!(code = e.code_str(), "a CTX Payment that never left could not be dropped");
+        }
     }
     drop(context);
     let posts = async {
@@ -2491,33 +2491,54 @@ mod tests {
     }
 
     /// CTX answered for the request over `PROVIDER_FRESH` ago: before
-    /// signing, the order is read and the request fetched again. CTX or the
-    /// request's host out of reach, or a request for another payment:
-    /// nothing is signed.
+    /// signing, the order is read again (unpaid, same price, the same
+    /// request link); the request itself is not fetched again. CTX out of
+    /// reach, repriced or naming another request: nothing is signed.
     #[test]
-    fn a_ctx_request_is_read_again_before_signing_once_ctx_answered_long_ago() {
+    fn a_ctx_order_is_read_again_before_signing_once_ctx_answered_long_ago() {
         let pki = TestPki::new("CTX");
-        let expires = Some(super::super::now() + 600);
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], expires, None);
-        let other = signed(&pki, &[("yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", PRICE)], expires, None);
-        for (case, reads, fetches, refusal) in [
-            ("CTX out of reach", 1, vec![raw.clone()], Some("Can't reach CTX. Nothing was paid.")),
-            ("request host out of reach", 2, vec![raw.clone()], Some("Can't reach CTX. Nothing was paid.")),
-            ("another payment", 2, vec![raw.clone(), other.clone()], Some("payment request")),
-            ("the same payment", 2, vec![raw.clone(), raw.clone()], None),
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        for (case, then, refusal) in [
+            ("CTX out of reach", None, Some("Can't reach CTX. Nothing was paid.")),
+            ("another request", Some(("/pr/2", "0.0015")), Some("payment request")),
+            ("repriced", Some(("/pr/1", "0.002")), Some("price")),
+            ("the same order", Some(("/pr/1", "0.0015")), None),
         ] {
-            let (pr_base, seen) = serve(fetches.into_iter().map(|b| Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, b)).collect());
-            let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
-            let (ctx, _server) = mock_ctx(vec![order; reads]);
+            let (pr_base, fetched) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw.clone())]);
+            let mut reads = vec![request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015")];
+            if let Some((path, price)) = then {
+                reads.push(request_order_json("unpaid", &format!("dash:?r={pr_base}{path}"), price));
+            }
+            let (ctx, _server) = mock_ctx(reads);
             let (demo, wallet, _) = request_wallet(ctx, &pki);
             let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
             demo.state().bip70.answered_for_tests(&id, crate::api::bip70::PROVIDER_FRESH + std::time::Duration::from_secs(1));
             match (try_prepare(&demo, wallet, &id), refusal) {
                 (Err(e), Some(refusal)) => assert!(e["message"].as_str().unwrap().contains(refusal), "{case}: {e}"),
-                (Ok(_), None) => assert_eq!(seen.lock().unwrap().len(), 2, "{case}: fetched again"),
+                (Ok(_), None) => {}
                 (other, _) => panic!("{case}: {other:?}"),
             }
+            assert_eq!(fetched.lock().unwrap().len(), 1, "{case}: the request is fetched once");
         }
+    }
+
+    /// The request shown expired before it is signed: refused, and the
+    /// order needs a new price.
+    #[test]
+    fn a_ctx_request_past_its_expiry_is_not_signed() {
+        let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 2), None);
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![order]);
+        let (demo, wallet, key) = request_wallet(ctx, &pki);
+        let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
+        let draft = demo.ok("bip70_draft", json!({ "walletId": wallet.to_string(), "requestId": id })).as_u64().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let state = demo.state();
+        let refused = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft)).unwrap_err();
+        assert_eq!(refused.code, "uri.payment_request_expired", "{}", refused.message);
+        assert_eq!(bound(&demo, key), None);
     }
 
     /// The `Payment` is kept with the order before the broadcast: one whose
@@ -2553,44 +2574,75 @@ mod tests {
         }
     }
 
-    /// The app stops while the transaction is being handed to the network:
-    /// its `Payment` is already kept with the order, for the transaction the
-    /// engine recorded, so later reads can post it.
-    #[test]
-    fn a_ctx_payment_is_kept_when_the_app_stops_mid_hand_off() {
+    /// Opens and prepares the order's request, then broadcasts it with
+    /// the hand-off stopped for good (`before_mark`: before the engine's
+    /// mark, else after it) and the call dropped, as when the app stops.
+    /// CTX answers `reads` (the open and the broadcast first); the request
+    /// is served `fetches` times; Payments post to the returned log.
+    fn stopped_mid_broadcast(before_mark: bool, reads: usize, fetches: usize) -> (Demo, WalletId, [u8; 32], String, Seen) {
         let pki = TestPki::new("CTX");
         let (ack_base, posted) = serve(vec![]);
         let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(&format!("{ack_base}/ack")));
-        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let (pr_base, _) = serve((0..fetches).map(|_| Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw.clone())).collect());
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
-        let (ctx, _server) = mock_ctx(vec![order, order]);
+        let (ctx, _server) = mock_ctx(vec![order; reads]);
         let (demo, wallet, key) = request_wallet(ctx, &pki);
         let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
         let (draft, prepared, txid) = prepare(&demo, wallet, &id);
         let state = demo.state();
-        dw_engine::test_support::hang_broadcasts(&state.sends.draft(draft).unwrap());
+        dw_engine::test_support::hang_broadcasts(&state.sends.draft(draft).unwrap(), before_mark);
         let stopped = tauri::async_runtime::block_on(async {
             let send = ctx_request_broadcast(&state, ORDER.into(), id, draft, prepared);
             tokio::time::timeout(std::time::Duration::from_secs(3), send).await
         });
-        assert!(stopped.is_err(), "still handing off when the app stops");
+        assert!(stopped.is_err(), "still broadcasting when the app stops");
+        drop(state);
+        (demo, wallet, key, txid, posted)
+    }
+
+    /// The app stops after the engine's mark, at the hand-off: the
+    /// `Payment` is already kept for the recorded transaction. Read again,
+    /// the order is sent (maybe on the network): never offered for payment.
+    #[test]
+    fn a_ctx_payment_is_kept_when_the_app_stops_mid_hand_off() {
+        let (demo, wallet, key, txid, _) = stopped_mid_broadcast(false, 3, 1);
         assert_eq!(bound(&demo, key).as_deref(), Some(txid.as_str()));
-        let kept = stored_order(&demo, wallet).pending_payment.map(|p| (p.txid, p.posts));
-        assert_eq!(kept, Some((txid, 0)));
+        let kept = stored_order(&demo, wallet).pending_payment.map(|p| p.txid);
+        assert_eq!(kept.as_deref(), Some(txid.as_str()));
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["order"]["txid"], txid.as_str(), "{details}");
+        assert_eq!(open_request(&demo, wallet).unwrap_err()["code"], "uri.payment_request_paid");
+    }
+
+    /// The app stops after the `Payment` was kept and before the engine's
+    /// mark: nothing was handed off. Read again, the kept `Payment` is
+    /// dropped (never posted) and the order is payable as before.
+    #[test]
+    fn a_payment_kept_before_the_mark_never_left_and_is_dropped() {
+        let (demo, wallet, key, txid, posted) = stopped_mid_broadcast(true, 4, 2);
+        assert_eq!(bound(&demo, key), None, "no mark");
+        let kept = stored_order(&demo, wallet).pending_payment.map(|p| p.txid);
+        assert_eq!(kept.as_deref(), Some(txid.as_str()), "kept before the mark");
+        let details = details_json(&demo, wallet).unwrap();
+        assert_eq!(details["order"]["txid"], serde_json::Value::Null, "{details}");
+        assert_eq!(details["order"]["paymentUnknown"], false);
+        assert_eq!(details["invoiceVerifiable"], true);
+        assert!(stored_order(&demo, wallet).pending_payment.is_none(), "dropped");
+        let state = demo.state();
+        let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(!orders[0].payment_unknown);
+        let opened = open_request(&demo, wallet).unwrap();
+        assert_eq!(opened["kind"], "ready", "payable again: {opened}");
         assert!(posted.lock().unwrap().is_empty());
     }
 
-    /// A `Payment` kept with no transaction recorded for the order (the app
-    /// stopped after keeping it, before the hand-off) reads as maybe sent,
-    /// in the order and the list: never offered for payment, never posted,
-    /// not deleted.
+    /// A `Payment` kept for an order with no mark, written by an earlier
+    /// run, is dropped on the order list's read too.
     #[test]
-    fn a_kept_payment_with_no_recorded_transaction_reads_maybe_sent() {
+    fn the_order_list_drops_a_payment_that_never_left() {
         let pki = TestPki::new("CTX");
         let (ack_base, posted) = serve(vec![]);
-        let (pr_base, fetched) = serve(vec![]);
-        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
-        let (ctx, _server) = mock_ctx(vec![order]);
+        let (ctx, _server) = mock_ctx(vec![]);
         let (demo, wallet, _) = request_wallet(ctx, &pki);
         let state = demo.state();
         tauri::async_runtime::block_on(async {
@@ -2605,18 +2657,11 @@ mod tests {
             });
             context.save_ctx_order(&stored).await.unwrap();
         });
-        let details = details_json(&demo, wallet).unwrap();
-        assert_eq!(details["order"]["paymentUnknown"], true, "{details}");
-        assert_eq!(details["order"]["txid"], serde_json::Value::Null);
-        assert_eq!(details["invoiceProblem"], serde_json::Value::Null);
-        let refused = open_request(&demo, wallet).unwrap_err();
-        assert_eq!(refused["code"], "uri.payment_request_paid", "{refused}");
         let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
-        assert!(orders[0].payment_unknown);
-        let kept = tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into())).unwrap_err();
-        assert!(kept.message.contains("may have been sent"), "{}", kept.message);
+        assert!(!orders[0].payment_unknown && orders[0].txid.is_none());
+        assert!(stored_order(&demo, wallet).pending_payment.is_none());
+        tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into())).unwrap();
         assert!(posted.lock().unwrap().is_empty());
-        assert!(fetched.lock().unwrap().is_empty());
     }
 
     /// A kept `Payment` whose transaction is not the one the engine recorded

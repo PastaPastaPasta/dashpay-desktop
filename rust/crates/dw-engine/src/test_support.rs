@@ -532,14 +532,22 @@ pub fn fail_broadcasts(draft: &crate::TxDraft, maybe_sent: bool) {
     *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Fail(maybe_sent)));
 }
 
-/// Makes `draft`'s broadcast hand-off never return: the transaction is
-/// marked sent, then handed to a network that does not answer (an app
-/// stopped mid-hand-off, when its caller is dropped).
-pub fn hang_broadcasts(draft: &crate::TxDraft) {
-    struct Hang;
+/// Makes `draft`'s broadcast stop for good: before the sent mark is
+/// written when `before_mark` (nothing recorded, nothing handed off), else
+/// at the hand-off, after the mark (an app stopped there, when its caller is
+/// dropped).
+pub fn hang_broadcasts(draft: &crate::TxDraft, before_mark: bool) {
+    struct Hang(bool);
     impl crate::send::TestBroadcaster for Hang {
         fn before_entry(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
             Box::pin(async {})
+        }
+
+        fn after_record(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+            match self.0 {
+                true => Box::pin(std::future::pending()),
+                false => Box::pin(async {}),
+            }
         }
 
         fn broadcast(
@@ -555,7 +563,7 @@ pub fn hang_broadcasts(draft: &crate::TxDraft) {
             Box::pin(std::future::pending())
         }
     }
-    *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Hang));
+    *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Hang(before_mark)));
 }
 
 /// Makes `draft`'s broadcast hand-off succeed without SPV: the library's

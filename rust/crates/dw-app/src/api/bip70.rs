@@ -212,13 +212,6 @@ impl OpenRequest {
         self.answered_at.elapsed() <= PROVIDER_FRESH
     }
 
-    /// `fresh` asks for the same payment: the same outputs, total and
-    /// payment URL.
-    pub(crate) fn same_payment(&self, fresh: &VerifiedRequest) -> bool {
-        let r = &self.request;
-        r.outputs == fresh.outputs && r.total == fresh.total && r.payment_url == fresh.payment_url
-    }
-
     fn recipients(&self) -> Vec<Recipient> {
         (self.request.outputs.iter())
             .map(|o| Recipient {

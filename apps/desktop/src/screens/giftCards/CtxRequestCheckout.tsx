@@ -117,7 +117,8 @@ export function CtxRequestCheckout({
   const spec = payable && request ? requestSpec(request) : null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || !payable, shown, `ctxRequest:${request?.id ?? ""}`);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
-  const failed = opened.data?.kind === "failed" ? opened.data.reason : null;
+  const requestExpired = request !== null && request.expiresAt !== null && now >= request.expiresAt * 1000;
+  const failed = opened.data?.kind === "failed" ? opened.data.reason : requestExpired ? ({ kind: "expired" } as const) : null;
   const openFailure = opened.isError
     ? errorMessage(opened.error)
     : failed?.kind === "invalidAmount"

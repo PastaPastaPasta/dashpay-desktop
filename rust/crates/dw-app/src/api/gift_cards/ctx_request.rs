@@ -20,20 +20,24 @@
 //! payment at most; a request this wallet already paid through Send (under
 //! the request's own key) is refused before it is opened. Right before
 //! signing, CTX must have answered within `PROVIDER_FRESH`, else the order
-//! is read and the request fetched again (`check_fresh`). CTX is read again
-//! before the broadcast (still unpaid, same price, the same request), which
-//! must reach the network inside the order's quote window and the request's
-//! expiry.
+//! is read again (`check_fresh`: unpaid, same price, the same request link);
+//! the request itself is fetched once, at the open, and what is signed is
+//! that request, refused past its own expiry. CTX is read again before the
+//! broadcast (still unpaid, same price, the same request), which must reach
+//! the network inside the order's quote window and the request's expiry.
 //!
-//! The `Payment` is kept with the order before the broadcast; a broadcast
-//! the engine has no record of afterwards drops it (the engine records the
-//! order key before the hand-off, so then nothing left). It is posted only
-//! for the transaction the engine recorded for the order, right after the
-//! broadcast and again on later reads of the order or the order list, at
-//! growing intervals, until CTX acknowledges it or shows the order paid;
-//! after the last post an order CTX still shows unpaid (or gave up on) says
-//! to contact CTX with the order and the transaction. An order with a kept
-//! `Payment` is never offered for payment again.
+//! The `Payment` is kept with the order before the broadcast. The engine's
+//! mark of the order key (with the transaction and its coins) is durable
+//! before the hand-off (`mark_sent` precedes `dispatch` and `fenced` in
+//! `TxDraft::broadcast_inner_with_invoice`) and is dropped only for a
+//! transaction that never left. So a kept `Payment` whose order has no mark
+//! never left: it is dropped, on the broadcast's error or on the next read
+//! after a restart, and the order is as before. It is posted only for the
+//! transaction the engine recorded for the order, right after the broadcast
+//! and again on later reads of the order or the order list, at growing
+//! intervals, until CTX acknowledges it or shows the order paid; after the
+//! last post an order CTX still shows unpaid (or gave up on) says to contact
+//! CTX with the order and the transaction.
 
 use std::sync::{Arc, LazyLock};
 
@@ -245,8 +249,8 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
     let read = {
         let context = CtxContext::open(state, wallet_id).await?;
         let orders = context.read_ctx_orders().await?;
-        let stored = orders
-            .iter()
+        let mut stored = orders
+            .into_iter()
             .find(|o| o.view.id == order_id)
             .ok_or_else(|| fail("This CTX order is unavailable."))?;
         let quoted = stored
@@ -258,9 +262,10 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
         if state.gift_cards.quote_deadline(&key).is_none() {
             return Err(fail("The CTX invoice is unavailable or has expired."));
         }
-        if stored.pending_payment.is_some() || context.session.invoice_payment(key).await?.is_some() {
+        if context.session.invoice_payment(key).await?.is_some() {
             return Err(bip70::paid());
         }
+        drop_unsent(&context, &mut stored).await?;
         check_ctx_enabled(state, &context.session)?;
         let r = requests(state, context.session.network().core_network());
         let data = context.order_status(&order_id).await?;
@@ -308,15 +313,15 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
 
 /// `draft_prepare`'s check for a CTX order's request draft, before it is
 /// signed: CTX answered for it within `PROVIDER_FRESH`, else the order is
-/// read again (still unpaid, same price, the same request link) and the
-/// request fetched again (the same payment). CTX out of reach refuses it.
+/// read again (still unpaid, same price, the same request link). CTX out of
+/// reach refuses it. The request is not fetched again: what is signed is the
+/// one shown, its expiry checked by `bip70::check_before_prepare`.
 pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, open: &OpenRequest) -> Result<(), AppError> {
     if open.answered_recently() {
         return Ok(());
     }
     let key = open.key();
-    let (quoted, link, r, answered_at) = {
-        let context = CtxContext::open_wallet(state, wallet).await?;
+    let context = CtxContext::open_wallet(state, wallet).await?;
         let orders = context.read_ctx_orders().await?;
         let stored = orders
             .iter()
@@ -327,22 +332,26 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
             .request
             .clone()
             .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
-        let r = requests(state, context.session.network().core_network());
-        let data = context.order_status(&stored.view.id).await.map_err(|_| unreachable())?;
-        let answered_at = tokio::time::Instant::now();
-        let link = current_link(&data, &r, &quoted)?;
-        if open.provider_link() != Some(link.url.as_str()) {
-            return Err(changed_request());
-        }
-        (quoted, link, r, answered_at)
-    };
-    let (raw, _) = r.transport.fetch_request(&link.url).await.map_err(|_| unreachable())?;
-    let fresh = state.bip70.verify(&raw, r.network).map_err(|_| changed_request())?;
-    if !open.same_payment(&fresh) || !pays_the_order(&fresh, &quoted, &link) {
+    let r = requests(state, context.session.network().core_network());
+    let data = context.order_status(&stored.view.id).await.map_err(|_| unreachable())?;
+    let answered_at = tokio::time::Instant::now();
+    let link = current_link(&data, &r, &quoted)?;
+    if open.provider_link() != Some(link.url.as_str()) {
         return Err(changed_request());
     }
     state.bip70.answered(open.id(), answered_at);
     Ok(())
+}
+
+/// Drops a kept `Payment` whose order has no transaction recorded: it never
+/// left (the engine's mark precedes the hand-off). Whether it dropped one.
+pub(super) async fn drop_unsent(context: &CtxContext<'_>, stored: &mut CtxStoredOrder) -> Result<bool, AppError> {
+    if stored.pending_payment.is_none() || context.session.invoice_payment(stored.invoice_key()).await?.is_some() {
+        return Ok(false);
+    }
+    stored.pending_payment = None;
+    context.save_ctx_order(stored).await?;
+    Ok(true)
 }
 
 /// Broadcasts a CTX order's request payment (CTX read again first: still
@@ -387,9 +396,6 @@ pub(in super::super) async fn ctx_request_broadcast(
         let cap = state.gift_cards.first_dispatch_deadline(&key, previous.as_deref())?;
         check_ctx_enabled(state, &context.session)?;
         let ready = bip70::ready_request(state, &open, &request_id, draft, prepared, cap).await?;
-        if stored.pending_payment.as_ref().is_some_and(|p| p.txid != ready.txid) {
-            return Err(bip70::paid());
-        }
         let Some((url, body)) = bip70::payment_body(&ready.session, &open, ready.wallet, ready.transaction.clone()).await else {
             let sent = ready.broadcast(state).await?;
             return Ok(Bip70Payment { outcome: sent.outcome, ack: Bip70Ack::NoPaymentUrl });
