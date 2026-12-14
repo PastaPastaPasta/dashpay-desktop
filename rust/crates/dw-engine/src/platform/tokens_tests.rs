@@ -485,3 +485,33 @@ fn the_cap_refusal_keeps_the_words_the_add_sheet_looks_for() {
     assert_eq!(refused.code(), "invalid_argument");
     assert!(refused.to_string().contains("at most 50"), "{refused}");
 }
+
+#[test]
+fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
+    use std::sync::Arc;
+
+    use super::unfinished::{LockKindId, open_fails};
+    let dir = dw_testutil::private_tempdir();
+    let events = Arc::new(super::journal_tests::Recorder::default());
+    let engine = super::journal_tests::engine(dir.path(), events as Arc<dyn crate::EventSink>);
+    let (s, wallet) = super::journal_tests::session(&engine, false);
+    let dp = s.dashpay(wallet);
+    let token = id(9);
+    assert!(
+        engine
+            .block_on(dp.write_added(token, Some("1".into())))
+            .unwrap()
+    );
+    let listed = |token| {
+        engine
+            .block_on(super::tokens::token_list(&s, wallet))
+            .unwrap()
+            .iter()
+            .any(|(t, _)| *t == token)
+    };
+    assert!(listed(token));
+    open_fails::set(&s, LockKindId::Shielded, true);
+    engine.block_on(dp.remove_token(b58(&token))).unwrap();
+    open_fails::set(&s, LockKindId::Shielded, false);
+    assert!(!listed(token));
+}

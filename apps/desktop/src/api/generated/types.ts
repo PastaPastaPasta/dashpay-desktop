@@ -1874,7 +1874,7 @@ unread: Array<LockKind>, };
 /**
  * What a lease is for; it fixes which budgets its grants may fund.
  */
-export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "appConnect" | "appDisconnect";
+export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "tokenTransfer" | "appConnect" | "appDisconnect";
 
 export type FlowLockReport = {
 /**

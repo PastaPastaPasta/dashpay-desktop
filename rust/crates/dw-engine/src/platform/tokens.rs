@@ -544,14 +544,19 @@ impl DashPay {
         let wallet = self.wallet_id;
         let lock = pool::wallet_lock(&self.session, wallet);
         let _locked = lock.lock().await;
-        pool::on_pool(&self.session, wallet, move |_, lib| async move {
-            lib.forget_token_pool(token).await
+        // Only the pool's own refusal (a spend still holds the token's notes)
+        // stops the removal. A Shielded store that cannot open keeps the
+        // token's watch and notes as they are, so nothing is forgotten.
+        let forgot = pool::on_pool(&self.session, wallet, move |_, lib| async move {
+            Ok(lib.forget_token_pool(token).await)
         })
-        .await
-        .map_err(|e| match e {
-            ShieldedError::Platform(p) => p,
-            _ => PlatformError::Unavailable,
-        })?;
+        .await;
+        if let Ok(Err(e)) = forgot {
+            return Err(match e {
+                ShieldedError::Platform(p) => p,
+                _ => PlatformError::Unavailable,
+            });
+        }
         self.write_added(token, None).await.map(drop)
     }
 
@@ -709,7 +714,7 @@ impl DashPay {
     /// the engine runtime, under the session and the wallet lifecycle, so
     /// a dropped call cannot land a write after the wallet is removed. A
     /// new row past [`MAX_ADDED_TOKENS`] is not written: `false`.
-    async fn write_added(
+    pub(super) async fn write_added(
         &self,
         token: Identifier,
         value: Option<String>,
@@ -746,7 +751,7 @@ impl DashPay {
 
 /// The wallet's watch list as stored: the network's shortlist, then the
 /// user's tokens.
-async fn token_list(
+pub(super) async fn token_list(
     session: &NetworkSession,
     wallet_id: WalletId,
 ) -> Result<Vec<(Identifier, TokenSource)>, PlatformError> {

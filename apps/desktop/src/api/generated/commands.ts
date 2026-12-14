@@ -2497,15 +2497,18 @@ export function tokenRemove(walletId: string, token: string): Promise<null> {
 }
 
 /**
+ * The credit pool fee for a transfer within a shielded token pool.
+ */
+export function shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote> {
+  return invoke<ShieldedSpendQuote>("shielded_token_quote", { walletId, token, amount, recipient });
+}
+
+/**
  * Sends a listed token. A pending payment must not be retried automatically.
  */
 export function tokenTransfer(walletId: string, identity: string | null, token: string, amount: string, recipient: string, source: TokenTransferSource, note: string | null, grant: string): Promise<TokenTransferOutcome> {
   return invoke<TokenTransferOutcome>("token_transfer", { walletId, identity, token, amount, recipient, source, note, grant });
 }
-export function shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote> {
-  return invoke<ShieldedSpendQuote>("shielded_token_quote", { walletId, token, amount, recipient });
-}
-
 
 /**
  * List a DPNS name for sale at `price` credits (decimal string).
@@ -6209,8 +6212,8 @@ export type CommandResults = {
   token_history: TokenHistory;
   token_add: TokenInfo;
   token_remove: null;
-  token_transfer: TokenTransferOutcome;
   shielded_token_quote: ShieldedSpendQuote;
+  token_transfer: TokenTransferOutcome;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
@@ -6821,8 +6824,8 @@ export const COMMANDS: Record<CommandName, string> = {
   token_history: "identity",
   token_add: "identity",
   token_remove: "identity",
+  shielded_token_quote: "identity",
   token_transfer: "identity",
-  shielded_token_quote: "token",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
