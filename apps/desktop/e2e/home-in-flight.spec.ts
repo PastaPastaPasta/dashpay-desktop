@@ -114,7 +114,7 @@ test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, n
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await pauseSoon(page);
   const amount = page.getByTestId("hero-amount");
   await expect(amount).toHaveAttribute("data-settling", "");
   await page.clock.runFor(2_000);
@@ -135,7 +135,7 @@ test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows una
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await pauseSoon(page);
   await page.clock.runFor(3_000);
   await page.evaluate(() => window.__dwFixture!.release("balance"));
   for (let step = 0; step < 40; step++) {
