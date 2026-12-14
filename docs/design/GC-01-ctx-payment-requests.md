@@ -68,7 +68,7 @@ To turn it on for mainnet, set `DW_CTX_REQUEST_PAY_MAINNET=1`:
    in all.
    - The wallet's retry posts them (`ctx_gift_card_post_due`, `useCtxPaymentRetry`). It runs while
      the wallet is open and CTX is on for its network: at unlock, when the next kept `Payment` is
-     due, and when My gift cards is read. After a failed run it waits 30 s, doubling up to 30 min.
+     due, and when My gift cards is shown or read. After a failed run it waits 30 s, doubling up to 30 min.
      A phone app shown again past the due time runs it at once. Locking, another wallet or network,
      or CTX turned off stops it. Opening an order posts its due `Payment` too. The order list does
      not post.
