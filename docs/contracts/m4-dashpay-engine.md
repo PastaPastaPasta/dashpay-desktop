@@ -3311,13 +3311,6 @@ pub struct TipChange {
     pub address: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TipBalance {
-    pub address: String,
-    pub spendable: u64,
-    pub pending: bool,
-    pub quote: Option<ShieldedSpendQuote>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TipBinding {
     pub identity: String,
     pub username: Option<String>,
@@ -3325,8 +3318,7 @@ pub struct TipBinding {
 impl DashPay {
     pub async fn tip_addresses(&self, identity: String, username: Option<String>) -> Result<TipAddresses, PlatformError>;
     pub async fn update_tip_address(&self, identity: String, change: TipChange, grant: String) -> Result<(), PlatformError>;
-    pub async fn tip_balance(&self, identity: String) -> Result<TipBalance, ShieldedError>;
-    pub async fn collect_tips(&self, identity: String, credits: u64, grant: String, confirm_unrecorded: bool) -> Result<ShieldedSpendOutcome, ShieldedError>;
+    pub async fn preview_tip_address(&self, identity: String, kind: TipKind) -> Result<String, ShieldedError>;
 }
 // src/platform/tokens.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
