@@ -81,6 +81,22 @@ test("the total waits a second at most for its first reading of what is on its w
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
 });
 
+test("while the Dash balance itself is read, the total holds its place, never says unavailable, and the same mark then shows it", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  const held = (await amount.boundingBox())!;
+  await amount.evaluate((el) => el.setAttribute("data-first", ""));
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await expect(amount).toHaveAccessibleName(FUNDED);
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(amount).toHaveAttribute("data-first", "");
+  const shown = (await amount.boundingBox())!;
+  expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
+});
+
 test("a slow reading of what is on its way holds the total one second, no more", async ({ page }) => {
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
