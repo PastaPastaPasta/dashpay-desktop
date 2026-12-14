@@ -164,7 +164,7 @@ export class LockModel extends Model {
   /** One check of the vault passphrase by `check` (which throws the engine's error when it is
    * wrong), under the policy: refused while waiting or disabled, a failure counted and worded as
    * on the lock screen. `check` may return the vault's new status. `true` on success. */
-  async attempt(passphrase: string, check: (passphrase: string) => Promise<LockStatus | void>): Promise<boolean> {
+  async attempt(passphrase: string, check: (passphrase: string) => Promise<LockStatus | null | void>): Promise<boolean> {
     if (this.working) return false;
     this.refresh();
     this.code = null;
