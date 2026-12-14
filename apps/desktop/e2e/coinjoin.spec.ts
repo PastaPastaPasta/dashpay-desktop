@@ -6,8 +6,7 @@ import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme 
 
 // U-06: the CoinJoin Home card, the CoinJoin page and Settings ▸ CoinJoin on the fixture backend
 // (docs/design/U-06-coinjoin.md): every state, Start / Stop Mixing, the level, a lock while
-// mixing, the settings form, and failures. Theme-specific accessibility is
-// covered by a11y.spec.ts.
+// mixing, the settings form, and failures, in the light theme with 0 serious axe issues.
 
 async function open(page: Page, scenario: string, theme: Theme = "light", extra = "") {
   await seedExplainerDismissed(page);

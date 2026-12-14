@@ -7,8 +7,7 @@ import { fixtureUrl, fontsReady, selectWallet, FUNCTIONAL_THEMES, trackPageError
 
 // U-02 on the fixture backend: create with verify, restore with live checks, the vault
 // passphrase, the lock screen's lockout, For mixing only and the unlock sheet, Forgot passphrase,
-// Show Recovery Phrase and Add Wallet. Functional onboarding runs once, while
-// the accessibility suite covers both themes.
+// Show Recovery Phrase and Add Wallet; every step in the light theme with 0 serious axe issues.
 
 async function open(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);

@@ -6,7 +6,7 @@ import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./he
 
 // MG-09: Masternodes ▸ Governance on the fixture: the list, the pane, the vote sheet, Mine, and
 // the states (sync off, syncing, failed, no voting key, watch-only), with 0
-// serious axe issues. Theme-specific checks are centralized in a11y.spec.ts. The fixture's chain times are FIXTURE_NOW's, so the clock is pinned to it.
+// serious axe issues, in the light theme. The fixture's chain times are FIXTURE_NOW's, so the clock is pinned to it.
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
 

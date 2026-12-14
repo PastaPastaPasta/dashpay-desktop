@@ -634,8 +634,7 @@ test("contact cards and detail show verified local data: avatars and fall back t
   expect(errors).toEqual([]);
 });
 
-// Every state of the page, with 0 serious axe issues. Both themes are covered
-// by the dedicated accessibility suite.
+// Every state of the page in the light theme, with 0 serious axe issues.
 const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<void> }> = {
   list: {
     scenario: "dashpay-registered",
