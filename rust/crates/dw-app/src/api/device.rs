@@ -191,12 +191,14 @@ commands! {
         native(state.shell.device(), move |d| d.set_screen_bright(on)).await
     }
 
-    /// Where the device is, once, behind the OS's when-in-use permission
-    /// (asked the first time). `denied` leads to Settings, `unavailable` to
-    /// the manual place entry.
+    /// Where the device is, asked of the OS on every call, its permission
+    /// prompt included. Not `fresh`: the OS's last fix at once when it is a
+    /// few minutes old at most (`recent`); `fresh`: only a newer one.
+    /// `denied` leads to Settings, `dismissed` to nothing (the next call asks
+    /// again), `unavailable` to the manual place entry.
     #[facade()]
-    fn device_locate(state) -> Located {
-        native(state.shell.device(), |d| d.locate()).await
+    fn device_locate(state, fresh: bool) -> Located {
+        native(state.shell.device(), move |d| d.locate(fresh)).await
     }
 
     /// The renderer drew the app's return from the background (the lock

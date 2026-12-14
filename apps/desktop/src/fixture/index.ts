@@ -56,7 +56,7 @@ export interface FixtureOptions {
   /** The fixture phone (`device=ios|android` with `phoneLock=`, `unlock=`, `prompt=`, `promptMs=`;
    * fixture/phone.ts): its lock, the vault's kind and the system prompt's answers. */
   phone?: PhoneOptions;
-  /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default there. */
+  /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default. */
   coinjoin?: "on" | "off";
   /** `spendUnconfirmed=off`: Settings ▸ Spend unconfirmed funds starts off. */
   spendUnconfirmedOff?: boolean;

@@ -469,6 +469,7 @@ export class IpcBackend implements Backend {
   tokenBalances = cmd.tokenBalances;
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;
+  tokenAddCancel = cmd.tokenAddCancel;
   tokenRemove = cmd.tokenRemove;
   shieldedTokenQuote = cmd.shieldedTokenQuote;
   tokenTransfer = cmd.tokenTransfer;

@@ -24,11 +24,14 @@ export const tokens = {
     submit: "Add token",
     adding: "Checking…",
     cancel: "Cancel",
-    invalid: "This isn't a token ID.",
-    notFound: "Dash Platform has no token with this ID.",
-    already: "This token is already on the list.",
-    tooMany: { one: "You can add up to {count} token.", other: "You can add up to {count} tokens." },
-    failed: "Couldn't check this token on Dash Platform. Try again in a moment.",
+    /** The problem slot's lines, besides `common.tookTooLong`: each fits one line on a phone at 1.3× text. */
+    problems: {
+      invalid: "This isn't a token ID.",
+      notFound: "Dash Platform has no token with this ID.",
+      already: "This token is already on the list.",
+      tooMany: { one: "You can add up to {count} token.", other: "You can add up to {count} tokens." },
+      failed: "Couldn't check this token. Try again.",
+    },
     done: "{name} added",
   },
   detail: {

@@ -2,7 +2,9 @@
 //! balances, a token's configuration and decimals, and the history.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
 use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
@@ -15,13 +17,17 @@ use dpp::data_contract::associated_token::token_keeps_history_rules::v0::TokenKe
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
 
+use super::dashpay::DashPay;
 use super::errors::PlatformError;
 use super::registration_flow::b58;
+use super::runtime::guard;
 use super::tokens::{
     ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, TokenUnreadable, balances,
     cap_refused, history, resolve, transfer_plan, transfer_receipt, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
+use crate::{Engine, NetworkSession, WalletId};
+use futures_util::future::AbortHandle;
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -43,7 +49,7 @@ fn config(decimals: u8, kept: bool) -> TokenConfig {
 }
 
 #[derive(Default)]
-struct FakeNet {
+pub(crate) struct FakeNet {
     infos: BTreeMap<Identifier, (Identifier, u16)>,
     configs: BTreeMap<(Identifier, u16), TokenConfig>,
     balances: BTreeMap<Identifier, Option<u64>>,
@@ -53,6 +59,15 @@ struct FakeNet {
     bad_proofs: Vec<Identifier>,
     asked_balances: Mutex<Vec<Vec<Identifier>>>,
     asked_transfers: Mutex<Vec<bool>>,
+    /// Contract-info reads never answer.
+    stalled: bool,
+    /// Each contract-info read first blocks its thread this long, as a
+    /// proof's wait for SPV to verify its quorum does (`trust.rs`).
+    blocks: Option<Duration>,
+    /// Each contract-info read first waits for a permit here.
+    gate: Option<Arc<tokio::sync::Semaphore>>,
+    /// Contract-info reads begun.
+    asked_infos: AtomicUsize,
 }
 
 impl FakeNet {
@@ -69,6 +84,16 @@ impl TokenNet for FakeNet {
         &self,
         token: Identifier,
     ) -> Result<Option<(Identifier, u16)>, PlatformError> {
+        self.asked_infos.fetch_add(1, Ordering::SeqCst);
+        if self.stalled {
+            std::future::pending::<()>().await;
+        }
+        if let Some(blocks) = self.blocks {
+            std::thread::sleep(blocks);
+        }
+        if let Some(gate) = &self.gate {
+            gate.acquire().await.unwrap().forget();
+        }
         if self.unavailable {
             return Err(PlatformError::Unavailable);
         }
@@ -486,32 +511,391 @@ fn the_cap_refusal_keeps_the_words_the_add_sheet_looks_for() {
     assert!(refused.to_string().contains("at most 50"), "{refused}");
 }
 
+/// A session whose token reads ask `net`, with `budget` for each.
+struct Adds {
+    _dir: tempfile::TempDir,
+    engine: Engine,
+    session: Arc<NetworkSession>,
+    wallet: WalletId,
+    dp: Arc<DashPay>,
+    net: Arc<FakeNet>,
+}
+
+impl Adds {
+    fn new(net: FakeNet, budget: Duration) -> Self {
+        let dir = dw_testutil::private_tempdir();
+        let events = Arc::new(super::journal_tests::Recorder::default());
+        let engine = super::journal_tests::engine(dir.path(), events as Arc<dyn crate::EventSink>);
+        let (session, wallet) = super::journal_tests::session(&engine, false);
+        let net = Arc::new(net);
+        *guard(&session.platform.token_adds.net) = Some(Arc::clone(&net));
+        *guard(&session.platform.read_budget) = Some(budget);
+        let dp = session.dashpay(wallet);
+        Self {
+            _dir: dir,
+            engine,
+            session,
+            wallet,
+            dp,
+            net,
+        }
+    }
+
+    /// The add, failed if it has not ended within a minute.
+    fn add(&self, token: Identifier) -> Result<super::tokens::TokenInfo, PlatformError> {
+        self.add_as(token, "add")
+    }
+
+    /// The add of id `add`.
+    fn add_as(
+        &self,
+        token: Identifier,
+        add: &str,
+    ) -> Result<super::tokens::TokenInfo, PlatformError> {
+        let (dp, add) = (Arc::clone(&self.dp), add.to_owned());
+        self.engine
+            .block_on(async move {
+                tokio::time::timeout(Duration::from_secs(60), dp.add_token(b58(&token), add)).await
+            })
+            .expect("the add never ended")
+    }
+
+    fn cancel(&self, token: Identifier) {
+        self.cancel_as(token, "add");
+    }
+
+    fn cancel_as(&self, token: Identifier, add: &str) {
+        self.engine
+            .block_on(self.dp.cancel_add_token(b58(&token), add.to_owned()))
+            .unwrap();
+    }
+
+    /// Holds the next add's write once it is claimed.
+    fn hold_write(&self) -> Arc<crate::coins::TestPause> {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *guard(&self.session.platform.token_adds.hold_write) = Some(Arc::clone(&pause));
+        pause
+    }
+
+    /// Until `n` adds are in flight.
+    fn wait_in_flight(&self, n: usize) {
+        let t = Instant::now();
+        while self.session.platform.token_adds.in_flight() != n {
+            assert!(
+                t.elapsed() < Duration::from_secs(30),
+                "adds in flight never {n}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The tokens the user added, as stored.
+    fn stored(&self) -> Vec<String> {
+        let scope = self.wallet.to_string();
+        self.engine
+            .block_on(
+                (self.session).appdb_op(move |db| db.settings_with_prefix(&scope, ADDED_PREFIX)),
+            )
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    fn wait_for_infos(&self, n: usize) {
+        let t = Instant::now();
+        while self.net.asked_infos.load(Ordering::SeqCst) < n {
+            assert!(
+                t.elapsed() < Duration::from_secs(30),
+                "the check never asked"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn gem() -> (Identifier, FakeNet) {
+    let contract = id(40);
+    let net = FakeNet::default().with_token(contract, 0, config(2, false));
+    (token_of(contract, 0), net)
+}
+
+/// The owner's iPhone: Platform's answer never came, and "Checking…" never
+/// ended. The add ends at the budget with `platform.timeout`, adding nothing.
+#[test]
+fn a_token_add_whose_check_never_answers_ends_at_the_budget_and_adds_nothing() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            stalled: true,
+            ..net
+        },
+        Duration::from_millis(300),
+    );
+    let started = Instant::now();
+    assert_eq!(t.add(token), Err(PlatformError::Timeout));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(t.stored().is_empty());
+}
+
+/// A proof waiting for SPV to verify its quorum blocks the worker it runs
+/// on (`trust.rs` `wait_for_verified`): the budget still ends the add on
+/// time, and the answer that comes later adds nothing.
+#[test]
+fn a_token_add_whose_proof_blocks_its_worker_still_ends_at_the_budget() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            blocks: Some(Duration::from_secs(3)),
+            ..net
+        },
+        Duration::from_millis(300),
+    );
+    let started = Instant::now();
+    assert_eq!(t.add(token), Err(PlatformError::Timeout));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(t.stored().is_empty());
+}
+
+/// A list or a history makes more rounds of reads than an add: each round
+/// has the budget.
+#[test]
+fn a_token_read_has_the_budget_for_each_of_its_rounds() {
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_millis(300));
+    let dp = Arc::clone(&t.dp);
+    let started = Instant::now();
+    let read = t.engine.block_on(async move {
+        (dp.token_read(3, |_, _, _| async {
+            std::future::pending::<Result<(), PlatformError>>().await
+        }))
+        .await
+    });
+    assert_eq!(read, Err(PlatformError::Timeout));
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(900), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn a_token_add_of_an_id_platform_does_not_know_is_no_token() {
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let refused = t.add(id(77)).unwrap_err();
+    assert_eq!(refused.code(), "invalid_argument");
+    assert!(refused.to_string().contains("no token"), "{refused}");
+    assert!(t.stored().is_empty());
+}
+
+/// The user leaves the add sheet while it checks: the cancel drops the add,
+/// which writes nothing when Platform answers; a later add is unaffected.
+#[test]
+fn a_token_add_cancelled_while_it_checks_adds_nothing() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(1);
+        t.cancel(token);
+        gate.add_permits(1);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
+
+    gate.add_permits(1);
+    assert_eq!(t.add(token).unwrap().token_id, b58(&token));
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// A cancel while the check's proof blocks its worker cannot stop the read:
+/// the add finds itself cancelled before it writes.
+#[test]
+fn a_token_add_cancelled_while_its_proof_blocks_is_dropped_before_the_write() {
+    let (token, net) = gem();
+    let t = Adds::new(
+        FakeNet {
+            blocks: Some(Duration::from_millis(800)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(1);
+        t.cancel(token);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
+}
+
+/// Leaving the sheet of an add whose token the list already holds (a list
+/// read before it was added) keeps the token: a cancel deletes nothing the
+/// add did not write.
+#[test]
+fn a_cancelled_add_of_a_listed_token_keeps_it() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(1));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    t.add(token).unwrap();
+    let stored = t.stored();
+    assert_eq!(stored.len(), 1);
+    std::thread::scope(|s| {
+        let adding = s.spawn(|| t.add(token));
+        t.wait_for_infos(2);
+        t.cancel(token);
+        assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert_eq!(t.stored(), stored);
+}
+
+#[test]
+fn a_cancel_deletes_only_what_its_add_created_and_no_add_wrote_since() {
+    let adds = super::tokens::TokenAdds::default();
+    let (wallet, token) = (WalletId([1; 32]), id(9));
+    let pair = || AbortHandle::new_pair().0;
+    let checking = adds.begin(wallet, token, "a".into(), pair());
+    assert_eq!(adds.cancel(wallet, token, "a"), None, "nothing written yet");
+    assert!(!adds.claim_write(checking.ticket));
+
+    let writing = adds.begin(wallet, token, "b".into(), pair());
+    let other = adds.begin(wallet, token, "c".into(), pair());
+    assert!(adds.claim_write(writing.ticket));
+    assert_eq!(adds.cancel(wallet, id(8), "b"), None, "another token");
+    assert_eq!(adds.cancel(wallet, token, "x"), None, "another add");
+    adds.wrote(writing.ticket, wallet, token, true);
+    assert_eq!(adds.cancel(wallet, token, "b"), Some(writing.ticket));
+    assert!(adds.live(other.ticket), "the other add goes on");
+    assert!(
+        adds.created_last(writing.ticket, wallet, token),
+        "its row is deleted"
+    );
+
+    let first = adds.begin(wallet, token, "d".into(), pair());
+    assert!(adds.claim_write(first.ticket));
+    adds.wrote(first.ticket, wallet, token, true);
+    assert!(adds.claim_write(other.ticket));
+    adds.wrote(other.ticket, wallet, token, false);
+    assert_eq!(adds.cancel(wallet, token, "d"), Some(first.ticket));
+    assert!(
+        !adds.created_last(first.ticket, wallet, token),
+        "written since: it stays"
+    );
+}
+
+/// Two windows of one wallet add the same token. B's check and write end
+/// first; A's check read the list before B's write, so A writes the row
+/// again. The user leaves A mid-write: B's confirmed row stays.
+#[test]
+fn leaving_one_add_keeps_the_row_another_add_created() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(1);
+        let a = s.spawn(|| t.add_as(token, "a"));
+        t.wait_for_infos(2);
+        gate.add_permits(1);
+        assert_eq!(b.join().unwrap().unwrap().token_id, b58(&token));
+        let pause = t.hold_write();
+        gate.add_permits(1);
+        assert!(pause.wait_reached(Duration::from_secs(30)), "A never wrote");
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        pause.release.notify_one();
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// Leaving one window's add while another's checks the same token: only
+/// the add left is dropped.
+#[test]
+fn leaving_one_add_keeps_another_add_of_the_token_checking() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(1);
+        let a = s.spawn(|| t.add_as(token, "a"));
+        t.wait_for_infos(2);
+        t.cancel_as(token, "a");
+        gate.add_permits(2);
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+        assert_eq!(b.join().unwrap().unwrap().token_id, b58(&token));
+    });
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// A cancel that comes once the add has claimed its write, through the real
+/// write: the row the add created is deleted, and the add is not answered
+/// as a success.
+#[test]
+fn a_cancel_after_the_claim_deletes_the_row_the_add_created() {
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let pause = t.hold_write();
+    std::thread::scope(|s| {
+        let a = s.spawn(|| t.add_as(token, "a"));
+        assert!(
+            pause.wait_reached(Duration::from_secs(30)),
+            "the add never wrote"
+        );
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        pause.release.notify_one();
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
+}
+
+/// Removing an added token needs only the app database: with the Shielded
+/// store unable to open, the token still comes off the list.
 #[test]
 fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
-    use std::sync::Arc;
-
     use super::unfinished::{LockKindId, open_fails};
-    let dir = dw_testutil::private_tempdir();
-    let events = Arc::new(super::journal_tests::Recorder::default());
-    let engine = super::journal_tests::engine(dir.path(), events as Arc<dyn crate::EventSink>);
-    let (s, wallet) = super::journal_tests::session(&engine, false);
-    let dp = s.dashpay(wallet);
-    let token = id(9);
-    assert!(
-        engine
-            .block_on(dp.write_added(token, Some("1".into())))
-            .unwrap()
-    );
-    let listed = |token| {
-        engine
-            .block_on(super::tokens::token_list(&s, wallet))
-            .unwrap()
-            .iter()
-            .any(|(t, _)| *t == token)
-    };
-    assert!(listed(token));
-    open_fails::set(&s, LockKindId::Shielded, true);
-    engine.block_on(dp.remove_token(b58(&token))).unwrap();
-    open_fails::set(&s, LockKindId::Shielded, false);
-    assert!(!listed(token));
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    t.add(token).unwrap();
+    assert_eq!(t.stored().len(), 1);
+    open_fails::set(&t.session, LockKindId::Shielded, true);
+    t.engine.block_on(t.dp.remove_token(b58(&token))).unwrap();
+    open_fails::set(&t.session, LockKindId::Shielded, false);
+    assert!(t.stored().is_empty());
 }

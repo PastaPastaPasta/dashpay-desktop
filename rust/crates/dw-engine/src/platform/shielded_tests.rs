@@ -8006,3 +8006,39 @@ fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
     .unwrap();
     assert!(quote.is_none());
 }
+
+/// The tip sheet's balance (`tip_balance`) against a stuck read: the call
+/// ends `platform.timeout` at the read budget, the pool's task is not cut
+/// and runs on to its end, and a second call meanwhile ends within its own
+/// budget too.
+#[test]
+fn tip_balance_ends_at_the_budget_and_its_read_runs_on_to_its_end() {
+    use std::time::{Duration, Instant};
+    let f = Fixture::new(0);
+    let dp = f.s.dashpay(f.wallet);
+    let me = super::journal_tests::b58(1);
+    *f.s.platform.read_budget.lock().unwrap() = Some(Duration::from_millis(300));
+    let held = Arc::new(crate::coins::TestPause::default());
+    *f.s.platform.hold_tip_balance.lock().unwrap() = Some(Arc::clone(&held));
+    let call = || {
+        let started = Instant::now();
+        let ended = f.engine.block_on(async {
+            tokio::time::timeout(Duration::from_secs(20), dp.tip_balance(me.clone())).await
+        });
+        (ended, started.elapsed())
+    };
+    let (first, took) = call();
+    let reached = held.wait_reached(Duration::from_secs(5));
+    let (_, second) = call();
+    held.release.notify_one();
+    let first = first.expect("the call waited for the stuck read");
+    assert_eq!(first.unwrap_err().code(), "platform.timeout");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(reached, "the read was stuck");
+    assert!(second < Duration::from_secs(5), "{second:?}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !held.done.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the read was cut");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

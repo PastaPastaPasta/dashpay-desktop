@@ -75,7 +75,7 @@ Spend Dash on gift cards through CTX and PiggyCards in a unified catalog that pi
 
 ### CoinJoin
 
-Mix Dash with live progress, round targets and amount controls, then spend mixed coins deliberately when you pay. (V24 denomination conversions remain on test networks only in 1.0.)
+CoinJoin is off by default. Enable it in Settings → CoinJoin to mix Dash with live progress, round targets and amount controls, then spend mixed coins deliberately when you pay. (V24 denomination conversions remain on test networks only in 1.0.)
 
 <p><img src="docs/screenshots/readme/coinjoin-dark.png" alt="CoinJoin mixing progress and controls in the dark theme" width="900"></p>
 

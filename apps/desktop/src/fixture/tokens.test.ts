@@ -8,7 +8,7 @@ import * as cmd from "../api/generated/commands";
 import { IDENTITY } from "./dashpay";
 import { installFixture } from "./index";
 import { FIXTURE_WALLET_ID as W, type ScenarioName } from "./scenarios";
-import { TOKEN } from "./tokens";
+import { TOKEN, TOKEN_READ_BUDGET_MS } from "./tokens";
 
 const grant = async (maxCredits = "300000000") => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, { kind: "passphrase", passphrase: "demo" })).id;
 const ME = IDENTITY.alice;
@@ -22,6 +22,7 @@ const install = (scenario: ScenarioName, network?: "mainnet") => {
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("fixture tokens", () => {
@@ -55,7 +56,7 @@ describe("fixture tokens", () => {
     install("dashpay-tokens-unverified");
     expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.forged)).toEqual({ tokenId: TOKEN.forged, source: "added", token: null, unreadable: "unverified", balance: null, shieldedBalance: null, shieldedReserved: "0" });
     await cmd.tokenRemove(W, TOKEN.forged);
-    expect(await codeOf(cmd.tokenAdd(W, TOKEN.forged))).toBe("platform.proof_invalid");
+    expect(await codeOf(cmd.tokenAdd(W, TOKEN.forged, "a1"))).toBe("platform.proof_invalid");
   });
 
   it("returns a token's transfers newest first, or kept: false without a history", async () => {
@@ -70,8 +71,8 @@ describe("fixture tokens", () => {
 
   it("adds a token Platform knows, refuses one it does not, and removes only the user's", async () => {
     install("dashpay-tokens");
-    expect(await codeOf(cmd.tokenAdd(W, "Unknown1111111111111111111111111111111111111"))).toBe("invalid_argument");
-    expect((await cmd.tokenAdd(W, TOKEN.unnamed)).source).toBe("added");
+    expect(await codeOf(cmd.tokenAdd(W, "Unknown1111111111111111111111111111111111111", "a1"))).toBe("invalid_argument");
+    expect((await cmd.tokenAdd(W, TOKEN.unnamed, "a2")).source).toBe("added");
     expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).toContain(TOKEN.unnamed);
     expect(await codeOf(cmd.tokenRemove(W, TOKEN.gem))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.unnamed);
@@ -110,5 +111,41 @@ describe("fixture tokens", () => {
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "0", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gem, "99999999999999", IDENTITY.bob, "identity", null, "grant"))).toBe("platform.insufficient_credits");
     expect(await codeOf(cmd.tokenTransfer(W, ME, TOKEN.gone, "1", IDENTITY.bob, "identity", null, "grant"))).toBe("invalid_argument");
+
+  it("ends an add Platform never answers at the engine's bound, adding nothing", async () => {
+    vi.useFakeTimers();
+    install("dashpay-tokens-no-answer");
+    const code = codeOf(cmd.tokenAdd(W, TOKEN.unnamed, "a1"));
+    await vi.advanceTimersByTimeAsync(TOKEN_READ_BUDGET_MS);
+    expect(await code).toBe("platform.timeout");
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+  });
+
+  it("drops a slow add cancelled while it checks, and adds one left to finish", async () => {
+    vi.useFakeTimers();
+    install("dashpay-tokens-slow");
+    const left = codeOf(cmd.tokenAdd(W, TOKEN.unnamed, "left"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await cmd.tokenAddCancel(W, TOKEN.unnamed, "left");
+    expect(await left).toBe("platform.cancelled");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
+
+    const kept = cmd.tokenAdd(W, TOKEN.unnamed, "kept");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await kept).source).toBe("added");
+  });
+
+  it("cancels only the add a cancel names: another add of the same token goes on", async () => {
+    vi.useFakeTimers();
+    install("dashpay-tokens-slow");
+    const left = codeOf(cmd.tokenAdd(W, TOKEN.unnamed, "left"));
+    const other = cmd.tokenAdd(W, TOKEN.unnamed, "other");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await cmd.tokenAddCancel(W, TOKEN.unnamed, "left");
+    expect(await left).toBe("platform.cancelled");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await other).source).toBe("added");
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).toContain(TOKEN.unnamed);
   });
 });

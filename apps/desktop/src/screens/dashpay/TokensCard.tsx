@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useIdentityList } from "../../dashpay/identityQueries";
 import { useDisplay } from "../../format/display";
 import { useUi } from "../../app/ui";
@@ -8,7 +8,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
+import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
 export interface TokenShow {
@@ -278,21 +278,54 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   const id = useId();
   const [text, setText] = useState("");
   const add = useAddToken(walletId);
+  const leaveAdd = useLeaveAdd(walletId);
+  // This sheet's adds still checking, by id, and the one the sheet shows.
+  const checking = useRef(new Map<string, TokenAddRequest>());
+  const current = useRef<string | null>(null);
+  const leave = useRef(leaveAdd);
+  leave.current = leaveAdd;
+  // However the sheet goes (Cancel, close, a lock, another page), no add of it still checking adds anything.
+  useEffect(() => {
+    const adds = checking.current;
+    return () => {
+      for (const req of adds.values()) leave.current(req);
+      adds.clear();
+    };
+  }, []);
   const problem = addProblem(text, rows);
   const ready = text.trim() !== "" && problem === null && !add.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    add.mutate(text, {
-      onSuccess: (info) => {
-        showToast(t("tokens.addSheet.done", { name: tokenName(info) }));
-        onClose();
-      },
-    });
+    const req = { token: text, addId: crypto.randomUUID() };
+    checking.current.set(req.addId, req);
+    current.current = req.addId;
+    add
+      .mutateAsync(req)
+      .then(
+        (info) => {
+          if (current.current !== req.addId) return;
+          showToast(t("tokens.addSheet.done", { name: tokenName(info) }));
+          onClose();
+        },
+        () => undefined,
+      )
+      .finally(() => checking.current.delete(req.addId));
+  };
+  // Editing the ID while it checks leaves that add: the field keeps focus and the sheet its layout.
+  const edit = (value: string) => {
+    const pending = current.current === null ? undefined : checking.current.get(current.current);
+    if (pending) {
+      checking.current.delete(pending.addId);
+      leave.current(pending);
+    }
+    current.current = null;
+    add.reset();
+    setText(value);
   };
   const shown = problem ?? (add.isError ? addErrorText(add.error) : null);
   return (
-    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" closable={!add.isPending} onClose={onClose}>
+    <Sheet title={t("tokens.addSheet.title")} width="small" testId="token-add-sheet" onClose={onClose}>
       <form className="tokens-add-form" onSubmit={submit}>
         <label className="form-field">
           {t("tokens.addSheet.label")}
@@ -304,10 +337,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
             value={text}
             aria-invalid={shown !== null}
             aria-describedby={`${id}-hint ${id}-problem`}
-            onChange={(e) => {
-              add.reset();
-              setText(e.target.value);
-            }}
+            onChange={(e) => edit(e.target.value)}
           />
         </label>
         <p className="field-hint" id={`${id}-hint`}>
@@ -317,7 +347,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
           {shown}
         </p>
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" disabled={add.isPending} onClick={onClose}>
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="token-add-cancel" onClick={onClose}>
             {t("tokens.addSheet.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" size="large" type="submit" data-testid="token-add-submit" disabled={!ready}>

@@ -46,6 +46,7 @@
     "allow-token-balances",
     "allow-token-history",
     "allow-token-add",
+    "allow-token-add-cancel",
     "allow-token-remove",
     "allow-shielded-token-quote",
     "allow-token-transfer",

@@ -399,8 +399,10 @@ test("CoinJoin Max stays within the shared target while another wallet mixes", a
   await page.goto(fixtureUrl("two-wallets", "light"));
   await page.getByRole("button", { name: "CoinJoin", exact: true }).waitFor();
   await page.evaluate(() => {
-    const { world } = window.__dwFixture!;
+    const { world, emit } = window.__dwFixture!;
+    world.coinjoin.settings.enabled = true;
     world.coinjoin.settings.targetAmountDash = 2;
+    emit({ kind: "coinJoin", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId });
     const other = world.wallets[1]!;
     world.coinjoin.mixers[other.summary.walletId] = {
       state: "mixing",
@@ -421,7 +423,7 @@ test("CoinJoin Max stays within the shared target while another wallet mixes", a
 });
 
 test("Transfer to Mixing Max explains when the balance is below the minimum", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl("coinjoin-enabled", "light"));
   await page.getByRole("button", { name: "CoinJoin", exact: true }).waitFor();
   await setFunds(page, 100_000, 0);
   await openTransfer(page, "coreToMixing");
@@ -431,7 +433,7 @@ test("Transfer to Mixing Max explains when the balance is below the minimum", as
 });
 
 test("Transfer to Mixing distinguishes pending funds from mixable funds", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl("coinjoin-enabled", "light"));
   await page.getByRole("button", { name: "CoinJoin", exact: true }).waitFor();
   await setFunds(page, 50_000_000, 199_999_810);
   await openTransfer(page, "coreToMixing");

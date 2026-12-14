@@ -16,6 +16,8 @@ import { FIXTURE_NOW } from "./wallet";
 
 const DAY_MS = 86_400_000;
 const NOW_MS = FIXTURE_NOW.getTime();
+/** How long the engine waits for a token's check (bounded_read.rs `READ_BUDGET`). */
+export const TOKEN_READ_BUDGET_MS = 30_000;
 
 /** Fixture token ids: base58, the length of a 32-byte identifier. */
 export const TOKEN = {
@@ -50,6 +52,10 @@ export interface TokenWorld {
   /** The next balance or history read fails as Platform being unavailable. */
   failBalances?: boolean;
   failHistory?: boolean;
+  /** How long Platform takes to answer an add's check, in ms; `null` never. Past
+   * `TOKEN_READ_BUDGET_MS` the add fails with `platform.timeout`; a cancel while it checks drops it
+   * at once (`platform.cancelled`), and it adds nothing (tokens.rs `cancel_add_token`). Unset: at once. */
+  checkMs?: number | null;
 }
 
 interface Deps {
@@ -167,6 +173,15 @@ export function tokenHandlers(d: Deps): Handlers {
     useGrant(world, grant);
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
+  const checking = new Set<{ walletId: string; addId: string; drop: () => void }>();
+  const added = (world: World, walletId: string, id: string): TokenInfo => {
+    const t = tokens(world);
+    if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
+    const found = t.known[id];
+    if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");
+    t.added[walletId] = [...(t.added[walletId] ?? []), id];
+    return { ...found, source: "added" };
+  };
   return {
     token_balances: ({ walletId, identity }, { world }) => {
       d.wallet(world, walletId);
@@ -198,18 +213,50 @@ export function tokenHandlers(d: Deps): Handlers {
       if (!info.keepsTransferHistory) return { token: info, kept: false, transfers: [] };
       return { token: info, kept: true, transfers: t.history[`${identity} ${id}`] ?? [] };
     },
-    token_add: ({ walletId, token }, { world }) => {
+    token_add: ({ walletId, token, addId }, { world }) => {
       d.wallet(world, walletId);
       const id = tokenArg(token);
       const listed = list(world, walletId).find((x) => x.tokenId === id);
       if (listed?.info) return listed.info;
       if (listed) throw d.fail("invalid_argument", "Platform has no token with this id");
-      const t = tokens(world);
-      if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
-      const found = t.known[id];
-      if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");
-      t.added[walletId] = [...(t.added[walletId] ?? []), id];
-      return { ...found, source: "added" };
+      const wait = tokens(world).checkMs;
+      if (wait === undefined) return added(world, walletId, id);
+      const answers = wait !== null && wait < TOKEN_READ_BUDGET_MS;
+      return new Promise<TokenInfo>((resolve, reject) => {
+        const timer = setTimeout(
+          () => {
+            checking.delete(add);
+            if (!answers) reject(d.fail("platform.timeout", "fixture: Platform did not answer the token's check"));
+            else {
+              try {
+                resolve(added(world, walletId, id));
+              } catch (e) {
+                reject(e);
+              }
+            }
+          },
+          answers ? wait : TOKEN_READ_BUDGET_MS,
+        );
+        const add = {
+          walletId,
+          addId,
+          drop: () => {
+            clearTimeout(timer);
+            reject(d.fail("platform.cancelled", "fixture: the add was cancelled while it checked"));
+          },
+        };
+        checking.add(add);
+      }) as unknown as TokenInfo;
+    },
+    token_add_cancel: ({ walletId, token, addId }, { world }) => {
+      d.wallet(world, walletId);
+      tokenArg(token);
+      for (const add of checking)
+        if (add.walletId === walletId && add.addId === addId) {
+          checking.delete(add);
+          add.drop();
+        }
+      return null;
     },
     token_remove: ({ walletId, token }, { world }) => {
       d.wallet(world, walletId);

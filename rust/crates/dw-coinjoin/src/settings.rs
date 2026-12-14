@@ -5,8 +5,7 @@
 /// `coinjoinamount`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoinJoinSettings {
-    /// `enablecoinjoin`: on by default on a desktop (dash-qt), off by default on a phone
-    /// ([`ENABLED_BY_DEFAULT`]).
+    /// `enablecoinjoin`, default off until enabled for this network.
     pub enabled: bool,
     pub multi_session: bool,
     pub max_sessions: u32,
@@ -26,13 +25,10 @@ pub const MAX_AMOUNT_DASH: u32 = 21_000_000;
 pub const MIN_DENOMS: u32 = 10;
 pub const MAX_DENOMS: u32 = 100_000;
 
-/// A phone does not mix until its user turns CoinJoin on in Settings.
-pub const ENABLED_BY_DEFAULT: bool = !cfg!(any(target_os = "android", target_os = "ios"));
-
 impl Default for CoinJoinSettings {
     fn default() -> Self {
         Self {
-            enabled: ENABLED_BY_DEFAULT,
+            enabled: false,
             multi_session: false,
             max_sessions: 4,
             rounds: 4,
@@ -102,9 +98,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn coinjoin_is_on_by_default_only_off_a_phone() {
-        let phone = cfg!(any(target_os = "android", target_os = "ios"));
-        assert_eq!(CoinJoinSettings::default().enabled, !phone);
+    fn coinjoin_is_off_by_default() {
+        assert!(!CoinJoinSettings::default().enabled);
     }
 
     #[test]

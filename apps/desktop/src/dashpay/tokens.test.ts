@@ -93,6 +93,10 @@ describe("the add sheet", () => {
     expect(addErrorText({ code: "invalid_argument", message: "at most 50 tokens may be added", data: null })).toBe(`You can add up to ${MAX_ADDED_TOKENS} tokens.`);
     expect(addErrorText({ code: "platform.unavailable", message: "x", data: null })).toMatch(/Try again/);
   });
+
+  it("says in one short line that a check with no answer took too long", () => {
+    expect(addErrorText({ code: "platform.timeout", message: "platform timeout", data: null })).toBe("That took too long. Try again.");
+  });
 });
 
 describe("tokenUnits", () => {
