@@ -5,7 +5,7 @@ import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
-import { CopyValue } from "../../components/detail";
+import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -14,6 +14,7 @@ import { expiryText, OrderDetails, OrderNextStep, RedeemCard, type RedeemCardPro
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
+import { CtxRequestCheckout } from "./CtxRequestCheckout";
 import { GiftBarcode } from "./GiftBarcode";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
@@ -656,9 +657,12 @@ function CtxOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
+  // Finished with money sent: deletable once CTX fulfilled or refunded it (a refund reads as an
+  // unknown status), never once it rejected or expired it.
+  const settled = isFinished && details !== undefined && (details.order.status === "fulfilled" || details.order.status === "unknown");
   const canDelete = deleteOffered(
     inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished,
+    isFinished && ((details?.order.txid == null && !details?.order.paymentUnknown) || settled),
   );
   const isSafeOneClick = () =>
     !inGraceWindow &&
@@ -691,13 +695,21 @@ function CtxOrderPane({
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
+    !details.order.paymentUnknown &&
     expiryNow >= details.order.expiresAt * 1000;
+  const paymentSent =
+    details !== undefined &&
+    (details.order.txid !== null || details.order.paymentUnknown) &&
+    details.order.status !== "paid" &&
+    !settled;
   const statusLabel = inGraceWindow
     ? t("giftCards.issuingStatus")
     : details
       ? isExpiredUnpaid
         ? t("giftCards.expiredStatus")
-        : t(`giftCards.ctx.status.${details.order.status}`)
+        : paymentSent
+          ? t("giftCards.status.paymentSubmitted")
+          : t(`giftCards.ctx.status.${details.order.status}`)
       : null;
   const statusTone: StatusTone = inGraceWindow
     ? "processing"
@@ -705,7 +717,7 @@ function CtxOrderPane({
       ? "muted"
       : details.order.status === "fulfilled"
         ? "ready"
-        : details.order.status === "paid"
+        : details.order.status === "paid" || paymentSent
           ? "processing"
           : details.order.status === "rejected"
             ? "danger"
@@ -750,6 +762,32 @@ function CtxOrderPane({
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
+          {details.order.request && !details.order.invoice && !details.paymentUnacknowledged && (details.invoiceVerifiable || details.order.txid !== null || details.order.paymentUnknown || hadRecentSend) && (
+            <CtxRequestCheckout
+              order={details.order}
+              request={details.order.request}
+              network={network}
+              walletId={walletId}
+              inGraceWindow={inGraceWindow}
+              onPaymentSent={markSent}
+              merchantKey={matchedMerchant?.key}
+              onBuyAgain={onBuyAgain}
+              onOtherStore={onOtherStore}
+            />
+          )}
+          {details.paymentUnacknowledged && details.order.txid !== null && (
+            <div className="gift-state-card" role="status" data-testid="ctx-payment-untold">
+              <p className="field-hint">{t("giftCards.ctx.untold")}</p>
+              <dl className="detail-list">
+                <DetailRow label={t("giftCards.ctx.untoldOrder")}>
+                  <CopyValue value={details.order.id} action={t("giftCards.ctx.copyOrder")} mono />
+                </DetailRow>
+                <DetailRow label={t("giftCards.ctx.untoldTx")}>
+                  <CopyValue value={details.order.txid} action={t("pay.result.copyTxid")} mono truncate />
+                </DetailRow>
+              </dl>
+            </div>
+          )}
           {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
             <CtxCheckout
               details={details}
@@ -765,6 +803,7 @@ function CtxOrderPane({
             details.order.status === "unpaid" &&
             !details.invoiceVerifiable &&
             details.order.txid === null &&
+            !details.order.paymentUnknown &&
             !hadRecentSend &&
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">
@@ -779,7 +818,7 @@ function CtxOrderPane({
                 </p>
                 {details.invoiceProblem !== null && (
                 <OrderNextStep
-                  merchantKey={matchedMerchant?.key}
+                  merchantKey={details.invoiceProblem === "unreadable" ? undefined : matchedMerchant?.key}
                   label={t("giftCards.newPrice")}
                   onBuyAgain={onBuyAgain}
                   onOtherStore={onOtherStore}
@@ -799,6 +838,7 @@ function CtxOrderPane({
           {!inGraceWindow &&
             details.order.status === "unpaid" &&
             details.order.invoice === null &&
+            details.order.request === null &&
             details.order.txid === null &&
             !hadRecentSend &&
             isExpiredUnpaid && (
@@ -807,7 +847,7 @@ function CtxOrderPane({
               <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
+          {!inGraceWindow && (details.order.invoice !== null || details.order.request !== null) && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
           {details.order.status === "fulfilled" &&

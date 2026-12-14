@@ -464,18 +464,50 @@ impl Adds {
 
     /// The add, failed if it has not ended within a minute.
     fn add(&self, token: Identifier) -> Result<super::tokens::TokenInfo, PlatformError> {
-        let dp = Arc::clone(&self.dp);
+        self.add_as(token, "add")
+    }
+
+    /// The add of id `add`.
+    fn add_as(
+        &self,
+        token: Identifier,
+        add: &str,
+    ) -> Result<super::tokens::TokenInfo, PlatformError> {
+        let (dp, add) = (Arc::clone(&self.dp), add.to_owned());
         self.engine
             .block_on(async move {
-                tokio::time::timeout(Duration::from_secs(60), dp.add_token(b58(&token))).await
+                tokio::time::timeout(Duration::from_secs(60), dp.add_token(b58(&token), add)).await
             })
             .expect("the add never ended")
     }
 
     fn cancel(&self, token: Identifier) {
+        self.cancel_as(token, "add");
+    }
+
+    fn cancel_as(&self, token: Identifier, add: &str) {
         self.engine
-            .block_on(self.dp.cancel_add_token(b58(&token)))
+            .block_on(self.dp.cancel_add_token(b58(&token), add.to_owned()))
             .unwrap();
+    }
+
+    /// Holds the next add's write once it is claimed.
+    fn hold_write(&self) -> Arc<crate::coins::TestPause> {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *guard(&self.session.platform.token_adds.hold_write) = Some(Arc::clone(&pause));
+        pause
+    }
+
+    /// Until `n` adds are in flight.
+    fn wait_in_flight(&self, n: usize) {
+        let t = Instant::now();
+        while self.session.platform.token_adds.in_flight() != n {
+            assert!(
+                t.elapsed() < Duration::from_secs(30),
+                "adds in flight never {n}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// The tokens the user added, as stored.
@@ -659,17 +691,117 @@ fn a_cancelled_add_of_a_listed_token_keeps_it() {
 }
 
 #[test]
-fn a_cancel_deletes_only_what_an_add_had_begun_to_write() {
+fn a_cancel_deletes_only_what_its_add_created_and_no_add_wrote_since() {
     let adds = super::tokens::TokenAdds::default();
     let (wallet, token) = (WalletId([1; 32]), id(9));
-    let checking = adds.begin(wallet, token, crate::bounded_read::read_handles().0);
-    assert!(!adds.cancel(wallet, token), "nothing written yet");
+    let pair = || crate::bounded_read::read_handles().0;
+    let checking = adds.begin(wallet, token, "a".into(), pair());
+    assert_eq!(adds.cancel(wallet, token, "a"), None, "nothing written yet");
     assert!(!adds.claim_write(checking.ticket));
-    let writing = adds.begin(wallet, token, crate::bounded_read::read_handles().0);
+
+    let writing = adds.begin(wallet, token, "b".into(), pair());
+    let other = adds.begin(wallet, token, "c".into(), pair());
     assert!(adds.claim_write(writing.ticket));
-    assert!(!adds.cancel(wallet, id(8)));
+    assert_eq!(adds.cancel(wallet, id(8), "b"), None, "another token");
+    assert_eq!(adds.cancel(wallet, token, "x"), None, "another add");
+    adds.wrote(writing.ticket, wallet, token, true);
+    assert_eq!(adds.cancel(wallet, token, "b"), Some(writing.ticket));
+    assert!(adds.live(other.ticket), "the other add goes on");
     assert!(
-        adds.cancel(wallet, token),
-        "its row is deleted after the write"
+        adds.created_last(writing.ticket, wallet, token),
+        "its row is deleted"
     );
+
+    let first = adds.begin(wallet, token, "d".into(), pair());
+    assert!(adds.claim_write(first.ticket));
+    adds.wrote(first.ticket, wallet, token, true);
+    assert!(adds.claim_write(other.ticket));
+    adds.wrote(other.ticket, wallet, token, false);
+    assert_eq!(adds.cancel(wallet, token, "d"), Some(first.ticket));
+    assert!(
+        !adds.created_last(first.ticket, wallet, token),
+        "written since: it stays"
+    );
+}
+
+/// Two windows of one wallet add the same token. B's check and write end
+/// first; A's check read the list before B's write, so A writes the row
+/// again. The user leaves A mid-write: B's confirmed row stays.
+#[test]
+fn leaving_one_add_keeps_the_row_another_add_created() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(1);
+        let a = s.spawn(|| t.add_as(token, "a"));
+        t.wait_for_infos(2);
+        gate.add_permits(1);
+        assert_eq!(b.join().unwrap().unwrap().token_id, b58(&token));
+        let pause = t.hold_write();
+        gate.add_permits(1);
+        assert!(pause.wait_reached(Duration::from_secs(30)), "A never wrote");
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        pause.release.notify_one();
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// Leaving one window's add while another's checks the same token: only
+/// the add left is dropped.
+#[test]
+fn leaving_one_add_keeps_another_add_of_the_token_checking() {
+    let (token, net) = gem();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let t = Adds::new(
+        FakeNet {
+            gate: Some(Arc::clone(&gate)),
+            ..net
+        },
+        Duration::from_secs(30),
+    );
+    std::thread::scope(|s| {
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(1);
+        let a = s.spawn(|| t.add_as(token, "a"));
+        t.wait_for_infos(2);
+        t.cancel_as(token, "a");
+        gate.add_permits(2);
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+        assert_eq!(b.join().unwrap().unwrap().token_id, b58(&token));
+    });
+    assert_eq!(t.stored(), vec![format!("{ADDED_PREFIX}{}", b58(&token))]);
+}
+
+/// A cancel that comes once the add has claimed its write, through the real
+/// write: the row the add created is deleted, and the add is not answered
+/// as a success.
+#[test]
+fn a_cancel_after_the_claim_deletes_the_row_the_add_created() {
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let pause = t.hold_write();
+    std::thread::scope(|s| {
+        let a = s.spawn(|| t.add_as(token, "a"));
+        assert!(
+            pause.wait_reached(Duration::from_secs(30)),
+            "the add never wrote"
+        );
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        pause.release.notify_one();
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+    });
+    assert!(t.stored().is_empty());
 }

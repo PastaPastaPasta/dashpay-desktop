@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf } from "./transfer";
 
 // Where this build cannot spend from Shielded (`ShieldedStatus.spendsAvailable` false): Pay from
@@ -55,7 +55,7 @@ async function toShieldedConfirm(page: Page) {
 }
 
 test.describe("Shielded spends off", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`every spend from Shielded and every way into it waits with its reason (${theme})`, async ({ page }) => {
       const errors = await open(page, "shielded-spends-off", theme);
       await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
@@ -119,7 +119,7 @@ test.describe("Shielded spends off", () => {
     });
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Tools ▸ Repair names no move into Shielded again (${theme})`, async ({ page }) => {
       const errors = await open(page, "repair-shield-spends-off", theme);
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
@@ -215,7 +215,7 @@ test.describe("Shielded spends off", () => {
     await page.getByTestId("breakdown-shielded").click();
     await expect(page.getByTestId("pending-finish")).toBeEnabled();
     await authorize(page, page.getByTestId("pending-finish"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     // No sync has found the resumed lock's note yet: no "New balance".
     await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");

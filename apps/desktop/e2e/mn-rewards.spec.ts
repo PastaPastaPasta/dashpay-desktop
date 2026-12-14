@@ -3,7 +3,7 @@ import { CLUB, KEY_OTHER, KEY_OWNER, KEY_PAYOUT } from "../src/fixture/masternod
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 const shots = process.env.DW_ROUTE_SHOTS;
 
@@ -36,7 +36,7 @@ async function add(page: Page, role: "owner" | "payout", theme?: string) {
   expect(await page.evaluate(() => window.__dwCachedText!())).not.toContain(secret);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`regular nodes offer an owner key for registration but no rewards ${theme}`, async ({ page }) => {
     await open(page, theme);
     await page.getByTestId("mn-page-more").click();
@@ -233,7 +233,7 @@ test("offline consent cannot submit a stale quote and still revokes the grant", 
   await expect(page.getByTestId("mn-withdraw")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`a held registration can verify an imported payout key ${theme}`, async ({ page }) => {
     await open(page, theme, "mn-track-voting");
     await page.evaluate((hash) => window.__dwFixture!.world.masternodes.registrations.push(hash), CLUB);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // A shared masternode's maintenance (MG-10 §2.5–§2.8, S6) on the fixture: Dissolve alone from its
 // preview to the send, a standby created and saved behind MG's alert, a dissolution together approved
@@ -55,7 +55,7 @@ const shot = async (page: Page, name: string, theme: Theme, chromium: boolean) =
   if (SHOTS && chromium) await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` });
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`shared maintenance ${theme}: Dissolve alone, preview to sent`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     const chromium = info.project.name === "chromium";

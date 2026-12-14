@@ -158,6 +158,9 @@ export function RegisterSheet({
     setStep(step === "prove" ? "review" : STEPS[Math.max(0, index - 1)]);
   };
 
+  // The first read of the figures ended at the engine's bound: the primary reads them again in place.
+  const readAgain = step === "review" && !figures && preview.isError && !preview.isFetching && isAppError(preview.error) && preview.error.code === "platform.timeout";
+
   const next = async () => {
     setGeneral(null);
     if (step === "review") return external ? prepare() : register();
@@ -667,6 +670,11 @@ export function RegisterSheet({
         onSubmit={(e) => {
           e.preventDefault();
           if (sendOff || askDiscard) return;
+          if (readAgain) {
+            setGeneral(null);
+            void preview.refetch();
+            return;
+          }
           void (proving || notSent ? submitOrResend() : next());
         }}
       >
@@ -742,7 +750,7 @@ export function RegisterSheet({
                       variant="filledBlue"
                       size="medium"
                       data-testid={action === "register" ? "reg-register" : action === "submit" ? "reg-submit" : "reg-continue"}
-                      disabled={busy || (reviewing && !figures) || (action !== "continue" && !credential.ready) || (proving && needsNewMessage) || (step === "keys" && !keys.data)}
+                      disabled={!readAgain && (busy || (reviewing && !figures) || (action !== "continue" && !credential.ready) || (proving && needsNewMessage) || (step === "keys" && !keys.data))}
                     >
                       {busy && (reviewing || proving) ? t(`${R}.registering`) : action !== "continue" ? t(`${R}.register`) : t(`${R}.continue`)}
                     </DashButton>

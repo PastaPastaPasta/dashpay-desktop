@@ -368,6 +368,7 @@ export const pay = {
       wrongNetwork: "This payment request is for another network ({network}).",
       unsupportedOutput: "The payment request asks you to send to an address this wallet cannot send to.",
       invalidAmount: "The payment request asks for an amount that is not valid.",
+      noPaymentUrl: "This payment request can't be paid here.",
     },
     /** The merchant's answer, said with the sent payment. */
     ack: {

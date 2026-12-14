@@ -104,8 +104,8 @@ Status of every call: **works** unless marked otherwise. "In-memory read" calls 
 
 | Call | Kind | Semantics | Errors (besides common) | Serves |
 |---|---|---|---|---|
-| `coinjoin_limits()` | sync, free | **works**. Denominations (largest first), `min_mixing_balance` 140001, collateral 10000…40000, option ranges, dash-qt defaults. | — | QT-044, QT-046 |
-| `coinjoin_settings()` | sync | **works**. `CoinJoinSettings { enabled, multi_session, max_sessions, rounds, target_amount_dash, denoms_goal, denoms_hard_cap }`; dash-qt defaults until changed. Per network, stored in app.sqlite. | — | QT-046, QT-049 |
+| `coinjoin_limits()` | sync, free | **works**. Denominations (largest first), `min_mixing_balance` 140001, collateral 10000…40000, option ranges, desktop defaults. | — | QT-044, QT-046 |
+| `coinjoin_settings()` | sync | **works**. `CoinJoinSettings { enabled, multi_session, max_sessions, rounds, target_amount_dash, denoms_goal, denoms_hard_cap }`; off by default, with the other settings matching dash-qt. Per network, stored in app.sqlite. | — | QT-046, QT-049 |
 | `set_coinjoin_settings(s)` | async | **works**. Validates, applies live, stores. `enabled = false` stops every wallet (`stop_reason = Disabled`). Rounds/target changes take effect at the next session. | `invalid_argument` | QT-046 |
 | `set_mixing_target(wallet, target_dash)` | async | **works** (desktop command; not bound in dw-ffi). "Mix an amount": sets the network's target for this wallet's move, validated and stored as `set_coinjoin_settings`. The target is one setting for every wallet, so a change is refused while another wallet mixes or is stopping (a session of it still open); the check and the change are made under the lock `start_mixing` takes. An unchanged target is a no-op. | `invalid_argument`, `coinjoin.mixing_active` | U-06 |
 | `coinjoin_status(wallet)` | sync | **works**. `CoinJoinStatus` (below). In-memory read of the status the engine refreshes once a second (the first read of a wallet computes it); re-query on `CoinJoin`. | — | QT-041…043, 048, 050 |

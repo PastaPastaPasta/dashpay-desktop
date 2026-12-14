@@ -92,7 +92,9 @@ export interface MapTarget extends GeoPoint {
 }
 
 /** A location fix, or why there is none. */
-export type Located = { kind: "found"; at: GeoPoint } | { kind: "denied" } | { kind: "unavailable" };
+/** `recent`: the OS's last fix, answered at once; `locate(true)` brings a newer one. `dismissed`: no
+ * this time, and the next request asks again; `denied`: only Settings can change it. */
+export type Located = { kind: "found"; at: GeoPoint; recent?: boolean } | { kind: "denied" } | { kind: "dismissed" } | { kind: "unavailable" };
 
 export interface ShareContent {
   title?: string;
@@ -112,7 +114,7 @@ export interface DeviceBridge {
   /** Opens the OS scanner; the codes read, or `null` when the user closed it. */
   scan?(): Promise<string[] | null>;
   /** The OS's location fix (it asks the user for permission itself). */
-  locate?(): Promise<Located>;
+  locate?(fresh: boolean): Promise<Located>;
   /** The clipboard's text (a native clipboard plugin). */
   pasteText?(): Promise<string>;
   /** A secret onto the clipboard marked sensitive, cleared after a while if still there (Android). */
@@ -231,7 +233,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     notify: (title, body) => cmd.deviceNotify(title, body).then(() => undefined),
     setShellTexts: (texts) => cmd.deviceSetTexts(texts).then(() => undefined),
     ...(info.capabilities.screenBright ? { screenBright: (on: boolean) => cmd.deviceSetScreenBright(on).then(() => undefined) } : {}),
-    ...(info.capabilities.locate ? { locate: () => cmd.deviceLocate() } : {}),
+    ...(info.capabilities.locate ? { locate: (fresh: boolean) => cmd.deviceLocate(fresh) } : {}),
     ...(info.capabilities.appSettings ? { openAppSettings: () => cmd.deviceOpenAppSettings().then(() => undefined) } : {}),
     ...(info.capabilities.pasteButton ? { pasteButton: (place: PastePlace | null) => cmd.devicePasteButton(place) } : {}),
     // A phone's plugin reads the clipboard: iOS where its system button could not be shown (before
@@ -254,7 +256,7 @@ let pasteQueue: Promise<unknown> = Promise.resolve();
 let pasteAsked = 0;
 // Only the fixture build reads `?device=` (a release build is what its web view says it is).
 const search = typeof location === "undefined" || import.meta.env.MODE !== "fixture" ? "" : location.search;
-let bridge: DeviceBridge = fixtureCovers(fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) })))));
+let bridge: DeviceBridge = fixtureLocate(fixtureCovers(fixturePasteButton(fixtureAppSettings(fixtureScreen(fixtureNotifications({ info: webDeviceInfo(nav?.userAgent ?? "", search, nav) }))))));
 
 /** The fixture build's return cover (`&covers=1`): each `uncover` counts in `window.__dwUncovered`;
  * the e2e sends the presence events a shell would. */
@@ -284,6 +286,80 @@ function fixtureAppSettings(web: DeviceBridge): DeviceBridge {
   const w = window as { __dwAppSettingsOpened?: number };
   w.__dwAppSettingsOpened = 0;
   return { ...web, openAppSettings: async () => void (w.__dwAppSettingsOpened = (w.__dwAppSettingsOpened ?? 0) + 1) };
+}
+
+/** What the fixture build's OS asked on one `locate` (`window.__dwLocate`): its permission
+ * prompt, the precise-location prompt, or nothing, and what it answered. */
+export interface FixtureLocateCall {
+  asked: "permission" | "precise" | null;
+  kind: Located["kind"];
+  /** Answered at once with the OS's last fix. */
+  recent?: boolean;
+  /** A request for a fix newer than the recent one. */
+  fresh?: boolean;
+}
+
+/** The fixture build's phone location (`&locate=prompt|approximate|precise|denied|off`): an OS that
+ * answers each request as the shell's would (tauri-plugin-dw-device `locate`). Not asked yet, the
+ * permission prompt (`&locateAnswer=approximate|precise|deny`, approximate by default; `deny` is
+ * final on iOS, and on Android "dismissed" the first time, final the second); allowed with Precise
+ * off, the precise prompt (`&locateUpgrade=allow`: granted, for the session on iOS and for good on
+ * Android; declined by default, the approximate fix); refused, or location off on iOS, "denied"
+ * (Android with location off: "unavailable"). `&locateRecent=1`: the OS has a recent fix, answered at
+ * once (`recent`) where a request is not `fresh`. `&locateDelay=<ms>` holds each answer that waits
+ * for a new fix. Each request lands in `window.__dwLocate`. */
+function fixtureLocate(web: DeviceBridge): DeviceBridge {
+  const params = new URLSearchParams(search);
+  let state = params.get("locate");
+  if (!web.info.mobile || typeof window === "undefined" || !["prompt", "approximate", "precise", "denied", "off"].includes(state ?? "")) return web;
+  const calls: FixtureLocateCall[] = [];
+  (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate = calls;
+  const delay = Number(params.get("locateDelay")) || 0;
+  const answer = params.get("locateAnswer") ?? "approximate";
+  const upgrade = params.get("locateUpgrade") === "allow";
+  const recent = params.get("locateRecent") === "1";
+  let refusals = 0;
+  // A fixture directory address in New York.
+  const at = { lat: 40.7559, lon: -73.9886 };
+  const os = web.info.os;
+  return {
+    ...web,
+    info: { ...web.info, capabilities: { ...web.info.capabilities, locate: true } },
+    locate: async (fresh) => {
+      let asked: FixtureLocateCall["asked"] = null;
+      let kind: Located["kind"] = "found";
+      // The background request after a recent answer never prompts.
+      if (fresh && (state === "prompt" || state === "approximate")) {
+        kind = state === "prompt" ? "unavailable" : "found";
+        calls.push({ asked, kind, fresh: true });
+        if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+        return kind === "found" ? { kind, at } : { kind };
+      }
+      if (state === "off") kind = os === "android" ? "unavailable" : "denied";
+      else if (state === "denied") kind = "denied";
+      else if (state === "prompt") {
+        asked = "permission";
+        if (answer === "deny") {
+          // Android asks again until the second refusal.
+          refusals += 1;
+          kind = os === "android" && refusals < 2 ? "dismissed" : "denied";
+          if (kind === "denied") state = "denied";
+        } else state = answer === "precise" ? "precise" : "approximate";
+      } else if (state === "approximate") {
+        asked = "precise";
+        // Granted: for the session on iOS, for good on Android; either way no more asking here.
+        if (upgrade) state = "precise";
+      }
+      if (kind === "found" && recent && !fresh && asked === null) {
+        // A recent fix the OS already has: at once, a little off the new one.
+        calls.push({ asked, kind, recent: true });
+        return { kind, at: { lat: at.lat + 0.01, lon: at.lon }, recent: true };
+      }
+      calls.push({ asked, kind, ...(fresh ? { fresh: true } : {}) });
+      if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+      return kind === "found" ? { kind, at } : { kind };
+    },
+  };
 }
 
 /** The fixture build's phone (`?device=`) takes the screen brightness calls and lists them in
@@ -447,8 +523,8 @@ export const device = {
   },
   /** Where the device is: the shell's location service, else the web view's geolocation where it
    * is permitted. Never throws; `denied` and `unavailable` lead to the manual place entry. */
-  async locate(): Promise<Located> {
-    if (bridge.locate) return bridge.locate().catch((): Located => ({ kind: "unavailable" }));
+  async locate(fresh = false): Promise<Located> {
+    if (bridge.locate) return bridge.locate(fresh).catch((): Located => ({ kind: "unavailable" }));
     const geo = nav?.geolocation;
     if (!geo) return { kind: "unavailable" };
     // The timeout below does not count the wait for a permission answer, which a web view may

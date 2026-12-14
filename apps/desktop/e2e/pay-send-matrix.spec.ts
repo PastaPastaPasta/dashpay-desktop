@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
 // it pays. Shielded or Platform to a Dash address, or the Dash wallet to a Shielded one, is one payment
@@ -34,7 +34,7 @@ async function payTo(page: Page, scenario: string, theme: Theme, address: string
   await expect(page.getByText("Checking recipient…")).toHaveCount(0);
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const dest of Object.keys(ADDRESSES) as Dest[]) {
     test(`SEND-MATRIX every source can be picked for a ${dest} address (${theme})`, async ({ page }, info) => {
       const errors = trackPageErrors(page);
@@ -561,7 +561,7 @@ for (const theme of THEMES) {
 const OWN = ["core", "mixed", "shielded", "platform"] as const;
 const OWN_TO = ["core", "mixing", "shielded", "platform"] as const;
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`SEND-MYSELF Myself opens the move between own balances, and every pair it lists moves or says why (${theme})`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("coinjoin-mixing", theme));

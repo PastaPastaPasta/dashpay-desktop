@@ -435,7 +435,7 @@ test.describe("Home", () => {
     await expect(confirm).toContainText(/You’ll receive (about|at least)/);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await authorize(page, page.getByTestId("platform-fund-go"));
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await expect(page.getByTestId("platform-fund-body")).toContainText("New balance");
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -456,7 +456,7 @@ test.describe("Home", () => {
     );
     expect(await seriousAxeViolations(page)).toEqual([]);
     await authorize(page, page.getByTestId("platform-fund-outcome-finish"));
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
@@ -473,7 +473,7 @@ test.describe("Home", () => {
     await expect(page.getByTestId("platform-fund-refused-back")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await authorize(page, page.getByTestId("platform-fund-refused-finish"));
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
@@ -481,12 +481,12 @@ test.describe("Home", () => {
     expect(errors).toEqual([]);
   });
 
-  test("credits moved from Shielded read as From Shielded in Activity, never as sent or received", async ({ page }) => {
+  test("credits moved from Shielded read as Unshield in Activity, never as sent or received", async ({ page }) => {
     const errors = await open(page, "paddr-from-shielded");
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
     const row = page.locator('[data-txid="platform:fromShielded:from-shielded-5a5a"]');
-    await expect(row).toContainText("From Shielded");
+    await expect(row).toContainText("Unshield");
     await expect(row).not.toContainText("Received");
     await expect(row).not.toContainText("Sent");
     expect(errors).toEqual([]);
@@ -506,7 +506,7 @@ test.describe("Home", () => {
     const errors = await open(page, "home-pending-fund-ask");
     await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
     await authorize(page, () => finishFromBalance(page, "platform"));
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     expect(errors).toEqual([]);
@@ -545,7 +545,7 @@ test.describe("Home", () => {
     await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Platform/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");
     await authorize(page, page.getByTestId("pending-checking-action"));
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("pending-checking")).toHaveCount(0);
   });

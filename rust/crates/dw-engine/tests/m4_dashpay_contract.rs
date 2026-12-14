@@ -1639,7 +1639,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         for refused in [
             dp.token_balances(id58()).await.map(drop),
             dp.token_history(id58(), id58()).await.map(drop),
-            dp.add_token(id58()).await.map(drop),
+            dp.add_token(id58(), s()).await.map(drop),
             dp.remove_token(id58()).await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
@@ -1648,8 +1648,8 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         for refused in [
             dp.token_balances(s()).await.map(drop),
             dp.token_history(id58(), s()).await.map(drop),
-            dp.add_token(s()).await.map(drop),
-            dp.cancel_add_token(s()).await,
+            dp.add_token(s(), s()).await.map(drop),
+            dp.cancel_add_token(s(), s()).await,
             dp.remove_token(s()).await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");

@@ -68,6 +68,8 @@ test.describe("transfer a name", () => {
     await expect(page.getByTestId("marketplace-transfer-sheet")).toHaveCount(0);
     await release(page, "identity_find");
     await expect(page.getByTestId("marketplace-transfer-sheet")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await asked(page, "marketplace_name_state")).toBe(0);
 
     await page.getByTestId("marketplace-transfer").click();
     await page.getByTestId("marketplace-transfer-recipient").fill("@marta");
@@ -160,6 +162,34 @@ test.describe("register a masternode", () => {
     return errors;
   }
 
+  test("Register's first read of the figures past the bound: one line, and Register reads them again in place", async ({ page }) => {
+    const errors = await openMasternodes(page, "reg");
+    await page.getByTestId("mn-set-up").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await timesOut(page, "mn_preview_registration");
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-general")).toHaveText(common.tookTooLong);
+    const primary = page.getByTestId("reg-register");
+    await expect(primary).toBeEnabled();
+    const box = await primary.boundingBox();
+    const before = await asked(page, "mn_preview_registration");
+    await primary.click();
+    await expect(page.getByTestId("reg-review")).toBeVisible();
+    await expect(page.getByTestId("reg-general")).not.toHaveText(common.tookTooLong);
+    expect(await asked(page, "mn_preview_registration")).toBe(before + 1);
+    // The same button in the same slot: the figures arriving move only what is below them.
+    const after = await primary.boundingBox();
+    expect([after?.x, after?.width]).toEqual([box?.x, box?.width]);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test("Register's re-read (read): closable, Back works, a left read asks for no grant; no answer is one line", async ({ page }) => {
     const errors = await toReview(page);
     await hold(page, "mn_preview_registration");
@@ -181,6 +211,31 @@ test.describe("register a masternode", () => {
     await page.getByTestId("reg-register").click();
     await expect(page.getByTestId("reg-general")).toHaveText(common.tookTooLong);
     expect(await asked(page, "authorize")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("a late answer to Register's re-read, after Back and a changed draft, asks for nothing and shows the new draft", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "mn_preview_registration");
+    await page.getByTestId("reg-register").click();
+    await expect.poll(() => asked(page, "mn_preview_registration")).toBeGreaterThan(1);
+    await page.getByTestId("reg-back").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await page.getByTestId("reg-back").click();
+    await page.getByTestId("reg-service").fill("1.2.3.21:19999");
+    // The re-read of the draft the user left answers now, with its old figures.
+    await release(page, "mn_preview_registration");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-review")).toContainText("1.2.3.21:19999");
+    await expect(page.getByTestId("reg-review")).not.toContainText("1.2.3.20:19999");
+    await expect(page.getByTestId("reg-register")).toBeEnabled();
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -230,6 +285,33 @@ test.describe("create a proposal", () => {
     return errors;
   }
 
+  test("Pay's first read of the figures past the bound: one line, and Pay reads them again in place", async ({ page }) => {
+    await toReview(page);
+    const normal = await page.getByTestId("create-pay").boundingBox();
+    const errors = await openMasternodes(page, "governance");
+    await page.getByTestId("governance-create").click();
+    await page.getByTestId("create-name").fill("desktop-translations");
+    await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+    await page.getByTestId("create-continue").click();
+    await page.getByTestId("create-amount").fill("10");
+    await timesOut(page, "governance_preview_proposal");
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toBeVisible();
+    const pay = page.getByTestId("create-pay");
+    await expect(pay).toBeEnabled();
+    const before = await asked(page, "governance_preview_proposal");
+    await pay.click();
+    await expect(page.getByTestId("create-review-total")).toBeVisible();
+    await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toHaveCount(0);
+    expect(await asked(page, "governance_preview_proposal")).toBe(before + 1);
+    // The same button, where a review whose first read answered has it.
+    const after = await pay.boundingBox();
+    expect([after?.x, after?.width]).toEqual([normal?.x, normal?.width]);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "governance_create_proposal")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test("Pay's re-read (read): closable, Back works, a left read asks for no grant; no answer is one line", async ({ page }) => {
     const errors = await toReview(page);
     await hold(page, "governance_preview_proposal");
@@ -248,6 +330,25 @@ test.describe("create a proposal", () => {
     await timesOut(page, "governance_preview_proposal");
     await page.getByTestId("create-pay").click();
     await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toBeVisible();
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("a late answer to Pay's re-read, after Back and a changed draft, asks for nothing and shows the new draft", async ({ page }) => {
+    const errors = await toReview(page);
+    await hold(page, "governance_preview_proposal");
+    await page.getByTestId("create-pay").click();
+    await expect.poll(() => asked(page, "governance_preview_proposal")).toBeGreaterThan(1);
+    await page.getByTestId("create-back").click();
+    await expect(page.getByTestId("create-step-2")).toBeVisible();
+    await page.getByTestId("create-amount").fill("25");
+    await release(page, "governance_preview_proposal");
+    await page.waitForTimeout(300);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "governance_create_proposal")).toBe(0);
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-review-payments")).toContainText("25");
+    await expect(page.getByTestId("create-pay")).toBeEnabled();
     expect(await asked(page, "authorize")).toBe(0);
     expect(errors).toEqual([]);
   });

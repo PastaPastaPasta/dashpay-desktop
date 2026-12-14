@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml, `decide` job, read-only): what this run builds and whether it may publish.
-# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc=, detached=, sign_macos= and rc_feed=true|false to
-# $GITHUB_OUTPUT.
+# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc=, detached=, sign_macos=, rc_feed=, mobile= and
+# sign_android=true|false to $GITHUB_OUTPUT.
 #
 #   ci/github/release-decide.sh
 #
@@ -32,6 +32,14 @@
 #                candidate update feed (tauri-build.sh DW_RC_UPDATER=1), macos-sign packs its notarized app archive, and
 #                the dashpay-desktop-rc-feed job, in the `release-signing` environment, signs the candidate's latest.json
 #                with CI's candidate updater key (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
+# mobile         build, not on a pull request or a push to main, and not on a stable tag vX.Y.Z (on main or not) or a
+#                signed_rc candidate: the run also builds the phone apps (release.yml android and ios;
+#                docs/release/MOBILE-CANDIDATES.md). Only a keyless candidate publishes them; the schedule, a dispatch and
+#                a dry-run or rehearsal tag upload them as CI artifacts. A push to main starts no run (release.yml has no
+#                branch trigger); were it to, its publish (`continuous`) takes no phone build.
+# sign_android   a keyless candidate that publishes (a release candidate tag vX.Y.Z-rc.N, publish, not signed_rc), or a
+#                vX.Y.Z-signcheck.N rehearsal as for sign_macos: the android-sign job, in the `release-signing`
+#                environment, signs the APK with CI's candidate Android key, or says that key is not configured.
 # build       always, except a branch push or pull request that changes only documentation and files no
 #             release bundle is built from (docs, *.md, the unrelated workflows). Main,
 #             tags and dispatch always build.
@@ -109,7 +117,22 @@ if [[ "$sign_macos" == true && "${DW_RC_UPDATER:-}" != 0 ]]; then
   rc_feed=true
 fi
 
-echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached sign_macos=$sign_macos rc_feed=$rc_feed"
+mobile=false
+if [[ "$build" == true && "$event" != pull_request && ! ("$event" == push && "$ref" == refs/heads/main) &&
+  ! "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ && "$signed_rc" == false ]]; then
+  mobile=true
+fi
+
+sign_android=false
+if [[ "$mobile" == true && "$event" == push ]]; then
+  if [[ "$publish" == true && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+      [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
+    sign_android=true
+  fi
+fi
+
+echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached sign_macos=$sign_macos rc_feed=$rc_feed mobile=$mobile sign_android=$sign_android"
 {
   echo "publish=$publish"
   echo "build=$build"
@@ -119,4 +142,6 @@ echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag si
   echo "detached=$detached"
   echo "sign_macos=$sign_macos"
   echo "rc_feed=$rc_feed"
+  echo "mobile=$mobile"
+  echo "sign_android=$sign_android"
 } >> "${GITHUB_OUTPUT:?}"

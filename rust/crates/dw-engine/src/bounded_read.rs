@@ -32,10 +32,10 @@ pub(crate) const READ_BUDGET: Duration = Duration::from_secs(30);
 /// [`READ_BUDGET`], or a test's.
 pub(crate) fn read_budget(session: &NetworkSession) -> Duration {
     #[cfg(test)]
-    if let Some(budget) = *(session.platform.read_budget.lock()).unwrap_or_else(|p| p.into_inner())
-    {
+    if let Some(budget) = *crate::platform::runtime::guard(&session.platform.read_budget) {
         return budget;
     }
+    #[cfg(not(test))]
     let _ = session;
     READ_BUDGET
 }
@@ -100,6 +100,19 @@ where
             cancel.cancel();
             Err(PlatformError::Timeout.into())
         })
+}
+
+/// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted:
+/// a task the read started runs on to its end (for work that must, such as
+/// a first bind of the shielded accounts).
+pub(crate) async fn bounded_unaborted<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
+    tokio::time::timeout(budget, read)
+        .await
+        .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
 }
 
 /// `body` under its read's quorum-wait bound, on the task that polls it:
@@ -187,35 +200,47 @@ mod tests {
             .unwrap()
     }
 
-    /// A read whose task blocks its worker, as a proof waiting for SPV does:
-    /// the bound still ends the call on time, and the abort ends the body at
-    /// its next await.
+    /// A read whose task blocks its worker, as a proof waiting for SPV does,
+    /// until the test lets it go: the bound ends the call while it is still
+    /// blocked (no clock to race), and the abort ends the body at its next
+    /// await once it is let go.
     #[test]
     fn a_read_that_blocks_its_worker_ends_at_the_budget() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
         let rt = runtime();
         let (cancel, start) = read_handles();
-        let after = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let seen = std::sync::Arc::clone(&after);
+        let (go, blocked) = std::sync::mpsc::channel::<()>();
+        let (unblocked, after) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (seen_unblocked, seen_after) = (Arc::clone(&unblocked), Arc::clone(&after));
         let task = rt.spawn(abortable(start, async move {
-            std::thread::sleep(Duration::from_millis(1500));
+            blocked.recv().unwrap();
+            seen_unblocked.store(true, Ordering::SeqCst);
             tokio::task::yield_now().await;
-            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            seen_after.store(true, Ordering::SeqCst);
             Ok::<_, PlatformError>(())
         }));
-        let started = std::time::Instant::now();
         let read = async { task.await.unwrap() };
         let ended = rt.block_on(bounded(Duration::from_millis(200), &cancel, read));
         assert_eq!(ended, Err(PlatformError::Timeout));
         assert!(
-            started.elapsed() < Duration::from_millis(1200),
-            "{:?}",
-            started.elapsed()
+            !unblocked.load(Ordering::SeqCst),
+            "ended while the worker was blocked"
         );
-        std::thread::sleep(Duration::from_millis(1800));
-        assert!(
-            !after.load(std::sync::atomic::Ordering::SeqCst),
-            "the body ran on"
-        );
+        go.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while !unblocked.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the body never ran again"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!after.load(Ordering::SeqCst), "the body ran on");
     }
 
     #[test]

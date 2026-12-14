@@ -2,6 +2,7 @@ import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
 import { useReturnCover } from "./returnCover";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { watchPresses, watchScrolled } from "./press";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
@@ -88,6 +89,7 @@ import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, ui, useUi, type Route } from "./ui";
+import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
@@ -182,6 +184,7 @@ function WalletChrome({
   usePhoneMixingGuard((wallets.data ?? []).filter((w) => !w.watchOnly).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
   useRegistrationAlert(wallet?.walletId, dashpay.status, dashpay.main?.names);
+  useCtxPaymentRetry(wallet?.walletId, network.dirName);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
   const masternodesItem = useMasternodesItem(wallet?.walletId ?? null);
@@ -295,6 +298,16 @@ function WalletChrome({
   // Below the compact width a top bar and a tab bar stand in for the toolbar, sidebar and status bar
   // (components/compactShell.tsx); the pages are the same.
   const compact = useCompact();
+  // A phone's pressed look and the fade under its bars follow the finger and the scroll (app/press.ts).
+  useEffect(() => {
+    if (!compact) return;
+    const stopPresses = watchPresses();
+    const stopScrolled = watchScrolled();
+    return () => {
+      stopPresses();
+      stopScrolled();
+    };
+  }, [compact]);
   const more = useUi((s) => s.more) && compact;
   const pageStackNow = usePageStack();
   const stackDepth = pageStackNow.length;
