@@ -6,7 +6,7 @@
 // transaction), and CSV export stays the Core history.
 
 import { createElement } from "react";
-import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
+import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus, TxPurpose } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
@@ -341,18 +341,26 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
-/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
-function dropPaired(extra: ActivityRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): ActivityRow[] {
-  if (pairs.length === 0) return extra;
+type Pair = { extraIdx: number; coreIdx: number; delta: number };
+
+/** One closest-in-time pairing of `extra` rows with Core rows: each Core row's paired extra row, by index. */
+function matchPairs(pairs: Pair[]): Map<number, number> {
   pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
   const matchedExtra = new Set<number>();
-  const matchedCore = new Set<number>();
+  const byCore = new Map<number, number>();
   for (const p of pairs) {
-    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
+    if (matchedExtra.has(p.extraIdx) || byCore.has(p.coreIdx)) continue;
     matchedExtra.add(p.extraIdx);
-    matchedCore.add(p.coreIdx);
+    byCore.set(p.coreIdx, p.extraIdx);
   }
-  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+  return byCore;
+}
+
+/** Drops each `extra` row a Core row is paired with. */
+function dropPaired(extra: ActivityRow[], pairs: Pair[]): ActivityRow[] {
+  if (pairs.length === 0) return extra;
+  const matched = new Set(matchPairs(pairs).values());
+  return matched.size === 0 ? extra : extra.filter((_, idx) => !matched.has(idx));
 }
 
 /** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
@@ -389,8 +397,66 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): Ac
   return dropPaired(extra, pairs);
 }
 
+/** Drops the Platform and Shielded withdrawals whose Core payout is listed. Naming the payout is
+ * `payoutNames`'s, under stricter rules. */
 function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  if (extra.length === 0 || coreRows.length === 0) return extra;
+  return dropPaired(extra, payoutPairs(coreRows, extra));
+}
+
+/** How long before a withdrawal was recorded its payout's block time may read: a block's time may run behind
+ * the device's clock (the engine's `UNLOCK_BEFORE_SECS`). */
+const PAYOUT_BEFORE_SECS = 7_200;
+/** How long after a withdrawal its payout may arrive and still be named by it. Platform pays withdrawals out in
+ * batches, which take minutes, and its daily withdrawal limit can hold one to the next day; a later payout keeps
+ * the engine's name ("Received"). */
+const PAYOUT_AFTER_SECS = 86_400;
+
+/** The name each Core asset unlock the engine names no move for takes from the Platform move to the Dash wallet it
+ * pays out, by txid. One rule for every list and the details sheet.
+ *
+ * A move names an unlock only on an exact match: its recorded payout (`expectedDuffs`, Platform's own conversion of
+ * the withdrawal, which is what Platform pays), to the duff, to the move's address, both timed, the unlock from 2 h
+ * before to 24 h after the move. It names nothing when another unlock to that address could be that payout (an
+ * untimed one too), or when another withdrawal (a Platform move or a Shielded withdrawal with no recorded Dash txid,
+ * timed or not) could have paid that unlock. A move with no recorded payout (a cancel group's) names nothing, and so
+ * does a Shielded withdrawal: its exact link is the Dash txid it records (`withShieldedLegs`). `unlocks` is every
+ * Core unlock that pays the wallet; `complete` false (a read that stopped short) names nothing. */
+export function payoutNames(unlocks: readonly TxRow[], complete: boolean, platform: readonly PlatformActivity[], shielded: readonly ShieldedActivity[]): Map<string, TxPurpose> {
+  const names = new Map<string, TxPurpose>();
+  if (!complete) return names;
+  const withdrawals = [
+    ...platform.filter((a) => a.kind === "moveToCore").map((a) => ({ row: platformRow(a, platform), pays: a.state === "done" ? a.expectedDuffs : null })),
+    ...shielded.filter((a) => a.kind === "withdrawal" && !a.coreTxid).map((a) => ({ row: shieldedRow(a), pays: null })),
+  ].filter(({ row }) => isSyntheticWithdrawal(row) && row.status.kind !== "notAccepted" && row.address);
+  const toWallet = unlocks.filter((r) => r.txType === "platformTransfer" && r.amount > 0 && r.address);
+  const inWindow = (w: TxRow, c: TxRow) => !w.timestamp || !c.timestamp || (c.timestamp >= w.timestamp - PAYOUT_BEFORE_SECS && c.timestamp <= w.timestamp + PAYOUT_AFTER_SECS);
+  const mayPay = (w: TxRow, c: TxRow) => {
+    const expected = Math.abs(w.amount);
+    const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
+    return c.address === w.address && c.amount <= expected && c.amount >= min && inWindow(w, c);
+  };
+  for (const w of withdrawals) {
+    if (w.row.status.kind !== "confirmed" || !w.row.timestamp) continue;
+    const candidates = toWallet.filter((c) => c.address === w.row.address && c.amount === w.pays && inWindow(w.row, c));
+    if (candidates.length !== 1) continue;
+    const [c] = candidates;
+    if (c.purpose || !c.timestamp || withdrawals.some((other) => other !== w && mayPay(other.row, c))) continue;
+    names.set(c.txid, { kind: "fromPlatform" });
+  }
+  return names;
+}
+
+/** `rows` with each unlock `names` names, where the engine names none. */
+export function withPayoutNames<T extends TxRow>(rows: T[], names: ReadonlyMap<string, TxPurpose>): T[] {
+  if (names.size === 0) return rows;
+  return rows.map((r) => {
+    const purpose = !r.purpose && r.txType === "platformTransfer" ? names.get(r.txid) : undefined;
+    return purpose ? { ...r, purpose } : r;
+  });
+}
+
+function payoutPairs(coreRows: readonly TxRow[], extra: ActivityRow[]): Pair[] {
+  if (extra.length === 0 || coreRows.length === 0) return [];
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
   for (let i = 0; i < coreRows.length; i++) {
     const r = coreRows[i];
@@ -400,8 +466,8 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
       byAddress.set(r.address, list);
     }
   }
-  if (byAddress.size === 0) return extra;
-  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  if (byAddress.size === 0) return [];
+  const pairs: Pair[] = [];
   for (let ei = 0; ei < extra.length; ei++) {
     const r = extra[ei];
     if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) continue;
@@ -416,7 +482,7 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
       pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
     }
   }
-  return dropPaired(extra, pairs);
+  return pairs;
 }
 
 export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
@@ -471,6 +537,28 @@ export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActiv
     if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;
   });
+}
+
+/** A read the details sheet waits on: `isPending` until it first answers (data or error). */
+export interface DetailRead<T> {
+  data?: T | null;
+  isPending: boolean;
+}
+
+/** The details sheet's row, named as its History row is: by Shielded's scan and pending locks, and, for a payout,
+ * by `payoutNames`, the same names every list uses. `settling` while a read that may name it has not answered:
+ * the sheet then holds the name and icon, for a moment at most. A lock waits only on Shielded's reads. Only a
+ * lock or unlock the engine names no move for waits. */
+export function detailRow<T extends TxRow>(
+  row: T | undefined,
+  reads: { shielded: DetailRead<readonly ShieldedActivity[]>; status: DetailRead<ShieldedStatus | null>; names: DetailRead<ReadonlyMap<string, TxPurpose>> },
+): { row: T | undefined; settling: boolean } {
+  if (!row || row.purpose || (row.txType !== "platformTransfer" && row.txType !== "assetLock")) return { row, settling: false };
+  const unlock = row.txType === "platformTransfer";
+  const settling = reads.shielded.isPending || reads.status.isPending || (unlock && reads.names.isPending);
+  const legs = withShieldedLegs([row], reads.shielded.data, reads.status.data?.pendingShields)[0] as T;
+  if (legs.purpose || !unlock || !reads.names.data) return { row: legs, settling };
+  return { row: withPayoutNames([legs], reads.names.data)[0], settling };
 }
 
 export function pendingShieldDispatches(status: ShieldedStatus | null | undefined, isError: boolean): Map<string, PendingDispatch> {

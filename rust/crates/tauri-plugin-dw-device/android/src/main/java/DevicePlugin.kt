@@ -502,14 +502,15 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
     val fresh = runCatching { invoke.parseArgs(LocateArgs::class.java).fresh }.getOrDefault(false)
     val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    if (fine || coarse) locationAsks.granted()
     when {
-      granted(Manifest.permission.ACCESS_FINE_LOCATION) -> fix(invoke)
+      fine -> fix(invoke)
       // The background request after a recent answer never prompts.
       fresh && coarse -> fix(invoke)
       fresh -> invoke.resolve(JSObject().put("kind", "unavailable"))
       else -> {
-        askedAfterRefusal = shouldAskAgain()
-        askedAt = SystemClock.elapsedRealtime()
+        locationAsks.start(shouldAskAgain())
         requestPermissionForAlias("location", invoke, "locationPermission")
       }
     }
@@ -519,18 +520,25 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun shouldAskAgain() =
     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-  /** Before the last location request: whether it followed a refusal, and when it went out. */
-  private var askedAfterRefusal = false
-  private var askedAt = 0L
+  /** The location permission requests (LocatePermission.kt). */
+  private val locationAsks = LocationAsks(
+    SystemClock::elapsedRealtime,
+    object : RefusalMemory {
+      private val prefs get() = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      override var askAgainSeen: Boolean
+        get() = prefs.getBoolean(LOCATION_ASK_AGAIN_SEEN, false)
+        set(value) = prefs.edit().putBoolean(LOCATION_ASK_AGAIN_SEEN, value).apply()
+    },
+  )
 
   @PermissionCallback
   private fun locationPermission(invoke: Invoke) {
     if (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+      locationAsks.granted()
       fix(invoke)
     } else {
       // Only a refusal for good leads to Settings (LocatePermission.kt).
-      val shown = SystemClock.elapsedRealtime() - askedAt >= DIALOG_SHOWN_MS
-      val forGood = refusedForGood(shouldAskAgain(), askedAfterRefusal, shown)
+      val forGood = locationAsks.refusedForGood(shouldAskAgain())
       invoke.resolve(JSObject().put("kind", if (forGood) "denied" else "dismissed"))
     }
   }
@@ -743,8 +751,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
     const val RECENT_FIX_NANOS = 120_000_000_000L
-    /** A permission request answered sooner than this showed no dialog (refused for good). */
-    const val DIALOG_SHOWN_MS = 400L
+    /** The plugin's SharedPreferences (app data is never backed up). */
+    const val PREFS = "dw-device"
+    const val LOCATION_ASK_AGAIN_SEEN = "location-ask-again-seen"
 
     /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
     const val TAB_CONNECT_MS = 3_000L
