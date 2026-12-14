@@ -20,6 +20,7 @@ export const de: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "Dash Platform hat die Übertragung bestätigt. Das Geld kommt an, sobald die Auszahlung in einen Block aufgenommen wurde.",
   "transfer.outcome.addedToShielded": "Etwa {amount} wurden Shielded hinzugefügt.",
   "transfer.outcome.movedToPlatform": "Aufladung",
+  "transfer.shielded.done.toPlatform.title": "Aus Shielded entnommen",
   "transfer.outcome.addedToPlatform": "Deinem Platform-Guthaben wurden {amount} gutgeschrieben.",
   "transfer.outcome.balance": "Neues Guthaben: {balance}",
   "transfer.outcome.refreshing": "Dein Guthaben wird im Hintergrund aktualisiert.",

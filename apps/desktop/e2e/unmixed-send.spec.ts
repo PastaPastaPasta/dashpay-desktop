@@ -21,6 +21,7 @@ async function setUp(page: Page, theme: Theme, state: "idle" | "mixing", mixedCo
         coin(0, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }),
         ...Array.from({ length: mixedCoins as number }, (_, i) => coin(i + 1, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 8 })),
       ];
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: state as "idle" | "mixing",
         stopReason: null,
