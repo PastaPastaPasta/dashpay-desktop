@@ -156,6 +156,8 @@ export function startVaultLockGuard(
         },
         () => {
           reportLockFailure();
+          // Still open: a later lock the shell makes by itself asks as before.
+          if (!walletGateClosed()) promptMayStart();
           return false;
         },
       )
@@ -280,6 +282,8 @@ export function startVaultLockGuard(
         knownStatus = { ...knownStatus, state: "locked" };
       }
     }
+    // Open again, by whatever path (the lock screen, a reset with the phrase): the wait is over.
+    if (prevGateClosed && !nowClosed) promptMayStart();
     prevGateClosed = nowClosed;
     syncAutoLock();
   });

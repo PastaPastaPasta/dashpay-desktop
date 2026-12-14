@@ -582,6 +582,23 @@ describe("after a lock the user asked for, the lock screen waits for a tap", () 
     expect(promptWaitsForTap()).toBe(false);
     browser.guard.dispose();
   });
+
+  it("the wallet opening by any path ends the wait, and a lock that failed leaves none", async () => {
+    const opened = setup({ autoLockSecs: null, followGate: true });
+    await opened.guard.lockNow("manual");
+    expect(walletGateClosed()).toBe(true);
+    expect(promptWaitsForTap()).toBe(true);
+    seedLockStatus(opened.client, unlockedStatus(), lockGeneration());
+    await flushMicrotasks();
+    expect(walletGateClosed()).toBe(false);
+    expect(promptWaitsForTap()).toBe(false);
+    opened.guard.dispose();
+
+    const refused = setup({ autoLockSecs: null, lockImpl: () => Promise.reject(new Error("refused")) });
+    expect(await refused.guard.lockNow("manual")).toBe(false);
+    expect(promptWaitsForTap()).toBe(false);
+    refused.guard.dispose();
+  });
 });
 
 describe("a phone's Immediately", () => {

@@ -78,7 +78,8 @@ wherever a passphrase is accepted.
   on its unlock control, so a face or a finger at the phone does not open the wallet again at once.
   It asks by itself as before at app start, after an automatic lock, and once the user has left
   the app and come back (the shell's `presence: away`; without a shell, the page hidden other than
-  by a surface of ours). `app/lockPromptWait.ts` holds this in memory only (a restart asks); it
+  by a surface of ours). The wait ends when the wallet opens, by any path, or when a lock fails.
+  `app/lockPromptWait.ts` holds this in memory only (a restart asks); it
   only ever holds back a prompt, and a tap asks exactly as the automatic prompt would, under the
   same attempts and waits. A computer's Touch ID or Windows Hello never asks by itself, after any
   lock: it is a button. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen

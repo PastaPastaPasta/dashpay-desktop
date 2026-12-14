@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fromMore, openPhone } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // After a lock the user asked for (More ▸ Lock wallet), the lock screen waits for a tap on its
 // unlock control: no system prompt starts by itself (docs/design/MOBILE-UNLOCK.md, "Lock screen").
@@ -42,6 +43,17 @@ test("a PIN wallet with Face ID: after Lock wallet, the pad waits and its biomet
   await page.getByTestId("lock-pin-biometric").tap();
   await home(page);
   expect(await prompts(page)).toBe(before + 1);
+});
+
+test("a PIN typed on the waiting pad opens the wallet, and Face ID is never asked", async ({ page }) => {
+  await openPhone(page, "funded");
+  const before = await prompts(page);
+  await lockByHand(page);
+  await waitsForTap(page, before);
+  await enterPin(page, "lock-pin", PIN);
+  await home(page);
+  await page.waitForTimeout(1_000);
+  expect(await prompts(page)).toBe(before);
 });
 
 test("after Lock wallet, leaving the app and coming back asks by itself", async ({ page }) => {

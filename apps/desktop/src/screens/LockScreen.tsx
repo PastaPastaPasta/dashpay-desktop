@@ -239,11 +239,13 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   /** One attempt. */
   const unlockWith = async (secret: string): Promise<boolean> => {
     fade();
+    // An attempt under way is the screen's offer: the wait ending meanwhile (the wallet opening)
+    // asks nothing more. A failed attempt that was not the prompt gives the offer back.
+    const offeredBefore = offered.current;
+    offered.current = true;
     const ok = await model.unlock(secret, mixingOnly);
-    if (ok) {
-      offered.current = true;
-      promptMayStart();
-    }
+    if (ok) promptMayStart();
+    else offered.current = offeredBefore;
     setTimedOut(model.code === TIMED_OUT ? model.message : null);
     // A new line is news: it takes the faded one's place.
     if (model.message !== null) setFaded(null);
