@@ -529,9 +529,9 @@ export async function readShieldedHistory(backend: Pick<Backend, "shieldedHistor
   }
 }
 
-export function useShieldedHistory(walletId: string) {
+export function useShieldedHistory(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false });
+  return useQuery({ queryKey: keys.shieldedHistory(walletId), queryFn: ({ signal }) => readShieldedHistory(b, walletId, signal), retry: false, enabled });
 }
 
 /** A quote of either kind, with the grant it asks for. */

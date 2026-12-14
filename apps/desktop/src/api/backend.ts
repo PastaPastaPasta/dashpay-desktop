@@ -400,7 +400,8 @@ export interface Backend {
   refreshRates(): Promise<RatesView>;
   /** Encrypts an unencrypted vault with a `changeCredential` grant; the vault ends locked. */
   encryptVault(newPassphrase: string, grantId: string): Promise<LockStatus>;
-  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<LockStatus>;
+  /** `null`: a PIN change that went through, whose status could not be read after it. */
+  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<LockStatus | null>;
   setPaymentAuthentication(on: boolean, grantId: string): Promise<null>;
   /** Deletes the vault and every secret in it (IOS-109); the wallets must be removed first. */
   destroyVault(credential: CredentialSpec): Promise<LockStatus>;

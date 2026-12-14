@@ -46,6 +46,8 @@ struct ShareArgs: Decodable {
   /// A file in the app's caches `share/` directory (src/lib.rs writes it).
   var path: String?
   var mimeType: String?
+  /// A plaintext key export: only ways to save or send the file.
+  var holdsKeys: Bool?
 }
 
 /// DashPay's iOS shims (src/lib.rs). android/src/main/java/DevicePlugin.kt has the same methods.
@@ -622,6 +624,15 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       while let top = root.presentedViewController { root = top }
       let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
       if let title = args.title { sheet.setValue(title, forKey: "subject") }
+      if args.holdsKeys == true {
+        // Private keys in plain text: no pasteboard (and Universal Clipboard), print, contact,
+        // reading list, photo library, markup or Books; AirDrop, Mail, Messages and Save to
+        // Files stay.
+        sheet.excludedActivityTypes = [
+          .copyToPasteboard, .print, .assignToContact, .addToReadingList, .saveToCameraRoll,
+          .markupAsPDF, .openInIBooks,
+        ]
+      }
       sheet.popoverPresentationController?.sourceView = root.view
       sheet.popoverPresentationController?.sourceRect = CGRect(
         x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
