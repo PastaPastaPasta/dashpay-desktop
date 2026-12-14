@@ -18,6 +18,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -458,6 +459,15 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The system's location switch (location off for the whole phone). */
+  @Command
+  fun openLocationSettings(invoke: Invoke) {
+    activity.runOnUiThread {
+      val opened = runCatching { activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.isSuccess
+      invoke.resolve(JSObject().put("opened", opened))
+    }
+  }
+
   /**
    * Full brightness and the screen kept on while `on` (a gift card's code at a till). The window's
    * override applies only while the window shows: the user's brightness is back whenever the app
@@ -554,51 +564,96 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun fix(invoke: Invoke) {
     val fresh = runCatching { invoke.parseArgs(LocateArgs::class.java).fresh }.getOrDefault(false)
     val manager = ContextCompat.getSystemService(activity, LocationManager::class.java)
-    val provider = when {
-      manager == null || !LocationManagerCompat.isLocationEnabled(manager) -> null
-      Build.VERSION.SDK_INT >= 31 && LocationManagerCompat.hasProvider(manager, LocationManager.FUSED_PROVIDER) ->
-        LocationManager.FUSED_PROVIDER
-      manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-      granted(Manifest.permission.ACCESS_FINE_LOCATION) && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ->
-        LocationManager.GPS_PROVIDER
-      else -> null
+    val plan = if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
+      null
+    } else {
+      locatePlan(
+        Build.VERSION.SDK_INT,
+        fine = granted(Manifest.permission.ACCESS_FINE_LOCATION),
+        fused = Build.VERSION.SDK_INT >= 31 && LocationManagerCompat.hasProvider(manager, LocationManager.FUSED_PROVIDER),
+        network = manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER),
+        gps = manager.isProviderEnabled(LocationManager.GPS_PROVIDER),
+      )
     }
-    if (manager == null || provider == null) {
+    if (manager == null || plan == null) {
       invoke.resolve(JSObject().put("kind", if (locationOn()) "unavailable" else "off"))
       return
     }
     val main = Handler(Looper.getMainLooper())
-    val cancel = CancellationSignal()
-    var answered = false
+    val race = LocateRace(gpsLater = plan.gpsAfterMs != null)
+    val cancels = mutableListOf<CancellationSignal>()
     val answer = { at: Location?, recent: Boolean ->
-      if (!answered) {
-        answered = true
-        cancel.cancel()
-        if (at == null) {
-          invoke.resolve(JSObject().put("kind", "unavailable"))
-        } else {
-          invoke.resolve(
-            JSObject().put("kind", "found").put("lat", at.latitude).put("lon", at.longitude).put("recent", recent),
-          )
-        }
+      cancels.forEach { it.cancel() }
+      if (at == null) {
+        invoke.resolve(JSObject().put("kind", "unavailable"))
+      } else {
+        invoke.resolve(
+          JSObject().put("kind", "found").put("lat", at.latitude).put("lon", at.longitude).put("recent", recent),
+        )
       }
     }
-    val last = runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+    // The newest fix the OS kept from the providers this request asks.
+    val lastKnown = {
+      listOfNotNull(plan.first, if (plan.gpsAfterMs != null) GPS else null)
+        .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+        .maxByOrNull { it.elapsedRealtimeNanos }
+    }
+    val last = lastKnown()
     // A recent last fix answers at once; the renderer then asks for a new one (`fresh`).
     if (!fresh && last != null && SystemClock.elapsedRealtimeNanos() - last.elapsedRealtimeNanos <= RECENT_FIX_NANOS) {
+      race.fix()
       answer(last, true)
       return
     }
-    main.post {
+    fun ask(provider: String, highAccuracy: Boolean, gpsLater: Boolean) {
+      val cancel = CancellationSignal().also { cancels += it }
+      race.asked(gps = gpsLater)
+      val heard = { at: Location? ->
+        if (at != null) {
+          if (race.fix()) answer(at, false)
+        } else {
+          when (race.none()) {
+            AfterNone.ASK_GPS_NOW -> ask(GPS, highAccuracy = false, gpsLater = true)
+            AfterNone.UNAVAILABLE -> answer(null, false)
+            AfterNone.WAIT -> Unit
+          }
+        }
+      }
       try {
-        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, ContextCompat.getMainExecutor(activity)) { answer(it, false) }
+        currentLocation(manager, provider, highAccuracy, cancel, heard)
       } catch (e: SecurityException) {
-        answer(null, false)
+        heard(null)
+      }
+    }
+    main.post {
+      ask(plan.first, plan.highAccuracy, gpsLater = false)
+      plan.gpsAfterMs?.let { wait ->
+        main.postDelayed({ if (race.gpsStillToAsk()) ask(GPS, highAccuracy = false, gpsLater = true) }, wait)
       }
       main.postDelayed({
         // A fresh request that heard nothing new leaves the recent answer as it is.
-        answer(if (fresh) null else runCatching { manager.getLastKnownLocation(provider) }.getOrNull(), false)
+        if (race.timeUp()) answer(if (fresh) null else lastKnown(), false)
       }, LOCATE_TIMEOUT_MS)
+    }
+  }
+
+  /** One fix from `provider`; at high accuracy (Android 12+), fused may turn GPS on. */
+  private fun currentLocation(
+    manager: LocationManager,
+    provider: String,
+    highAccuracy: Boolean,
+    cancel: CancellationSignal,
+    heard: (Location?) -> Unit,
+  ) {
+    val executor = ContextCompat.getMainExecutor(activity)
+    if (highAccuracy && Build.VERSION.SDK_INT >= 31) {
+      val request = LocationRequest.Builder(0L)
+        .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+        .setDurationMillis(LOCATE_TIMEOUT_MS)
+        .build()
+      manager.getCurrentLocation(provider, request, cancel, executor) { heard(it) }
+    } else {
+      LocationManagerCompat.getCurrentLocation(manager, provider, cancel, executor) { heard(it) }
     }
   }
 
