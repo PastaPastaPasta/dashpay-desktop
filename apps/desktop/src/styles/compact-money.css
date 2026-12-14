@@ -1966,6 +1966,14 @@
   );
 }
 
+/* A form holding Shielded's limit line under the amount brings that line and its gap up too. */
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form:has(> .transfer-limit) .ph-amount-row {
+  scroll-margin-block-end: calc(
+    2 * var(--dw-space-m) + 3 * var(--dw-type-footnote-line) + var(--dw-space-l) + var(--safe-bottom) +
+      var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
+}
+
 /* ------------------------------------------------------------------ Transfer and a requested amount */
 
 /* The amount as on Send: the display large and centred (its label for a screen reader), Max at the

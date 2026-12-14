@@ -93,6 +93,13 @@ for (const scale of ["1", "1.3"])
         return fee.top - limit.bottom;
       });
       expect(apart).toBeGreaterThanOrEqual(-0.5);
+      // Both of the fee line's held lines clear the pinned Continue.
+      const clear = await page.evaluate(() => {
+        const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
+        const go = document.querySelector('[data-testid="transfer-continue"]')!.getBoundingClientRect();
+        return go.top - fee.bottom;
+      });
+      expect(clear).toBeGreaterThanOrEqual(-0.5);
       await shot(page, info, `limit-long-${scale}-${lang}`);
     });
 
