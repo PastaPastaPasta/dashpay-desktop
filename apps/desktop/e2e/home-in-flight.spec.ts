@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { HERO_FIRST_READ_MS } from "../src/format/homeBalance";
-import { authorize, fixtureUrl, openTransfer } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, pauseSoon } from "./helpers";
 import { run } from "./transfer";
 
 // Home's total while money moves between the wallet's own balances, on the fixture: a lock's coins
@@ -66,18 +66,6 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
     await page.waitForTimeout(300);
     expect(duffsOf(await hero.innerText())).toBe(held);
   });
-}
-
-/** Pauses the page's clock 100 ms past its own time. A loaded page can take longer than that to take the call, its
- * clock already past the point ("Cannot fast-forward to the past"): then 100 ms past its time again. */
-async function pauseSoon(page: Page) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
-    } catch (e) {
-      if (attempt >= 5 || !String(e).includes("fast-forward to the past")) throw e;
-    }
-  }
 }
 
 test("the total waits a second at most for its first reading of what is on its way, so a quick one never jumps", async ({ page }) => {

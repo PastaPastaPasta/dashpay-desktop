@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { HERO_FIRST_READ_MS } from "../../src/format/homeBalance";
-import { fixtureUrl } from "../helpers";
+import { fixtureUrl, pauseSoon } from "../helpers";
 import { openPhone, settle } from "./phone";
 
 // A cold start: Home's total and the Dash row show with the Dash balance, whatever Shielded, Platform
@@ -168,7 +168,7 @@ test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable on
   await openPhone(page, "funded", "light", "&hold=balance");
   const hero = page.getByTestId("hero-amount");
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await pauseSoon(page);
   await expect(hero).toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
   await page.clock.runFor(HERO_FIRST_READ_MS + 2_000);
