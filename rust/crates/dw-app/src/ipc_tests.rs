@@ -3768,6 +3768,8 @@ fn backup_wallet_writes_only_a_new_bare_file_name_inside_backup_directory() {
     );
     let expected = backup_dir.join("manual.dwbackup");
     assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    // A computer has no share sheet: the report says nothing of one.
+    assert_eq!(written["shared"], json!(null));
     assert!(expected.is_file());
     let original = std::fs::read(&expected).unwrap();
 
@@ -3838,6 +3840,7 @@ fn export_for_core_writes_only_a_new_bare_file_name_inside_backup_directory() {
     );
     let expected = backup_dir.join("export-dumpwallet.txt");
     assert_eq!(written["path"], json!(expected.to_str().unwrap()));
+    assert_eq!(written["shared"], json!(null));
     assert!(expected.is_file());
     let original = std::fs::read(&expected).unwrap();
 

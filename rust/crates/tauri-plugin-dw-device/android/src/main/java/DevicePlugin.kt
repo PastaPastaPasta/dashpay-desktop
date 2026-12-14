@@ -124,6 +124,8 @@ class ShareArgs {
   /** A file in the app's cache `share/` directory (src/lib.rs writes it). */
   var path: String? = null
   var mimeType: String? = null
+  /** A plaintext key export: shared as an opaque file in a clip marked sensitive. */
+  var holdsKeys: Boolean = false
 }
 
 /** tauri-plugin-notification's intent extra for the tapped notification's id. */
@@ -651,7 +653,17 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     if (path != null) {
       val uri: Uri = FileProvider.getUriForFile(activity, "${activity.packageName}.dwshare", File(path))
       send.putExtra(Intent.EXTRA_STREAM, uri)
-      send.type = args.mimeType ?: "application/octet-stream"
+      if (args.holdsKeys) {
+        // Private keys in plain text. The chooser's own Copy action has no public switch: an
+        // opaque type gives it no text to preview or copy, and the clip it would copy is marked
+        // sensitive, which keeps it out of clipboard previews and keyboard clipboard history.
+        send.type = "application/octet-stream"
+        send.clipData = ClipData.newRawUri(null, uri).also { clip ->
+          clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_EXTRA, true) }
+        }
+      } else {
+        send.type = args.mimeType ?: "application/octet-stream"
+      }
       send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     } else {
       send.type = "text/plain"

@@ -157,7 +157,11 @@ secrets, CI's Apple credentials):
      - `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.AppImage`, `dashpay-desktop-X.Y.Z-rc.N-linux-amd64.deb`, and
        `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.flatpak`;
      - `dashpay-desktop-X.Y.Z-rc.N-sbom-rust.cdx.json`, `dashpay-desktop-X.Y.Z-rc.N-sbom-npm.cdx.json` (CycloneDX JSON);
-     - `SHA256SUMS`.
+     - `SHA256SUMS`;
+     - the phone test builds ([`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)):
+       `dashpay-mobile-X.Y.Z-rc.N-android-arm64.apk` (signed by `android-sign` with CI's candidate Android key) with
+       `dashpay-mobile-X.Y.Z-rc.N-android-sbom-gradle.cdx.json`, and `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa`
+       (unsigned). Each is published only when its job succeeded; the notes name any that is missing.
    - **On `vX.Y.Z-rc.N` with `DW_SIGN_RC=1` (signed candidate, [`RC-SIGNING.md`](RC-SIGNING.md)):** like a final
      tag below, attests the unsigned build inputs (including `dashpay-desktop-X.Y.Z-rc.N-macos-unsigned.tar.gz` and
      `unsigned.SHA256SUMS`) and publishes nothing. `release-publish-signed.yml` later publishes the prerelease with

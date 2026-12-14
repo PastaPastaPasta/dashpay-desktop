@@ -1012,10 +1012,11 @@ export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockSta
 
 /**
  * Change PIN: the current PIN (counted as any attempt), then the same
- * secret sealed under `newPin`. The vault does not change.
+ * secret sealed under `newPin`. The vault does not change. `null`: the
+ * new PIN is in force, but the status could not be read after it.
  */
-export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("change_pin", { oldPin, newPin });
 }
 
 /**
@@ -1059,10 +1060,14 @@ export function passphraseToPin(passphrase: string, newPin: string): Promise<Loc
 /**
  * "Set a PIN" on a device-protected wallet: the system prompt releases
  * its secret, which is then sealed under `newPin`; the device slot
- * goes. The vault does not change.
+ * goes. The vault does not change. The PIN slot is written marked, so
+ * one stopped before its seal leaves a device-protected wallet; a commit
+ * that fails keeps the device slot until an unlock with the PIN's secret
+ * clears the mark. Once the seal is written the PIN is in force: `null`
+ * when the status could not be read after it, as `changePin`.
  */
-export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
+export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("device_to_pin", { newPin, prompt });
 }
 
 /**
@@ -1814,7 +1819,9 @@ export function coreMnemonicCompatibility(walletId: string): Promise<CoreMnemoni
  * Writes the wallet for dash-qt to `fileName` inside the session's backup
  * directory (bare file name only, mode 0600, never over an existing
  * file). The file holds private keys: needs a `revealSecret` grant for
- * the wallet (`grantId`), redeemed after the checks.
+ * the wallet (`grantId`), redeemed after the checks. A phone writes it
+ * in the share sheet's own directory instead, hands it to the sheet and
+ * keeps no copy (`shared`).
  */
 export function exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport> {
   return invoke<CoreExportReport>("export_for_core", { walletId, format, fileName, grantId });
@@ -6006,11 +6013,11 @@ export type CommandResults = {
   remove_biometric_unlock: DeviceUnlockStatus;
   create_vault_with_pin: LockStatus;
   unlock_with_pin: LockStatus;
-  change_pin: DeviceUnlockStatus;
+  change_pin: DeviceUnlockStatus | null;
   reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
-  device_to_pin: DeviceUnlockStatus;
+  device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;

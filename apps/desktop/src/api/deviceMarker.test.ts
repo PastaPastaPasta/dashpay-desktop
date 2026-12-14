@@ -99,6 +99,21 @@ describe("device credential markers", () => {
     expect(markerSent()).toBe(false);
   });
 
+  it("a PIN change that went through stays done when the status cannot be read after it", async () => {
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36", "") });
+    onTestFinished(() => installDeviceBridge({ info: desktop }));
+    mockIPC((cmd) => {
+      calls.push({ cmd, args: null });
+      if (cmd === "lock_status") throw { code: "app.network_not_open", message: "no session", data: null };
+      return null;
+    });
+    const b = new IpcBackend("tauri");
+    await expect(b.changePassphrase(pinCredential("482916"), pinCredential("000000"))).resolves.toBeNull();
+    await expect(b.changePassphrase(DEVICE_CREDENTIAL, pinCredential("000000"))).resolves.toBeNull();
+    expect(calls.map((c) => c.cmd)).toEqual(["change_pin", "lock_status", "device_to_pin", "lock_status"]);
+  });
+
   it("passes a typed passphrase through unchanged", async () => {
     const b = new IpcBackend("tauri");
     await b.unlock("typed");

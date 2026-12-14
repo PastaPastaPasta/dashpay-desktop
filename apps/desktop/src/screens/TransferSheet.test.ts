@@ -113,6 +113,10 @@ describe("Transfer endpoints", () => {
     expect(to).toContain("1.25000000 DASH");
     expect(to).toContain("0.40000000 DASH");
     expect(to).toMatch(/data-testid="transfer-picker-shielded" aria-pressed="true"/);
+    // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
+    const platformOption = to.split('data-testid="transfer-picker-platform"')[1].split("</button>")[0].replace(/<[^>]*>/g, "").replace(/^[^>]*>/, "");
+    expect(platformOption).not.toMatch(/top up|identity/i);
+    expect(platformOption).toBe("Platform0.40000000 DASH");
 
     transfer.togglePicker("from");
     const from = picker(transfer);
