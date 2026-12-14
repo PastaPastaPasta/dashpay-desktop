@@ -272,11 +272,13 @@ export function moreBelow(body: Pick<HTMLElement, "scrollHeight" | "scrollTop" |
 /** A sheet's own pinned footers: its actions, or a form's submit (compact.css). */
 const FOOTERS = ".sheet-actions, form > .dash-button[type='submit']";
 
-function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: HTMLElement | null }) {
+/** Marks a sheet's pinned footers `data-covers` while its body has more below them. Only a phone styles the
+ * mark, so only a phone watches (`enabled`). */
+function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: HTMLElement | null }, enabled: boolean) {
   useEffect(() => {
     const el = body.current;
     const at = panel.current;
-    if (!el || !at) return;
+    if (!enabled || !el || !at) return;
     const mark = () => {
       const more = moreBelow(el);
       // A sheet opened from inside this one is drawn inside it, and marks its own.
@@ -298,7 +300,7 @@ function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: H
       added?.disconnect();
       el.removeEventListener("scroll", mark);
     };
-  }, []);
+  }, [enabled]);
 }
 
 export function Sheet({
@@ -379,7 +381,7 @@ export function Sheet({
   }, []);
   const slot = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  useMoreBelow(panel, body);
+  useMoreBelow(panel, body, compact);
   useCredentialHost(() => panel.current, slot, grants);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
