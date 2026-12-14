@@ -150,7 +150,7 @@ export function tokenHandlers(d: Deps): Handlers {
     return token.trim();
   };
   const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
-  const checking = new Set<{ walletId: string; id: string; drop: () => void }>();
+  const checking = new Set<{ walletId: string; addId: string; drop: () => void }>();
   const added = (world: World, walletId: string, id: string): TokenInfo => {
     const t = tokens(world);
     if (t.unverified.includes(id)) throw d.fail("platform.proof_invalid", "fixture: the token's proof does not verify");
@@ -188,7 +188,7 @@ export function tokenHandlers(d: Deps): Handlers {
       if (!info.keepsTransferHistory) return { token: info, kept: false, transfers: [] };
       return { token: info, kept: true, transfers: t.history[`${identity} ${id}`] ?? [] };
     },
-    token_add: ({ walletId, token }, { world }) => {
+    token_add: ({ walletId, token, addId }, { world }) => {
       d.wallet(world, walletId);
       const id = tokenArg(token);
       const listed = list(world, walletId).find((x) => x.tokenId === id);
@@ -214,7 +214,7 @@ export function tokenHandlers(d: Deps): Handlers {
         );
         const add = {
           walletId,
-          id,
+          addId,
           drop: () => {
             clearTimeout(timer);
             reject(d.fail("platform.cancelled", "fixture: the add was cancelled while it checked"));
@@ -223,11 +223,11 @@ export function tokenHandlers(d: Deps): Handlers {
         checking.add(add);
       }) as unknown as TokenInfo;
     },
-    token_add_cancel: ({ walletId, token }, { world }) => {
+    token_add_cancel: ({ walletId, token, addId }, { world }) => {
       d.wallet(world, walletId);
-      const id = tokenArg(token);
+      tokenArg(token);
       for (const add of checking)
-        if (add.walletId === walletId && add.id === id) {
+        if (add.walletId === walletId && add.addId === addId) {
           checking.delete(add);
           add.drop();
         }

@@ -143,3 +143,31 @@ test("tokens: the add sheet closes while it checks, and with no answer ends at t
   expect(await height()).toBe(idle);
   expect(errors).toEqual([]);
 });
+
+test("tokens: editing the ID while it checks leaves that add, and leaving the sheet then adds nothing", async ({ page }) => {
+  await page.clock.install();
+  const errors = await openProfile(page, "dashpay-registered");
+  await page.evaluate(() => (window.__dwFixture!.world.tokens!.checkMs = 10_000));
+  const sheet = page.getByTestId("token-add-sheet");
+  const input = page.getByTestId("token-add-input");
+  const submit = page.getByTestId("token-add-submit");
+  await page.getByTestId("tokens-add").click();
+  await input.fill(TOKEN.loyalty);
+  await submit.click();
+  await expect(submit).toHaveText("Checking…");
+  // A new ID while the first checks: that add is left, the sheet's layout and the field stay.
+  await input.fill(TOKEN.unnamed);
+  await expect(submit).toHaveText("Add token");
+  await expect(input).toBeFocused();
+  await submit.click();
+  await expect(submit).toHaveText("Checking…");
+  await page.getByTestId("token-add-cancel").click();
+  await expect(sheet).toHaveCount(0);
+  // Platform answers both checks: neither token is added, and nothing says one was.
+  await page.clock.runFor(10_500);
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.values(window.__dwFixture!.world.tokens!.added).flat())).toEqual([]);
+  await expect(row(page, TOKEN.loyalty)).toHaveCount(0);
+  await expect(row(page, TOKEN.unnamed)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

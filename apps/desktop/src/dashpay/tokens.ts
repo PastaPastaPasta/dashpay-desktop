@@ -107,22 +107,29 @@ export function useTokenHistory(walletId: string, identity: string, token: strin
   });
 }
 
+/** One add of a token: `addId` is its own id, which leaving it names (`useLeaveAdd`). */
+export interface TokenAddRequest {
+  token: string;
+  addId: string;
+}
+
 export function useAddToken(walletId: string) {
   const b = useBackend();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (token: string) => b.tokenAdd(walletId, token.trim()),
+    mutationFn: ({ token, addId }: TokenAddRequest) => b.tokenAdd(walletId, token.trim(), addId),
     onSuccess: () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
   });
 }
 
-/** Leaves an add still checking: the engine drops it before it writes (tokens.rs `cancel_add_token`),
- * so an answer after the sheet closed adds nothing, and a token listed before stays. */
+/** Leaves one add still checking: the engine drops that add before it writes (tokens.rs
+ * `cancel_add_token`), so an answer after the sheet closed adds nothing, a token listed before stays,
+ * and another add of the same token goes on. */
 export function useLeaveAdd(walletId: string) {
   const b = useBackend();
   const client = useQueryClient();
-  return (token: string) =>
-    void b.tokenAddCancel(walletId, token.trim()).then(
+  return ({ token, addId }: TokenAddRequest) =>
+    void b.tokenAddCancel(walletId, token.trim(), addId).then(
       () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
       () => undefined,
     );
