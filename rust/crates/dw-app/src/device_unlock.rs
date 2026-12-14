@@ -2096,7 +2096,7 @@ mod tests {
         let unmarked = unmark_pin_from_device_after(dir.path(), &pin, || {
             write_index(dir.path(), SlotKind::Pin, &recovered).unwrap()
         });
-        assert_eq!(unmarked.unwrap(), false);
+        assert!(!unmarked.unwrap());
         assert_eq!(
             read_index(dir.path(), SlotKind::Pin).unwrap(),
             Some(recovered)
