@@ -264,6 +264,10 @@ for (const [scenario, testId] of [
     expect(lines).toBeLessThanOrEqual(2);
     if (lines === 1) expect(m.height).toBe(offer);
     expect(m.badge).toBe(true);
+    // Only the title is announced: the row's buttons are not in a live region.
+    expect(await notice.getAttribute("role")).toBeNull();
+    await expect(notice.getByRole("status")).toHaveCount(1);
+    await expect(notice.getByRole("status")).toHaveClass(/home-join-title/);
     const centres = await rowCentres(page.locator("body"), `[data-testid="${testId}"]`, { lead: ".vbadge", text: ".home-notice-text" });
     expect(centres).toHaveLength(1);
     expectRowsCentred(centres);

@@ -36,7 +36,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     <>
       <VectorBadge name={icon} look="tint" tone={tone} size={32} />
       <span className="home-notice-text">
-        <span className="home-join-title" data-testid={titleTestId}>
+        <span className="home-join-title" data-testid={titleTestId} role="status">
           {title}
         </span>
         {caption && <span className="home-notice-caption">{caption}</span>}
@@ -45,7 +45,7 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
     </>
   );
   return (
-    <section className="home-join-row home-notice card-l1" data-testid={testId} role="status">
+    <section className="home-join-row home-notice card-l1" data-testid={testId}>
       {opens ? (
         <button type="button" className="home-join-open" data-testid={openTestId} aria-haspopup={details && !onOpen ? "dialog" : undefined} onClick={opens}>
           {body}
