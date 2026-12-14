@@ -67,6 +67,9 @@ pub(crate) struct GiftCards {
     /// mainnet with the owner's switch off.
     #[cfg(test)]
     pub(super) ctx_request_pay_off: AtomicBool,
+    /// Tests: saving a CTX order fails, as on a full or read-only disk.
+    #[cfg(test)]
+    pub(super) ctx_saves_fail: AtomicBool,
     pub(super) ctx_logos: logo::Logos,
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
@@ -122,6 +125,8 @@ impl Default for GiftCards {
             ctx_test: OnceLock::new(),
             #[cfg(test)]
             ctx_request_pay_off: AtomicBool::new(false),
+            #[cfg(test)]
+            ctx_saves_fail: AtomicBool::new(false),
             ctx_logos: logo::Logos::new(logo::CTX),
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),

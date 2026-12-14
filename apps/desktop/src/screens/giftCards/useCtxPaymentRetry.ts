@@ -91,10 +91,13 @@ export function syncCtxPaymentRetry(
   call(current);
 }
 
-/** Posts the wallet's due CTX `Payment`s now, when its retry runs (after the order list was read:
- * a sign-in since resumes it). */
+/** Posts the wallet's due CTX `Payment`s now, when its retry runs (after the order list was read,
+ * or My gift cards shown: a sign-in since resumes it). Backing off after a failure, it waits: a
+ * refreshed list never makes it try sooner. */
 export function kickCtxPaymentRetry(walletId: string, networkDir: string) {
-  if (current && current.walletId === walletId && current.networkDir === networkDir) call(current);
+  if (!current || current.walletId !== walletId || current.networkDir !== networkDir) return;
+  if (current.failures > 0 && current.dueAt !== null && Date.now() < current.dueAt) return;
+  call(current);
 }
 
 /** What the retry runs for: the selected wallet on its network, while it is open and CTX is on there. */

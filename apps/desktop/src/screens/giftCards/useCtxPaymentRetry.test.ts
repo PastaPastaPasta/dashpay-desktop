@@ -154,6 +154,19 @@ describe("CTX Payment retry", () => {
     expect(calls).toEqual(["w1", "w1"]);
   });
 
+  it("backing off after a failure, list reads and My gift cards shown do not make it try sooner", async () => {
+    const { b, calls } = backend(Array.from({ length: 50 }, () => answer(secs(T0) - 1, true)));
+    const handled = vi.fn();
+    syncCtxPaymentRetry(b, W1, handled, page());
+    await flush();
+    for (let s = 0; s < 120; s++) {
+      kickCtxPaymentRetry("w1", "testnet");
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(calls).toHaveLength(3);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
   it("one call at a time: a list read while one runs adds none; after it, a list read posts again", async () => {
     const { b, calls } = backend([answer(null)]);
     b.held = true;
