@@ -36,5 +36,18 @@ What every phone screen that shows or confirms money follows. The acceptance hel
   124,999,999,200 credits reads 1.24999999, the balance as shown, not 1.25000000. When the balance itself
   is whole duffs (the fixture's 1.25 tDASH, whose Max leaves 800 credits under a duff), the rounded-up Total
   and the balance read the same, and both rules hold.
+
+  Where it applies: every review whose amount can be the whole of a balance held in credits, which can
+  carry part of a duff. Each passes that balance (`takenFrom`, `takenDuffs`):
+  - a payment or move from Shielded (Pay, Unshield, Shielded → Platform): the Shielded balance;
+  - Withdraw (Platform → Dash wallet), which always takes the whole Platform balance: the Platform
+    balance Home shows (`movableCredits`), so the Total reads as the amount field does;
+  - Platform → Shielded: the same Platform balance;
+  - Top Up from Shielded: the Shielded balance;
+  - an identity's withdrawal (My Profile ▸ Withdraw, Max): the identity's credit balance.
+
+  Reviews taken from the Dash wallet (Shield, Top Up from Dash, Send, Move mixed, Return to Core) take
+  whole duffs, so their Totals never fall within a duff of a balance. Top Up from Platform's Total is an
+  estimate that rounds down, so it never reads above the balance either.
 - **Headlines.** A headline never hedges an exact figure, and always hedges an estimate ("about") or a
   bound ("at least").

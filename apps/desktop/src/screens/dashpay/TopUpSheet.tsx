@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
-import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
+import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useShieldedStatus, useUtxos } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
 import { useCoreGapText } from "../../payments/coreGap";
 import { RescanHoldAction } from "../RescanHoldAction";
@@ -16,6 +16,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { useCompact } from "../../app/layout";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useCostTable, usePendingTopUps, useTopUpQuote } from "../../dashpay/profileQueries";
@@ -372,6 +373,8 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
   useT();
   const b = useBackend();
   const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
+  const status = useShieldedStatus(walletId).data;
+  const balance = status?.active && status.ready ? BigInt(status.balance) : undefined;
   const quote = useQuery<ShieldedSpendQuote>({
     queryKey: ["dashpay", "unshieldToPlatformQuote", walletId, credits],
     queryFn: () => b.unshieldToPlatformQuote(walletId, credits, null),
@@ -382,9 +385,9 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
   });
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const creditsAmount = (c: string) => amount(creditsToDuffs(c));
-  // The rows add up as shown: the Total rounds up to the duff (never below what the grant binds), the amount
-  // rounds down, and the fee is their difference.
-  const totalDuffs = q ? Number((BigInt(q.totalCredits) + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF) : 0;
+  // The rows add up as shown: the Total rounds up to the duff (never below what the grant binds, nor above the
+  // Shielded balance it is taken from), the amount rounds down, and the fee is their difference.
+  const totalDuffs = q ? Number(takenDuffs(BigInt(q.totalCredits), balance)) : 0;
   const feeDuffs = q ? totalDuffs - creditsToDuffs(q.credits) : 0;
   return (
     <>

@@ -6,7 +6,7 @@ import type { MixedCoinsSweepPlan, MixedShieldQuote, PlatformFundQuote, MoveToCo
 import { creditsToDuffs, fundAmount } from "../api/pending";
 import { keys } from "../api/queries";
 import * as copyModule from "../components/copy";
-import { payoutFeeCredits, reviewDuffs } from "../components/ReviewSummary";
+import { payoutFeeCredits, reviewDuffs, takenDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { full } from "../format/amount";
@@ -20,6 +20,8 @@ import { ShieldedReview } from "./ShieldedSheet";
 import { PlatformShieldFlow } from "../platform/shield";
 import { PlatformShieldBody } from "./PlatformShieldBody";
 import { renderWith } from "./testMarkup";
+import { WithdrawReview } from "./dashpay/WithdrawSheet";
+import type { WithdrawQuote } from "../api/generated/types";
 
 const walletId = "fixture";
 const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as const;
@@ -345,4 +347,50 @@ it("never reads a Total above the balance it is taken from, and otherwise rounds
   // Without a balance, or below the balance's last duff, the Total rounds up.
   expect(reviewDuffs(1_000_000_001n, [], 1_000_000_001n).taken).toBe(1_000_001n);
   expect(total(999_999_001n, 2_000_000_000n)).toBe(1_000_000n);
+});
+
+it("takes a whole balance's Total as the balance shown, on each review that takes from one", () => {
+  // takenDuffs (Top Up from Shielded uses it as it is): rounded up, never above the balance as shown.
+  for (const part of [0n, 1n, 999n]) {
+    const balance = 7_000_000_000n + part;
+    expect(takenDuffs(balance, balance), `whole balance +${part}`).toBe(7_000_000n);
+    expect(takenDuffs(balance - 1_000n, balance), `a duff below +${part}`).toBe(part === 0n ? 6_999_999n : 7_000_000n);
+  }
+  expect(takenDuffs(7_000_000_500n)).toBe(7_000_001n);
+  expect(takenDuffs(7_000_000_500n, 7_000_000_400n), "more than the balance: rounded up").toBe(7_000_001n);
+  expect(takenDuffs(7_000_000_500n, 9_000_000_000n), "well below the balance: rounded up").toBe(7_000_001n);
+
+  // Withdraw takes the whole Platform balance (its movable credits): the Total reads that balance as shown,
+  // as its amount field does.
+  const flow = new PlatformMoveFlow(b, walletId);
+  flow.begin();
+  const q: MoveToCoreQuote = {
+    credits: "40000000500", expectedDuffs: 39_997_800, feeCredits: "2000000", withdrawalCredits: "39998000500",
+    to, exitOf: null, grant: { maxDuffs: 0, maxCredits: "40000000500" },
+  };
+  const platform = { credits: "40000000500", movableCredits: "40000000500", duffs: 40_000_000, addresses: [] };
+  const withBalance = renderWith(b, createElement(MoveBody, { flow, walletId, network, block: null }), (c) => {
+    c.setQueryData(keys.platformMoveQuote(walletId), q);
+    c.setQueryData(keys.platformAddresses(walletId), platform);
+  });
+  value(withBalance, "platform-move-quote-total", duffs(40_000_000));
+  addsUp(withBalance, "platform-move-quote", shownDuffs);
+  const unread = renderWith(b, createElement(MoveBody, { flow, walletId, network, block: null }), (c) => c.setQueryData(keys.platformMoveQuote(walletId), q));
+  value(unread, "platform-move-quote-total", duffs(40_000_001));
+
+  // Platform → Shielded at Max: the same Platform balance.
+  const shield = new PlatformShieldFlow(b as never, walletId);
+  shield.step = "confirm";
+  shield.quote = { credits: "100000000", poolFeeCredits: "2000500", feeReserveCredits: "4000000", debitCredits: "106000500", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000500" } };
+  const shieldHtml = renderWith(b, createElement(PlatformShieldBody, { flow: shield, walletId, network }), (c) =>
+    c.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "102000500", movableCredits: "102000500", duffs: 102_000 }));
+  value(shieldHtml, "platform-shield-quote-taken", duffs(102_000));
+  addsUp(shieldHtml, "platform-shield-quote", shownDuffs);
+
+  // An identity's withdrawal of its whole credit balance.
+  const wq = { credits: "25000000000", feeCredits: "3000500", expectedDuffs: 24_999_810, grant: { maxDuffs: 0, maxCredits: "25003000500" } } as WithdrawQuote;
+  const all = renderToStaticMarkup(createElement(WithdrawReview, { quote: wq, destination: to, amount: duffs, balance: "25003000500" }));
+  value(all, "withdraw-quote-total", duffs(25_003_000));
+  const some = renderToStaticMarkup(createElement(WithdrawReview, { quote: wq, destination: to, amount: duffs, balance: "30000000000" }));
+  value(some, "withdraw-quote-total", duffs(25_003_001));
 });

@@ -73,6 +73,15 @@ type Bound = "exact" | "about" | "atLeast";
 
 const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
 
+/** What leaves, in whole duffs: rounded up, so it never reads below what the authorisation binds, but never
+ * above the balance it is taken from (`balance`, in credits, shown rounded down). The two rules cannot both
+ * hold for an amount within a duff of a balance that holds part of a duff (a Max, or a typed amount that
+ * comes to the same): it reads as that balance, up to 999 credits below what it binds. */
+export function takenDuffs(taken: bigint, balance?: bigint): bigint {
+  const up = (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF;
+  return balance !== undefined && taken <= balance && up > duffsOf(balance) ? duffsOf(balance) : up;
+}
+
 /** The review's figures in whole duffs, so what is shown adds up: what leaves less the fees is what
  * arrives, to the duff. What leaves rounds up, so the Total never reads below what the authorisation
  * binds (a cap, or an exact debit with part of a duff); what arrives rounds down; the fees are their
@@ -83,8 +92,7 @@ const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
  * taken from (`balance`, shown rounded down). Any Total within a duff of a balance with part of a duff,
  * a Max among them, reads as that balance, up to 999 credits below what it binds. */
 export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint, balance?: bigint): { taken: bigint; fees: bigint[]; feesTotal: bigint; received: bigint } {
-  const up = (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF;
-  const d = { taken: balance !== undefined && taken <= balance && up > duffsOf(balance) ? duffsOf(balance) : up, fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
+  const d = { taken: takenDuffs(taken, balance), fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
   d.feesTotal = d.taken - d.received;
   const exact = fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
   let part = -1;

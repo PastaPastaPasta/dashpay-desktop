@@ -639,7 +639,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   const sheets = (
     <>
       <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
-      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
+      <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} balance={{ identity: main.identity, credits: main.balance }} />
       <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
     </>
   );
