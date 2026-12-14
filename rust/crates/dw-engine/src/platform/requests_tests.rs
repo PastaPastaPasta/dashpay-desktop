@@ -450,7 +450,11 @@ impl Fixture {
     /// [`Self::new`] on a session with Platform on, so starting SPV runs
     /// the DashPay bring-up.
     pub(crate) fn with_platform() -> Self {
-        Self::build(keys(true), 0, true, false, |_| {})
+        Self::with_platform_balance(0)
+    }
+
+    pub(crate) fn with_platform_balance(balance: u64) -> Self {
+        Self::build(keys(true), balance, true, false, |_| {})
     }
 
     fn build(

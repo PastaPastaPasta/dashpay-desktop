@@ -93,8 +93,6 @@
     "allow-shield-mixed-coins",
     "allow-stuck-shield-fundings",
     "allow-resume-shield",
-    "allow-dashpay-tip-balance",
-    "allow-dashpay-collect-tips",
     "allow-shielded-send-quote",
     "allow-shielded-send",
     "allow-unshield-quote",
