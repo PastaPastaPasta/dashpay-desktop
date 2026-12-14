@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useProtocolCompatibility } from "../api/queries";
 import { DashButton } from "../components/basics";
+import { focusIsLost } from "../components/sheet";
 import { useT } from "../i18n";
 import {
   dismissProtocolAdvisory,
@@ -16,7 +17,7 @@ function isVisibleIn(el: HTMLElement, bounds: Pick<DOMRect, "top" | "bottom" | "
 }
 
 export function focusHomeAfterDismiss(doc: Document = document) {
-  if (doc.activeElement !== doc.body) return;
+  if (!focusIsLost(null, doc)) return;
   const scroller = doc.querySelector<HTMLElement>('[data-testid="home-scroll"]');
   const bounds = scroller?.getBoundingClientRect() ?? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
   for (const selector of ['[data-testid="hero-amount"]', '[data-testid="shortcut-receive"]']) {

@@ -254,6 +254,14 @@ export function keepFocusIn(e: Pick<FocusEvent, "relatedTarget" | "target">, pan
   });
 }
 
+/** Whether focus has nowhere to be: on nothing or the page, or, for `el`, parked on the panel of the sheet
+ * that holds `el` (`keepFocusIn` puts focus that fell to nothing there). Code that gives focus back only
+ * when it is lost asks this, so a control in that sheet may take it back from its own panel. */
+export function focusIsLost(el?: Element | null, doc: Pick<Document, "activeElement" | "body"> = el?.ownerDocument ?? document): boolean {
+  const at = doc.activeElement;
+  return at === null || at === doc.body || (!!el && at.matches('[aria-modal="true"]') && at.contains(el));
+}
+
 /** How many frames a closed sheet keeps trying to give focus back while it is lost. */
 const RETURN_FOCUS_FRAMES = 30;
 
@@ -362,12 +370,13 @@ export function Sheet({
     // A list read again while the sheet was open may have drawn the opener anew: found by its name.
     const name = openerName(opener);
     return () => {
-      const lost = () => !document.activeElement || document.activeElement === document.body;
+      const target = () => returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
+      const lost = () => focusIsLost(target());
       // Focus into an inert part of the page does nothing: while the opener is still inside one (the
       // shell under a layer, until React has committed its release), wait a frame and look again,
       // returning focus only while it is still lost (not if another sheet or the user took it).
       const back = (frames = RETURN_FOCUS_FRAMES) => {
-        const to = returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
+        const to = target();
         if (!to?.isConnected) return;
         if (!to.closest("[inert]")) to.focus();
         // A part of the page that goes inert for a moment as the sheet leaves drops focus without a

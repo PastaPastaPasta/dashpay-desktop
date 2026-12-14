@@ -14,7 +14,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { noCopy, ProtectionPending } from "../../components/phrase";
-import { Sheet } from "../../components/sheet";
+import { focusIsLost, Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { canCopySecret, KEY_ROLES, KEYS_PAGE, KeyRevealModel, keyMatches, keysErrorText, knownMatches, type KeyMatch, type MatchState } from "../../masternodes/keys";
@@ -55,7 +55,8 @@ export function MasternodeKeysSheet({
     if (!refocusList.current || keys.error !== null) return;
     refocusList.current = false;
     // Only when focus fell to the page; a role picked meanwhile keeps it.
-    if (document.activeElement === null || document.activeElement === document.body) list.current?.focus();
+    const el = list.current;
+    if (el && focusIsLost(el)) el.focus();
   }, [keys.error]);
   const choose = (r: MasternodeKeyRoleName) => {
     setRole(r);

@@ -32,7 +32,7 @@ import { useStatusBarOver } from "../app/statusBar";
 import { DateField, dayText } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
-import { Sheet } from "../components/sheet";
+import { focusIsLost, Sheet } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
 import { SwitchInput } from "../components/adaptive";
 
@@ -101,7 +101,7 @@ export function Onboarding({
   useEffect(focusStep, [step, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
-    if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
+    if (!inert && focusIsLost(body.current)) focusStep();
   }, [inert]);
 
   return (

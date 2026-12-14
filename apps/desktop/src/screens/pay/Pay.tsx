@@ -24,7 +24,7 @@ import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
-import { QuestionSheet, Sheet } from "../../components/sheet";
+import { focusIsLost, QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
 import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
@@ -185,7 +185,7 @@ export function Pay({
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
-      if (restoreAmountFocus.current && document.activeElement === document.body) input.focus({ preventScroll: true });
+      if (restoreAmountFocus.current && focusIsLost(input)) input.focus({ preventScroll: true });
       restoreAmountFocus.current = false;
     }
     amountField.current = input;
