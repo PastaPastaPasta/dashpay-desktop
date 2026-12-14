@@ -206,6 +206,12 @@ impl WalletLifecycle {
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.load(Ordering::SeqCst)
     }
+
+    /// Tests: whether an operation holds it.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> bool {
+        self.lock.try_lock().is_err()
+    }
 }
 
 impl OpGate {

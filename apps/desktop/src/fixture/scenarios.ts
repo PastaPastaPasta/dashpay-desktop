@@ -2584,6 +2584,12 @@ const SCENARIOS = {
     w.tokens!.checkMs = 10_000;
     return w;
   },
+  /** A Shielded token transfer whose result the engine can't tell: it may still go through. */
+  "dashpay-tokens-send-unknown": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.sendUnknown = true;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));

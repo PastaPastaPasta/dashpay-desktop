@@ -7571,6 +7571,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.too_many_notes",
   "shielded.unrecorded_spend",
   "shielded.tip_pending",
+  "shielded.spend_pending",
   "shielded.spend_refused",
   "shielded.mixing_active",
   "shielded.nothing_to_move",

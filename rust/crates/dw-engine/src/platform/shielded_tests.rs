@@ -2380,6 +2380,75 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
 }
 
+/// A Shielded token send while an earlier spend of the wallet may still go
+/// through (its signed transition kept, its notes reserved, or its dispatch
+/// journaled and unproved), or while that cannot be read: refused before the
+/// quote, the grant or a key, and its quote refused too. A
+/// token transfer of unknown result is one of these, so no second transfer
+/// spends other notes while it is unresolved.
+#[test]
+fn a_token_send_waits_for_an_earlier_spend_to_settle() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    let grant = fx.grant(10 * NOTE);
+    let send = |lib: &Arc<FakeShielded>| {
+        let g = grant.clone();
+        run(&fx, lib, move |s, lib| async move {
+            let payment = pool::TokenPayment {
+                token: dpp::prelude::Identifier::new([7; 32]),
+                contract: dpp::prelude::Identifier::new([8; 32]),
+                position: 0,
+                amount: 1,
+            };
+            pool::send_token(&s, wallet, &*lib, payment, &payee_text(), &g).await
+        })
+    };
+    lib.unresolved.lock().unwrap().push(unresolved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.unresolved.lock().unwrap().clear();
+    lib.reserved.lock().unwrap().extend(reserved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.reserved.lock().unwrap().clear();
+    lib.stored_unreadable.store(true, Ordering::SeqCst);
+    assert_eq!(code(send(&lib)), "internal");
+    lib.stored_unreadable.store(false, Ordering::SeqCst);
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
+    // Settled: past the wait, to the quote, which this library cannot give.
+    assert_ne!(code(send(&lib)), "shielded.spend_pending");
+    // A transfer the dispatch journal recorded and no scan proved yet, with
+    // nothing of it left in the library.
+    let journaled = NewShieldedArtifact {
+        source_account: 0,
+        activity: [9; 32],
+        origin: ArtifactOrigin::Dispatched,
+        st_hash: Some([11; 32]),
+        kind: Some(ArtifactKind::Transfer),
+        anchor: Some([2; 32]),
+        identity_id: None,
+        selected: vec![[10; 32]],
+        published: vec![[10; 32]],
+    };
+    let recorded = fx
+        .engine
+        .block_on(fx.s.leases.record_shielded_artifact(wallet, journaled));
+    assert_eq!(recorded, Ok(true));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    let quote = run(&fx, &lib, move |s, lib| async move {
+        let payment = pool::TokenPayment {
+            token: dpp::prelude::Identifier::new([7; 32]),
+            contract: dpp::prelude::Identifier::new([8; 32]),
+            position: 0,
+            amount: 1,
+        };
+        pool::token_quote(&s, wallet, &*lib, &payment, &payee_text()).await
+    });
+    assert_eq!(code(quote), "shielded.spend_pending");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
+}
+
 /// A send charges its quote to the lease and hands the library the key set
 /// of the wallet's account 0; every refusal before the keys keeps the
 /// grant and reaches no library spend.

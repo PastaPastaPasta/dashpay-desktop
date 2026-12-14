@@ -899,3 +899,88 @@ fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
     open_fails::set(&t.session, LockKindId::Shielded, false);
     assert!(t.stored().is_empty());
 }
+
+/// What runs beside a token removal in [`a_token_removal_and_the_wallet_s_close_both_end`].
+#[derive(Clone, Copy)]
+enum WalletEnd {
+    Remove,
+    Close,
+}
+
+/// A token removal held under the wallet's Shielded lock while Remove Wallet
+/// or Close Wallet of the same wallet waits for its first lock: once let go,
+/// both end. Taking the two locks in opposite orders, they would wait for
+/// each other.
+fn a_token_removal_and_the_wallet_s_close_both_end(end: WalletEnd) {
+    use dw_vault::{Credential, GrantPurpose};
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    t.add(token).unwrap();
+    let s = Arc::clone(&t.session);
+    let wallet = t.wallet;
+    let wipe = (s.vault())
+        .authorize(GrantPurpose::Wipe, Some(&wallet.0), Credential::None)
+        .unwrap()
+        .id;
+    // The import's automatic backup takes the lifecycle too: ended first.
+    super::requests::tests::wait_until("the automatic backup", Duration::from_secs(60), || {
+        s.backups.settled()
+    });
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *guard(&s.platform.token_adds.hold_remove) = Some(Arc::clone(&pause));
+    let removal = s.rt.spawn({
+        let (dp, token) = (Arc::clone(&t.dp), b58(&token));
+        async move { dp.remove_token(token).await }
+    });
+    assert!(
+        pause.wait_reached(Duration::from_secs(30)),
+        "the removal never held the Shielded lock"
+    );
+    let removal_holds_lifecycle = s.wallet_lifecycle.held();
+    assert_eq!(
+        s.wallet_lifecycle.waiting(),
+        0,
+        "nothing else waits for the lifecycle"
+    );
+    let other = s.rt.spawn({
+        let s = Arc::clone(&s);
+        async move {
+            match end {
+                WalletEnd::Remove => s.remove_wallet(wallet, wipe).await,
+                WalletEnd::Close => s.unload_wallet(wallet).await,
+            }
+        }
+    });
+    super::requests::tests::wait_until("the wallet's close", Duration::from_secs(60), || {
+        other.is_finished()
+            || if removal_holds_lifecycle {
+                s.wallet_lifecycle.waiting() == 1
+            } else {
+                s.wallet_lifecycle.held()
+            }
+    });
+    pause.release.notify_one();
+    let ended = t.engine.block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            (removal.await.unwrap(), other.await.unwrap())
+        })
+        .await
+    });
+    let (removed, closed) =
+        ended.expect("the token removal and the wallet's close wait for each other");
+    removed.unwrap();
+    closed.unwrap();
+    if let WalletEnd::Close = end {
+        assert!(t.stored().is_empty(), "the token came off the list");
+    }
+}
+
+#[test]
+fn a_token_removal_and_remove_wallet_both_end() {
+    a_token_removal_and_the_wallet_s_close_both_end(WalletEnd::Remove);
+}
+
+#[test]
+fn a_token_removal_and_close_wallet_both_end() {
+    a_token_removal_and_the_wallet_s_close_both_end(WalletEnd::Close);
+}

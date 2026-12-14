@@ -155,6 +155,42 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 }
 
+// A Shielded send whose result the engine can't tell may still go through: the sheet ends as pending
+// with Done alone, and never offers Confirm again.
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`tokens ${theme}: a Shielded send of unknown result ends pending with Done only`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-tokens-send-unknown", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-tokens").click();
+    await row(page, TOKEN.gem).getByTestId("tokens-shielded-balance").waitFor();
+    await row(page, TOKEN.gem).click();
+    await page.getByTestId("token-send").click();
+    const sheet = page.getByTestId("token-send-sheet");
+    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    await page.getByTestId("token-send-amount").fill("100");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
+    await authorize(page, page.getByTestId("token-send-confirm"));
+    await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("token-send-success")).toContainText("Don't send it again");
+    await expect(sheet.getByTestId("token-send-confirm")).toHaveCount(0);
+    await expect(sheet.locator(".sheet-actions button")).toHaveText(["Done"]);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("token-reserved")).toContainText("100");
+
+    await page.getByTestId("token-send").click();
+    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    await page.getByTestId("token-send-amount").fill("50");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-error")).toHaveText("An earlier Shielded payment may still go through. Wait for it to settle before sending again.");
+    await expect(page.getByTestId("token-send-confirm")).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+}
+
 test("tokens: the add sheet closes while it checks, and with no answer ends at the bound with one line at the same height", async ({ page }) => {
   await page.clock.install();
   const errors = await openProfile(page, "dashpay-tokens-slow");
