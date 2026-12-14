@@ -22,6 +22,7 @@ import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
+import { keepLastWordsTogether } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
@@ -440,7 +441,7 @@ export function Sheet({
           {/* A phone centres the title between two equal sides. */}
           {compact && <span className="sheet-header-side" />}
           <h2 id={`${testId}-title`} className="sheet-title">
-            {title}
+            {compact && typeof title === "string" ? keepLastWordsTogether(title) : title}
           </h2>
           <span className="sheet-header-side">
             <button type="button" className="sheet-close" aria-label={t("components.sheet.close")} disabled={!closable} onClick={onClose}>
