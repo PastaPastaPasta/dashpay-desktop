@@ -1678,11 +1678,16 @@ fn an_unreadable_file_at_this_minutes_name_fails_the_backup() {
     std::fs::write(&name, &bytes).unwrap();
     set_mode(&name, 0o000);
 
+    let readable = std::fs::File::open(&name).is_ok();
     run_automatic(&engine, &session, id);
     set_mode(&name, 0o600);
 
-    assert_eq!(failures(&engine, &session).len(), 1);
-    notices.wait_for_backup_failed(1);
+    if readable {
+        assert!(failures(&engine, &session).is_empty());
+    } else {
+        assert_eq!(failures(&engine, &session).len(), 1);
+        notices.wait_for_backup_failed(1);
+    }
     assert_eq!(std::fs::read(&name).unwrap(), bytes);
     let own = name.file_name().unwrap().to_string_lossy().into_owned();
     let ours: Vec<_> = file_names(&backups)

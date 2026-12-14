@@ -308,10 +308,16 @@ export const SHIELDED_COPY = {
   get fundingUnknown() {
     return t("transfer.shielded.fundingUnknown");
   },
-  /** A shield refused while an earlier lock of the wallet is committed and still to be sent
-   * (`platform.will_be_sent`): it clears once that lock lands, or Tools ▸ Repair settles its step. */
+  /** A shield refused while this install's own funding step is still to be sent (`platform.will_be_sent`
+   * with a step or unknown artifact): a restart resends it, and Tools ▸ Repair can settle it. */
   get fundingWillBeSent() {
     return t("transfer.shielded.fundingWillBeSent");
+  },
+  /** A shield refused while an earlier lock row has not been resumed yet (`platform.will_be_sent`
+   * with a 64-hex txid artifact, e.g. reconstructed by a restore): Tools ▸ Repair has no record
+   * for it; it clears on the next ChainLock, once Platform proves it used, or on restart. */
+  get fundingWillBeSentRow() {
+    return t("transfer.shielded.fundingWillBeSentRow");
   },
   get close() {
     return t("transfer.shielded.close");
@@ -405,6 +411,16 @@ export function tooManyNotesText(e: unknown, credits: (c: string) => string): st
   return d?.kind === "spendNotes" && BigInt(d.most) > 0n ? t("transfer.shielded.error.tooManyNotes", { amount: credits(d.most) }) : t("transfer.shielded.error.tooManyNotesShort");
 }
 
+/** A 64-hex txid artifact names an unresumed tracked lock row (`FundingBlock::Row(txid)`), which
+ * Tools ▸ Repair does not list; any step name (`shield/<k>/funding`, `shield/pay-…`) or an unknown
+ * / missing artifact falls through to the step copy that also points to Tools ▸ Repair. */
+const TXID_ARTIFACT = /^[0-9a-f]{64}$/i;
+
+function willBeSentText(data: Record<string, unknown> | null): string {
+  const artifact = data?.kind === "artifact" && typeof data.artifact === "string" ? data.artifact : null;
+  return artifact !== null && TXID_ARTIFACT.test(artifact) ? SHIELDED_COPY.fundingWillBeSentRow : SHIELDED_COPY.fundingWillBeSent;
+}
+
 /** A shielded refusal, by code. `credits` shows a credit figure as Dash, `duffs` a duff figure. `max`:
  * the refusal of a Core Max. */
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
@@ -463,7 +479,7 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       if (kind === "add") return SHIELDED_COPY.fundingUnknown;
       return kind === "toPlatform" ? t("transfer.shielded.error.toPlatformUnknown") : moveErrorText(e, credits);
     case "platform.will_be_sent":
-      return kind === "add" ? SHIELDED_COPY.fundingWillBeSent : moveErrorText(e, credits);
+      return kind === "add" ? willBeSentText(d) : moveErrorText(e, credits);
     default:
       return moveErrorText(e, credits);
   }

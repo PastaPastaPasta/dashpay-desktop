@@ -18,6 +18,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
+import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.os.Vibrator
 import android.util.Log
@@ -51,7 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
-import app.tauri.PermissionState
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
@@ -107,6 +108,11 @@ class BrightArgs {
 }
 
 @InvokeArg
+class LocateArgs {
+  var fresh: Boolean = false
+}
+
+@InvokeArg
 class InAppArgs {
   lateinit var url: String
 }
@@ -119,6 +125,8 @@ class ShareArgs {
   /** A file in the app's cache `share/` directory (src/lib.rs writes it). */
   var path: String? = null
   var mimeType: String? = null
+  /** A plaintext key export: shared as an opaque file in a clip marked sensitive. */
+  var holdsKeys: Boolean = false
 }
 
 /** tauri-plugin-notification's intent extra for the tapped notification's id. */
@@ -126,7 +134,12 @@ private const val NOTIFICATION_ID = "NotificationId"
 
 /** DashPay's Android shims (src/lib.rs). ios/Sources/DevicePlugin.swift has the same methods. */
 @TauriPlugin(
-  permissions = [Permission(strings = [Manifest.permission.ACCESS_COARSE_LOCATION], alias = "location")],
+  permissions = [
+    Permission(
+      strings = [Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION],
+      alias = "location",
+    ),
+  ],
 )
 class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private var webView: WebView? = null
@@ -446,6 +459,15 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The system's location switch (location off for the whole phone). */
+  @Command
+  fun openLocationSettings(invoke: Invoke) {
+    activity.runOnUiThread {
+      val opened = runCatching { activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.isSuccess
+      invoke.resolve(JSObject().put("opened", opened))
+    }
+  }
+
   /**
    * Full brightness and the screen kept on while `on` (a gift card's code at a till). The window's
    * override applies only while the window shows: the user's brightness is back whenever the app
@@ -472,61 +494,166 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** One location fix behind the approximate-location permission (asked the first time). */
+  /**
+   * One location fix, asked of the OS on every call. Precise and approximate are asked together, so
+   * Android 12+ offers the choice; with only approximate granted each call asks again (the system's
+   * upgrade dialog, or its answer at once once the user has declined it), and approximate is used
+   * when that is all there is. "Only this time" gone: asked again. Refused this time: "dismissed"
+   * (the next call asks again); refused for good: "denied", and the renderer offers Settings.
+   * Not `fresh`: the last known fix at once when it is at most 2 minutes old (`recent`); `fresh`:
+   * only a new one.
+   */
   @Command
   fun locate(invoke: Invoke) {
-    if (getPermissionState("location") == PermissionState.GRANTED) {
-      fix(invoke)
-    } else {
-      requestPermissionForAlias("location", invoke, "locationPermission")
+    // Location off for the whole phone: no app setting turns it back on, so no prompt and no Settings.
+    if (!locationOn()) {
+      invoke.resolve(JSObject().put("kind", "off"))
+      return
+    }
+    val fresh = runCatching { invoke.parseArgs(LocateArgs::class.java).fresh }.getOrDefault(false)
+    val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    if (fine || coarse) locationAsks.granted()
+    when {
+      fine -> fix(invoke)
+      // The background request after a recent answer never prompts.
+      fresh && coarse -> fix(invoke)
+      fresh -> invoke.resolve(JSObject().put("kind", "unavailable"))
+      else -> {
+        locationAsks.start(shouldAskAgain())
+        requestPermissionForAlias("location", invoke, "locationPermission")
+      }
     }
   }
+
+  /** Whether the OS would show a refused location permission's dialog again (it was refused once). */
+  private fun shouldAskAgain() =
+    ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+  /** The location permission requests (LocatePermission.kt). */
+  private val locationAsks = LocationAsks(
+    SystemClock::elapsedRealtime,
+    object : RefusalMemory {
+      private val prefs get() = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      override var askAgainSeen: Boolean
+        get() = prefs.getBoolean(LOCATION_ASK_AGAIN_SEEN, false)
+        set(value) = prefs.edit().putBoolean(LOCATION_ASK_AGAIN_SEEN, value).apply()
+    },
+  )
 
   @PermissionCallback
   private fun locationPermission(invoke: Invoke) {
-    if (getPermissionState("location") == PermissionState.GRANTED) {
+    if (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+      locationAsks.granted()
       fix(invoke)
     } else {
-      invoke.resolve(JSObject().put("kind", "denied"))
+      // Only a refusal for good leads to Settings (LocatePermission.kt).
+      val forGood = locationAsks.refusedForGood(shouldAskAgain())
+      invoke.resolve(JSObject().put("kind", if (forGood) "denied" else "dismissed"))
     }
   }
 
+  private fun locationOn(): Boolean {
+    val manager = ContextCompat.getSystemService(activity, LocationManager::class.java) ?: return true
+    return LocationManagerCompat.isLocationEnabled(manager)
+  }
+
+  private fun granted(permission: String) =
+    ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+
   private fun fix(invoke: Invoke) {
+    val fresh = runCatching { invoke.parseArgs(LocateArgs::class.java).fresh }.getOrDefault(false)
     val manager = ContextCompat.getSystemService(activity, LocationManager::class.java)
-    val provider = when {
-      manager == null || !LocationManagerCompat.isLocationEnabled(manager) -> null
-      Build.VERSION.SDK_INT >= 31 && LocationManagerCompat.hasProvider(manager, LocationManager.FUSED_PROVIDER) ->
-        LocationManager.FUSED_PROVIDER
-      manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-      else -> null
+    val plan = if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
+      null
+    } else {
+      locatePlan(
+        Build.VERSION.SDK_INT,
+        fine = granted(Manifest.permission.ACCESS_FINE_LOCATION),
+        has = { LocationManagerCompat.hasProvider(manager, it) },
+        enabled = manager::isProviderEnabled,
+      )
     }
-    if (manager == null || provider == null) {
-      invoke.resolve(JSObject().put("kind", "unavailable"))
+    if (manager == null || plan == null) {
+      invoke.resolve(JSObject().put("kind", if (locationOn()) "unavailable" else "off"))
       return
     }
     val main = Handler(Looper.getMainLooper())
-    val cancel = CancellationSignal()
-    var answered = false
-    val answer = { at: Location? ->
-      if (!answered) {
-        answered = true
-        cancel.cancel()
-        if (at == null) {
-          invoke.resolve(JSObject().put("kind", "unavailable"))
+    val race = LocateRace(gpsLater = plan.gpsAfterMs != null)
+    val cancels = mutableListOf<CancellationSignal>()
+    val answer = { at: Location?, recent: Boolean ->
+      cancels.forEach { it.cancel() }
+      if (at == null) {
+        invoke.resolve(JSObject().put("kind", "unavailable"))
+      } else {
+        invoke.resolve(
+          JSObject().put("kind", "found").put("lat", at.latitude).put("lon", at.longitude).put("recent", recent),
+        )
+      }
+    }
+    // The newest fix the OS kept from the providers this request asks.
+    val lastKnown = {
+      listOfNotNull(plan.first, if (plan.gpsAfterMs != null) GPS else null)
+        .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+        .maxByOrNull { it.elapsedRealtimeNanos }
+    }
+    val last = lastKnown()
+    // A recent last fix answers at once; the renderer then asks for a new one (`fresh`).
+    if (!fresh && last != null && SystemClock.elapsedRealtimeNanos() - last.elapsedRealtimeNanos <= RECENT_FIX_NANOS) {
+      race.fix()
+      answer(last, true)
+      return
+    }
+    fun ask(provider: String, highAccuracy: Boolean, gpsLater: Boolean) {
+      val cancel = CancellationSignal().also { cancels += it }
+      race.asked(gps = gpsLater)
+      val heard = { at: Location? ->
+        if (at != null) {
+          if (race.fix()) answer(at, false)
         } else {
-          invoke.resolve(JSObject().put("kind", "found").put("lat", at.latitude).put("lon", at.longitude))
+          when (race.none()) {
+            AfterNone.ASK_GPS_NOW -> ask(GPS, highAccuracy = false, gpsLater = true)
+            AfterNone.UNAVAILABLE -> answer(null, false)
+            AfterNone.WAIT -> Unit
+          }
         }
+      }
+      // A refused or missing provider is an answer with no fix, never a press left waiting.
+      try {
+        currentLocation(manager, provider, highAccuracy, cancel, heard)
+      } catch (e: RuntimeException) {
+        heard(null)
       }
     }
     main.post {
-      try {
-        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, ContextCompat.getMainExecutor(activity)) { answer(it) }
-      } catch (e: SecurityException) {
-        answer(null)
+      ask(plan.first, plan.highAccuracy, gpsLater = false)
+      plan.gpsAfterMs?.let { wait ->
+        main.postDelayed({ if (race.gpsStillToAsk()) ask(GPS, highAccuracy = false, gpsLater = true) }, wait)
       }
       main.postDelayed({
-        answer(runCatching { manager.getLastKnownLocation(provider) }.getOrNull())
+        // A fresh request that heard nothing new leaves the recent answer as it is.
+        if (race.timeUp()) answer(if (fresh) null else lastKnown(), false)
       }, LOCATE_TIMEOUT_MS)
+    }
+  }
+
+  /** One fix from `provider`; at high accuracy (Android 12+), fused may turn GPS on. */
+  private fun currentLocation(
+    manager: LocationManager,
+    provider: String,
+    highAccuracy: Boolean,
+    cancel: CancellationSignal,
+    heard: (Location?) -> Unit,
+  ) {
+    val executor = ContextCompat.getMainExecutor(activity)
+    if (highAccuracy && Build.VERSION.SDK_INT >= 31) {
+      val request = LocationRequest.Builder(0L)
+        .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+        .setDurationMillis(LOCATE_TIMEOUT_MS)
+        .build()
+      manager.getCurrentLocation(provider, request, cancel, executor) { heard(it) }
+    } else {
+      LocationManagerCompat.getCurrentLocation(manager, provider, cancel, executor) { heard(it) }
     }
   }
 
@@ -612,7 +739,17 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     if (path != null) {
       val uri: Uri = FileProvider.getUriForFile(activity, "${activity.packageName}.dwshare", File(path))
       send.putExtra(Intent.EXTRA_STREAM, uri)
-      send.type = args.mimeType ?: "application/octet-stream"
+      if (args.holdsKeys) {
+        // Private keys in plain text. The chooser's own Copy action has no public switch: an
+        // opaque type gives it no text to preview or copy, and the clip it would copy is marked
+        // sensitive, which keeps it out of clipboard previews and keyboard clipboard history.
+        send.type = "application/octet-stream"
+        send.clipData = ClipData.newRawUri(null, uri).also { clip ->
+          clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_EXTRA, true) }
+        }
+      } else {
+        send.type = args.mimeType ?: "application/octet-stream"
+      }
       send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     } else {
       send.type = "text/plain"
@@ -668,6 +805,10 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
+    const val RECENT_FIX_NANOS = 120_000_000_000L
+    /** The plugin's SharedPreferences (app data is never backed up). */
+    const val PREFS = "dw-device"
+    const val LOCATION_ASK_AGAIN_SEEN = "location-ask-again-seen"
 
     /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
     const val TAB_CONNECT_MS = 3_000L

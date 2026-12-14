@@ -280,7 +280,13 @@ createdAt: number, sizeBytes: number,
 /**
  * Written by the automatic rotation rather than on request.
  */
-automatic: boolean, };
+automatic: boolean,
+/**
+ * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+ * completed or not; `false` too when the sheet could not be shown); the file stays in the
+ * app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
+ */
+shared: boolean | null, };
 
 /**
  * Balance buckets in duffs.
@@ -348,7 +354,7 @@ export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kin
 /**
  * Why a payment request could not be opened.
  */
-export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" };
+export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" } | { "kind": "noPaymentUrl" };
 
 /**
  * Who sent the request.
@@ -650,7 +656,7 @@ denominations: Array<number>,
  */
 minMixingBalance: number, collateralAmount: number, maxCollateralAmount: number, minRounds: number, maxRounds: number, minSessions: number, maxSessions: number, minAmountDash: number, maxAmountDash: number, minDenoms: number, maxDenoms: number,
 /**
- * The defaults dash-qt starts with.
+ * The network defaults used until saved or when restoring settings.
  */
 defaults: CoinJoinSettings, };
 
@@ -712,7 +718,7 @@ proTxHash: string | null, service: string | null, denomination: number | null, s
  */
 export type CoinJoinSettings = {
 /**
- * `enablecoinjoin`, default on; off by default on a phone.
+ * `enablecoinjoin`, default off.
  */
 enabled: boolean,
 /**
@@ -1132,7 +1138,13 @@ export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "wal
 /**
  * What an export to Dash Core wrote.
  */
-export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>, };
+export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>,
+/**
+ * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
+ * completed or not; `false` too when the sheet could not be shown); the app keeps no copy
+ * past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
+ */
+shared: boolean | null, };
 
 export type CoreExportWarningName = "mnemonicNotCoreCompatible" | "coinJoinAccountNotScannedByLegacyCore";
 
@@ -1225,7 +1237,13 @@ export type CtxInvoiceProblem = "noInvoice" | "changed" | "unreadable";
 
 export type CtxMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean, };
 
-export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null,
+/**
+ * What CTX asks for through a payment request (BIP70) instead of
+ * `invoice`: paid only as the request it fetches says, for exactly
+ * this amount.
+ */
+request: CtxPaymentRequest | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };
 
 export type CtxOrderDetails = { order: CtxOrder, invoiceVerifiable: boolean,
 /**
@@ -1245,9 +1263,40 @@ extras: Array<GiftCardField>,
  * Why an unpaid order inside its quote window has no pay step, read
  * from CTX's answer just now.
  */
-invoiceProblem: CtxInvoiceProblem | null, };
+invoiceProblem: CtxInvoiceProblem | null,
+/**
+ * The payment was sent but CTX was never told and still shows the
+ * order unpaid, after every try.
+ */
+paymentUnacknowledged: boolean, };
 
 export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
+
+/**
+ * A CTX order's payment request: the amount the order asks for and the
+ * host serving the request.
+ */
+export type CtxPaymentRequest = { duffs: number, host: string, };
+
+/**
+ * When the wallet's CTX `Payment`s should be posted again.
+ */
+export type CtxPaymentRetry = {
+/**
+ * Due ones whose order was read from CTX this run (and posted when
+ * still unpaid there).
+ */
+handled: number,
+/**
+ * UNIX seconds when the next kept `Payment` is due; none when none is
+ * left to post (or no CTX sign-in to read its order with).
+ */
+nextAt: number | null,
+/**
+ * A due `Payment` could not be handled now (CTX out of reach, or one
+ * still due after this run): try again later.
+ */
+failed: boolean, };
 
 /**
  * A row of the currency picker.
@@ -1423,6 +1472,10 @@ pasteButton?: boolean,
  * `device_open_app_settings` opens the app's page in the system settings.
  */
 appSettings?: boolean,
+/**
+ * `device_open_location_settings` opens the system's location switch.
+ */
+locationSettings?: boolean,
 /**
  * `device_set_screen_bright` turns the screen to full and keeps it on.
  */
@@ -1862,7 +1915,7 @@ unread: Array<LockKind>, };
 /**
  * What a lease is for; it fixes which budgets its grants may fund.
  */
-export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "appConnect" | "appDisconnect";
+export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "tokenTransfer" | "appConnect" | "appDisconnect";
 
 export type FlowLockReport = {
 /**
@@ -2439,7 +2492,12 @@ export type ListedMasternode = { proTxHash: string, facts: ListFacts, tracked: b
 /**
  * What `device_locate` answers (`Located` in app/device.ts).
  */
-export type Located = { "kind": "found", at: GeoPoint, } | { "kind": "denied" } | { "kind": "unavailable" };
+export type Located = { "kind": "found", at: GeoPoint,
+/**
+ * The OS's last fix, a few minutes old at most, answered at once:
+ * `device_locate(fresh)` brings a newer one.
+ */
+recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "off" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.
@@ -3872,10 +3930,12 @@ baseline?: ProfileBaselineArgs, };
 export type ProfileFieldName = "displayName" | "publicMessage";
 
 /**
- * The project pages Settings ▸ About links to. The renderer names one; the
- * URL is fixed here, so it cannot open anything else (`open_project_link`).
+ * The project pages Settings ▸ About links to, and the Play Store page the
+ * Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+ * The renderer names one; the URL is fixed here, so it cannot open anything
+ * else (`open_project_link`).
  */
-export type ProjectLinkName = "sourceCode" | "issues" | "website";
+export type ProjectLinkName = "sourceCode" | "issues" | "website" | "webViewUpdate";
 
 export type ProposalCounts = { passing: number, failing: number, unfunded: number, total: number,
 /**
@@ -5010,7 +5070,7 @@ export type ShieldedCheckName = "poolActive" | "featureOn" | "denomination" | "b
 
 export type ShieldedCheckState = { check: ShieldedCheckName, ready: boolean, };
 
-export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
+export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
 
 export type ShieldedDirection = "in" | "out" | "selfTransfer";
 
@@ -5580,7 +5640,7 @@ unreadable: TokenUnreadableName | null,
  * Proved, in the token's smallest unit; `null` when the token is
  * unreadable or Platform gave no proved answer.
  */
-balance: string | null, };
+balance: string | null, shieldedBalance: string | null, shieldedReserved: string, };
 
 export type TokenDirectionName = "received" | "sent";
 
@@ -5594,7 +5654,7 @@ export type TokenInfo = { tokenId: string, contractId: string, position: number,
 /**
  * The contract's English singular name; empty when it has none.
  */
-name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, source: TokenSourceName, };
+name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, hasShieldedPool: boolean, transferable: boolean, source: TokenSourceName, };
 
 export type TokenSourceName = "default" | "added";
 
@@ -5603,6 +5663,16 @@ export type TokenTransfer = { id: string, direction: TokenDirectionName,
  * The recipient of a send, the sender of a receipt.
  */
 counterparty: string, amount: string, createdAtMs: number | null, publicNote: string | null, };
+
+export type TokenTransferOutcome = {
+/**
+ * The proved transfer document id, empty when execution has not been proved.
+ */
+id: string, tokenId: string, amount: string, source: TokenTransferSource, recipient: string, state: TokenTransferState, };
+
+export type TokenTransferSource = "identity" | "shielded";
+
+export type TokenTransferState = "done" | "pending";
 
 /**
  * Why a listed token could not be read.

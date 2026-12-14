@@ -12,9 +12,10 @@
        <div class="ph-amount-sub">…the fiat line / switch…</div>
      </div>
 
-   The amount (`.amount-display`, drawn by AmountInput): one size up to 6 characters, one smaller
-   size beyond, on the same box and the same baseline; past the track's width the digits scroll
-   inside their own clip and never reach the unit or Max.
+   The amount (`.amount-display`, drawn by AmountInput): one size up to 6 characters, a smaller one
+   up to 10, and a smallest one beyond, on the same box and the same baseline, so the longest amount
+   (8 digits each side of the point) stays whole on a 360-wide phone at text size 1.3; past the
+   track's width the digits keep their start in view and never reach the unit or Max.
 
    The sheet (`.ph-money-sheet`): the fields scroll, the reserved lines (`.ph-slot`) and the action
    row (`.ph-money-actions`) do not; every line that can come and go has its slot from the first
@@ -23,6 +24,7 @@
 [data-layout="compact"] {
   --ph-amount-size-l: 48px;
   --ph-amount-size-s: 28px;
+  --ph-amount-size-xs: 19px;
   --ph-amount-box: 60px;
   --ph-amount-glyph-gap: 0.12em;
   --ph-amount-side: max(56px, calc(2.1 * var(--dw-type-subhead-size) + 2 * var(--dw-space-s)));
@@ -179,7 +181,12 @@
   font-size: var(--ph-amount-size-s);
 }
 
-[data-layout="compact"] .ph-amount-row .amount-display[data-size="s"]::before {
+/* The second step, on every amount field: in a row (above) or alone (compact-money.css). */
+[data-layout="compact"] .amount-display.amount-display[data-size="xs"] {
+  font-size: var(--ph-amount-size-xs);
+}
+
+[data-layout="compact"] .ph-amount-row .amount-display:is([data-size="s"], [data-size="xs"])::before {
   font-size: var(--ph-amount-size-l);
 }
 

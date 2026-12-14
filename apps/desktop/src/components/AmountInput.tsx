@@ -27,11 +27,15 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   unit?: ReactNode;
 };
 
-/** How large a phone draws an amount of `chars` characters: one step, once, past six (B-23), on the
- * same box and baseline (compact-amount.css); past the track the digits scroll in their own clip. */
+/** How large a phone draws an amount of `chars` characters: a step past six (B-23) and a second past ten,
+ * on the same box and baseline (compact-amount.css), so the longest amount (8 digits each side of the
+ * point) stays whole on a 360-wide phone. An amount of six or fewer that does not fit its track at the
+ * large size takes the first step too (AmountInput measures it). Past the track the digits scroll in
+ * their own clip: the end in view while the field has focus, the start once it has not. */
 export const AMOUNT_STEP_AT = 6;
-export function amountSize(chars: number): "l" | "s" {
-  return chars > AMOUNT_STEP_AT ? "s" : "l";
+export const AMOUNT_SECOND_STEP_AT = 10;
+export function amountSize(chars: number): "l" | "s" | "xs" {
+  return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
 }
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
@@ -44,6 +48,11 @@ export function keyed(text: string, key: string, selected: boolean): string {
   }
   // No leading zeros: "0" then "5" is "5", not "05".
   return base === "0" ? key : base + key;
+}
+
+/** A long amount's clip: its end in view while the field has focus, its start otherwise. */
+function showEnds(el: HTMLInputElement) {
+  el.scrollLeft = el.ownerDocument.activeElement === el ? el.scrollWidth : 0;
 }
 
 function assign<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -101,11 +110,22 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     [inputRef],
   );
   const shown = keypad && active && host !== null && !disabled;
-  // A long amount, however it got there (typed, Max, a link), shows its end.
+  // A phone sizes the field to its text, so the unit sits right after the digits.
+  const sized = value || (typeof rest.placeholder === "string" ? rest.placeholder : "");
+  // The large size's text that did not fit its track: it takes the first step.
+  const [overflowed, setOverflowed] = useState<string | null>(null);
+  const counted = amountSize(sized.length);
+  const size = counted === "l" && overflowed === sized ? "s" : counted;
   useLayoutEffect(() => {
     const el = own.current;
-    if (keypad && el && el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
-  }, [keypad, value]);
+    if (keypad && el && size === "l" && el.scrollWidth > el.clientWidth) setOverflowed(sized);
+  }, [keypad, sized, size]);
+  // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
+  // digit just typed) and its start otherwise (the leading digits say what it is).
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (keypad && el) showEnds(el);
+  }, [keypad, value, size]);
   useEffect(() => () => {
     if (activeField === field) activate(null);
   }, [field]);
@@ -122,7 +142,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     requestAnimationFrame(() => {
       const at = el.value.length;
       el.setSelectionRange?.(at, at);
-      el.scrollLeft = el.scrollWidth;
+      showEnds(el);
     });
   };
   const input = (
@@ -132,16 +152,20 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
         value={value}
         disabled={disabled}
         inputMode={keypad ? "none" : "decimal"}
+        // A number reads left to right in every language; a right-to-left field would turn the ends `showEnds` scrolls to.
+        dir={keypad ? "ltr" : undefined}
         // The phone's display sizes the field to its text (`.amount-sizer`), not to a default width.
         size={keypad ? 1 : undefined}
         onChange={(e) => onValue(e.target.value)}
         onFocus={(e) => {
+          if (keypad) showEnds(e.currentTarget);
           setHost(e.currentTarget.closest<HTMLElement>('[aria-modal="true"]') ?? document.body);
           activate(field);
           onFocus?.(e);
         }}
         onBlur={(e) => {
           const el = e.currentTarget;
+          if (keypad) el.scrollLeft = 0;
           closeAfterPress(() => {
             if (document.activeElement === el) return;
             setHost(null);
@@ -151,12 +175,10 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
         }}
       />
   );
-  // A phone sizes the field to its text, so the unit sits right after the digits.
-  const sized = value || (typeof rest.placeholder === "string" ? rest.placeholder : "");
   return (
     <>
       {keypad ? (
-        <span className="amount-display" data-size={amountSize(sized.length)}>
+        <span className="amount-display" data-size={size}>
           <span className="amount-sizer" data-value={sized}>
             {input}
           </span>

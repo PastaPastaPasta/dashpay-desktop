@@ -203,7 +203,7 @@ const STATES: Record<string, State> = {
     },
   },
   "coinjoin-explainer": {
-    scenario: "funded",
+    scenario: "coinjoin-enabled",
     go: async (page) => {
       await navigate(page, "coinJoin");
       await page.getByTestId("coinjoin-explainer-open").click();

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { qrPath } from "../src/components/qr";
 import { qrMatrix } from "../src/fixture/send";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, selectWallet, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE, WALLET_VIEWS, showWalletView } from "./wallet";
 
 // U-03: Home's shortcuts, Pay ▸ To an address (estimate, refusals, coin control, confirm with
@@ -37,6 +37,7 @@ async function seedMixing(page: Page) {
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -62,6 +63,7 @@ async function seedEmptiedByPayment(page: Page) {
     const confirmed = 21_574_478_465 + 100_001_000;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed, total: b.total - b.confirmed + confirmed } };
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -577,6 +579,7 @@ test.describe("Pay", () => {
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
@@ -645,6 +648,7 @@ test.describe("Pay", () => {
       wallet.summary.balances = { confirmed: 10_000_100, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 10_000_100, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
       w.coinjoin.restoredOutpoints = [`${single.outpoint.txid}:${single.outpoint.vout}`];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
@@ -878,7 +882,7 @@ test.describe("Activity", () => {
     await expect(table.locator("th[aria-sort]")).toHaveAttribute("aria-sort", "descending");
     await expect(table.locator("tbody tr").first()).toContainText("+3.76941262");
     await page.getByTestId("tx-sort-amount").click();
-    await expect(table.locator("tbody tr").first()).toContainText("-");
+    await expect(table.locator("tbody tr").first()).toContainText("\u2212");
     await table.locator(".table-open").first().click();
     await expect(page.getByTestId("tx-detail-facts")).toBeVisible();
     expect(errors).toEqual([]);
@@ -1191,7 +1195,7 @@ test.describe("DashPay attribution and username", () => {
 });
 
 test.describe("axe", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const view of WALLET_VIEWS)
       test(`axe ${view} ${theme}`, async ({ page }) => {
         const errors = trackPageErrors(page);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { keyboardHeight, openPhone, raiseKeyboard, tab } from "./phone";
+import { keyboardHeight, openPhone, raiseKeyboard, settle, tab } from "./phone";
 
 // An amount whose significant digits come past the second decimal is drawn one size whole, never as a large
 // "−0.00" with its digits small; the keypad's amount field draws no caret through its "0.00" placeholder; a note
@@ -40,8 +40,11 @@ test("the note field is above the keyboard once it is up, with nothing guessed, 
   await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34", os);
   await tab(page, "activity");
   await page.locator("[data-txid]").first().tap();
+  // The details sheet slides up: the note's place is read once it has stopped.
+  await settle(page);
   const note = page.getByTestId("tx-label-input");
   await note.scrollIntoViewIfNeeded();
+  await settle(page);
   const before = await note.boundingBox();
   await note.tap();
   // Tapped, no keyboard yet: the page makes no room of its own (the shell does, as the keyboard comes).
@@ -51,6 +54,7 @@ test("the note field is above the keyboard once it is up, with nothing guessed, 
   expect(up!.y + up!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   await raiseKeyboard(page, os, 0, full);
   await page.waitForTimeout(100);
+  await settle(page);
   const back = await note.boundingBox();
   expect(Math.abs(back!.y - before!.y)).toBeLessThanOrEqual(0.5);
 });

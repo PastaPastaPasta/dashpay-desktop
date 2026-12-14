@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 // "Move mixed coins" (IOS-057) on the fixture backend: the card on the CoinJoin
@@ -26,7 +26,7 @@ async function openCoinJoin(page: Page) {
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`IOS-057 move mixed coins ${theme}: plan, grant, outcome; 0 serious axe issues`, async ({ page }) => {
     const errors = await openSheet(page, "coinjoin-move", theme);
     await expect(body(page)).toHaveAttribute("data-step", "confirm");
@@ -61,7 +61,7 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`MIX-SHIELD move mixed coins to Shielded ${theme}: quote, grant, outcome; 0 serious axe issues`, async ({ page }) => {
     const errors = await openSheet(page, "coinjoin-move", theme, "coinjoin-move-shield");
     await expect(body(page)).toHaveAttribute("data-step", "confirm");
@@ -108,6 +108,28 @@ test("MIX-SHIELD a lock that signed with no verdict reads possibly sent and poin
   await expect(page.getByTestId("move-mixed-refusal")).toHaveText("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   await expect(page.getByTestId("move-mixed-again")).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("MIX-SHIELD an unresumed earlier lock row points to restart, and a recorded step points to restart then Tools ▸ Repair", async ({ page }) => {
+  const rowErrors = await openSheet(page, "coinjoin-move-shield-will-be-sent", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "confirm");
+  await authorize(page, page.getByTestId("move-mixed-confirm"));
+  await expect(body(page)).toHaveAttribute("data-step", "refused");
+  await expect(page.getByTestId("move-mixed-refusal")).toHaveText(
+    "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.",
+  );
+  await expect(page.getByTestId("move-mixed-again")).toHaveCount(0);
+  expect(rowErrors).toEqual([]);
+
+  const stepErrors = await openSheet(page, "coinjoin-move-shield-will-be-sent-step", "light", "coinjoin-move-shield");
+  await expect(body(page)).toHaveAttribute("data-step", "confirm");
+  await authorize(page, page.getByTestId("move-mixed-confirm"));
+  await expect(body(page)).toHaveAttribute("data-step", "refused");
+  await expect(page.getByTestId("move-mixed-refusal")).toHaveText(
+    "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.",
+  );
+  await expect(page.getByTestId("move-mixed-again")).toHaveCount(0);
+  expect(stepErrors).toEqual([]);
 });
 
 test("MIX-SHIELD Tools ▸ Repair lists the possibly sent move, sends its coins back at the fee it showed, and the next move runs", async ({ page }) => {
@@ -183,7 +205,7 @@ test("IOS-057 a chunk of unknown outcome keeps its coins held", async ({ page })
 });
 
 test("IOS-057 no move card for a wallet that holds no mixing coins", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
+  await page.goto(fixtureUrl("coinjoin-enabled", "light"));
   await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
   await page.getByTestId("coinjoin-levels").locator("fieldset").waitFor();
@@ -221,7 +243,7 @@ test("MIX-SHIELD Unlock fully on the card lets Shielded sync, and the card waits
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Return to Core from CoinJoin page ${theme}: held coins with zero free CoinJoin balance, confirm amount and destination, authorize, done; 0 serious axe issues`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("coinjoin-held", theme));

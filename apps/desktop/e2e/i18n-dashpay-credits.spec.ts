@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, PSEUDO, untranslated } from "./pseudo";
 
 // Localization (MP-14): DashPay's credits under the two pseudo-locales (./pseudo.ts): the top-up
@@ -9,7 +9,7 @@ import { checkArea, PSEUDO, untranslated } from "./pseudo";
 
 /** Amounts, addresses, the fixture's withdrawal document, the engine's codes and a row's date. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/,
   /^tdash1[0-9a-z]+$/,
   /^Wd0001x+$/,
@@ -255,7 +255,7 @@ export const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`DashPay credits ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

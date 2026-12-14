@@ -12,7 +12,7 @@ import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/
 import type { CollateralCoin, MnRegistrationPreview, MasternodeTypeName, NetworkInfo, ProTxKeys, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { ui } from "../../app/ui";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -76,6 +76,11 @@ export function RegisterSheet({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Register's re-read of the figures, before the grant is asked for: the sheet may be left (or Back
+  // pressed) meanwhile, which ends the press. `phase` and `presses` are read in the same tick as a press.
+  const [rereading, setRereading] = useState(false);
+  const phase = useRef<"idle" | "reread" | "write">("idle");
+  const presses = useRef(0);
   const [askDiscard, setAskDiscard] = useState(false);
   /** The figures the review shows: the first read, then only Register's own re-read moves them (D5). */
   const [reviewed, setReviewed] = useState<{ key: string; p: MnRegistrationPreview } | null>(null);
@@ -122,7 +127,7 @@ export function RegisterSheet({
     if (r.step !== step) setStep(r.step);
     return true;
   };
-  const errorText = (e: unknown) => mnErrorText(e) === (isAppError(e) ? e.message : String(e)) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
+  const errorText = (e: unknown) => isAppError(e) && e.code === "platform.timeout" ? t("common.tookTooLong") : mnErrorText(e) === (isAppError(e) ? e.message : String(e)) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
   useEffect(() => {
     if (step !== "review" || sendingKeys.current || !preview.isError) return;
     if (!refuse(preview.error)) setGeneral(errorText(preview.error));
@@ -152,6 +157,9 @@ export function RegisterSheet({
     setChanged(false);
     setStep(step === "prove" ? "review" : STEPS[Math.max(0, index - 1)]);
   };
+
+  // The first read of the figures ended at the engine's bound: the primary reads them again in place.
+  const readAgain = step === "review" && !figures && preview.isError && !preview.isFetching && isAppError(preview.error) && preview.error.code === "platform.timeout";
 
   const next = async () => {
     setGeneral(null);
@@ -191,10 +199,16 @@ export function RegisterSheet({
     const confirmed = figures;
     if (busy || !confirmed || !credential.ready) return;
     const departed = pressGuard();
+    const mine = ++presses.current;
     setBusy(true);
+    phase.current = "reread";
+    setRereading(true);
     let granted: string | null = null;
     try {
       const r = await preview.refetch();
+      if (presses.current !== mine) return;
+      phase.current = "write";
+      if (mounted.current) setRereading(false);
       if (departed() || r.isError || !r.data || shownKey.current !== requestKey) return;
       if (!samePreview(r.data, confirmed)) {
         setReviewed({ key: requestKey, p: r.data });
@@ -225,13 +239,31 @@ export function RegisterSheet({
       }
       if (!refuse(e)) credential.setError(errorText(e));
     } finally {
-      sendingKeys.current = null;
-      if (mounted.current) {
-        setSending(false);
-        setBusy(false);
+      if (presses.current === mine) {
+        phase.current = "idle";
+        sendingKeys.current = null;
+        if (mounted.current) {
+          setRereading(false);
+          setSending(false);
+          setBusy(false);
+        }
       }
     }
   };
+  /** Ends Register's re-read if one runs, its press then asking for nothing; `false` once that press's
+   * grant is asked for, or while another call holds the sheet. */
+  const leaveReread = () => {
+    if (phase.current === "write") return false;
+    if (phase.current === "reread") {
+      phase.current = "idle";
+      presses.current += 1;
+      setRereading(false);
+      setBusy(false);
+      return true;
+    }
+    return !busy;
+  };
+
 
   /** Prove's [Register], and Sent's [Try again]: a grant capped at the saved operation's `debit`. */
   const submitOrResend = async () => {
@@ -300,7 +332,7 @@ export function RegisterSheet({
   };
 
   const close = () => {
-    if (busy) return;
+    if (!leaveReread()) return;
     // Nothing was sent before Prove; a prepared External is saved, and Sent is done.
     if (step !== "type" && step !== "prove" && step !== "done" && !askDiscard) return setAskDiscard(true);
     onClose();
@@ -620,6 +652,7 @@ export function RegisterSheet({
   const proving = step === "prove";
   const action = finalAction(step, external, sends);
   const sendOff = action === "sendOff";
+  const primaryLabel = busy && (reviewing || proving) ? t(`${R}.registering`) : action !== "continue" ? t(`${R}.register`) : t(`${R}.continue`);
   const notSent = step === "done" && op?.state.kind === "not_sent";
   // Review, Prove and Not sent keep their messages beside the passphrase and the action, in the
   // sticky footer, so a long step can't scroll them out of view.
@@ -632,12 +665,17 @@ export function RegisterSheet({
   const title = d.kind === "evonode" || op?.terms.masternodeType === "evonode" ? t(`${R}.titleEvonode`) : t(`${R}.titleRegular`);
   const count = external || proving ? STEPS.length + 1 : STEPS.length;
   return (
-    <Sheet title={title} width="large" testId="reg-sheet" closable={!busy} focusKey={askDiscard ? "discard" : step} onClose={close}>
+    <Sheet title={title} width="large" testId="reg-sheet" closable={!busy || rereading} focusKey={askDiscard ? "discard" : step} onClose={close}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
           if (sendOff || askDiscard) return;
+          if (readAgain) {
+            setGeneral(null);
+            void preview.refetch();
+            return;
+          }
           void (proving || notSent ? submitOrResend() : next());
         }}
       >
@@ -703,7 +741,7 @@ export function RegisterSheet({
                       {t(`${R}.cancel`)}
                     </DashButton>
                   ) : (
-                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={busy || proving} onClick={goBack}>
+                    <DashButton variant="tintedGray" size="medium" data-testid="reg-back" disabled={(busy && !rereading) || proving} onClick={() => leaveReread() && goBack()}>
                       {t(`${R}.back`)}
                     </DashButton>
                   )}
@@ -713,9 +751,15 @@ export function RegisterSheet({
                       variant="filledBlue"
                       size="medium"
                       data-testid={action === "register" ? "reg-register" : action === "submit" ? "reg-submit" : "reg-continue"}
-                      disabled={busy || (reviewing && !figures) || (action !== "continue" && !credential.ready) || (proving && needsNewMessage) || (step === "keys" && !keys.data)}
+                      disabled={!readAgain && (busy || (reviewing && !figures) || (action !== "continue" && !credential.ready) || (proving && needsNewMessage) || (step === "keys" && !keys.data))}
+                      arm={reviewing}
+                      armKey={figures}
                     >
-                      {busy && (reviewing || proving) ? t(`${R}.registering`) : action !== "continue" ? t(`${R}.register`) : t(`${R}.continue`)}
+                      {reviewing ? (
+                        <SlotLabel label={readAgain ? t(`${R}.tryAgain`) : primaryLabel} other={readAgain ? primaryLabel : t(`${R}.tryAgain`)} />
+                      ) : (
+                        primaryLabel
+                      )}
                     </DashButton>
                   )}
                 </>

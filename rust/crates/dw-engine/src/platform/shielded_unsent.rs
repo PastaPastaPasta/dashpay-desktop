@@ -41,6 +41,7 @@ use std::collections::BTreeSet;
 use dpp::serialization::PlatformDeserializableTrusted;
 use dpp::state_transition::StateTransition;
 use dpp::state_transition::shielded_withdrawal_transition::accessors::ShieldedWithdrawalTransitionAccessorsV0;
+use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::accessors::TokenShieldedTransferWithShieldedFeeTransitionAccessorsV0;
 use dpp::state_transition::unshield_transition::accessors::UnshieldTransitionAccessorsV0;
 use dw_vault::SHIELDED_ACCOUNT;
 use platform_wallet::manager::shielded_sync::{HeldNullifierState, ShieldedPassEvidence};
@@ -300,6 +301,9 @@ fn row(
 /// spend `st_bytes`.
 fn summary(st_bytes: &[u8]) -> (Kind, u64, Option<Vec<u8>>) {
     match StateTransition::deserialize_from_bytes_trusted(st_bytes) {
+        Ok(StateTransition::TokenShieldedTransferWithShieldedFee(t)) => {
+            (Kind::TokenShieldedTransfer, 0, Some(t.token_id().to_vec()))
+        }
         Ok(StateTransition::ShieldedTransfer(_)) => (Kind::Sent, 0, None),
         Ok(StateTransition::Unshield(t)) => (Kind::Unshield, t.unshielding_amount(), None),
         Ok(StateTransition::ShieldedWithdrawal(t)) => (

@@ -29,12 +29,14 @@ impl From<DeviceError> for AppError {
 
 /// Hands a file to the OS share sheet (a phone's "save or send" for an
 /// export: `save_file_as`, `backup_wallet`, `export_for_core` under
-/// `cfg(mobile)`). `true` when the user picked a target.
+/// `cfg(mobile)`). `true` when the user picked a target. `holds_keys`: a
+/// plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub(crate) async fn share_file(
     state: &crate::state::AppState,
     name: &str,
     data: &[u8],
+    holds_keys: bool,
 ) -> Result<bool, AppError> {
     use ::base64::Engine as _;
     let content = ShareContent {
@@ -45,6 +47,7 @@ pub(crate) async fn share_file(
             name: name.to_owned(),
             mime_type: mime_type(name).to_owned(),
             data_base64: ::base64::engine::general_purpose::STANDARD.encode(data),
+            holds_keys,
         }),
     };
     let outcome = native(state.shell.device(), move |d| d.share(content)).await?;
@@ -177,6 +180,13 @@ commands! {
         native(state.shell.device(), |d| d.open_app_settings()).await
     }
 
+    /// Opens the system's location switch (location off for the whole
+    /// phone). Android only.
+    #[facade()]
+    fn device_open_location_settings(state) -> () {
+        native(state.shell.device(), |d| d.open_location_settings()).await
+    }
+
     /// Full screen brightness, and the screen kept on, while `on` (a gift
     /// card's code at a till). The user's brightness returns with `off` and
     /// whenever the app leaves the front, and comes back on return. `on`
@@ -188,12 +198,15 @@ commands! {
         native(state.shell.device(), move |d| d.set_screen_bright(on)).await
     }
 
-    /// Where the device is, once, behind the OS's when-in-use permission
-    /// (asked the first time). `denied` leads to Settings, `unavailable` to
+    /// Where the device is, asked of the OS on every call, its permission
+    /// prompt included. Not `fresh`: the OS's last fix at once when it is a
+    /// few minutes old at most (`recent`); `fresh`: only a newer one.
+    /// `denied` leads to Settings, `dismissed` to nothing (the next call asks
+    /// again), `off` (location off for the whole phone) and `unavailable` to
     /// the manual place entry.
     #[facade()]
-    fn device_locate(state) -> Located {
-        native(state.shell.device(), |d| d.locate()).await
+    fn device_locate(state, fresh: bool) -> Located {
+        native(state.shell.device(), move |d| d.locate(fresh)).await
     }
 
     /// The renderer drew the app's return from the background (the lock

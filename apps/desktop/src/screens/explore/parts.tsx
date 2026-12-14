@@ -7,6 +7,7 @@ import type { AtmKind, ExploreAction, MerchantSummary, RowKind } from "../../api
 import { device, type GeoPoint } from "../../app/device";
 import { DashButton } from "../../components/basics";
 import { Dropdown, DropdownChevron } from "../../components/Dropdown";
+import { GEAR } from "../../components/icons/vector";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { distanceNumber, distanceUnit, monogram, monogramTone, type DistanceUnit } from "../../explore/model";
@@ -54,6 +55,13 @@ export const EXPLORE_ICONS = {
   close: <path d="m5 5 10 10M15 5 5 15" />,
   chevron: <path d="m7.5 4.5 5.5 5.5-5.5 5.5" />,
   store: <path d="M3.5 8 5 4h10l1.5 4M3.5 8h13M3.5 8v8a.8.8 0 0 0 .8.8h11.4a.8.8 0 0 0 .8-.8V8M8 16.8v-4.3h4v4.3" />,
+  // The phone set's gear (24 grid), drawn on this 20 grid at the same stroke.
+  settings: (
+    <g transform="scale(0.8333)" strokeWidth="1.92">
+      <path d={GEAR} />
+      <circle cx="12" cy="12" r="3" />
+    </g>
+  ),
 };
 
 export function Glyph20({ children, className }: { children: ReactNode; className?: string }) {
@@ -188,31 +196,63 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
   );
 }
 
-/** Where to measure from: the device's location (asked for only on this tap), or a city or ZIP
- * code found in the directory's own addresses. */
+/** Where to measure from: the device's location (asked of the OS on each tap, never at open), or a
+ * city or ZIP code found in the directory's own addresses. Refused where the OS no longer asks, the
+ * same button opens the app's settings instead (where the shell can), then asks again; with location
+ * off for the whole phone, it opens the system's location switch (where the shell can). */
 export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [locating, setLocating] = useState(false);
+  const [mode, setMode] = useState<"locate" | "locating" | "settings" | "turnOn">("locate");
   const [problem, setProblem] = useState<string | null>(null);
   const places = usePlaces(net, text, true);
   const list = text.trim().length >= 2 ? (places.data ?? []) : [];
-  const locate = async () => {
-    setLocating(true);
+  const press = async () => {
+    if (mode === "settings") {
+      setMode("locate");
+      await device.openAppSettings();
+      return;
+    }
+    if (mode === "turnOn") {
+      setMode("locate");
+      setProblem(null);
+      await device.openLocationSettings();
+      return;
+    }
+    setMode("locating");
     setProblem(null);
     const found = await device.locate();
-    setLocating(false);
     if (found.kind === "found") {
-      setExploreSpot({ at: found.at, label: null });
+      const here = { at: found.at, label: null };
+      setExploreSpot(here);
       onClose();
-    } else setProblem(t(found.kind === "denied" ? "explore.location.denied" : "explore.location.unavailable"));
+      // The OS's recent fix shows at once; a newer one replaces it unless another place was chosen.
+      if (found.recent)
+        void device.locate(true).then((newer) => {
+          if (newer.kind === "found" && spot === here) setExploreSpot({ at: newer.at, label: null });
+        });
+      return;
+    }
+    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
+    setMode(found.kind === "off" && device.info.capabilities.locationSettings ? "turnOn" : "locate");
+    // No this time: the next press asks again, nothing to say.
+    if (found.kind === "dismissed") return;
+    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
   };
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">
       <div className="explore-place">
-        <DashButton variant="tintedBlue" fill onClick={() => void locate()} disabled={locating} data-testid="explore-locate">
-          <Glyph20>{EXPLORE_ICONS.locate}</Glyph20>
-          {locating ? t("explore.location.locating") : t("explore.location.useMine")}
+        <DashButton variant="tintedBlue" fill onClick={() => void press()} disabled={mode === "locating"} data-testid="explore-locate" data-mode={mode}>
+          <Glyph20>{mode === "settings" || mode === "turnOn" ? EXPLORE_ICONS.settings : EXPLORE_ICONS.locate}</Glyph20>
+          {t(
+            mode === "locating"
+              ? "explore.location.locating"
+              : mode === "settings"
+                ? "explore.location.settings"
+                : mode === "turnOn"
+                  ? "explore.location.turnOn"
+                  : "explore.location.useMine",
+          )}
         </DashButton>
         <p className="explore-place-problem" role="status" data-testid="explore-locate-problem">
           {problem}

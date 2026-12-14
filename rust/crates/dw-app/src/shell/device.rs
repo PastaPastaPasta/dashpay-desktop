@@ -86,6 +86,10 @@ pub struct DeviceCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub app_settings: Option<bool>,
+    /// `device_open_location_settings` opens the system's location switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub location_settings: Option<bool>,
     /// `device_set_screen_bright` turns the screen to full and keeps it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -171,7 +175,7 @@ pub struct ShareContent {
 }
 
 /// A file for the share sheet (a CSV, a QR image).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ShareFile {
     /// The name the receiving app sees.
@@ -179,6 +183,26 @@ pub struct ShareFile {
     pub mime_type: String,
     /// The bytes, base64.
     pub data_base64: String,
+    /// A plaintext key export: the sheet offers only ways to save or send the
+    /// file, no copy, print or contact. Set by dw-app alone, never over IPC.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub holds_keys: bool,
+}
+
+/// Its bytes may be a plaintext key export: never in a log.
+impl std::fmt::Debug for ShareFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareFile")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field(
+                "data_base64",
+                &format_args!("<{} chars>", self.data_base64.len()),
+            )
+            .field("holds_keys", &self.holds_keys)
+            .finish()
+    }
 }
 
 /// How the share sheet closed, as far as the OS tells.
@@ -225,10 +249,19 @@ pub struct GeoPoint {
 pub enum Located {
     Found {
         at: GeoPoint,
+        /// The OS's last fix, a few minutes old at most, answered at once:
+        /// `device_locate(fresh)` brings a newer one.
+        recent: bool,
     },
-    /// The user or a restriction refused: Settings turns it back on
-    /// (`device_open_app_settings`).
+    /// The user or a restriction refused, and the OS asks no more: Settings
+    /// turns it back on (`device_open_app_settings`).
     Denied,
+    /// The user said no this time; the next call asks again.
+    Dismissed,
+    /// Location is off for the whole phone: no app setting turns it on; the
+    /// system's location switch does (`device_open_location_settings`,
+    /// where the shell can open it).
+    Off,
     /// No fix: location services off, no signal, or no answer in time.
     Unavailable,
 }
@@ -351,10 +384,13 @@ pub trait NativeDevice: Send + Sync {
     fn open_app_settings(&self) -> DeviceResult<()> {
         unsupported()
     }
+    fn open_location_settings(&self) -> DeviceResult<()> {
+        unsupported()
+    }
     fn set_screen_bright(&self, _on: bool) -> DeviceResult<()> {
         unsupported()
     }
-    fn locate(&self) -> DeviceResult<Located> {
+    fn locate(&self, _fresh: bool) -> DeviceResult<Located> {
         unsupported()
     }
     /// Opens an https page the shell itself built (a Buy Dash provider) in
@@ -384,6 +420,20 @@ impl NativeDevice for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_share_file_s_debug_leaves_its_bytes_out() {
+        let file = ShareFile {
+            name: "keys.txt".into(),
+            mime_type: "text/plain".into(),
+            data_base64: "bm90IGEga2V5".into(),
+            holds_keys: true,
+        };
+        assert_eq!(
+            format!("{file:?}"),
+            r#"ShareFile { name: "keys.txt", mime_type: "text/plain", data_base64: <12 chars>, holds_keys: true }"#
+        );
+    }
 
     #[test]
     fn the_desktop_reports_its_own_build() {
@@ -432,10 +482,19 @@ mod tests {
                 at: GeoPoint {
                     lat: 41.88,
                     lon: -87.63
-                }
+                },
+                recent: true,
             })
             .unwrap(),
-            serde_json::json!({"kind": "found", "at": {"lat": 41.88, "lon": -87.63}})
+            serde_json::json!({"kind": "found", "at": {"lat": 41.88, "lon": -87.63}, "recent": true})
+        );
+        assert_eq!(
+            serde_json::to_value(Located::Dismissed).unwrap(),
+            serde_json::json!({"kind": "dismissed"})
+        );
+        assert_eq!(
+            serde_json::to_value(Located::Off).unwrap(),
+            serde_json::json!({"kind": "off"})
         );
         assert_eq!(
             serde_json::to_value(Located::Denied).unwrap(),

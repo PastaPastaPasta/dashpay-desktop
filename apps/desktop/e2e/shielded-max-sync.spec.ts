@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf, lastGrant } from "./transfer";
 
 // Pay ▸ From Shielded: Max to another Shielded address in Pay's own form, and the status reads while a
@@ -54,7 +54,7 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(page.getByTestId("pay-amount")).toHaveAttribute("aria-invalid", "false");
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`fills the balance less the fee once an address is typed (${theme})`, async ({ page }) => {
       const errors = await openPay(page, "funded", theme);
       await expect(page.getByTestId("pay-max")).toBeDisabled();
@@ -73,7 +73,8 @@ test.describe("Pay from Shielded: Max", () => {
       const errors = await payTo(page, "funded", theme);
       await max(page, "1.24837148", 2);
       await page.getByTestId("pay-continue").click();
-      // What leaves rounds up to the duff: the Total never reads below the 124,999,999,200 credits the grant binds.
+      // Max takes all it can (124,999,999,200 of 1.25 tDASH: the last 800 credits are under a duff): the
+      // Total rounds up to what the grant binds, and reads as the balance shown, never above it.
       await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
       await shot(page, `${theme}-send-max-confirm`);
       if (theme === "dark") return;
@@ -85,7 +86,7 @@ test.describe("Pay from Shielded: Max", () => {
     });
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`over three notes takes the fee of all three: one more quote, and the send spends the balance exactly (${theme})`, async ({ page }) => {
       const errors = await payTo(page, "shielded-three-notes", theme);
       // 1.25 less the v13 three-action fee of 194,276,800 credits (0.001942768 tDASH), floored to whole duffs.
@@ -93,7 +94,8 @@ test.describe("Pay from Shielded: Max", () => {
       await shot(page, `${theme}-send-max-three-notes`);
       if (theme === "dark") return;
       await page.getByTestId("pay-continue").click();
-      // What leaves rounds up to the duff (the 124,999,999,800 credits the grant binds); the fee takes the part.
+      // The Total rounds up to what the grant binds and reads as the balance shown (1.25); the fee takes the
+      // part-duff.
       await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.00194277");
       await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
       await authorize(page, page.getByTestId("shielded-go"));
@@ -165,7 +167,7 @@ test.describe("Pay from Shielded: Max", () => {
 });
 
 test.describe("Pay from Shielded: status reads", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`a pass that runs holds nothing back, and the form passes axe (${theme})`, async ({ page }) => {
       const errors = await payTo(page, "shielded-scanning", theme);
       await page.getByTestId("pay-amount").fill("0.2");

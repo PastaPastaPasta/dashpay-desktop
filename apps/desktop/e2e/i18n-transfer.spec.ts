@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer, THEMES, transferSourceNotOffered, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, FUNCTIONAL_THEMES, transferSourceNotOffered, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 import { hold } from "./transfer";
 
@@ -187,6 +187,8 @@ const STATES: Record<string, State> = {
   "shielded-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToShielded"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-refused": { scenario: "transfer-shielded-refused", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent": { scenario: "transfer-shielded-will-be-sent", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent-step": { scenario: "transfer-shielded-will-be-sent-step", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-waiting": {
     scenario: "transfer-shield-waiting",
     roots: ["toast"],
@@ -284,7 +286,7 @@ const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`Transfer ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

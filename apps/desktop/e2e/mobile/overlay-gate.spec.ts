@@ -87,11 +87,12 @@ async function markControls(page: Page, root: string, attr = "gate"): Promise<st
 
 /** What is wrong with an open overlay's place, if anything. A whole-screen cover is judged by what
  * it holds: its headings, text and controls between the insets. */
-async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: boolean; toast: boolean }): Promise<string[]> {
+async function misplaced(page: Page, o: { key: string; label: string; sheet: boolean; whole: boolean; toast: boolean }): Promise<string[]> {
   const el = page.locator(`[data-gate-overlay="${o.key}"]`);
-  // A toast that went by itself since the listing is not waited for: it has no place. Anything else
-  // that vanished is waited for, so the test fails where it went.
-  const GONE = { timeout: o.toast ? 2_000 : undefined };
+  // A toast that went by itself since the listing is not waited for: it has no place. Nor is the lock
+  // screen, which the phone's own prompt (the fixture's, approving) can open on a loaded machine before
+  // this measure. Anything else that vanished is waited for, so the test fails where it went.
+  const GONE = { timeout: o.toast || o.label === "lock-screen" ? 2_000 : undefined };
   if (o.whole) {
     const inner = await el
       .evaluate((root) => {
@@ -191,6 +192,12 @@ for (const size of SIZES)
           const bad = await misplaced(page, o);
           if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${o.label}: ${bad.join(", ")}`);
         }
+        // Lock wallet's lock screen stays, waiting for a tap: no prompt opens the wallet again by itself.
+        if (names[i] === "more-lock") {
+          await page.waitForTimeout(1_500);
+          await expect(page.getByTestId("lock-screen")).toBeVisible();
+          expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
+        }
         // One level down: what the sheet that opened opens in turn (its menus, pickers, tips).
         const sheet = opened.find((o) => o.sheet);
         if (sheet) {
@@ -229,6 +236,7 @@ for (const size of SIZES)
       }
       if (process.env.DW_GATE_LOG) console.log(`${size.name} ${screen.name}: ${checked.length} overlays\n  ${checked.join("\n  ")}`);
       expect(checked.length, "overlays checked").toBeGreaterThan(0);
+      if (screen.root === "page-more") expect(checked).toContain("more-lock › lock-screen");
       expect(failures, failures.join("\n")).toEqual([]);
     });
 
@@ -255,6 +263,13 @@ const FORM_SCREENS: Screen[] = [
   { name: "Backups", scenario: "fiat-contacts", extra: "&filePicker=1", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
   { name: "Wallets", scenario: "fiat-contacts", open: viaMore("settings-wallets", "page-settings"), root: "page-settings" },
   { name: "Address book", scenario: "fiat-contacts", open: viaMore("tools-addressBook", "page-tools"), root: "page-tools" },
+  // The masternode sheets pin a footer (`.mg-sheet-footer`) over their foot: every one these pages open is walked.
+  { name: "Masternodes", scenario: "mn-list", open: viaMore("masternodes", "page-masternodes"), root: "page-masternodes" },
+  { name: "Masternodes, set up", scenario: "reg", open: viaMore("masternodes", "page-masternodes"), root: "page-masternodes" },
+  { name: "Governance", scenario: "governance", open: async (page) => {
+    await viaMore("masternodes", "page-masternodes")(page);
+    await page.getByTestId("masternodes-tabs-governance").tap();
+  }, root: "page-masternodes" },
   // The owner's report: the gift-card Accounts sheet (PiggyCards' sign-up form, CTX's and CardsRelay's email).
   { name: "Gift cards", scenario: "funded", extra: "&network=mainnet&giftCards=on", open: async (page) => {
     await fromMore(page, "explore");

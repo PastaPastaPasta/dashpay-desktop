@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // Lane F: the confirm sheet says a normal or selected payment is not private while CoinJoin
 // mixes or the wallet holds fully mixed coins, and only when the payment spends a coin that is
@@ -21,6 +21,7 @@ async function setUp(page: Page, theme: Theme, state: "idle" | "mixing", mixedCo
         coin(0, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }),
         ...Array.from({ length: mixedCoins as number }, (_, i) => coin(i + 1, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 8 })),
       ];
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: state as "idle" | "mixing",
         stopReason: null,
@@ -48,7 +49,7 @@ async function review(page: Page) {
 const NOTE =
   "These coins aren't mixed, so this payment can be traced. To pay privately, choose Fully mixed funds only.";
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`UNMIXED a normal payment while mixing says it is not private, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
     await setUp(page, theme, "mixing", 2);

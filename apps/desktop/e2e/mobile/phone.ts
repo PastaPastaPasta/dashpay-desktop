@@ -8,6 +8,16 @@ export async function openPhone(page: Page, scenario = "funded", theme: Theme = 
   await page.locator('[data-testid="compact-topbar"], [data-testid="onboarding"], [data-testid="lock-screen"]').first().waitFor();
 }
 
+/** The user leaves the app and comes back, as the phone shell says (`presence`). After Lock wallet the
+ * lock screen waits for a tap; once the user has been away it asks the phone by itself again, as after
+ * an automatic lock (docs/design/MOBILE-UNLOCK.md, "Lock screen"). */
+export async function leaveAndReturn(page: Page) {
+  await page.evaluate(() => {
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
+  });
+}
+
 /** Taps a tab in the bottom tab bar. */
 export async function tab(page: Page, name: "home" | "activity" | "contacts" | "more") {
   await page.getByTestId(`tab-${name}`).tap();
@@ -291,5 +301,12 @@ export async function raiseKeyboard(page: Page, os: "ios" | "android", px: numbe
       else document.documentElement.style.removeProperty("--native-safe-bottom");
       delete w.__dwSafeBottom;
     });
+  // A loaded WebKit takes the new size a while after setViewportSize returns: wait until the page has it
+  // and has drawn two frames with it, so what follows reads what the page painted.
+  const height = full.height - px;
+  await page.waitForFunction((height) => window.innerHeight === height, height, { timeout: 5_000 }).catch((e: unknown) => {
+    throw new Error(`raiseKeyboard: the page never took the height ${height} (innerHeight stayed elsewhere for 5 s)`, { cause: e });
+  });
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await page.waitForTimeout(150);
 }

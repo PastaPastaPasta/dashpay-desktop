@@ -34,11 +34,12 @@ async function phoneReview(page: Page) {
   await settle(page);
 }
 
-/** Who is paid is never elided: the address's text is the whole address, and nothing between it and its row
- * clips it. */
+/** Who is paid is never elided: the address's text is the whole address, no cut is drawn over it, and nothing
+ * between it and its row clips it. */
 async function expectAddressWhole(page: Page) {
   const row = page.getByTestId("pay-confirm-address");
   await expect(row.locator(".address-line")).toHaveText(ADDRESS);
+  await expect(row.locator(".address-line-head"), "no cut is drawn over it").not.toHaveAttribute("data-cut");
   const clipped = await row.evaluate((el) => {
     const line = el.querySelector(".address-line")!;
     const out: string[] = [];
@@ -106,6 +107,22 @@ test("Send to a contact: one review layout; the name and the handle share their 
   );
   expect(starts).toHaveLength(2);
   expect(Math.abs(starts[0] - starts[1])).toBeLessThanOrEqual(0.5);
+});
+
+test("Accept and pay: one review layout; its Total unmarked, as a Platform grant rides along", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
+  await page.getByTestId("shortcut-send").tap();
+  await page.getByTestId("pay-address").tap();
+  await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Grace Hopper" }) }).first().tap();
+  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  for (const k of "0.02") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await page.getByTestId("pay-confirm-accept").waitFor();
+  await settle(page);
+  const m = await expectOneReviewLayout(page.locator("form.confirm"), { binds: false });
+  await expect(page.getByTestId("pay-confirm-total")).toHaveClass(/\breview-summary-sum\b/);
+  expect(m.rows.map((r) => r.label)).toContain("Total");
 });
 
 test("the Fees sheet's sum is no second Total: one marked Total on the page", async ({ page }) => {

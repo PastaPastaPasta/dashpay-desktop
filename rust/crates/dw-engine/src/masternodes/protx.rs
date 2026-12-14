@@ -38,6 +38,7 @@ use super::protx_records::{
 use super::records::MasternodeType;
 use super::shared::list_settled;
 use super::{Masternodes, MasternodesError, parse_pro_tx_hash};
+use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
 use crate::coins::{now_secs, wallet_funds_address};
 use crate::platform::lease::Lease;
 use crate::platform::{BudgetPurpose, FlowKind, PlatformError};
@@ -108,28 +109,31 @@ impl Masternodes {
         wallet: WalletId,
         request: RegistrationRequest,
     ) -> Result<RegistrationPreview, MasternodesError> {
-        self.protx_op(move |s| async move {
-            s.require_wallet(&wallet)?;
-            build::check_request(&request, s.network.core_network())?;
-            let ctx = s.protx_context(wallet).await?;
-            let reg = s
-                .resolve_registration(wallet, &request, &ctx, false)
-                .await?;
-            let fence = s.coin_fence(wallet).await?;
-            let w = s.wallet(&wallet).await?;
-            let exclude = s.check_collateral(wallet, &fence, &w, &reg).await?;
-            let coins = s.protx_candidates(&fence, &w, &exclude, None).await?;
-            let utxos: Vec<_> = coins.into_iter().map(|(u, _)| u).collect();
-            let funding = plan_funding(&utxos, &reg.outputs(), reg.sized_payload(), CHANGE_LEN)
-                .map_err(EngineError::from)?;
-            Ok(RegistrationPreview {
-                fee: funding.fee,
-                total_debit: funding.fee,
-                collateral_amount: collateral_amount(reg.evo()),
-                terms: reg.display,
+        let (cancel, start) = read_handles();
+        let read = self.protx_op(move |s| {
+            abortable(start, async move {
+                s.require_wallet(&wallet)?;
+                build::check_request(&request, s.network.core_network())?;
+                let ctx = s.protx_context(wallet).await?;
+                let reg = s
+                    .resolve_registration(wallet, &request, &ctx, false)
+                    .await?;
+                let fence = s.coin_fence(wallet).await?;
+                let w = s.wallet(&wallet).await?;
+                let exclude = s.check_collateral(wallet, &fence, &w, &reg).await?;
+                let coins = s.protx_candidates(&fence, &w, &exclude, None).await?;
+                let utxos: Vec<_> = coins.into_iter().map(|(u, _)| u).collect();
+                let funding = plan_funding(&utxos, &reg.outputs(), reg.sized_payload(), CHANGE_LEN)
+                    .map_err(EngineError::from)?;
+                Ok(RegistrationPreview {
+                    fee: funding.fee,
+                    total_debit: funding.fee,
+                    collateral_amount: collateral_amount(reg.evo()),
+                    terms: reg.display,
+                })
             })
-        })
-        .await
+        });
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// Registers a masternode with a `FundNew` or `ExistingUtxo`

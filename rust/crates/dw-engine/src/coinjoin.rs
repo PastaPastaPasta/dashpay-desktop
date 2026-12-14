@@ -35,7 +35,7 @@
 //! promotion or demotion is tried.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
@@ -615,6 +615,8 @@ pub(crate) struct CoinJoinRuntime {
     /// Held across a settings write's store and its in-memory change, so
     /// what is stored is what is applied.
     settings_write: tokio::sync::Mutex<()>,
+    /// Invalidates pending starts even if CoinJoin is enabled again before they finish.
+    disable_epoch: AtomicU64,
     mixers: Mutex<HashMap<WalletId, Mixer>>,
     status: RwLock<HashMap<WalletId, CoinJoinStatus>>,
     /// The wallet's coin mark (`EventHub::coin_mark`) each cached status
@@ -643,6 +645,7 @@ impl CoinJoinRuntime {
         Self {
             settings: RwLock::new(settings),
             settings_write: tokio::sync::Mutex::new(()),
+            disable_epoch: AtomicU64::new(0),
             mixers: Mutex::new(HashMap::new()),
             status: RwLock::new(HashMap::new()),
             computed_at: Mutex::new(HashMap::new()),
@@ -1401,6 +1404,7 @@ impl NetworkSession {
                 .write()
                 .unwrap_or_else(|p| p.into_inner()) = settings;
             if !settings.enabled {
+                this.coinjoin.disable_epoch.fetch_add(1, Ordering::SeqCst);
                 let mixing: Vec<WalletId> = this
                     .coinjoin
                     .mixers()
@@ -1789,11 +1793,10 @@ impl NetworkSession {
         });
         let max =
             progress::max_to_anonymize(b.anonymizable, b.fully_mixed, settings.target_amount_dash);
-        let watch_only = !self.vault.has_wallet_secret(&wallet_id.0);
-        let unavailable = if !settings.enabled {
-            Some(Unavailable::Disabled)
-        } else if watch_only {
+        let unavailable = if !self.vault.has_wallet_secret(&wallet_id.0) {
             Some(Unavailable::WatchOnly)
+        } else if !settings.enabled {
+            Some(Unavailable::Disabled)
         } else if view.total < MIN_MIXING_BALANCE {
             Some(Unavailable::InsufficientFunds {
                 min_duffs: MIN_MIXING_BALANCE,
@@ -1969,6 +1972,7 @@ impl NetworkSession {
 
     /// "Start CoinJoin" for a wallet (QT-044, QT-112). Idempotent.
     pub async fn start_mixing(self: &Arc<Self>, wallet_id: WalletId) -> Result<(), EngineError> {
+        let disable_epoch = self.coinjoin.disable_epoch.load(Ordering::SeqCst);
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -2012,6 +2016,9 @@ impl NetworkSession {
             let weak = Arc::downgrade(&this);
             {
                 let mut mixers = this.coinjoin.mixers();
+                if this.coinjoin.disable_epoch.load(Ordering::SeqCst) != disable_epoch {
+                    return Err(CoinJoinFailure::Disabled.into());
+                }
                 let m = mixers.entry(wallet_id).or_default();
                 // A move claimed the account since the check above.
                 if m.sweeping {
@@ -5187,6 +5194,19 @@ pub(crate) fn conversions_allowed(network: &crate::DashNetwork) -> bool {
 }
 
 #[cfg(test)]
+impl crate::platform::lease::session_tests::Fixture {
+    fn enable_coinjoin(&self) {
+        let settings = CoinJoinSettings {
+            enabled: true,
+            ..self.session.coinjoin_settings().unwrap()
+        };
+        self.engine
+            .block_on(self.session.set_coinjoin_settings(settings))
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
 #[path = "coinjoin_sweep_tests.rs"]
 mod sweep_tests;
 
@@ -5399,6 +5419,29 @@ mod tests {
             spends.snapshot(&wallet),
             HashSet::from([outpoint(0), outpoint(1)])
         );
+    }
+
+    #[test]
+    fn watch_only_status_takes_precedence_over_the_network_setting() {
+        let f = crate::platform::lease::session_tests::fixture(false);
+        assert!(f.session.vault().delete_wallet_secret(&f.wallet.0).unwrap());
+        let reason = || f.session.coinjoin_status(f.wallet).unwrap().unavailable;
+        assert_eq!(reason(), Some(Unavailable::WatchOnly));
+        f.enable_coinjoin();
+        assert_eq!(reason(), Some(Unavailable::WatchOnly));
+    }
+
+    #[test]
+    fn coinjoin_requires_opt_in_and_remembers_it_on_reopen() {
+        let mut f = crate::platform::lease::session_tests::fixture(false);
+        assert!(!f.session.coinjoin_settings().unwrap().enabled);
+        assert!(matches!(
+            f.engine.block_on(f.session.start_mixing(f.wallet)),
+            Err(EngineError::CoinJoin(CoinJoinFailure::Disabled))
+        ));
+        f.enable_coinjoin();
+        f.reopen();
+        assert!(f.session.coinjoin_settings().unwrap().enabled);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openPhone, protectWallet, pickDate } from "./phone";
+import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
 
 // Unlocking, locking and setting up on a phone (docs/design/MOBILE-UNLOCK.md): wallets the phone's
 // lock protects (`unlock=device`, made before the app PIN, still open as they did), passphrase
@@ -26,9 +26,12 @@ async function controllableVisibility(page: Page) {
 }
 const setHidden = (page: Page, hidden: boolean) => page.evaluate((h) => (window as unknown as { __setHidden: (h: boolean) => void }).__setHidden(h), hidden);
 
+/** Locks, then leaves the app and comes back: the lock screen asks by itself (lock-waits.spec.ts
+ * has Lock wallet alone, which waits for a tap). */
 async function lock(page: Page) {
   await fromMore(page, "lock");
   await page.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(page);
 }
 
 test.describe.configure({ timeout: 120_000 });

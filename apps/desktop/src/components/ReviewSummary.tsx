@@ -73,24 +73,36 @@ type Bound = "exact" | "about" | "atLeast";
 
 const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
 
+/** What leaves, in whole duffs: rounded up, so it never reads below what the authorisation binds, but never
+ * above the balance it is taken from (`balance`, in credits, shown rounded down). The two rules cannot both
+ * hold for an amount within a duff of a balance that holds part of a duff (a Max, or a typed amount that
+ * comes to the same): it reads as that balance, up to 999 credits below what it binds. */
+export function takenDuffs(taken: bigint, balance?: bigint): bigint {
+  const up = (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF;
+  return balance !== undefined && taken <= balance && up > duffsOf(balance) ? duffsOf(balance) : up;
+}
+
 /** The review's figures in whole duffs, so what is shown adds up: what leaves less the fees is what
- * arrives, to the duff. What leaves and what arrives are rounded down, and the fees are their
- * difference. Each fee of the breakdown is rounded down; when the fees make up the difference
- * exactly in credits, the last fee with part of a duff takes the rounding, so the breakdown adds up to
- * the fees. Fees that do not make up the difference are shown as they are, never bent to fit. What
- * leaves is rounded up, so the Total never reads below what the authorisation binds (a cap, or an exact
- * debit with part of a duff); what arrives is rounded down. */
-export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint): { taken: bigint; fees: bigint[]; feesTotal: bigint; received: bigint } {
-  const d = { taken: (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF, fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
+ * arrives, to the duff. What leaves rounds up, so the Total never reads below what the authorisation
+ * binds (a cap, or an exact debit with part of a duff); what arrives rounds down; the fees are their
+ * difference. Each fee of the breakdown rounds down; when the fees make up the difference exactly in
+ * credits, the last fee with part of a duff (else the last fee) takes the rounding, so the breakdown adds
+ * up to the fees line. Fees that do not make up the difference are shown as they are, never bent to fit.
+ * One exception, where the two rules cannot both hold: what leaves never reads above the balance it is
+ * taken from (`balance`, shown rounded down). Any Total within a duff of a balance with part of a duff,
+ * a Max among them, reads as that balance, up to 999 credits below what it binds. */
+export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint, balance?: bigint): { taken: bigint; fees: bigint[]; feesTotal: bigint; received: bigint } {
+  const d = { taken: takenDuffs(taken, balance), fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
   d.feesTotal = d.taken - d.received;
   const exact = fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
   let part = -1;
   fees.forEach((f, i) => {
     if (f % CREDITS_PER_DUFF !== 0n) part = i;
   });
-  if (exact && part >= 0) {
-    const fee = d.feesTotal - d.fees.reduce((a, f, i) => (i === part ? a : a + f), 0n);
-    if (fee >= 0n) d.fees[part] = fee;
+  const at = part >= 0 ? part : d.fees.length - 1;
+  if (exact && at >= 0) {
+    const fee = d.feesTotal - d.fees.reduce((a, f, i) => (i === at ? a : a + f), 0n);
+    if (fee >= 0n) d.fees[at] = fee;
   }
   return d;
 }
@@ -247,7 +259,7 @@ function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duf
  * the fees is what arrives, to the duff. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, duffs, details, remember,
+  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, remember,
 }: {
   testId: string;
   source: ReviewSource;
@@ -271,6 +283,8 @@ export function ReviewSummary({
    * `review-summary-total`, the figure a confirmation repeats. Where Platform may take more than the cap
    * (its metered fee has none), the Total is an estimate and unmarked. */
   binds?: boolean;
+  /** The balance what leaves is taken from, in credits: the Total never reads above it as shown. */
+  takenFrom?: bigint;
   /** Duffs as shown (the display unit, or masked). */
   duffs: (duffs: number) => string;
   /** Rows under To (a memo). */
@@ -280,7 +294,7 @@ export function ReviewSummary({
 }) {
   const t = useT();
   const phone = usePhoneAmount();
-  const d = reviewDuffs(taken, fees.map((f) => f.credits), received);
+  const d = reviewDuffs(taken, fees.map((f) => f.credits), received, takenFrom);
   const shown = (v: bigint) => duffs(Number(v));
   // A phone shows a review's money exactly too, trailing zeros trimmed; its caption bounds what arrives.
   const hero = (v: bigint) => (phone ? phone(Number(v)).whole : shown(v));

@@ -314,6 +314,34 @@ fn start(f: &Fixture) -> Result<(), EngineError> {
     within(f, f.session.start_mixing(f.wallet))
 }
 
+#[test]
+fn restoring_defaults_cancels_a_pending_start_even_after_reenabling() {
+    let f = fixture(false);
+    f.enable_coinjoin();
+    f.credit_coinjoin(1, COIN);
+    let read = pause_at(&f, |h, p| h.start_after_read = Some(p));
+    let _release = ReleaseOnDrop(vec![Arc::clone(&read)]);
+    let (s, w) = (Arc::clone(&f.session), f.wallet);
+    let starting = f.session.rt.spawn(async move { s.start_mixing(w).await });
+    reached(&read);
+    within(&f, f.session.set_coinjoin_settings(Default::default())).unwrap();
+    f.enable_coinjoin();
+    read.release.notify_one();
+    refused(
+        within(&f, async { starting.await.unwrap() }),
+        CoinJoinFailure::Disabled,
+    );
+    assert!(!f.session.coinjoin.is_mixing(&w));
+    f.session
+        .coinjoin
+        .sweep_hooks
+        .lock()
+        .unwrap()
+        .start_after_read = None;
+    start(&f).unwrap();
+    assert!(f.session.coinjoin.is_mixing(&w));
+}
+
 fn move_running(r: Result<(), EngineError>) {
     assert!(
         matches!(r, Err(EngineError::CoinJoin(CoinJoinFailure::MoveRunning))),
@@ -330,6 +358,7 @@ fn move_running(r: Result<(), EngineError>) {
 #[test]
 fn mixing_does_not_start_while_a_move_runs() {
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -353,6 +382,7 @@ fn mixing_does_not_start_while_a_move_runs() {
     // A start read its view, then the move claimed the account: the start
     // is refused when it would set the flag.
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -378,6 +408,7 @@ fn mixing_does_not_start_while_a_move_runs() {
 
     // Between the chunks of a multi-chunk broadcast.
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }
@@ -2641,6 +2672,7 @@ fn a_reset_of_chain_data_waits_for_mixing_and_a_signed_rounds_inputs() {
 #[test]
 fn mixing_does_not_start_while_chain_data_is_reset() {
     let f = fixture(false);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }

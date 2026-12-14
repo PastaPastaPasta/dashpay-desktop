@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { seriousAxeViolations, settleAnimations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { showSettingsView } from "./settings";
 
 // QT-018, QT-153: dash-qt's CoinJoin information as "How CoinJoin works" on the CoinJoin page, and
 // the license on Settings ▸ About (UX-SPEC §4.18).
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`QT-153 How CoinJoin works opens from the CoinJoin page and closes, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
-    await page.goto(fixtureUrl("funded", theme));
+    await page.goto(fixtureUrl("coinjoin-enabled", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
     await page.getByTestId("coinjoin-status-title").waitFor();

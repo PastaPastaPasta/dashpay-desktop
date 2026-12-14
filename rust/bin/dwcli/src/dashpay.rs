@@ -1043,6 +1043,7 @@ fn shielded_params(e: &ShieldedError) -> Value {
         ShieldedError::CoinsLocked
         | ShieldedError::UnrecordedSpend
         | ShieldedError::TipPending
+        | ShieldedError::SpendPending
         | ShieldedError::SpendRefused
         | ShieldedError::MixingActive
         | ShieldedError::NothingToMove

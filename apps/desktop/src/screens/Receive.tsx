@@ -34,6 +34,7 @@ import { showingPaymentsTo, useLookupPending, useReceived } from "../payments/re
 import { receivedText, seenText } from "./notifications/Received";
 import { useSettled } from "../payments/settled";
 import { shortAddress } from "../format/tx";
+import { WalletTokens } from "./dashpay/TokensCard";
 import { Page } from "./Routes";
 import { useShieldedReceiveContent } from "./ShieldedSheet";
 
@@ -293,7 +294,7 @@ function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: N
       <span className="received-moment-title" data-hidden={settled ? undefined : ""}>{t("receive.moment.title")}</span>
       {!settled && <span className="sr-only">{seenText(duffs, display, discreet)}</span>}
       {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.brief(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
-      <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
+      <FiatLine fiat={fiat} duffs={display.shownDuffs(duffs)} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
     </div>
   );
 }
@@ -629,7 +630,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <CompactOnly>
         {request.amount !== null && (
           <p className="request-ask" data-testid="request-ask">
-            <AmountText text={shown.brief(request.amount)} unitName={shown.name} glyphFactor={0.8} />
+            <AmountText text={shown.phone ? shown.exact(request.amount) : shown.brief(request.amount)} unitName={shown.name} glyphFactor={0.8} />
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
@@ -770,7 +771,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.anyAmount")}</span>
                     ) : (
                       <>
-                        <AmountText text={shown.brief(r.amount)} unitName={shown.name} glyphFactor={0.75} />
+                        <AmountText text={shown.phone ? shown.exact(r.amount) : shown.brief(r.amount)} unitName={shown.name} glyphFactor={0.75} />
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}
@@ -875,6 +876,12 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
+  const shieldedTokens = shieldedContent.ready && (
+    <>
+      <div className="receive-note field-hint" data-testid="shielded-token-hint">{t("receive.shielded.tokenHint")}</div>
+      <WalletTokens walletId={walletId} network={network} receive />
+    </>
+  );
   const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     ready: shieldedContent.ready,
@@ -895,11 +902,13 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
           />
         </div>
         <div className="receive-shielded-rest">{shieldedContent.after}</div>
+        {shieldedTokens}
       </>
     ) : (
       <>
         {shieldedContent.after}
         {shieldedContent.ready && <div className="receive-note field-hint">{shieldedContent.text}</div>}
+        {shieldedTokens}
       </>
     ),
   };

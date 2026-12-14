@@ -16,7 +16,7 @@ import { ErrorBoundary, PopoverErrorFallback, ScreenErrorFallback, SheetErrorBou
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
-import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { focusIsLost, SheetLayer, useLayeredSheet } from "../components/sheet";
 import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
@@ -89,6 +89,7 @@ import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, ui, useUi, type Route } from "./ui";
+import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
@@ -183,6 +184,7 @@ function WalletChrome({
   usePhoneMixingGuard((wallets.data ?? []).filter((w) => !w.watchOnly).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
   useRegistrationAlert(wallet?.walletId, dashpay.status, dashpay.main?.names);
+  useCtxPaymentRetry(wallet?.walletId, network.dirName);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
   const masternodesItem = useMasternodesItem(wallet?.walletId ?? null);
@@ -548,7 +550,7 @@ function Shell() {
     if (locked && lockShown) backFromLock.current = true;
     else if (!locked && backFromLock.current && wallet) {
       backFromLock.current = false;
-      if (document.activeElement === null || document.activeElement === document.body) focusPage();
+      if (focusIsLost()) focusPage();
     }
   }, [locked, lockShown, wallet]);
 

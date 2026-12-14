@@ -1903,6 +1903,23 @@ select.verbatim,
   transition: filter var(--dw-motion-hover);
 }
 
+/* A label as wide as the wider of it and the one it switches with (`SlotLabel`). */
+.dash-button-slot {
+  display: inline-grid;
+  justify-items: center;
+  align-items: center;
+}
+
+.dash-button-slot > span,
+.dash-button-slot::after {
+  grid-area: 1 / 1;
+}
+
+.dash-button-slot::after {
+  content: attr(data-other);
+  visibility: hidden;
+}
+
 /* The reason a disabled button waits (DEC-1058): a line beside it, wrapping under it in a button row. */
 .dash-button-why {
   flex: 1 0 100%;
@@ -3422,6 +3439,27 @@ select.verbatim,
   flex-direction: column;
   align-items: center;
   gap: var(--dw-space-xs);
+}
+
+/* While a read that may name the move has not answered (a moment at most), the icon and name are skeletons
+ * of their own size and the price line keeps its place, so nothing moves and no wrong name shows first. */
+.tx-detail-icon-skeleton {
+  display: block;
+  inline-size: 50px;
+  block-size: 50px;
+  border-radius: 50%;
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-title-skeleton {
+  display: inline-block;
+  inline-size: 120px;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-summary.is-settling .tx-detail-fiat-then {
+  visibility: hidden;
 }
 
 /* A transaction's heading: its type on one line, and what it was with (a contact, a label, an address)
@@ -9474,6 +9512,30 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.tokens-balances {
+  display: grid;
+  text-align: end;
+  gap: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
+}
+
+.tokens-balances bdi {
+  margin-inline-start: var(--dw-space-xs);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-primary);
+}
+
+.token-review .mono {
+  overflow-wrap: anywhere;
+}
+
+.token-send-problem {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .tokens-row-balance {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -9530,6 +9592,12 @@ details[open]:not(.row-menu) > summary::before,
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xs);
+}
+
+/* Its line is held while empty, as a line of text would hold it: the sheet keeps its height when a
+   problem shows. */
+.tokens-add-form .form-problem:empty::before {
+  content: "\200b";
 }
 
 .profile-row-actions,
@@ -12283,6 +12351,10 @@ button.hero-amount {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: var(--dw-space-s);
+}
+
+.qr-sources.is-settling {
+  visibility: hidden;
 }
 
 .qr-sources.is-fill {

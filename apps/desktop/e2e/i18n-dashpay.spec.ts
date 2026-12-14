@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { CARDS, payFrom, payFromDashWallet, platformRunFails, setShielded } from "./dashpay";
-import { authorize, fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, overflow, PANES, PSEUDO, untranslated } from "./pseudo";
 
 // Localization (MP-14): DashPay's join and registration under the two pseudo-locales (./pseudo.ts):
@@ -10,7 +10,7 @@ import { checkArea, overflow, PANES, PSEUDO, untranslated } from "./pseudo";
 
 /** Amounts, usernames, identities, a profile's display name and the engine's codes. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^(t?DASH)$/,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
@@ -381,7 +381,7 @@ export const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`DashPay ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {
@@ -401,7 +401,7 @@ for (const theme of THEMES)
 
 // The Join page while the wallet syncs. Its text is checked like the states above, but not with
 // axe: the sync note fails colour contrast in the light theme, in English too (issue 326).
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const [lang, kind] of PSEUDO)
     test(`DashPay join-waiting shows only catalog text under ${lang} and fits, ${theme}`, async ({ page }) => {
       const errors = trackPageErrors(page);

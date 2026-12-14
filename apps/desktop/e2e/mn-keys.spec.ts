@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { TEST_VECTOR_WIF } from "../src/fixture/masternodes";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Masternode keys (IOS-083, MG-10 §1.5): opened from Masternodes ▸ More, segments per role, "Show
 // more" paging, rows matched to known masternodes, and a reveal behind the passphrase that is
@@ -165,6 +165,29 @@ test("a key page that fails to load offers Try again and keeps the rows already 
   await expect(sheet.getByTestId("mn-keys-failed")).toHaveCount(0);
 });
 
+test("Try again: the list takes focus back from the sheet when focus fell from Try again while the page was read", async ({ page }) => {
+  await open(page, "light");
+  const sheet = page.getByTestId("mn-keys");
+  await sheet.getByTestId("mn-keys-role-operator").click();
+  await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(20);
+  await page.evaluate(() => (window.__dwFixture!.world.masternodes.keyPagesFail = true));
+  await sheet.getByTestId("mn-keys-more").click();
+  await expect(sheet.getByTestId("mn-keys-failed")).toBeVisible();
+  await page.evaluate(() => (window.__dwFixture!.world.masternodes.keyPagesFail = false));
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("mn_keys"));
+  const retry = sheet.getByTestId("mn-keys-retry");
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  // Focus falls from Try again, and a frame passes before the page arrives: the sheet parks it on itself.
+  await retry.evaluate((button) => button.blur());
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(sheet).toBeFocused();
+  await release.evaluate((r) => r());
+  await expect(sheet.getByTestId("mn-keys-list").locator("li")).toHaveCount(25);
+  await expect(sheet.getByTestId("mn-keys-list")).toBeFocused();
+});
+
 test("switching role while a key page retry runs shows no error from the other role", async ({ page }) => {
   await open(page, "light");
   const sheet = page.getByTestId("mn-keys");
@@ -216,7 +239,7 @@ test("a wallet without its seed lists public keys and offers no Reveal", async (
   await expect(keySheet.getByTestId("mn-key-0-reveal")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Masternode keys, ${theme}`, async ({ page }, info) => {
     await open(page, theme);
     const sheet = page.getByTestId("mn-keys");

@@ -3,6 +3,7 @@
 // `ContactActions.send` (D5); its other next steps select the contact, where DP2-09's pane acts.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
+import { hasCode } from "../../api/backend";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
@@ -406,7 +407,7 @@ function SearchTab({
     if (search.isError)
       return (
         <p className="contacts-network-note" role="alert" data-testid="add-contact-search-error">
-          {t("contacts.searchFailed")}{" "}
+          {hasCode(search.error, "platform.timeout") ? t("common.tookTooLong") : t("contacts.searchFailed")}{" "}
           <DashButton variant="tintedBlue" size="small" onClick={() => void search.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
@@ -554,6 +555,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
           onCodes={(texts) => void model.codes(texts)}
           onImage={() => void model.openImage()}
           screen={mode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+          screenPending={mode.isPending}
         />
         {mode.data === "copyShortcut" && (
           <p className="placeholder-note" data-testid="add-contact-screen-shortcut">

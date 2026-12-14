@@ -5,6 +5,9 @@ import { openActivity, openPhone, tab } from "./phone";
 // close its sheet) and then lets go of the focus, so the keyboard goes down. A field whose key moves on keeps it.
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
+/** Once the page has run its next task: the Return's own blur (app/layout.ts `installReturnCloses`) is queued as a
+ * task when the key goes down, so it has run by then, however late a busy page runs its timers. */
+const afterReturn = (page: Page) => page.evaluate(() => new Promise<void>((done) => setTimeout(done)));
 const focusedField = (page: Page) => page.evaluate(() => document.activeElement?.matches("input, textarea") ? (document.activeElement as HTMLElement).dataset.testid ?? "(unnamed)" : null);
 
 test("Return on a transaction's note saves it and puts the keyboard away", async ({ page }, info) => {
@@ -65,7 +68,7 @@ test("Return keeps the focus in a field whose key moves on or sends, and on a wi
   for (const [hint, kept] of [["next", true], ["send", true], ["done", false], ["plain", false]] as const) {
     const id = await probe(hint);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(50);
+    await afterReturn(page);
     expect(await focusedField(page), hint).toBe(kept ? id : null);
   }
   // The Return that commits an IME composition (WebKit: keyCode 229 after compositionend) keeps typing going.
@@ -75,12 +78,12 @@ test("Return keeps the focus in a field whose key moves on or sends, and on a wi
     Object.defineProperty(e, "keyCode", { get: () => 229 });
     document.activeElement!.dispatchEvent(e);
   });
-  await page.waitForTimeout(50);
+  await afterReturn(page);
   expect(await focusedField(page)).toBe(ime);
   // A window (no phone OS) keeps the focus where it is.
   await page.evaluate(() => delete document.documentElement.dataset.os);
   const id = await probe("done");
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(50);
+  await afterReturn(page);
   expect(await focusedField(page)).toBe(id);
 });

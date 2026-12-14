@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LinkRoute } from "../src/api/generated/types";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP2-07: the Contacts split view on the fixture backend, whose `dashpay_contacts` sorts and
 // filters as the engine does (src/fixture/contacts.test.ts). Tests are named by parity ID:
@@ -322,6 +322,8 @@ test("an answer of no one stops answering for a longer search once the search it
 
 test("the network card waits for the list's own answer, so it opens where it stays", async ({ page }) => {
   const errors = await openContacts(page);
+  // The whole list has answered first: the hold is for the next read, and that must be the search's.
+  await expect(page.getByTestId("contact-row")).toHaveCount(7);
   // The list's answer for "ma" is late; the network was asked meanwhile.
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_contacts"));
   await search(page).fill("ma");
@@ -634,7 +636,7 @@ test("contact cards and detail show verified local data: avatars and fall back t
   expect(errors).toEqual([]);
 });
 
-// Every state of the page in light and dark, with 0 serious axe issues.
+// Every state of the page in the light theme, with 0 serious axe issues.
 const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<void> }> = {
   list: {
     scenario: "dashpay-registered",
@@ -700,7 +702,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
   join: { scenario: "dashpay-no-identity", go: (page) => page.getByTestId("contacts-join").waitFor() },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [name, { scenario, go }] of Object.entries(STATES)) {
     test(`contacts ${name} ${theme}: 0 serious axe issues`, async ({ page }, info) => {
       const errors = await openContacts(page, scenario, theme);

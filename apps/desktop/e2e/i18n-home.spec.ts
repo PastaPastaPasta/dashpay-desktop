@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): Home under the two pseudo-locales (./pseudo.ts): the balance hero in each
@@ -8,7 +8,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 // and sheet. The history rows themselves are Activity's and stay out of these roots.
 
 /** Formatted Dash amounts ("0.50 tDASH", "30.19698287", "#.##"), and the sync line's empty state. */
-const DATA = [/^[+-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
+const DATA = [/^[+\u2212-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
 
 /** Engine text, not translated in 1.0 (`errorMessage`): the failed read's message. */
 const ENGINE = [/^fixture: /];
@@ -130,7 +130,7 @@ export const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`Home ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

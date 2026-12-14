@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { abandonQuestion, actionProblem, confirmationDetail, phoneStatus, statusText } from "./TxDetailSheet";
+import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, phoneStatus, statusText } from "./TxDetailSheet";
 import { summary, WALLET_A } from "../onboarding/testWorld";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -46,6 +46,15 @@ describe("transaction detail status", () => {
     expect(statusText(status({ kind: "abandoned" }))).toBe("Abandoned");
     expect(statusText(status({ kind: "notAccepted" }))).toBe("Not accepted");
     expect(statusText(status({ kind: "immature", confirmations: 1, maturesIn: 99 }))).toBe("Maturing");
+  });
+});
+
+describe("the heading's amount", () => {
+  it("has no sign while the name is held, a lock's minus included, and its own sign after", () => {
+    expect(headingAmount(-100_000_226, "assetLock", true)).toEqual({ duffs: 100_000_226, signed: false });
+    expect(headingAmount(19_998_000, "platformTransfer", true)).toEqual({ duffs: 19_998_000, signed: false });
+    expect(headingAmount(-100_000_226, "assetLock", false)).toEqual({ duffs: -100_000_226, signed: true });
+    expect(headingAmount(19_998_000, "platformTransfer", false)).toEqual({ duffs: 19_998_000, signed: false });
   });
 });
 

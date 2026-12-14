@@ -49,7 +49,11 @@ test("at text size 1.3 the longest verb is one line and the confirm keeps the sh
   const title = page.locator("#transfer-sheet-title");
   const lines = await title.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
   expect(lines).toBe(1);
-  const go = (await page.getByTestId(r.go).boundingBox())!;
-  const body = (await page.locator("#transfer-sheet-title").locator("xpath=ancestor::*[contains(@class,'sheet')][1]").boundingBox())!;
+  // Both read once the sheet has stopped, in the same frame.
+  await settle(page);
+  const { go, body } = await page.evaluate((goId) => {
+    const width = (el: Element) => ({ width: el.getBoundingClientRect().width });
+    return { go: width(document.querySelector(`[data-testid="${goId}"]`)!), body: width(document.querySelector("#transfer-sheet-title")!.closest(".sheet")!) };
+  }, r.go);
   expect(go.width).toBeGreaterThan(body.width * 0.8);
 });

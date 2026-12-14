@@ -28,8 +28,9 @@ import { coinJoinMoney, inCoinJoinText } from "../payments/coinJoinMoney";
 import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { usePayoutNames } from "../history/payoutNames";
+import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_FIRST_READ_MS, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -212,7 +213,7 @@ function useSettling(walletId: string, waiting: boolean): boolean {
   return ends !== null && now < ends;
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
+function BalanceHero({ walletId, balances, balancesPending, shielded, shieldedFresh, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero, percent }: { walletId: string; balances: Balances | null; balancesPending: boolean; shielded: PoolReading; shieldedFresh: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync; percent: number | null }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -242,7 +243,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // The total is drawn with the Dash balance: Shielded and Platform count with their last figure, or
   // not yet. Those kept figures and what is on its way between balances are waited for briefly (one
   // second at most), so the total does not jump.
-  const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
+  // Not read yet is not unavailable: until the Dash balance's first read answers, the total is the
+  // settling mark in the amount's own place.
+  const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending)) || balancesPending;
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
   // the balance says it is syncing, for as long as that lasts.
@@ -365,7 +368,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         </span>
       </div>
       <HeroSyncPill line={syncLine} running={hero.running && syncLine === HERO_SYNC.syncing} percent={percent} network={network.kind === "mainnet" ? undefined : network.kind === "devnet" ? network.dirName : tr(`network.${network.kind}`)} />
-      {home && digits ? (
+      {(home && digits) || balancesPending ? (
         <button
           type="button"
           className={settling ? "hero-amount hero-settling" : "hero-amount"}
@@ -395,7 +398,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
             ui.set({ discreet: !discreet });
           }}
         >
-          {settling ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
+          {settling || !home || !digits ? <span className="hero-skeleton" role="img" aria-label={tr("common.loading")} /> : <AmountText text={digits.major} minor={digits.minor} unitName={unit} title={full(home.total)} />}
           {provisional && !settling && <VisuallyHidden>{tr("home.hero.syncingMark")}</VisuallyHidden>}
           <EyeIcon hidden={discreet} />
         </button>
@@ -911,6 +914,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   useStatusBarOver("light");
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
+  const [firstReadOver, setFirstReadOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setFirstReadOver(true), HERO_FIRST_READ_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const coinjoin = useCoinJoinStatus(walletId).data;
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
@@ -939,7 +947,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const ctx = useRowContext(network);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), [pages, shielded.data, shieldedStatus.data]);
+  const payouts = usePayoutNames(walletId);
+  const coreRows = useMemo(
+    () => withPayoutNames(withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields), payouts.data ?? new Map()),
+    [pages, shielded.data, shieldedStatus.data, payouts.data],
+  );
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(withoutRouteLegs(coreRows, routes.list), more, extra), [coreRows, more, extra, routes.key]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT, ctx.now), [merged, ctx.now]);
@@ -1026,6 +1038,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <BalanceHero
             walletId={walletId}
             balances={balance.data ?? null}
+            balancesPending={balance.isPending && !firstReadOver}
             shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedFresh={pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}

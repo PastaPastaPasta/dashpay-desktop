@@ -103,10 +103,21 @@ export function installKeyboardInset(win: Window = window) {
   /** The window's height with no keyboard, for each width it has had (turned, split). */
   const full = new Map<number, number>([[width, height]]);
   // iOS's `data-keyboard` can come before the resize, and the layout it brings may clamp a
-  // scroller: the keyboard is coming, so that is no longer where things go back to.
+  // scroller: the keyboard is coming, so that is no longer where things go back to. Android marks
+  // nothing, and its inset can go a frame before the resize: a scroller the shorter layout pulled up
+  // to its end keeps the place it had. Every box around the field is kept, a scroller yet or not: a
+  // sheet still filling in when the field took focus overflows only later, and goes back to its top.
   const remember = (field: Element | null) => {
-    if (!keyboardUp && !root.hasAttribute("data-keyboard") && raisesKeyboard(field))
-      saved = { field, at: scrollersOf(field).map((el) => ({ el, top: el.scrollTop })) };
+    if (keyboardUp || root.hasAttribute("data-keyboard") || !raisesKeyboard(field)) return;
+    const had = saved?.field === field ? new Map(saved.at.map(({ el, top }) => [el, top])) : null;
+    saved = {
+      field,
+      at: boxesAround(field).map((el) => {
+        const was = had?.get(el);
+        const clamped = was !== undefined && el.scrollTop < was && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+        return { el, top: clamped ? was : el.scrollTop };
+      }),
+    };
   };
   win.addEventListener("resize", () => {
     if (!phone() || (win.innerHeight === height && win.innerWidth === width)) return;
@@ -145,10 +156,21 @@ export function installKeyboardInset(win: Window = window) {
   });
   // Scrolled with no keyboard up (focusing scrolls the field into view; the user scrolls): that is
   // where things go back to.
+  // Remembering walks every scroller above the field: on the first scroll of a frame, then once as the
+  // frame ends for any that followed.
+  let scrollFrame = 0;
+  let scrolledSince = false;
   win.addEventListener(
     "scroll",
     () => {
-      if (phone()) remember(win.document.activeElement);
+      if (!phone()) return;
+      if (scrollFrame) return void (scrolledSince = true);
+      remember(win.document.activeElement);
+      scrollFrame = win.requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (scrolledSince && phone()) remember(win.document.activeElement);
+        scrolledSince = false;
+      });
     },
     { capture: true, passive: true },
   );
@@ -192,10 +214,14 @@ let handScrolled = false;
 /** The scrollers being put back, while it lasts. */
 let restoring: { el: Element; top: number }[] | null = null;
 
-function scrollersOf(el: Element): Element[] {
+function boxesAround(el: Element): Element[] {
   const out: Element[] = [];
-  for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight) out.push(p);
+  for (let p = el.parentElement; p; p = p.parentElement) out.push(p);
   return out;
+}
+
+function scrollersOf(el: Element): Element[] {
+  return boxesAround(el).filter((p) => p.scrollHeight > p.clientHeight);
 }
 
 /** The keyboard went: the scrollers go back where they were, unless the user scrolled meanwhile or
@@ -215,6 +241,34 @@ function restoreScrollers() {
     else restoring = null;
   };
   apply();
+}
+
+/** The bars a reveal keeps the field above: those stuck to the scroller's foot (read once and shared by the frames of
+ * one reveal) and, outside a sheet, the page's action bar, fixed above the keyboard outside the page's scroller.
+ * A new list each time: the shared one is never added to. */
+export function pinnedBars(feet: readonly Element[], actionBars: Iterable<Element>, inSheet: boolean): Element[] {
+  return inSheet ? [...feet] : [...feet, ...actionBars];
+}
+
+/** What is pinned over a scroller's foot after the focused field: every bar stuck to the foot (computed `position:
+ * sticky` with a bottom offset) whose own scroller is this one, whatever its class (a sheet's actions, a form's
+ * submit, a masternode sheet's footer). Read once for the frames of one reveal. */
+const feetRead = new WeakMap<Element, { until: number; field: Element; bars: readonly Element[] }>();
+function stickyFeet(s: Element, field: Element, view: Window): readonly Element[] {
+  const now = view.performance.now();
+  const read = feetRead.get(s);
+  if (read && read.field === field && read.until > now) return read.bars;
+  const bars: Element[] = [];
+  for (const p of s.querySelectorAll("*")) {
+    const style = view.getComputedStyle(p);
+    if (style.position !== "sticky" || !style.bottom.endsWith("px")) continue;
+    if (!(field.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+    let up = p.parentElement;
+    while (up && up !== s && !/(auto|scroll)/.test(view.getComputedStyle(up).overflowY)) up = up.parentElement;
+    if (up === s) bars.push(p);
+  }
+  feetRead.set(s, { until: now + 500, field, bars });
+  return bars;
 }
 
 /** Brings the focused field and its label (its `.form-field`) into view by the least scrolling of
@@ -253,13 +307,17 @@ function revealFocus(doc: Document) {
     const box = s.getBoundingClientRect();
     const pad = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
     let foot = box.bottom - pad(style.scrollPaddingBottom);
-    const pinned = [...s.querySelectorAll(".sheet-actions, form > .dash-button[type=\"submit\"]")].filter((p) => view.getComputedStyle(p).position === "sticky");
-    // A page's action bar is fixed above the keyboard, outside the page's scroller.
-    if (!inSheet) pinned.push(...doc.querySelectorAll(".action-bar"));
+    const pinned = pinnedBars(stickyFeet(s, el, view), doc.querySelectorAll(".action-bar"), inSheet);
     for (const p of pinned) {
       if (p.contains(el)) continue;
       const r = p.getBoundingClientRect();
-      if (r.height > 0 && r.top < foot) foot = Math.min(foot, r.top - 8);
+      if (r.height <= 0) continue;
+      // WebKit keeps a bar stuck to the scroller's foot where it was before the scroller shrank until a
+      // frame later: it sits no lower than where it sticks, so the field comes into view in one step.
+      const ps = view.getComputedStyle(p);
+      const sticks = ps.position === "sticky" && ps.bottom.endsWith("px") ? box.bottom - pad(style.borderBottomWidth) - pad(style.paddingBottom) - parseFloat(ps.bottom) - r.height : Infinity;
+      const at = Math.min(r.top, sticks);
+      if (at < foot) foot = Math.min(foot, at - 8);
     }
     const top = Math.max(box.top + pad(style.scrollPaddingTop), 0);
     const bottom = Math.min(foot, view.innerHeight);

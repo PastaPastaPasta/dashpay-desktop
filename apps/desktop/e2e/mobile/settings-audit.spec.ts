@@ -175,8 +175,12 @@ test("C-66: in Arabic the PIN pad still reads 1 2 3 from the left", async ({ pag
   await page.getByTestId("settings-security-recovery-phrase").tap();
   const keys = page.locator(".pin-keys").first();
   await keys.waitFor();
-  const one = (await keys.getByTestId(/pin-key-1$/).first().boundingBox())!;
-  const three = (await keys.getByTestId(/pin-key-3$/).first().boundingBox())!;
+  // The sheet slides up: both keys read once it has stopped, in the same frame.
+  await settle(page);
+  const { one, three } = await keys.evaluate((pad) => {
+    const x = (re: RegExp) => ({ x: [...pad.querySelectorAll<HTMLElement>("[data-testid]")].find((k) => re.test(k.dataset.testid!))!.getBoundingClientRect().x });
+    return { one: x(/pin-key-1$/), three: x(/pin-key-3$/) };
+  });
   expect(one.x).toBeLessThan(three.x);
 });
 

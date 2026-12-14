@@ -39,11 +39,12 @@ export function headThatFits(head: string, room: number, width: (text: string) =
 
 /** On a phone, the head's visible text is measured into its box: the ellipsis meets the tail with
  * no gap, in the line's own font, and the head is no wider than what it shows. The head keeps the
- * whole text (what is read and copied); the cut is drawn from `data-cut`. */
+ * whole text (what is read and copied); the cut is drawn from `data-cut`. A review (`.confirm`) never cuts:
+ * it states who is paid whole (B-31). */
 function useMeasuredCut(head: { current: HTMLSpanElement | null }, text: string, on: boolean) {
   useLayoutEffect(() => {
     const el = head.current;
-    if (!on || !el) return;
+    if (!on || !el || el.closest(".confirm")) return;
     let live = true;
     const fit = () => {
       if (!live) return;

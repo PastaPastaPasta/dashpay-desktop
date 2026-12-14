@@ -112,8 +112,15 @@ test.describe("iPhone SE", () => {
       test.skip(os(test.info().project.name) !== "ios");
       await open(page, `&textScale=${scale}&safeTop=20&safeBottom=0`);
       await walk(page);
-      const go = (await page.getByTestId("transfer-continue").boundingBox())!;
-      const pad = (await page.getByTestId("amount-keypad").boundingBox())!;
+      // The keypad slides up: both read once it has stopped, in the same frame.
+      await settle(page);
+      const { go, pad } = await page.evaluate(() => {
+        const rect = (sel: string) => {
+          const r = document.querySelector(sel)!.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        };
+        return { go: rect('[data-testid="transfer-continue"]'), pad: rect('[data-testid="amount-keypad"]') };
+      });
       expect(go.y + go.height, "Continue whole above the keypad").toBeLessThanOrEqual(pad.y + 0.5);
     });
 });

@@ -63,3 +63,159 @@ test("My profile's credit balance: short on its row, the whole amount in its she
   await row.tap();
   await expect(page.getByTestId("profile-balance-row-sheet").getByTestId("profile-credits-figure")).toContainText("1.84512345 tDASH");
 });
+
+// A review the user confirms states the figure that is submitted: its rows are exact, never the short form a
+// list uses (funds review 77c4f2d28: the proposal review read "12.35" for 12.34567891 per payment).
+test("a proposal's review states its payments exactly", async ({ page }) => {
+  await openPhone(page, "governance", "light", "", os(test.info().project.name));
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("governance-create").tap();
+  await page.getByTestId("create-name").fill("desktop-translations");
+  await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+  await page.getByTestId("create-continue").tap();
+  await expect(page.getByTestId("create-step-2")).toBeVisible();
+  await page.getByTestId("create-count").tap();
+  await page.getByTestId("create-count-3").tap();
+  await page.getByTestId("create-amount").fill("12.34567891");
+  await page.getByTestId("create-continue").tap();
+  const payments = page.getByTestId("create-review-payments");
+  await expect(payments).toBeVisible();
+  // Each payment and their sum, every duff: 12.34567891 × 3 = 37.03703673.
+  await expect(payments).toContainText("12.34567891");
+  await expect(payments).toContainText("37.03703673");
+});
+
+test("a vote's sheet states the proposal's payment exactly", async ({ page }) => {
+  await openPhone(page, "governance", "light", "", os(test.info().project.name));
+  // 1500.12345678 per payment: a short form would read 1500.12.
+  await page.evaluate(() => {
+    const p = window.__dwFixture!.world.governance.proposals.find((x) => x.row.name === "dash-incubator-nov")!;
+    p.row.paymentAmount = 150_012_345_678;
+  });
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+  await page.getByTestId("proposal-vote").tap();
+  const vote = page.getByTestId("vote-sheet");
+  await expect(vote.locator(".mg-sheet-body > p").first()).toContainText("1500.12345678");
+});
+
+test("Repair's question about a possibly sent move states its coins and fee exactly", async ({ page }) => {
+  await openPhone(page, "coinjoin-move", "light", "", os(test.info().project.name));
+  await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.drainUnknown = "stuck"));
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-resolve-shield/0/funding").tap();
+  const sheet = page.getByTestId("repair-confirm");
+  // 0.300003 of mixed coins and a 0.00000488 fee: a short form would read 0.30 and <0.0001.
+  await expect(sheet).toContainText("0.300003");
+  await expect(sheet).toContainText("0.00000488");
+  await expect(page.getByTestId("repair-confirm-ok")).toContainText("0.00000488");
+});
+
+// Every review a phone confirms money on states its figures exactly: no row may read as a bound ("<0.0001"),
+// and where the amount typed is a row of its own, it reads whole. One loop over the reviews the fixture opens.
+// Not here yet (no cheap opener in the phone fixture): Move mixed, Return to Core, an identity's withdrawal,
+// the vote and the proposal (these two have their own tests above).
+const TYPED = "0.12345678";
+const keyIn = async (page: Page, text: string) => {
+  for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+};
+const transferTo = (from: string | null, to: string | null, amount: string, go: string) => async (page: Page) => {
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-from").waitFor();
+  for (const [end, pool] of [["from", from], ["to", to]] as const) {
+    if (!pool) continue;
+    await page.getByTestId(`transfer-${end}`).tap();
+    await page.getByTestId(`transfer-picker-${pool}`).tap();
+  }
+  await keyIn(page, amount);
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId(go)).toBeEnabled();
+};
+const topUpFrom = (source: "core" | "shielded" | "platform") => async (page: Page) => {
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-balance-row").tap();
+  await page.getByTestId("profile-top-up").tap();
+  if (source !== "core") await page.getByTestId(`topup-source-${source}`).tap();
+  await page.getByTestId("topup-next").tap();
+  await expect(page.getByTestId("topup-pay")).toBeEnabled();
+};
+type Review = { name: string; scenario?: string; scope: string; typed?: string; open: (page: Page) => Promise<void> };
+const REVIEWS: Review[] = [
+  { name: "Dash → Shielded", scope: "transfer-sheet", open: transferTo(null, null, TYPED, "shielded-go") },
+  { name: "Dash → Platform", scope: "transfer-sheet", open: transferTo(null, "platform", TYPED, "platform-fund-go") },
+  { name: "Shielded → Dash", scope: "transfer-sheet", typed: TYPED, open: transferTo("shielded", "core", TYPED, "shielded-go") },
+  { name: "Shielded → Platform", scope: "transfer-sheet", typed: TYPED, open: transferTo("shielded", "platform", TYPED, "shielded-go") },
+  { name: "Platform → Shielded", scope: "transfer-sheet", typed: TYPED, open: transferTo("platform", "shielded", TYPED, "platform-shield-go") },
+  { name: "Withdraw (Platform → Dash)", scope: "transfer-sheet", open: transferTo("platform", "core", "", "platform-move-go") },
+  {
+    name: "Send to an address",
+    scope: "pay-confirm",
+    typed: TYPED,
+    open: async (page) => {
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+      await page.getByTestId("compact-title").tap();
+      await page.getByTestId("pay-amount").tap().catch(() => undefined);
+      await keyIn(page, TYPED);
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-confirm-address").waitFor();
+    },
+  },
+  {
+    name: "Accept and pay",
+    scenario: "dashpay-registered",
+    scope: "pay-confirm",
+    typed: TYPED,
+    open: async (page) => {
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").tap();
+      await page.getByTestId("pay-picker-row").filter({ has: page.locator(".contact-row-name", { hasText: "Grace Hopper" }) }).first().tap();
+      await page.getByTestId("pay-amount").tap().catch(() => undefined);
+      await keyIn(page, TYPED);
+      await page.getByTestId("pay-fee-line").waitFor();
+      await page.getByTestId("pay-continue").tap();
+      await page.getByTestId("pay-confirm-accept").waitFor();
+    },
+  },
+  { name: "Top Up from Dash", scenario: "dashpay-registered", scope: "topup-body", open: topUpFrom("core") },
+  { name: "Top Up from Shielded", scenario: "dashpay-registered", scope: "topup-body", open: topUpFrom("shielded") },
+  { name: "Top Up from Platform", scenario: "dashpay-registered", scope: "topup-body", open: topUpFrom("platform") },
+  {
+    name: "Top Up while accepting a contact",
+    scenario: "dashpay-low-credits",
+    scope: "topup-body",
+    open: async (page) => {
+      await page.getByTestId("tab-contacts").tap();
+      await page.getByTestId("contact-row").filter({ hasText: "heidi" }).first().tap();
+      await page.getByTestId("contact-accept").tap();
+      await page.getByTestId("grant-sheet-biometric").tap();
+      await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
+    },
+  },
+  {
+    name: "Repair: a possibly sent move into Shielded",
+    scenario: "coinjoin-move",
+    scope: "repair-confirm",
+    open: async (page) => {
+      await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.drainUnknown = "stuck"));
+      await fromMore(page, "tools-repair");
+      await page.getByTestId("repair-resolve-shield/0/funding").tap();
+      await page.getByTestId("repair-confirm").waitFor();
+    },
+  },
+];
+
+for (const r of REVIEWS)
+  test(`the ${r.name} review states every figure exactly`, async ({ page }) => {
+    await openPhone(page, r.scenario ?? "funded", "light", "", os(test.info().project.name));
+    await r.open(page);
+    await settle(page);
+    const scope = page.getByTestId(r.scope);
+    const text = (await scope.innerText()).replace(/[⁦-⁩⁠]/g, "");
+    expect(text, `${r.name}: a figure reads as a bound`).not.toMatch(/<\s?\$?\s?\d/);
+    if (r.typed) expect(text, `${r.name}: the amount typed`).toContain(r.typed);
+  });

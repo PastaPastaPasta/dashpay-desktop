@@ -142,6 +142,8 @@ pub(super) fn signed_spend(
     use dpp::state_transition::state_transitions::shielded::identity_create_from_shielded_pool_transition::v0::IdentityCreateFromShieldedPoolTransitionV0;
     use dpp::state_transition::unshield_transition::UnshieldTransition;
     use dpp::state_transition::unshield_transition::v0::UnshieldTransitionV0;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::TokenShieldedTransferWithShieldedFeeTransition;
+    use dpp::state_transition::token_shielded_transfer_with_shielded_fee_transition::v0::TokenShieldedTransferWithShieldedFeeTransitionV0;
     use platform_wallet::wallet::shielded::ShieldedDispatchKind as K;
     let actions: Vec<SerializedAction> = (nullifiers.iter())
         .map(|&nullifier| SerializedAction {
@@ -164,6 +166,24 @@ pub(super) fn signed_spend(
                 binding_signature,
             },
         )),
+        K::TokenShieldedTransfer => StateTransition::TokenShieldedTransferWithShieldedFee(
+            TokenShieldedTransferWithShieldedFeeTransition::V0(
+                TokenShieldedTransferWithShieldedFeeTransitionV0 {
+                    data_contract_id: [0x52; 32].into(),
+                    token_contract_position: 0,
+                    token_id: [0x53; 32].into(),
+                    token_actions: Vec::new(),
+                    token_anchor: anchor,
+                    token_proof: proof.clone(),
+                    token_binding_signature: binding_signature,
+                    fee_actions: actions,
+                    fee_anchor: anchor,
+                    fee_proof: proof,
+                    fee_binding_signature: binding_signature,
+                    credit_amount: 1_000 + u64::from(n),
+                },
+            ),
+        ),
         K::Unshield => StateTransition::Unshield(UnshieldTransition::V0(UnshieldTransitionV0 {
             output_address: PlatformAddress::P2pkh([0x51; 20]),
             actions,
@@ -2529,6 +2549,75 @@ fn a_tip_waits_for_a_pending_redrive_before_redeeming_the_grant() {
         .await
     });
     assert_eq!(sent.unwrap().state, ShieldedSpendState::Done);
+}
+
+/// A Shielded token send while an earlier spend of the wallet may still go
+/// through (its signed transition kept, its notes reserved, or its dispatch
+/// journaled and unproved), or while that cannot be read: refused before the
+/// quote, the grant or a key, and its quote refused too. A
+/// token transfer of unknown result is one of these, so no second transfer
+/// spends other notes while it is unresolved.
+#[test]
+fn a_token_send_waits_for_an_earlier_spend_to_settle() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    let wallet = fx.wallet;
+    let grant = fx.grant(10 * NOTE);
+    let send = |lib: &Arc<FakeShielded>| {
+        let g = grant.clone();
+        run(&fx, lib, move |s, lib| async move {
+            let payment = pool::TokenPayment {
+                token: dpp::prelude::Identifier::new([7; 32]),
+                contract: dpp::prelude::Identifier::new([8; 32]),
+                position: 0,
+                amount: 1,
+            };
+            pool::send_token(&s, wallet, &*lib, payment, &payee_text(), &g).await
+        })
+    };
+    lib.unresolved.lock().unwrap().push(unresolved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.unresolved.lock().unwrap().clear();
+    lib.reserved.lock().unwrap().extend(reserved(1));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    lib.reserved.lock().unwrap().clear();
+    lib.stored_unreadable.store(true, Ordering::SeqCst);
+    assert_eq!(code(send(&lib)), "internal");
+    lib.stored_unreadable.store(false, Ordering::SeqCst);
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
+    // Settled: past the wait, to the quote, which this library cannot give.
+    assert_ne!(code(send(&lib)), "shielded.spend_pending");
+    // A transfer the dispatch journal recorded and no scan proved yet, with
+    // nothing of it left in the library.
+    let journaled = NewShieldedArtifact {
+        source_account: 0,
+        activity: [9; 32],
+        origin: ArtifactOrigin::Dispatched,
+        st_hash: Some([11; 32]),
+        kind: Some(ArtifactKind::Transfer),
+        anchor: Some([2; 32]),
+        identity_id: None,
+        selected: vec![[10; 32]],
+        published: vec![[10; 32]],
+    };
+    let recorded = fx
+        .engine
+        .block_on(fx.s.leases.record_shielded_artifact(wallet, journaled));
+    assert_eq!(recorded, Ok(true));
+    assert_eq!(code(send(&lib)), "shielded.spend_pending");
+    let quote = run(&fx, &lib, move |s, lib| async move {
+        let payment = pool::TokenPayment {
+            token: dpp::prelude::Identifier::new([7; 32]),
+            contract: dpp::prelude::Identifier::new([8; 32]),
+            position: 0,
+            amount: 1,
+        };
+        pool::token_quote(&s, wallet, &*lib, &payment, &payee_text()).await
+    });
+    assert_eq!(code(quote), "shielded.spend_pending");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent.lock().unwrap().is_empty());
 }
 
 /// A send charges its quote to the lease and hands the library the key set
@@ -8156,4 +8245,40 @@ fn collecting_tips_sets_aside_the_transfer_fee_and_never_spends_dust() {
     })
     .unwrap();
     assert!(quote.is_none());
+}
+
+/// The tip sheet's balance (`tip_balance`) against a stuck read: the call
+/// ends `platform.timeout` at the read budget, the pool's task is not cut
+/// and runs on to its end, and a second call meanwhile ends within its own
+/// budget too.
+#[test]
+fn tip_balance_ends_at_the_budget_and_its_read_runs_on_to_its_end() {
+    use std::time::{Duration, Instant};
+    let f = Fixture::new(0);
+    let dp = f.s.dashpay(f.wallet);
+    let me = super::journal_tests::b58(1);
+    *f.s.platform.read_budget.lock().unwrap() = Some(Duration::from_millis(300));
+    let held = Arc::new(crate::coins::TestPause::default());
+    *f.s.platform.hold_tip_balance.lock().unwrap() = Some(Arc::clone(&held));
+    let call = || {
+        let started = Instant::now();
+        let ended = f.engine.block_on(async {
+            tokio::time::timeout(Duration::from_secs(20), dp.tip_balance(me.clone())).await
+        });
+        (ended, started.elapsed())
+    };
+    let (first, took) = call();
+    let reached = held.wait_reached(Duration::from_secs(5));
+    let (_, second) = call();
+    held.release.notify_one();
+    let first = first.expect("the call waited for the stuck read");
+    assert_eq!(first.unwrap_err().code(), "platform.timeout");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(reached, "the read was stuck");
+    assert!(second < Duration::from_secs(5), "{second:?}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !held.done.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the read was cut");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }

@@ -24,6 +24,8 @@ const MAX_MERCHANT_PAGES: usize = 5;
 
 const CLIENT_ID: &str = "dcg_ios";
 pub(super) const ACCESS_REFUSED: &str = "CTX refused access. Sign in again.";
+/// A CTX request that got no answer (no connection, no response).
+pub(super) const UNREACHABLE: &str = "Could not reach CTX. Try again.";
 
 fn default_true() -> bool {
     true
@@ -39,6 +41,37 @@ where
         Value::String(s) => s.trim().parse::<f64>().ok(),
         _ => None,
     }))
+}
+
+/// A decimal amount as CTX wrote it, a string or a number, kept as text.
+fn opt_decimal_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<Value> = Option::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => Some(s.trim().to_owned()),
+        _ => None,
+    }))
+}
+
+/// Duffs for a decimal DASH amount written with at most 8 decimals; none
+/// for anything else (an exponent, a sign, a zero).
+pub(super) fn dash_text_to_duffs(text: &str) -> Option<u64> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if whole.is_empty()
+        || fraction.len() > 8
+        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let whole: u64 = whole.parse().ok()?;
+    let fraction: u64 = format!("{fraction:0<8}").parse().ok()?;
+    whole
+        .checked_mul(100_000_000)?
+        .checked_add(fraction)
+        .filter(|&d| d > 0)
 }
 
 pub(super) fn f64_to_exact_cents(f: f64) -> Option<u32> {
@@ -216,11 +249,25 @@ pub(in crate::api) struct GiftCardResponse {
     pub redeem_url_challenge: Option<String>,
     #[serde(default, deserialize_with = "opt_f64_or_string")]
     pub payment_fiat_amount: Option<f64>,
+    /// The order's price in `payment_crypto_currency`.
+    #[serde(default, deserialize_with = "opt_decimal_text")]
+    pub payment_crypto_amount: Option<String>,
+    #[serde(default)]
+    pub payment_crypto_currency: Option<String>,
 }
 
 impl GiftCardResponse {
     pub fn dash_payment_uri(&self) -> Option<&str> {
         self.payment_urls.get("DASH.DASH").map(|s| s.as_str())
+    }
+
+    /// The order's price in duffs, when CTX gives it in DASH.
+    pub fn dash_duffs(&self) -> Option<u64> {
+        let currency = self.payment_crypto_currency.as_deref()?.trim();
+        if !currency.eq_ignore_ascii_case("DASH") {
+            return None;
+        }
+        dash_text_to_duffs(self.payment_crypto_amount.as_deref()?)
     }
 }
 
@@ -235,6 +282,19 @@ impl Ctx {
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| fail("Could not start the CTX connection."))?;
+        Ok(Self { client, base })
+    }
+
+    /// Tests: CTX at `base`, its host name looked up through `resolver`.
+    #[cfg(test)]
+    pub(super) fn at_resolving<R: reqwest::dns::Resolve + 'static>(base: Url, resolver: std::sync::Arc<R>) -> Result<Self, AppError> {
+        let client = crate::https::client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(30))
+            .dns_resolver(resolver)
             .build()
             .map_err(|_| fail("Could not start the CTX connection."))?;
         Ok(Self { client, base })
@@ -381,7 +441,7 @@ impl Ctx {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let unreachable = || fail("Could not reach CTX. Try again.");
+        let unreachable = || fail(UNREACHABLE);
         let mut req = self
             .client
             .request(method, url)
@@ -522,6 +582,8 @@ mod tests {
             redeem_url_challenge: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
+            payment_crypto_amount: None,
+            payment_crypto_currency: None,
         };
         assert_eq!(
             resp.dash_payment_uri(),

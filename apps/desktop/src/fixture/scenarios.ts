@@ -7,7 +7,7 @@ import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { CtxInvoiceProblem } from "../api/generated/types";
+import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
 import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
@@ -25,7 +25,7 @@ import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
-import { coinjoinScenarios, newCoinJoinWorld, type CoinJoinWorld } from "./coinjoin";
+import { coinjoinScenarios, newCoinJoinWorld, withCoinJoin, type CoinJoinWorld } from "./coinjoin";
 import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
@@ -248,6 +248,23 @@ export interface World {
   ctxGiftCards?: CtxSaved;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
+   * does; with `"notYetAcknowledged"` CTX has not acknowledged the payment yet and still shows the order
+   * unpaid (posts left), with `"notAcknowledged"` it never does (no post left) (giftCards.ts).
+   * Unset: a plain invoice. */
+  ctxPaymentRequest?: "acknowledged" | "notYetAcknowledged" | "notAcknowledged";
+  /** The wallet's next CTX `Payment` retry is acknowledged: a sent order CTX was not told of yet
+   * reads paid after it (giftCards.ts). */
+  ctxRetryAcknowledges?: boolean;
+  /** dw-app's refusal of a CTX request draft's prepare, read from CTX before signing (giftCards.ts):
+   * the message it refuses with. */
+  ctxPrepareRefusal?: string;
+  /** Calls of the CTX `Payment` retry so far (giftCards.ts). */
+  ctxRetryCalls?: number;
+  /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
+  ctxRequestFailure?: Bip70Failure;
+  /** Seconds CTX's payment request stays valid once opened (giftCards.ts); unset: 15 minutes. */
+  ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
@@ -973,6 +990,40 @@ function waitingMove(w: World, why: { resolving?: boolean; pickTaken?: boolean }
   return w;
 }
 
+/** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
+ * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
+ * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
+ * wallet's own address. */
+function moveNames(t: ThemeName | null): World {
+  const w = base(t);
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
+  const row = (n: number, txType: TxTypeName, amount: number, extra: Partial<TxRow> = {}): TxRow => ({
+    txid: n.toString(16).padStart(2, "0").repeat(32), recordIndex: 0, txType, category: txType === "sendToSelf" ? "internalTransfer" : "platform", status: confirmed,
+    timestamp: now - n * 3_600, blockHeight: 910_000 - n, amount, fee: amount < 0 ? 226 : null, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, ...extra,
+  });
+  w.wallets[0].rows = [
+    row(0x11, "assetLock", -500_000_226, { purpose: { kind: "shield" } }),
+    row(0x12, "platformTransfer", 99_999_981, { address: "yMoveNamesUnshield1", purpose: { kind: "fromShielded" } }),
+    row(0x13, "assetLock", -100_000_226, { purpose: { kind: "platformTopUp" } }),
+    row(0x14, "assetLock", -20_000_226, { purpose: { kind: "identityTopUp", identityIndex: 0 } }),
+    row(0x15, "platformTransfer", 29_998_000, { address: "yMoveNamesWithdraw1", purpose: { kind: "fromPlatform" } }),
+    row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
+    row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
+    row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
+    row(0x19, "platformTransfer", 19_998_000, { address: "yMoveNamesPayout001" }),
+  ];
+  // The Platform move 0x19 pays out: the engine names no move for that payout, Platform's activity does.
+  w.pending.platform!.activity = [
+    { id: "pm-move-names", kind: "moveToCore", state: "done", credits: "20000000000", address: null, to: "yMoveNamesPayout001", expectedDuffs: 19_998_000, feeCredits: "2000000", at: now - 0x19 * 3_600, mayLand: false, estimated: false },
+  ];
+  const s = w.pending.shielded!;
+  s.activity = [
+    { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },
+  ];
+  return w;
+}
+
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
@@ -1670,28 +1721,24 @@ const SCENARIOS = {
    * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
    * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
    * wallet's own address. */
-  "move-names": (t) => {
-    const w = base(t);
+  "move-names": moveNames,
+  /** Two Platform moves to the Dash wallet, both recent. The first one's payout is listed (Withdraw). The second's
+   * is not mined yet, and someone else's payment from Shielded, 95% of that move's payout, lands at its receive
+   * address an hour later: it stays "Received". */
+  "move-names-stranger-payout": (t) => {
+    const w = moveNames(t);
     const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
-    const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
-    const row = (n: number, txType: TxTypeName, amount: number, extra: Partial<TxRow> = {}): TxRow => ({
-      txid: n.toString(16).padStart(2, "0").repeat(32), recordIndex: 0, txType, category: txType === "sendToSelf" ? "internalTransfer" : "platform", status: confirmed,
-      timestamp: now - n * 3_600, blockHeight: 910_000 - n, amount, fee: amount < 0 ? 226 : null, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, ...extra,
-    });
+    const rows = w.wallets[0].rows;
+    const own = rows.find((r) => r.txid === "19".repeat(32))!;
     w.wallets[0].rows = [
-      row(0x11, "assetLock", -500_000_226, { purpose: { kind: "shield" } }),
-      row(0x12, "platformTransfer", 99_999_981, { address: "yMoveNamesUnshield1", purpose: { kind: "fromShielded" } }),
-      row(0x13, "assetLock", -100_000_226, { purpose: { kind: "platformTopUp" } }),
-      row(0x14, "assetLock", -20_000_226, { purpose: { kind: "identityTopUp", identityIndex: 0 } }),
-      row(0x15, "platformTransfer", 29_998_000, { address: "yMoveNamesWithdraw1", purpose: { kind: "fromPlatform" } }),
-      row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
-      row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
-      row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
+      { ...own, txid: "1a".repeat(32), address: "yMoveNamesPayout002", amount: 28_498_100, timestamp: now - 3_600, blockHeight: 909_999 },
+      { ...own, timestamp: now - 3 * 3_600, blockHeight: 909_998 },
+      ...rows.filter((r) => r !== own),
     ];
-    w.pending.platform!.activity = [];
-    const s = w.pending.shielded!;
-    s.activity = [
-      { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },
+    const [move] = w.pending.platform!.activity;
+    w.pending.platform!.activity = [
+      { ...move, id: "pm-move-names-unmined", credits: "30000000000", to: "yMoveNamesPayout002", expectedDuffs: 29_998_000, at: now - 2 * 3_600 },
+      { ...move, at: now - 4 * 3_600 },
     ];
     return w;
   },
@@ -2597,6 +2644,24 @@ const SCENARIOS = {
     w.tokens!.unverified = [TOKEN.forged];
     return w;
   },
+  /** Platform never answers an add's check: it ends at the engine's bound. */
+  "dashpay-tokens-no-answer": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = null;
+    return w;
+  },
+  /** Platform answers an add's check after 10 s. */
+  "dashpay-tokens-slow": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = 10_000;
+    return w;
+  },
+  /** A Shielded token transfer whose result the engine can't tell: it may still go through. */
+  "dashpay-tokens-send-unknown": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.sendUnknown = true;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));
@@ -2702,6 +2767,8 @@ const SCENARIOS = {
   /** A cut call reported under its label (no id to check): unresolved for good. */
   "lock-report-call": (t) => unnamedCall(base(t)),
   // CoinJoin (U-06): coinjoin.ts.
+  "coinjoin-enabled": (t) => withCoinJoin(base(t, "default", true)),
+  "coinjoin-empty": (t) => withCoinJoin(base(t, "empty")),
   ...coinjoinScenarios(base),
   /** "alice" with her contacts, and coins held on the CoinJoin account after a round. */
   "coinjoin-held-dashpay": (t) => {

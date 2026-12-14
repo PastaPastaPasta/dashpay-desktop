@@ -21,6 +21,7 @@ export const ru: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "Dash Platform подтвердила перевод. Средства поступят, когда вывод будет включён в блок.",
   "transfer.outcome.addedToShielded": "В Shielded добавлено около {amount}.",
   "transfer.outcome.movedToPlatform": "Пополнение",
+  "transfer.shielded.done.toPlatform.title": "Выведено из Shielded",
   "transfer.outcome.addedToPlatform": "К вашему балансу Platform добавлено {amount}.",
   "transfer.outcome.balance": "Новый баланс: {balance}",
   "transfer.outcome.refreshing": "Ваш баланс обновляется в фоновом режиме.",

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { armed, authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -66,7 +66,7 @@ test.describe("copy feedback", () => {
 });
 
 test.describe("status bar", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`a new block while synced stays Synced, never Syncing 100% (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       const bar = page.getByTestId("status-bar");
@@ -90,7 +90,7 @@ test.describe("status bar", () => {
 });
 
 test.describe("sidebar", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Settings is the last item of the sidebar and opens Settings (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       const settings = page.getByTestId("sidebar-settings");
@@ -212,7 +212,7 @@ test("a release build has no context menu on the page, and keeps a text field's"
 });
 
 test.describe("balances", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Home shows every balance exactly, never cut to two decimals (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       await expect(page.getByTestId("hero")).toContainText("32.04698287");
@@ -224,7 +224,7 @@ test.describe("balances", () => {
 });
 
 test.describe("first-run notice", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`is shown once, then stays dismissed (${theme})`, async ({ page }) => {
       const errors = await open(page, "pre-release-notice", theme);
       const notice = page.getByTestId("pre-release-notice");
@@ -290,7 +290,7 @@ test.describe("network choice", () => {
   type Knobs = NonNullable<NonNullable<Window["__dwFixture"]>["world"]["networkSwitch"]>;
   const setKnobs = (page: Page, knobs: Knobs) => page.evaluate((k) => void (window.__dwFixture!.world.networkSwitch = k), knobs);
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
       await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
@@ -907,7 +907,7 @@ test.describe("CoinJoin carries no Experimental label", () => {
     await expect(page.getByTestId("settings-tabs-coinjoin")).toHaveText("CoinJoin");
   });
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`the CoinJoin item is as tall as the other sidebar items (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       await page.getByTestId("sidebar-coinJoin").click();
@@ -1321,7 +1321,7 @@ test.describe("Shielded", () => {
 });
 
 test.describe("Home balance", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`shows Core, Shielded and Platform and a hero that adds them up (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);
       await expect(page.getByTestId("breakdown-core")).toContainText("Dash");

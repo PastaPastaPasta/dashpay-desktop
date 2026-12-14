@@ -15,6 +15,14 @@
 3. Container and service images in the release workflows are pinned by @sha256 digest.
 4. Signing and publishing may use the runner's installed tools and the pinned osslsigncode build.
    Their workflows cannot install osslsigncode or GnuPG with Homebrew.
+5. In release.yml, a build holds no key and a job that holds a key builds nothing: `secrets.` appears only in a step
+   `env:` of a job in an environment (`release-signing`: macos-sign, dashpay-desktop-rc-feed, android-sign), and no job
+   hands secrets to a reusable workflow (`secrets:`, `inherit` included); such a job
+   uses no action but checkout and the artifact actions, and runs no build or package tool (cargo, rustup, pnpm, npm,
+   node, gradle, tauri, xcodebuild, make, pip, apt-get, brew, …); and only the `publish` job may grant a write
+   permission. The one exception is `preempt`, which may grant `actions: write` and no other write, to cancel scheduled
+   builds a release tag's run would wait behind; it is in no environment and, like a job in one, uses no action but
+   checkout and the artifact actions and runs no build or package tool.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -36,12 +44,20 @@ RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
 GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
 COMPILER_CACHE = re.compile(r"RUSTC_WORKSPACE_WRAPPER|RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
-CCACHE_CMD = re.compile(r"\b(?:CC|CXX)\s*=\s*['\"]?[^\n;|&]*\bccache\b", re.I)
+CCACHE_ASSIGNMENT = re.compile(r"\b(?:CC|CXX)\s*=", re.I)
+CCACHE_WORD = re.compile(r"\bccache\b", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+SECRETS = re.compile(r"\bsecrets\s*(?:\.|\[|\))")
+KEY_JOB_ACTIONS = ("actions/checkout", "actions/download-artifact", "actions/upload-artifact")
+BUILD_TOOLS = re.compile(
+    r"(?:^|[\s;&|(`$/])(?:cargo|rustup|rustc|pnpm|npm|npx|yarn|node|gradlew?|tauri|xcodebuild|xcrun|swift|make|cmake|"
+    r"pip3?|apt-get|apt|brew|dpkg|flatpak-builder)(?=$|[\s;&|)`])",
+    re.MULTILINE,
+)
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-publish-signed.yml")
-BREW_SIGNING_TOOLS = re.compile(
+BREW_PACKAGE_INSTALL = re.compile(
     r"(?:^|[;&|])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
-    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]*\b(?:osslsigncode|gnupg)\b",
+    r"brew[ \t]+(?:install|reinstall|upgrade)[ \t]+[^\n;&|]+",
     re.MULTILINE,
 )
 
@@ -82,18 +98,59 @@ def uses_sites(doc):
                 yield f"runs.steps[{i}]", step["uses"], step
 
 
+def has_ccache_command(script: str) -> bool:
+    """Find compiler-cache assignments while ignoring ordinary quoted text."""
+    script = script.replace("\\\n", " ")
+    for line in script.splitlines():
+        for match in CCACHE_ASSIGNMENT.finditer(line):
+            before = line[:match.start()]
+            quote = None
+            escaped = False
+            for char in before:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif quote and char == quote:
+                    quote = None
+                elif not quote and char in "'\"":
+                    quote = char
+            tail = line[match.end():]
+            if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
+                continue
+            # Check the assignment value after optional shell quotes. This catches
+            # assignments nested inside `sh -c` and `bash -c` strings while ignoring
+            # diagnostic text whose value is another compiler.
+            value = tail.lstrip("\"'").split(None, 1)[0]
+            if not value.lower().startswith("ccache"):
+                continue
+            return True
+    return False
+
+
 def env_nodes(doc):
-    """Every `env:` value in the file (workflow, job, step), mapping or expression."""
-    def walk(node):
+    """Every env mapping except strategy.matrix axes."""
+    def walk(node, skip_strategy=False):
         if isinstance(node, dict):
-            for k, v in node.items():
-                if k == "env":
-                    yield v
-                yield from walk(v)
+            for key, value in node.items():
+                if key == "env":
+                    yield value
+                elif not (skip_strategy and key == "strategy"):
+                    yield from walk(value, skip_strategy=skip_strategy)
         elif isinstance(node, list):
-            for v in node:
-                yield from walk(v)
-    yield from walk(doc)
+            for value in node:
+                yield from walk(value, skip_strategy=skip_strategy)
+
+    if not isinstance(doc, dict):
+        return
+    for key, value in doc.items():
+        if key == "env":
+            yield value
+        elif key == "jobs" and isinstance(value, dict):
+            for job in value.values():
+                yield from walk(job, skip_strategy=True)
+        elif key != "strategy":
+            yield from walk(value)
 
 
 def guarded(condition: str) -> bool:
@@ -124,6 +181,25 @@ def run_scripts(doc):
         for i, step in enumerate(runs.get("steps") or []):
             if isinstance(step, dict) and "run" in step:
                 yield f"runs.steps[{i}]", str(step["run"])
+
+
+LOCAL_SCRIPT = re.compile(r"(?<![A-Za-z0-9_/-])((?:\./)?(?:ci|scripts)/[A-Za-z0-9_./-]+\.sh)")
+
+
+def signing_script_errors(root: pathlib.Path, script: str, seen: set[pathlib.Path] | None = None) -> list[str]:
+    """Check local shell helpers reached by a signing workflow's run step."""
+    seen = set() if seen is None else seen
+    errors = []
+    for name in LOCAL_SCRIPT.findall(script):
+        path = (root / name).resolve()
+        if path in seen or not path.is_file() or root not in path.parents:
+            continue
+        seen.add(path)
+        text = path.read_text(encoding="utf-8")
+        if BREW_PACKAGE_INSTALL.search(text.replace("\\\n", " ")):
+            errors.append(f"{path.relative_to(root)}: a signing helper installs a package with Homebrew")
+        errors.extend(signing_script_errors(root, text, seen))
+    return errors
 
 
 def local_target(root: pathlib.Path, ref: str) -> pathlib.Path | None:
@@ -161,8 +237,10 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: restores a package-manager cache (setup-node)")
         elif action == "actions/setup-go" and str(with_.get("cache", "true")).strip().lower() != "false":
             errors.append(f"{rel}: {where}: setup-go caches by default; set `cache: false`")
-        elif action == "astral-sh/setup-uv" and str(with_.get("enable-cache", "true")).strip().lower() != "false":
-            errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
+        elif action == "astral-sh/setup-uv":
+            uv_cache = str(with_.get("enable-cache", "true")).strip().lower()
+            if uv_cache != "false":
+                errors.append(f"{rel}: {where}: setup-uv caches by default; set `enable-cache: false`")
         elif action in CACHE_ACTIONS:
             if not (composite and guarded(str(site.get("if") or ""))):
                 errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
@@ -195,10 +273,65 @@ def release_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             elif key_s.upper() in ("CC", "CXX") and re.search(r"\bccache\b", str(val or ""), re.I):
                 errors.append(f"{rel}: env {key_s}: ccache in a release build")
     for where, script in run_scripts(doc):
-        if COMPILER_CACHE.search(script) or CCACHE_CMD.search(script):
+        if COMPILER_CACHE.search(script) or has_ccache_command(script):
             errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
-        if path.name in SIGNING_WORKFLOWS and BREW_SIGNING_TOOLS.search(script.replace("\\\n", " ")):
-            errors.append(f"{rel}: {where}: use the pinned osslsigncode build and runner GnuPG")
+        if path.name in SIGNING_WORKFLOWS and BREW_PACKAGE_INSTALL.search(script.replace("\\\n", " ")):
+            errors.append(f"{rel}: {where}: do not install packages with Homebrew in a signing job")
+        if path.name in SIGNING_WORKFLOWS:
+            errors.extend(f"{rel}: {where}: {error}" for error in signing_script_errors(root, script))
+    return errors
+
+
+def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
+    """Rule 5, for release.yml."""
+    errors = []
+    if not isinstance(doc, dict):
+        return errors
+
+    def writes(perms) -> bool:
+        if isinstance(perms, str):
+            return perms.strip() == "write-all"
+        return isinstance(perms, dict) and any(str(v).strip() == "write" for v in perms.values())
+
+    def writes_only_actions(perms) -> bool:
+        return isinstance(perms, dict) and [k for k, v in perms.items() if str(v).strip() == "write"] == ["actions"]
+
+    if writes(doc.get("permissions")):
+        errors.append(f"{rel}: permissions: the workflow grants a write permission; only the publish job may")
+    for name, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict):
+            continue
+        perms = job.get("permissions")
+        if writes(perms) and name != "publish" and not (name == "preempt" and writes_only_actions(perms)):
+            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may "
+                          "(and preempt only actions: write)")
+        keyed = "environment" in job
+        restricted = keyed or name == "preempt"
+        if name == "preempt" and keyed:
+            errors.append(f"{rel}: jobs.preempt: holds actions: write, so it runs in no environment")
+        if "secrets" in job:  # a reusable-workflow call: `secrets: inherit` or a mapping hands the callee secrets
+            errors.append(f"{rel}: jobs.{name}.secrets: hands secrets to a reusable workflow; only a step's env in a "
+                          "job in an environment may name one")
+        for key, val in job.items():
+            if key != "steps" and SECRETS.search(yaml.safe_dump(val)):
+                errors.append(f"{rel}: jobs.{name}.{key}: names a secret outside a step's env")
+        for i, step in enumerate(job.get("steps") or []):
+            if not isinstance(step, dict):
+                continue
+            where = f"{rel}: jobs.{name}.steps[{i}]"
+            for key, val in step.items():
+                if SECRETS.search(yaml.safe_dump(val)) and (key != "env" or not keyed):
+                    errors.append(f"{where}: names a secret " + ("outside its env" if keyed else "in a job outside the release-signing environment"))
+            if not restricted:
+                continue
+            if "uses" in step:
+                action = str(step["uses"]).split("@", 1)[0].rstrip("/").lower()
+                if action not in KEY_JOB_ACTIONS:
+                    errors.append(f"{where}: {step['uses']}: a job in an environment, or preempt, uses only checkout and "
+                                  "the artifact actions")
+            if "run" in step and BUILD_TOOLS.search(str(step["run"]).replace("\\\n", " ")):
+                errors.append(f"{where}: a job in an environment, or preempt, builds nothing: "
+                              f"{BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
     return errors
 
 
@@ -238,6 +371,8 @@ def lint(root: pathlib.Path) -> list[str]:
             errors.append(f"{path.relative_to(root)}: used by a release workflow but missing or unreadable")
             continue
         errors += release_breaks(root, path, docs[path])
+        if path.name == "release.yml" and path.parent.name == "workflows":
+            errors += key_job_breaks(path.relative_to(root), docs[path])
         for where, ref, site in uses_sites(docs[path]):
             ref = str(ref).strip()
             if ref.startswith("./"):
@@ -261,7 +396,7 @@ def main() -> int:
         print(f"::error::workflow-lint: {e}", file=sys.stderr)
     if errors:
         return 1
-    print("workflow-lint: action pins, signing tools and release cache rules passed")
+    print("workflow-lint: action pins, signing tools, release cache and key-job rules passed")
     return 0
 
 

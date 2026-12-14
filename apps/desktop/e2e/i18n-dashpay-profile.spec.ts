@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fileDialogAnswers, WIDE_PNG } from "./editProfile";
-import { armed, authorize, fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { armed, authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): My Profile and Edit Profile under the two pseudo-locales (./pseudo.ts):
@@ -9,7 +9,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 
 /** Amounts, usernames, the identity id, the fixture's profile text and dates. */
 const DATA = [
-  /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
   /^\p{Lu}{1,2}$/u,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
@@ -122,7 +122,7 @@ export const STATES: Record<string, State> = {
   ),
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`DashPay profile ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

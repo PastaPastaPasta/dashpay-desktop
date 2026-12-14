@@ -63,7 +63,7 @@ The app refuses the update, and offers nothing, when any of these is true:
   or `expires` is more than 366 days after `released`;
 - a URL does not start with exactly `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/vX.Y.Z/`
   for the manifest's own version, or a URL names something other than one file;
-- a size is 0 or larger than 1 GiB;
+- a size is 0 or larger than 512 MiB;
 - the downloaded file's size or SHA-256 differs from the manifest;
 - the version is not newer than the running one;
 - `plugins.updater.pubkey` in `tauri.conf.json` is not empty, meaning a minisign key was put back. In that case the app

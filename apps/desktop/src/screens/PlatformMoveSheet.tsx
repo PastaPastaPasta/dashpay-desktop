@@ -4,7 +4,7 @@
 import { useEffect, useId } from "react";
 import type { MoveToCoreQuote, NetworkInfo } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
+import { usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote } from "../api/queries";
 import { openActivity, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
@@ -20,8 +20,9 @@ import { platformHoldText } from "../api/platformHold";
 import { toastTransferFailure } from "../transfer/dispatch";
 
 /** Platform → Dash wallet's review of `q`: the fee reserve is a limit ("up to") when it is more than the estimate.
- * The Total is what the authorisation binds, the grant's cap (`credits`: the withdrawal and its reserve), "up to". */
-export function PlatformMoveReview({ quote: q, amount, remember }: { quote: MoveToCoreQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
+ * The Total is what the authorisation binds, the grant's cap (`credits`: the withdrawal and its reserve), "up to",
+ * and never reads above the Platform balance it takes (`balance`, the movable credits Home shows). */
+export function PlatformMoveReview({ quote: q, amount, remember, balance }: { quote: MoveToCoreQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown }; balance?: string }) {
   const tr = useT();
   const reserve = BigInt(q.credits) - BigInt(q.withdrawalCredits);
   const capped = reserve > BigInt(q.feeCredits);
@@ -40,6 +41,7 @@ export function PlatformMoveReview({ quote: q, amount, remember }: { quote: Move
       taken={BigInt(q.credits)}
       takenId="platform-move-quote-total"
       takenBound="atMost"
+      takenFrom={balance !== undefined ? BigInt(balance) : undefined}
       duffs={amount}
       fees={[
         { label: tr(capped ? "transfer.review.platformFeeAtMost" : "transfer.review.platformFeeAbout"), credits: reserve, testId: "platform-move-quote-fee", bound: capped ? "atMost" : "about" },
@@ -53,6 +55,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
   useT();
   const quote = usePlatformMoveQuote(walletId, true);
   const activity = usePlatformActivity(walletId);
+  const addresses = usePlatformAddresses(walletId).data;
   const q = quote.data;
   const withdrawal = q ? BigInt(q.withdrawalCredits) : 0n;
   const warning = q ? feeWarning(BigInt(q.feeCredits), withdrawal) : null;
@@ -93,7 +96,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           {C.quoting}
         </p>
       ) : (
-        <PlatformMoveReview quote={q} amount={amount} remember={{ owner: flow, key: flow }} />
+        <PlatformMoveReview quote={q} amount={amount} remember={{ owner: flow, key: flow }} balance={addresses?.movableCredits} />
       )}
       {warning && (
         <p className="fee-warning" role="alert" data-testid="platform-move-fee-warning">

@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
-import { Sheet } from "../../components/sheet";
+import { focusIsLost, Sheet } from "../../components/sheet";
 import { AddText } from "../../contacts/add";
 import { useScreenScanMode } from "../../contacts/queries";
 import { ConnectEntryModel } from "../../dashpay/connectEntry";
@@ -37,8 +37,7 @@ export function ConnectAppSheet({
   useEffect(() => {
     const input = inputRef.current;
     if (!input || model.busy || !model.problem) return;
-    const doc = input.ownerDocument;
-    if (doc.activeElement === doc.body) input.focus();
+    if (focusIsLost(input)) input.focus();
   }, [model.busy, model.problem]);
 
   const submit = (e: FormEvent) => {
@@ -122,6 +121,7 @@ export function ConnectAppSheet({
             onCodes={(texts) => void model.codes(texts)}
             onImage={() => void model.openImage()}
             screen={scanMode.data === "picker" ? { capturing: model.scan === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+            screenPending={scanMode.isPending}
           />
           {scanMode.data === "copyShortcut" && (
             <p className="field-hint" data-testid="connect-app-scan-shortcut">

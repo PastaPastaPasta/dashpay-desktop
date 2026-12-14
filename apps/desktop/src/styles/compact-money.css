@@ -2521,3 +2521,24 @@
 [data-layout="compact"] .page-tools [data-testid="tools-psbt"] .tool-actions:has(> .paste-button) {
   grid-template-columns: auto minmax(0, 1fr);
 }
+
+/* ------------------------------------------------------------------ Top-up's amount step */
+
+/* The custom amount's field holds its place from the first frame; until Other is chosen it is not drawn
+   (B-14: choosing Other or typing moves nothing). */
+[data-layout="compact"] [data-testid="topup-sheet"] .topup-other-slot[data-held] {
+  visibility: hidden;
+}
+
+/* A phone reads Continue's reason out instead of drawing it, as Transfer does: no line comes and goes. */
+[data-layout="compact"] [data-testid="topup-sheet"] .sheet-actions > .dash-button-why {
+  display: none;
+}
+
+/* What an amount buys keeps to one line at any text size, so a choice is one height whatever it buys. */
+[data-layout="compact"] [data-testid="topup-sheet"] .topup-choices .topup-choice-buys {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

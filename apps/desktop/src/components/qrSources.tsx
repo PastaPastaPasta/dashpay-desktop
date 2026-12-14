@@ -31,24 +31,29 @@ export type QrSourcesProps = {
   onImage: () => void;
   /** `null`: this OS has no region picker. */
   screen: { capturing: boolean; onScan: () => void; onCancel: () => void } | null;
+  /** Whether this OS has a region picker is still being asked: the group keeps its room, unseen, until it knows. */
+  screenPending?: boolean;
 };
 
-/** Whether the system lists a camera (asked only when `ask`); `true` until it answers, and when it
- * cannot say. */
-function useCameraPresent(ask: boolean): boolean {
-  const [present, setPresent] = useState(true);
+/** Whether the system lists a camera (asked only when `ask`); `null` until it answers, and `true`
+ * when it cannot say. */
+function useCameraPresent(ask: boolean): boolean | null {
+  const asking = ask && !!navigator.mediaDevices?.enumerateDevices;
+  const [present, setPresent] = useState<boolean | null>(null);
   useEffect(() => {
-    const media = navigator.mediaDevices;
-    if (!ask || !media?.enumerateDevices) return;
+    if (!asking) return;
     let current = true;
-    media.enumerateDevices().then(
+    navigator.mediaDevices.enumerateDevices().then(
       (devices) => current && setPresent(devices.some((d) => d.kind === "videoinput")),
-      () => undefined,
+      () => current && setPresent(true),
     );
     return () => void (current = false);
-  }, [ask]);
-  return present;
+  }, [asking]);
+  return asking ? present : true;
 }
+
+/** How long the group waits, unseen, for its answers before it shows as it is. */
+const SETTLE_MS = 3000;
 
 export function QrSources(props: QrSourcesProps) {
   return useCompact() ? <PhoneScan {...props} /> : <WindowSources {...props} />;
@@ -81,7 +86,7 @@ function PhoneScan({ testIds, primary = false, disabled = false, onCodes, onCame
   );
 }
 
-function WindowSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, onCodes, onCameraOpen, onImage, screen: offered }: QrSourcesProps) {
+function WindowSources({ testIds, primary = false, size = "small", fill = false, compact = false, disabled = false, onCodes, onCameraOpen, onImage, screen: offered, screenPending = false }: QrSourcesProps) {
   const t = useT();
   const native = device.info.capabilities.nativeScan;
   const supported = native || cameraSupported();
@@ -89,6 +94,16 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
   const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
   const present = useCameraPresent(primary && supported);
   const screen = device.info.capabilities.screenCapture ? offered : null;
+  // Camera's weight and Screen's place come from answers: the group shows once both are in, as it stays,
+  // or after SETTLE_MS if one never comes.
+  const answering = present === null || (screenPending && device.info.capabilities.screenCapture);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!answering) return;
+    const timer = setTimeout(() => setWaited(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [answering]);
+  const settling = answering && !waited;
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>
       {icon}
@@ -96,14 +111,14 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
     </DashButton>
   );
   return (
-    <div className={`qr-sources${fill ? " is-fill" : ""}${compact ? " is-compact" : ""}`} role="group" aria-label={t("components.qrSources.group")}>
+    <div className={`qr-sources${fill ? " is-fill" : ""}${compact ? " is-compact" : ""}${settling ? " is-settling" : ""}`} role="group" aria-label={t("components.qrSources.group")}>
       {supported &&
         source(testIds.camera, <CameraIcon />, t("components.qrSources.camera"), () => {
           onCameraOpen?.();
           // A phone's own scanner where the shell has one; the web camera sheet otherwise.
           if (native) nativeScan();
           else setCamera(true);
-        }, primary && present)}
+        }, primary && present === true)}
       {screen &&
         (screen.capturing
           ? source(testIds.screenCancel, compact ? <CancelIcon /> : <ScreenIcon />, t("components.qrSources.cancelScreen"), screen.onCancel, false, true)

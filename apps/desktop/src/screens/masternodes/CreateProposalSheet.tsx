@@ -12,7 +12,7 @@ import { isAppError } from "../../api/backend";
 import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/lockGate";
 import type { MyProposal, NetworkInfo, ProposalDraft, ProposalFieldName, ProposalPreview, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -102,6 +102,11 @@ export function CreateProposalSheet({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Pay's re-read of the figures, before the grant is asked for: the sheet may be left (or Back
+  // pressed) meanwhile, which ends the press. `phase` and `presses` are read in the same tick as a press.
+  const [rereading, setRereading] = useState(false);
+  const phase = useRef<"idle" | "reread" | "write">("idle");
+  const presses = useRef(0);
   /** The preview the review shows, for the draft it was read for: the first one, then only Pay's
    *  own re-read moves it, never a background one (an engine event re-reads every query), so what
    *  the user confirms is what they saw (D33). A draft that changes on the review (its first
@@ -163,8 +168,11 @@ export function CreateProposalSheet({
   useEffect(() => {
     // Read once per failed preview, [Pay]'s re-read included.
     if (step !== 3 || !preview.isError) return;
-    if (!refuseFields(preview.error)) setGeneral(governanceErrorText(preview.error) ?? failureText(preview.error, shown.chain, shown.amountUnit));
+    if (!refuseFields(preview.error)) setGeneral(isAppError(preview.error) && preview.error.code === "platform.timeout" ? t("common.tookTooLong") : governanceErrorText(preview.error) ?? failureText(preview.error, shown.chain, shown.amountUnit));
   }, [preview.isError, preview.error]);
+
+  // The first read of the figures ended at the engine's bound: Pay reads them again in place.
+  const readAgain = step === 3 && !figures && preview.isError && !preview.isFetching && isAppError(preview.error) && preview.error.code === "platform.timeout";
 
   const next = async () => {
     setGeneral(null);
@@ -244,10 +252,16 @@ export function CreateProposalSheet({
     // Once the sheet closes or a lock comes, nothing this press started may pay.
     const gen = lockGeneration();
     const departed = () => !mounted.current || walletGateClosed() || lockGeneration() !== gen;
+    const press = ++presses.current;
     setBusy(true);
     setGeneral(null);
+    phase.current = "reread";
+    setRereading(true);
     try {
       const r = await preview.refetch();
+      if (presses.current !== press) return;
+      phase.current = "write";
+      if (mounted.current) setRereading(false);
       if (departed()) return;
       if (r.isError || !r.data) return; // the preview's effect says why
       if (shownKey.current !== draftKey) return; // the draft moved on (D33): its own review
@@ -273,6 +287,7 @@ export function CreateProposalSheet({
         if (refusedWhileLocked(e) || !mounted.current || refuseFields(e)) return;
         const existing = inProgressRefusal(e);
         if (existing !== undefined) {
+          phase.current = "idle";
           setBusy(false);
           await showExisting(existing);
           return;
@@ -280,6 +295,7 @@ export function CreateProposalSheet({
         credential.setError(governanceErrorText(e) ?? failureText(e, shown.chain, shown.amountUnit));
         // `after` keeps Pay and Back off; the sheet may close while Mine is read.
         // (A refusal, above, keeps Pay off and leaves Back on.)
+        phase.current = "idle";
         setBusy(false);
         await checkMine(draft, known);
         return;
@@ -289,9 +305,30 @@ export function CreateProposalSheet({
     } catch (e) {
       if (mounted.current) credential.setError(governanceErrorText(e) ?? failureText(e, shown.chain, shown.amountUnit));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (presses.current === press) {
+        phase.current = "idle";
+        if (mounted.current) {
+          setRereading(false);
+          setBusy(false);
+        }
+      }
     }
   };
+  /** Ends Pay's re-read if one runs, its press then asking for nothing; `false` once that press's
+   * grant is asked for, or while another call holds the sheet. */
+  const leaveReread = () => {
+    if (phase.current === "write") return false;
+    if (phase.current === "reread") {
+      phase.current = "idle";
+      presses.current += 1;
+      setRereading(false);
+      setBusy(false);
+      return true;
+    }
+    return !busy;
+  };
+  const close = () => leaveReread() && onClose();
+
 
   const fieldProps = (f: ProposalFieldName) => ({
     "aria-invalid": errors[f] ? true : undefined,
@@ -455,11 +492,11 @@ export function CreateProposalSheet({
                       ? "masternodes.governance.createSheet.reviewPaymentsTo"
                       : "masternodes.governance.createSheet.reviewPayments",
                   {
-                    amount: <AmountText text={shown.brief(draft.paymentAmount)} unitName={shown.name} />,
+                    amount: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount) : shown.compact(draft.paymentAmount)} unitName={shown.name} />,
                     count: String(draft.paymentCount),
                     first: firstSb ? shortDate(firstSb.estimatedTime) : "",
                     last: lastSb ? shortDate(lastSb.estimatedTime) : "",
-                    total: <AmountText text={shown.brief(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
+                    total: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount * draft.paymentCount) : shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
                   },
                 )}
               </DetailRow>
@@ -526,12 +563,19 @@ export function CreateProposalSheet({
     );
 
   const current = STEPS.find((s) => s.n === step)!;
+  const tryAgain = t("masternodes.governance.tryAgain");
+  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` });
   return (
-    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy} focusKey={String(step)} onClose={onClose}>
+    <Sheet title={t("masternodes.governance.createSheet.title")} width="large" testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
       <form
         className="mg-sheet-body form-stack"
         onSubmit={(e) => {
           e.preventDefault();
+          if (readAgain) {
+            setGeneral(null);
+            void preview.refetch();
+            return;
+          }
           void (step === 3 ? create() : next());
         }}
       >
@@ -561,8 +605,9 @@ export function CreateProposalSheet({
                 variant="tintedGray"
                 size="medium"
                 data-testid="create-back"
-                disabled={busy || (after !== null && !refused)}
+                disabled={(busy && !rereading) || (after !== null && !refused)}
                 onClick={() => {
+                  if (!leaveReread()) return;
                   // A refusal paid nothing: the user may go back and rename, and Pay comes back.
                   if (refused) setAfter(null);
                   setStep((s) => (s - 1) as Step);
@@ -580,8 +625,8 @@ export function CreateProposalSheet({
                 {t("masternodes.governance.createSheet.continue")}
               </DashButton>
             ) : (
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={busy || after !== null || !figures || !credential.ready}>
-                {busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` })}
+              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)} arm armKey={figures}>
+                <SlotLabel label={readAgain ? tryAgain : payLabel} other={readAgain ? payLabel : tryAgain} />
               </DashButton>
             )}
           </span>
