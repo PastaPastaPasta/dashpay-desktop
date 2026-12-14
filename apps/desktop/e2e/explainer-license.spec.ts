@@ -9,7 +9,7 @@ import { showSettingsView } from "./settings";
 for (const theme of FUNCTIONAL_THEMES) {
   test(`QT-153 How CoinJoin works opens from the CoinJoin page and closes, ${theme}`, async ({ page }, info) => {
     const errors = trackPageErrors(page);
-    await page.goto(fixtureUrl("funded", theme));
+    await page.goto(fixtureUrl("coinjoin-enabled", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
     await page.getByTestId("coinjoin-status-title").waitFor();

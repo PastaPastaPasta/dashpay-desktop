@@ -20,6 +20,7 @@ export const ja: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "Dash Platform が送金を確認しました。出金取引がブロックに含まれると入金されます。",
   "transfer.outcome.addedToShielded": "Shielded に約 {amount} が追加されました。",
   "transfer.outcome.movedToPlatform": "チャージ",
+  "transfer.shielded.done.toPlatform.title": "Shielded から引き出しました",
   "transfer.outcome.addedToPlatform": "Platform の残高に {amount} が追加されました。",
   "transfer.outcome.balance": "新しい残高：{balance}",
   "transfer.outcome.refreshing": "残高をバックグラウンドで更新しています。",

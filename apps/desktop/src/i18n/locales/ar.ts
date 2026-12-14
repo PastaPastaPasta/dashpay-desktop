@@ -20,6 +20,7 @@ export const ar: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "أكدت Dash Platform التحويل. تصل الأموال عند إدراج السحب في كتلة.",
   "transfer.outcome.addedToShielded": "أضيف نحو {amount} إلى Shielded.",
   "transfer.outcome.movedToPlatform": "شحن",
+  "transfer.shielded.done.toPlatform.title": "تم السحب من Shielded",
   "transfer.outcome.addedToPlatform": "أضيف مبلغ {amount} إلى رصيدك في Platform.",
   "transfer.outcome.balance": "الرصيد الجديد: {balance}",
   "transfer.outcome.refreshing": "يُحدَّث رصيدك في الخلفية.",

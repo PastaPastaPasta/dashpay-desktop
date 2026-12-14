@@ -2473,7 +2473,7 @@ export type Located = { "kind": "found", at: GeoPoint,
  * The OS's last fix, a few minutes old at most, answered at once:
  * `device_locate(fresh)` brings a newer one.
  */
-recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "unavailable" };
+recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "off" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.
