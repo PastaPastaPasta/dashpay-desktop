@@ -656,7 +656,7 @@ denominations: Array<number>,
  */
 minMixingBalance: number, collateralAmount: number, maxCollateralAmount: number, minRounds: number, maxRounds: number, minSessions: number, maxSessions: number, minAmountDash: number, maxAmountDash: number, minDenoms: number, maxDenoms: number,
 /**
- * The defaults dash-qt starts with.
+ * The network defaults used until saved or when restoring settings.
  */
 defaults: CoinJoinSettings, };
 
@@ -718,7 +718,7 @@ proTxHash: string | null, service: string | null, denomination: number | null, s
  */
 export type CoinJoinSettings = {
 /**
- * `enablecoinjoin`, default on; off by default on a phone.
+ * `enablecoinjoin`, default off.
  */
 enabled: boolean,
 /**
