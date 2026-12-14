@@ -598,10 +598,28 @@ deletable), its entry kept as the only key to an earlier copy of the vault, and 
 for its passphrase, so the vault's own answer to a typed one decides. A device-lock wallet's lock
 screen has no passphrase field otherwise. When the vault file is damaged rather than changed, no
 passphrase opens it: the message also points to restoring with the recovery phrase, which the
-lock screen offers. Wipe (`destroy_vault`), every new vault and every recovery delete each
-set-aside entry, then its file (kept while an entry could not be deleted, for the next one to
-try), so no secret of an earlier vault outlives them; an earlier build's
-`device-unlock.refused.json` goes the same way.
+lock screen offers.
+
+Wipe (`destroy_vault`), every new vault and every recovery try to delete each set-aside entry, then
+its file; an earlier build's `device-unlock.refused.json` goes the same way. They carry on past a
+failure:
+
+- An entry the secure store refuses to delete stays, and so does its file, which names it. The
+  wipe, new vault or recovery itself still went through and answers success (an error would read
+  as "the vault was kept"); the refusal is logged.
+- The next new vault or recovery tries again, and so does every start on a vault (opening the
+  network): it deletes the set-aside slots recorded for another vault. A start with no vault id
+  deletes nothing, as a vault file that can't be read may be the one an entry still opens.
+- A file that can't be read is named after its label (`device-unlock.refused.<label>.json`), so
+  its entry is deleted and then the file goes. An earlier build's unreadable
+  `device-unlock.refused.json` names no label and stays.
+
+So after a wipe whose store refused, the entry outlives it until the next vault is made.
+
+The index files are written one at a time (`device_unlock::replace_file`, which every index write,
+the install mark and the phrase-backup file use, and `remove_index` share a lock): they share each
+file's temporary name, and the unmark's re-read of the PIN index and its rename are one step for
+every other writer.
 
 ## Lifecycle
 

@@ -42,16 +42,19 @@ use self::platform_addresses::{
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
 };
+use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::shielded::{
     FundAmount, MixedShieldQuote, ShieldOutcome, ShieldQuote, ShieldedActivity, ShieldedAddress,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
     TipBalance, UnshieldToPlatformOutcome,
 };
-use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::startup::{
     DashPayStatus, DashPaySyncStatus, ProtocolCompatibility, QuorumSource, SyncPassReport,
 };
-use self::tokens::{TokenBalance, TokenHistory, TokenInfo};
+use self::tokens::{
+    TokenBalance, TokenHistory, TokenInfo, TokenTransferOutcome, TokenTransferSource,
+    TokenTransferState,
+};
 use self::unfinished::{LockFinish, LockKind, RecoverQuote, UnfinishedTransfers};
 use crate::api::send::BroadcastOutcome;
 use crate::api::social::PaymentSourceName;
@@ -400,7 +403,7 @@ commands! {
     /// Each token on the wallet's list (this build's shortlist for the
     /// network, then the user's) with `identity`'s proved balance.
     #[facade("DashPay::token_balances")]
-    fn token_balances(state, wallet_id: String, identity: String) -> Vec<TokenBalance> {
+    fn token_balances(state, wallet_id: String, identity: Option<String>) -> Vec<TokenBalance> {
         let rows = state.dashpay(&wallet_id).await?.token_balances(identity).await?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
@@ -435,6 +438,54 @@ commands! {
     #[facade("DashPay::remove_token")]
     fn token_remove(state, wallet_id: String, token: String) -> () {
         Ok(state.dashpay(&wallet_id).await?.remove_token(token).await?)
+    }
+
+    /// The credit pool fee for a transfer within a shielded token pool.
+    #[facade("DashPay::shielded_token_quote")]
+    fn shielded_token_quote(state, wallet_id: String, token: String, amount: String, recipient: String) -> ShieldedSpendQuote {
+        let value = tokens::parse_amount(&amount)?;
+        Ok(state.dashpay(&wallet_id).await?.shielded_token_quote(token, value, recipient).await?.into())
+    }
+
+    /// Sends a listed token. A pending payment must not be retried automatically.
+    #[facade("DashPay::token_transfer", "DashPay::shielded_token_transfer")]
+    fn token_transfer(
+        state,
+        wallet_id: String,
+        identity: Option<String>,
+        token: String,
+        amount: String,
+        recipient: String,
+        source: TokenTransferSource,
+        note: Option<String>,
+        grant: String,
+    ) -> TokenTransferOutcome {
+        let value = tokens::parse_amount(&amount)?;
+        let token_id = token.trim().to_owned();
+        let recipient = recipient.trim().to_owned();
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let _in_flight = state.broadcasting();
+        let id = match source {
+            TokenTransferSource::Identity => {
+                let sender = identity.ok_or_else(|| crate::error::AppError::invalid_argument("missing sender identity"))?;
+                dashpay.token_transfer(sender, token_id.clone(), value, recipient.clone(), note, grant).await?
+            }
+            TokenTransferSource::Shielded => {
+                if note.is_some() || identity.is_some() {
+                    return Err(crate::error::AppError::invalid_argument("a shielded token transfer has no identity or public note"));
+                }
+                dashpay.shielded_token_transfer(token_id.clone(), value, recipient.clone(), grant).await?;
+                None
+            }
+        };
+        Ok(TokenTransferOutcome {
+            state: if id.is_some() { TokenTransferState::Done } else { TokenTransferState::Pending },
+            id: id.unwrap_or_default(),
+            token_id,
+            amount,
+            source,
+            recipient,
+        })
     }
 
     // Marketplace (write).
