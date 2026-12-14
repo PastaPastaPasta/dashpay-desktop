@@ -201,6 +201,7 @@ export const lock = {
     shieldDrain: "Moving mixed coins to Shielded",
     contactPayFromBalance: "Contact payment",
     marketplaceTrade: "Username marketplace trade",
+    tokenTransfer: "Token transfer",
     appConnect: "App sign-in",
     appDisconnect: "Disconnecting an app",
   },
