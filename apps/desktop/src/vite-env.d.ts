@@ -10,4 +10,6 @@ declare const __DW_COMMIT__: string;
 interface Window {
   /** The installed fixture backend, for Playwright (fixture builds only). */
   __dwFixture?: import("./fixture").FixtureHandle;
+  /** public/webview-floor.js found this phone's web view too old for the bundle. */
+  __dwOldWebView?: boolean;
 }

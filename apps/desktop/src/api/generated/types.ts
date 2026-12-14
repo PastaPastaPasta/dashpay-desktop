@@ -3909,7 +3909,7 @@ export type ProfileFieldName = "displayName" | "publicMessage";
  * The project pages Settings ▸ About links to. The renderer names one; the
  * URL is fixed here, so it cannot open anything else (`open_project_link`).
  */
-export type ProjectLinkName = "sourceCode" | "issues" | "website";
+export type ProjectLinkName = "sourceCode" | "issues" | "website" | "webViewUpdate";
 
 export type ProposalCounts = { passing: number, failing: number, unfunded: number, total: number,
 /**
