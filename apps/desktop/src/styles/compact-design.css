@@ -366,10 +366,14 @@
   background: color-mix(in srgb, var(--dw-role-text-tertiary) 40%, transparent);
 }
 
+/* A title too long for one line wraps to lines of even length (Android's title-large size wraps most
+   often); the sheet keeps its last two words together (components/sheetTitle.ts), so no word is left
+   alone on the last line. */
 [data-layout="compact"] .sheet-title {
   font-size: var(--ph-headline-size);
   font-weight: var(--ph-weight-semibold);
   line-height: var(--ph-headline-line);
+  text-wrap: balance;
 }
 
 /* The close button: a small filled circle with a 44 pt press around it, as the OS sheets draw it. */
