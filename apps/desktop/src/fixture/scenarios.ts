@@ -7,7 +7,7 @@ import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { CtxInvoiceProblem } from "../api/generated/types";
+import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
 import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
@@ -248,6 +248,15 @@ export interface World {
   ctxGiftCards?: CtxSaved;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
+   * does; with `"notYetAcknowledged"` CTX has not acknowledged the payment yet and still shows the order
+   * unpaid (posts left), with `"notAcknowledged"` it never does (no post left) (giftCards.ts).
+   * Unset: a plain invoice. */
+  ctxPaymentRequest?: "acknowledged" | "notYetAcknowledged" | "notAcknowledged";
+  /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
+  ctxRequestFailure?: Bip70Failure;
+  /** Seconds CTX's payment request stays valid once opened (giftCards.ts); unset: 15 minutes. */
+  ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
