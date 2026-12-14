@@ -39,19 +39,7 @@ expect() { # expect <pass|fail> <name> <file> <line...>: appends the lines to th
     echo "ok: $name"
   fi
 }
-expect_release_only() { # expect_release_only <pass|fail> <name> <line...>
-  local want=$1 name=$2
-  shift 2
-  tree
-  sed -i '1c on: release' "$work/t/$rel"
-  printf '%s\n' "$@" >> "$work/t/$rel"
-  if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then got=pass; else got=fail; fi
-  if [[ $got != "$want" ]]; then
-    echo "FAIL: $name: expected $want, got $got"; cat "$work/err"; fail=1
-  else
-    echo "ok: $name"
-  fi
-}
+
 ci=.github/workflows/ci.yml
 rel=.github/workflows/release.yml
 act=.github/actions/a/action.yml
@@ -170,6 +158,10 @@ expect fail "indented ccache assignment in a block" "$rel" \
   "      - run: |" "          if true; then" "            export CC=\"ccache gcc\"" "          fi"
 expect fail "indented ccache assignment after a command" "$rel" \
   "      - run: |" "          echo setup" "            export CC=\"ccache gcc\""
+expect fail "ccache in sh -c export" "$rel" \
+  "      - run: sh -c \"export CC='ccache gcc'; make\""
+expect fail "ccache in bash -c assignment" "$rel" \
+  "      - run: bash -c \"cd x && CC=ccache make\""
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
 expect pass "matrix axis named env" "$rel" \

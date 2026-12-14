@@ -103,15 +103,12 @@ def has_ccache_command(script: str) -> bool:
             tail = line[match.end():]
             if not CCACHE_WORD.search(tail.split(";", 1)[0].split("|", 1)[0].split("&", 1)[0]):
                 continue
-            if quote:
-                # A quoted assignment is active when the quote opens immediately before
-                # CC=, including `make "CC=..."` and `sh -c "CC=..."`. Ordinary prose
-                # such as `echo "CC=gcc ... ccache"` has ccache after the first value.
-                if match.start() == 0 or line[match.start() - 1] not in "\"'":
-                    continue
-                value = tail.lstrip("\"'").split(None, 1)[0]
-                if not value.lower().startswith("ccache"):
-                    continue
+            # Check the assignment value after optional shell quotes. This catches
+            # assignments nested inside `sh -c` and `bash -c` strings while ignoring
+            # diagnostic text whose value is another compiler.
+            value = tail.lstrip("\"'").split(None, 1)[0]
+            if not value.lower().startswith("ccache"):
+                continue
             return True
     return False
 
@@ -202,14 +199,6 @@ def local_target(root: pathlib.Path, ref: str) -> pathlib.Path | None:
 
 def with_of(site) -> dict:
     return site.get("with") if isinstance(site.get("with"), dict) else {}
-
-
-def release_only(doc) -> bool:
-    """Whether a workflow runs only for GitHub release events."""
-    trigger = doc.get("on") if isinstance(doc, dict) else None
-    if isinstance(trigger, str):
-        return trigger == "release"
-    return isinstance(trigger, dict) and set(trigger) == {"release"}
 
 
 def has_cache_steps(doc) -> bool:
