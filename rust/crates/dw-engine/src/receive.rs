@@ -170,6 +170,31 @@ fn request_uri(
 }
 
 impl NetworkSession {
+    /// key-wallet still marks an issued address available until it receives a payment.
+    async fn issued_receive_addresses(
+        &self,
+        wallet: WalletId,
+    ) -> Result<BTreeSet<String>, EngineError> {
+        let appdb = self.live()?.appdb;
+        let wallet = wallet.to_string();
+        tokio::task::spawn_blocking(move || -> Result<BTreeSet<String>, dw_appdb::AppDbError> {
+            let mut issued = appdb
+                .address_book(&wallet, Some(BookPurpose::Receive))?
+                .into_iter()
+                .map(|entry| entry.address)
+                .collect::<BTreeSet<_>>();
+            issued.extend(
+                appdb
+                    .receive_requests(&wallet)?
+                    .into_iter()
+                    .map(|request| request.address),
+            );
+            Ok(issued)
+        })
+        .await?
+        .map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
     async fn pool_view(&self, wallet: WalletId) -> Result<PoolView, EngineError> {
         let scope = dw_appdb::local_scope(&wallet.to_string());
         let mut tips: HashSet<String> = self
@@ -319,7 +344,8 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let view = this.pool_view(wallet).await?;
-            let current = current_receiving(&view, &BTreeSet::new())?;
+            let issued = this.issued_receive_addresses(wallet).await?;
+            let current = current_receiving(&view, &issued)?;
             let labels = this.address_labels(wallet).await?;
             Ok(this.address_info(current, &view, &labels, &this.tx_counts(&wallet)))
         })
@@ -336,7 +362,9 @@ impl NetworkSession {
         except: &BTreeSet<String>,
     ) -> Result<Address, EngineError> {
         let view = self.pool_view(wallet).await?;
-        Ok(current_receiving(&view, except)?.address.clone())
+        let mut except = except.clone();
+        except.extend(self.issued_receive_addresses(wallet).await?);
+        Ok(current_receiving(&view, &except)?.address.clone())
     }
 
     /// Whether `address` is one of the wallet's BIP44 account 0 receiving
@@ -420,54 +448,11 @@ impl NetworkSession {
         wallet: WalletId,
         view: &PoolView,
     ) -> Result<PoolAddress, EngineError> {
-        let appdb = self.live()?.appdb;
-        let w = wallet.to_string();
-        let issued: HashSet<String> = {
-            let appdb = Arc::clone(&appdb);
-            let w = w.clone();
-            tokio::task::spawn_blocking(move || -> Result<HashSet<String>, dw_appdb::AppDbError> {
-                let mut set: HashSet<String> = appdb
-                    .address_book(&w, Some(BookPurpose::Receive))?
-                    .into_iter()
-                    .map(|e| e.address)
-                    .collect();
-                set.extend(appdb.receive_requests(&w)?.into_iter().map(|r| r.address));
-                Ok(set)
-            })
-            .await?
-            .map_err(|e| EngineError::Storage(e.to_string()))?
-        };
-        // Single pass over the pool: track the lowest Available receiving
-        // address (`current_receive_address`, already on display) and the two
-        // lowest unissued Available receiving addresses. Skipping `current`
-        // ensures the first New address never returns the displayed address
-        // (#1279).
-        let mut current_index: Option<u32> = None;
-        let mut candidates: [Option<&PoolAddress>; 2] = [None, None];
-        for a in view.addresses.iter().filter(|a| {
-            a.chain == AddressChain::Receiving && matches!(a.state, AddressState::Available)
-        }) {
-            if current_index.is_none_or(|min| a.index < min) {
-                current_index = Some(a.index);
-            }
-            if issued.contains(&a.address.to_string()) {
-                continue;
-            }
-            if candidates[0].is_none_or(|c| a.index < c.index) {
-                candidates[1] = candidates[0];
-                candidates[0] = Some(a);
-            } else if candidates[1].is_none_or(|c| a.index < c.index) {
-                candidates[1] = Some(a);
-            }
-        }
-        let current_index = current_index.ok_or(EngineError::GapLimit)?;
-        let fresh = candidates
-            .into_iter()
-            .flatten()
-            .find(|a| a.index != current_index)
-            .ok_or(EngineError::GapLimit)?
-            .clone();
-        Ok(fresh)
+        let mut issued = self.issued_receive_addresses(wallet).await?;
+        let current = current_receiving(view, &issued)?;
+        issued.insert(current.address.to_string());
+        let fresh = current_receiving(view, &issued)?;
+        Ok(fresh.clone())
     }
 
     /// Picks a BIP44 receive address for a Return to Core chunk: prefers a
@@ -1106,9 +1091,7 @@ mod tests {
         engine.block_on(engine.shutdown()).unwrap();
     }
 
-    /// After the initial address is paid and `current_receive_address` rotates
-    /// to index 1, the first `next_receive_address` still skips the displayed
-    /// current address and returns index 2.
+    /// Rotation passes over issued addresses and New address skips the displayed one.
     #[test]
     fn next_receive_address_skips_current_after_initial_address_is_paid() {
         use dash_spv::EventHandler;
@@ -1130,6 +1113,13 @@ mod tests {
             .block_on(session.current_receive_address(wallet))
             .unwrap();
         assert_eq!(initial.index, 0);
+
+        // An address handed to an in-flight payment must not become the
+        // current address after the displayed address is paid.
+        let issued = engine
+            .block_on(session.next_receive_address(wallet, None))
+            .unwrap();
+        assert_eq!(issued.index, 1);
 
         let to = initial
             .address
@@ -1183,13 +1173,18 @@ mod tests {
         let current = engine
             .block_on(session.current_receive_address(wallet))
             .unwrap();
-        assert_eq!(current.index, 1);
+        assert_eq!(current.index, 2);
         assert_ne!(current.address, initial.address);
+        assert_ne!(current.address, issued.address);
+        let for_tips = engine
+            .block_on(session.current_receiving_address(wallet, &BTreeSet::new()))
+            .unwrap();
+        assert_eq!(for_tips.to_string(), current.address);
 
         let next = engine
             .block_on(session.next_receive_address(wallet, None))
             .unwrap();
-        assert_eq!(next.index, 2);
+        assert_eq!(next.index, 3);
         assert_ne!(next.address, current.address);
         assert!(!next.used);
         engine.block_on(engine.shutdown()).unwrap();

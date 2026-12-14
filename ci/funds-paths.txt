@@ -105,6 +105,12 @@ apps/desktop/src/screens/giftCards/PurchasePane.tsx
 apps/desktop/src/screens/giftCards/ProviderIdentity.tsx
 apps/desktop/src/screens/giftCards/model.ts
 
+# Payment requests (BIP70/BIP72): fetched, verified and paid in the app, with the merchant told; CTX gift cards pay through them.
+rust/crates/dw-app/src/api/bip70.rs
+rust/crates/dw-app/src/api/bip70/**
+rust/crates/dw-app/src/api/bip70_tests.rs
+rust/crates/dw-bip70/**
+
 # Renderer logic that turns what the user typed into amounts and send requests.
 apps/desktop/src/format/amount*
 apps/desktop/src/format/feeWarning*

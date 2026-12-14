@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { flatten, pseudoCatalog } from "../src/i18n/core";
 import { en } from "../src/i18n/en";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // The shared controls under the pseudo-locales (MP-14): the unlock sheet's passphrase field, its
@@ -96,7 +96,7 @@ async function emptyHistory(page: Page, theme: Theme, lang: string) {
   await fontsReady(page);
 }
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO) {
     const [lang] = pseudo;
     test(`the unlock sheet shows only catalog text under ${lang}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

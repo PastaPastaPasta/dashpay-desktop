@@ -353,6 +353,20 @@ pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R, tauri_plugin_update
         .build()
 }
 
+/// Register the updater only for release builds whose configuration has a
+/// pinned update feed. Keeping this decision beside the plugin prevents a
+/// startup change from accidentally enabling an unreviewed updater path.
+pub fn register<R: Runtime>(
+    builder: tauri::Builder<R>,
+    config: &tauri::Config,
+) -> tauri::Builder<R> {
+    if build_has_updater(config) {
+        builder.plugin(plugin())
+    } else {
+        builder
+    }
+}
+
 /// Where this run is in finding and installing an update.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(

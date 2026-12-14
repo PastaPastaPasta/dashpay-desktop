@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The upgrade's move of the old Shielded records stopped (`shielded.store_closed`): Home says Shielded
 // couldn't open and why, the rest of the wallet works, and the notice offers Restart where a start may
@@ -42,7 +42,7 @@ const REASONS = [
   { scenario: "shielded-closed-no-copy", reason: "no_upgrade_copy", text: "Shielded couldn't be opened after the update", restart: false, report: true },
 ];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const r of REASONS) {
     test(`Home says Shielded couldn't open: ${r.reason} (${theme})`, async ({ page }) => {
       const errors = await open(page, r.scenario, theme);

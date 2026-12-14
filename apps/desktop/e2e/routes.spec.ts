@@ -5,7 +5,7 @@ import type { LinkRoute, Route, ShellCommand } from "../src/api/generated/types"
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
-import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors, openPaySection } from "./helpers";
 
 // U-01: every route of the shell (DASHPAY §4) renders in light and dark with 0 serious axe
 // issues; links, menu commands and the toolbar route as dw-app's shell asks. dw-app's routing of
@@ -354,7 +354,7 @@ test("toolbar: the wallet switcher menu switches the wallet the window shows (mo
   await expect(picker).toHaveAttribute("data-wallet-id", FIXTURE_WALLET_ID);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`toolbar: wallet display name priority (user-set > DPNS > Wallet N) and axe clean (${theme})`, async ({ page }) => {
     const errors = await open(page, "dashpay-two-wallets", theme);
     await page.evaluate(() => {

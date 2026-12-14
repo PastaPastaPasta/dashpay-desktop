@@ -20,8 +20,8 @@
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .overflow-button:active,
-[data-layout="compact"] .filter-button:active {
+[data-layout="compact"] .overflow-button[data-pressed],
+[data-layout="compact"] .filter-button[data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 
@@ -90,7 +90,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .overflow-row:active:not(:disabled) {
+[data-layout="compact"] .overflow-row[data-pressed]:not(:disabled) {
   background: var(--dw-role-neutral-tint);
 }
 
@@ -115,12 +115,13 @@
 /* One line: the search, then the Filters button. */
 [data-layout="compact"] .page-activity .tx-filter-row {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--dw-space-s);
 }
 
 [data-layout="compact"] .page-activity .tx-filter-row .search-field {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   height: var(--compact-tap);
 }
@@ -301,6 +302,14 @@
   box-shadow: none;
 }
 
+/* One day heading for Home and Activity: it starts where its card and the page's title do. */
+[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-header {
+  min-height: 0;
+  padding-block: var(--dw-space-xs);
+  padding-inline: 0;
+}
+
+/* Activity's heading sticks, its band reaching the screen's edges while its text keeps the inset. */
 [data-layout="compact"] .page-activity .tx-group-header {
   position: sticky;
   top: 0;
@@ -308,11 +317,6 @@
   margin: 0 calc(-1 * var(--compact-gutter-end)) 0 calc(-1 * var(--compact-gutter-start));
   padding: var(--dw-space-xs) var(--compact-gutter-end) var(--dw-space-xs) var(--compact-gutter-start);
   background: var(--dw-role-canvas);
-}
-
-[data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-header {
-  min-height: 0;
-  padding-block: var(--dw-space-xs);
 }
 
 [data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-day {
@@ -325,10 +329,14 @@
   font-size: var(--dw-type-footnote-size);
 }
 
+/* One History card for Home and Activity, drawn as every card on Home is, with as much room under
+   its last row as over its first. */
 [data-layout="compact"] :is(.page-activity, .page-overview) .tx-group-rows {
   overflow: hidden;
-  border-radius: var(--dw-radius-standard);
+  padding: var(--dw-space-xs);
+  border-radius: var(--ph-radius-card);
   background: var(--dw-role-card);
+  box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
 }
 
 /* ------------------------------------------------------------------ transaction details */
@@ -803,7 +811,7 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .lock-tile:active {
+[data-layout="compact"] .lock-tile[data-pressed] {
   background: color-mix(in srgb, var(--dw-role-text-on-hero) 20%, transparent);
 }
 

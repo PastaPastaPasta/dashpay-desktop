@@ -186,13 +186,14 @@ The copy-paste version of everything below, with the exact commands, is
 
 ### Accepted risk (CI verification tooling)
 
-- **Homebrew formula versions (`L5`):** `.github/workflows/release-publish-signed.yml` pins the runner image to
-  `macos-15` and logs exact tool versions (`osslsigncode --version`, `gpg --version`), but runs unpinned
-  `brew install osslsigncode gnupg` because Homebrew core does not retain older formula bottles without a custom
-  tap. Risk is accepted and bounded by pinning all cryptographic trust anchors in the main repository at the tag
-  (`windows_leaf_sha256`, `apple_team_id` + Developer ID OIDs, `pgp_fingerprint` + `release-key.asc`,
-  `pgp_backup_fingerprint` + `release-backup-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment's
-  zero-secret and required-reviewer rules are owner settings ([Repository settings](#repository-settings)).
+- **Homebrew formula versions (`L5`):** Homebrew is used by the release signer on their Mac, as shown in the local
+  setup above. The hosted `release-publish-signed.yml` job pins its `macos-15` runner, builds the pinned
+  `osslsigncode` source with the runner's OpenSSL through `ci/github/install-signing-tools.sh`, and uses the
+  runner's GnuPG. It does not install signing tools with Homebrew. The remaining risk is bounded by pinning all
+  cryptographic trust anchors in the main repository at the tag (`windows_leaf_sha256`, `apple_team_id` + Developer
+  ID OIDs, `pgp_fingerprint` + `release-key.asc`, `pgp_backup_fingerprint` + `release-backup-key.asc`), and by
+  `gh attestation verify` on every unsigned input. The `release` environment's zero-secret and required-reviewer
+  rules are owner settings ([Repository settings](#repository-settings)).
 
 ---
 
