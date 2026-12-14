@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl } from "../helpers";
 import { openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
@@ -123,4 +124,63 @@ test("a wallet created here: its first Home holds no room and nothing moves once
   await homeSettled(page);
   expect((await frames(page)).filter((f) => f.pending > 0)).toEqual([]);
   await expectStill(page, "a created wallet");
+});
+
+/** Opens Home on a page clock that stands still and moves only as the test steps it; returns the
+ * page time stepped until the total shows. */
+async function pausedHome(page: Page, scenario: string, extra: string) {
+  const start = new Date("2026-06-01T09:00:00Z").getTime();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 10);
+  await page.goto(fixtureUrl(scenario, "light", `&device=ios${extra}`));
+  const amount = page.getByTestId("hero-amount");
+  let stepped = 0;
+  while (!(await amount.isVisible()) && stepped < 900) {
+    await page.clock.runFor(16);
+    stepped += 16;
+  }
+  return stepped;
+}
+
+const unseen = ["shortcut-card", "breakdown-core", "breakdown-shielded", "breakdown-platform"];
+
+test("a kept-figures read that never answers hides nothing past the total's one-second wait", async ({ page }) => {
+  const stepped = await pausedHome(page, "funded", "&hold=home_pools");
+  expect(stepped, "page time before the total shows").toBeLessThan(900);
+  await page.clock.runFor(1_100);
+  await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
+  for (const id of unseen) await expect(page.getByTestId(id), id).toBeVisible();
+  await expect(page.locator(".page-overview .tx-row").first()).toBeVisible();
+  await expect(page.getByTestId("breakdown-core")).toContainText("30.39");
+});
+
+test("a kept-figures read that answers after that wait: no balance hidden, the figures right", async ({ page }) => {
+  await pausedHome(page, "funded", "&hold=home_pools");
+  await page.clock.runFor(1_100);
+  await expect(page.getByTestId("shortcut-card")).toBeVisible();
+  const top = () => page.getByTestId("shortcut-card").evaluate((el) => Math.round(el.getBoundingClientRect().top * 10) / 10);
+  const before = await top();
+  await page.evaluate(() => window.__dwFixture!.release("home_pools" as never));
+  for (let i = 0; i < 20; i++) await page.clock.runFor(100);
+  for (const id of unseen) await expect(page.getByTestId(id), id).toBeVisible();
+  await expect(page.getByTestId("hero-amount")).toContainText("32.04");
+  await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+  await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
+  console.log(`LATE kept read: the action card moved ${Math.round(((await top()) - before) * 10) / 10} px`);
+});
+
+test("a kept-figures read that never answers hides no held-back line past that wait either", async ({ page }) => {
+  await pausedHome(page, "funded", "&hold=home_pools");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0]!;
+    w.summary.balances = { ...w.summary.balances!, heldUnfinished: 50_000_000, heldUnvalued: 0 };
+    f.emit({ kind: "eventsOverflowed" });
+  });
+  for (let i = 0; i < 10 && (await page.getByTestId("hero-held").count()) === 0; i++) await page.clock.runFor(16);
+  await expect(page.getByTestId("hero-held")).toHaveCount(1);
+  await page.clock.runFor(1_100);
+  await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
+  await expect(page.getByTestId("hero-held")).toBeVisible();
+  await expect(page.getByTestId("hero-held-text")).toContainText("0.50");
 });

@@ -1000,8 +1000,14 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
   // While the kept figures are read, a phone keeps the band's rows and everything under the band
-  // unseen, so each part first shows where it stays.
+  // unseen, so each part first shows where it stays: for as long as the total waits at most
+  // (HERO_SETTLE_MS), whatever the read is doing; a later answer may then move them.
   const [keptPending, setKeptPending] = useState(true);
+  const [keptWaitOver, setKeptWaitOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setKeptWaitOver(true), HERO_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const coinjoin = useCoinJoinStatus(walletId).data;
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
@@ -1114,7 +1120,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   );
 
   return (
-    <main className="page page-overview" data-testid="page-home" data-kept-pending={(compact && keptPending) || undefined} ref={page}>
+    <main className="page page-overview" data-testid="page-home" data-kept-pending={(compact && keptPending && !keptWaitOver) || undefined} ref={page}>
       <h1 className="sr-only">{tr("home.title")}</h1>
       <div className="home-scroll" data-testid="home-scroll" ref={scroller}>
         <div className="hero-band" data-testid="hero-band">
