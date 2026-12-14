@@ -299,7 +299,28 @@ const PIN_RECORD_PREFIX: &str = "dw-pinstate-";
 
 /// The throwaway device-bound item [`DeviceUnlock::pin_reason`] writes and
 /// deletes: an attempt record's label no PIN slot has.
-const PIN_PROBE: &str = "dw-pinstate-ffffffffffffffffffffffffffffffff";
+pub(crate) const PIN_PROBE: &str = "dw-pinstate-ffffffffffffffffffffffffffffffff";
+
+/// What [`DeviceUnlock::pin_reason`] knows for the store installed.
+#[derive(Debug, Default)]
+struct ProbeCache {
+    /// Raised by each `install`: a probe of an older store keeps nothing.
+    generation: u64,
+    /// The lasting answer: `Some(None)` a PIN can be kept, `Some(Some(r))` not, for `r`.
+    answer: Option<Option<DeviceUnavailableReason>>,
+    /// The probe's item was kept but not deleted: the next status deletes it again.
+    item_left: bool,
+}
+
+/// One probe's result.
+enum ProbeOutcome {
+    /// The item was kept (and maybe not deleted).
+    Can { item_left: bool },
+    /// A lasting refusal.
+    Cannot(DeviceUnavailableReason),
+    /// Anything else: asked again next time.
+    NoAnswer,
+}
 
 /// The attempt record's label of a PIN slot.
 pub(crate) fn pin_record_label(pin_label: &str) -> String {
@@ -654,7 +675,9 @@ pub struct DeviceUnlock {
     changes: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
     /// [`Self::pin_reason`]'s answer, once the store gave one.
-    pin_probe: Mutex<Option<Option<DeviceUnavailableReason>>>,
+    pin_probe: Mutex<ProbeCache>,
+    /// One PIN probe at a time: two never write and delete its item at once.
+    probe_flight: tokio::sync::Mutex<()>,
     /// Tests: forgetting this kind fails, as a process that stopped before it.
     #[cfg(test)]
     pub(crate) forget_fails: Mutex<Option<SlotKind>>,
@@ -668,7 +691,8 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
-            pin_probe: Mutex::new(None),
+            pin_probe: Mutex::new(ProbeCache::default()),
+            probe_flight: tokio::sync::Mutex::new(()),
             #[cfg(test)]
             forget_fails: Mutex::new(None),
         }
@@ -734,9 +758,14 @@ async fn blocking<T: Send + 'static>(
 
 impl DeviceUnlock {
     /// Puts the platform's store in place (the mobile shell, at start; tests).
+    /// A probe of the store it replaces, still out, answers nothing.
     pub fn install(&self, store: Arc<dyn DeviceSecretStore>) {
+        let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
         *self.store.write().unwrap_or_else(|p| p.into_inner()) = store;
-        *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *cache = ProbeCache {
+            generation: cache.generation + 1,
+            ..ProbeCache::default()
+        };
     }
 
     /// Why this device can't keep a new app PIN, `None` when it can: a
@@ -747,36 +776,68 @@ impl DeviceUnlock {
     /// keychain that reads as no screen lock, a store error) is not an answer:
     /// the PIN is offered, and the next call asks again.
     pub(crate) async fn pin_reason(&self) -> Option<DeviceUnavailableReason> {
-        if let Some(known) = *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) {
-            return known;
-        }
-        let store = self.store();
-        let probed = blocking(move || {
-            Ok(match store.put_bound(PIN_PROBE, &[0; 32]) {
-                Ok(()) => {
-                    if let Err(e) = store.delete(PIN_PROBE) {
-                        tracing::warn!(error = %e, "the PIN probe item was not deleted");
-                    }
-                    Some(None)
+        let _flight = self.probe_flight.lock().await;
+        // The store and its generation, read together: `install` changes both under this lock.
+        let (generation, store, known) = {
+            let cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+            (
+                cache.generation,
+                self.store(),
+                cache.answer.map(|a| (a, cache.item_left)),
+            )
+        };
+        if let Some((answer, item_left)) = known {
+            // A kept item is deleted again, never written again: no new key each time.
+            if item_left && blocking(move || store.delete(PIN_PROBE)).await.is_ok() {
+                let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+                if cache.generation == generation {
+                    cache.item_left = false;
                 }
+            }
+            return answer;
+        }
+        let outcome = blocking(move || {
+            Ok(match store.put_bound(PIN_PROBE, &[0; 32]) {
+                Ok(()) => ProbeOutcome::Can {
+                    item_left: store
+                        .delete(PIN_PROBE)
+                        .inspect_err(
+                            |e| tracing::warn!(error = %e, "the PIN probe item was not deleted"),
+                        )
+                        .is_err(),
+                },
                 Err(DeviceStoreError::Unavailable(
                     reason @ (DeviceUnavailableReason::NoHardware
                     | DeviceUnavailableReason::OsTooOld
                     | DeviceUnavailableReason::NotSupported),
-                )) => Some(Some(reason)),
+                )) => ProbeOutcome::Cannot(reason),
                 Err(e) => {
                     tracing::warn!(error = %e, "the PIN probe did not answer");
-                    None
+                    ProbeOutcome::NoAnswer
                 }
             })
         })
         .await
-        .ok()
-        .flatten();
-        if let Some(known) = probed {
-            *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) = Some(known);
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the PIN probe failed to run");
+            ProbeOutcome::NoAnswer
+        });
+        let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.generation != generation {
+            return None;
         }
-        probed.flatten()
+        match outcome {
+            ProbeOutcome::Can { item_left } => {
+                cache.answer = Some(None);
+                cache.item_left = item_left;
+                None
+            }
+            ProbeOutcome::Cannot(reason) => {
+                cache.answer = Some(Some(reason));
+                Some(reason)
+            }
+            ProbeOutcome::NoAnswer => None,
+        }
     }
 
     /// Held across every change of which vault a slot belongs to (create,
@@ -1977,6 +2038,9 @@ pub(crate) mod fake {
         pub probes: Mutex<usize>,
         /// The next PIN probes fail so, before anything else is asked.
         pub probe_failures: Mutex<VecDeque<DeviceStoreError>>,
+        /// Runs once, inside the next PIN probe's write (another store installed meanwhile).
+        #[allow(clippy::type_complexity)]
+        pub during_probe: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl FakeStore {
@@ -2134,6 +2198,10 @@ pub(crate) mod fake {
             assert!(valid_label(label), "{label}");
             if label == super::PIN_PROBE {
                 *self.probes.lock().unwrap() += 1;
+                let during = self.during_probe.lock().unwrap().take();
+                if let Some(during) = during {
+                    during();
+                }
                 if let Some(e) = self.probe_failures.lock().unwrap().pop_front() {
                     return Err(e);
                 }

@@ -2642,6 +2642,71 @@ fn only_a_lasting_probe_answer_is_kept() {
     }
 }
 
+/// A probe whose item was kept but not deleted is a lasting "can": the PIN stays on offer, no item
+/// is written again (no new key each status), and each status deletes the item again until it goes.
+#[test]
+fn a_probe_item_left_behind_is_deleted_again_never_written_again() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let probe = crate::device_unlock::PIN_PROBE.to_owned();
+    store.refuse_delete.lock().unwrap().push(probe.clone());
+    demo.handle()
+        .state::<AppState>()
+        .device
+        .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+    let probes = || *store.probes.lock().unwrap();
+    let left = || store.entries.lock().unwrap().contains_key(&probe);
+    let start = probes();
+    for _ in 0..3 {
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(status.get("pinReason"), None, "{status}");
+        assert!(left());
+    }
+    assert_eq!(probes(), start + 1);
+    store.refuse_delete.lock().unwrap().clear();
+    demo.ok("device_unlock_status", json!({}));
+    assert!(!left());
+    demo.ok("device_unlock_status", json!({}));
+    assert_eq!(probes(), start + 1);
+}
+
+/// A status read before the phone's store is installed (the shell installs it once the app is
+/// ready) answers for the placeholder store, which is not a phone; once the store is installed the
+/// next status asks it, and a probe of the old store still out then keeps nothing.
+#[test]
+fn a_probe_of_a_replaced_store_keeps_nothing() {
+    tauri::async_runtime::block_on(async {
+        let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
+        assert_eq!(
+            device.pin_reason().await,
+            Some(DeviceUnavailableReason::NotSupported)
+        );
+        let phone = FakeStore::new();
+        device.install(Arc::clone(&phone) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        assert_eq!(device.pin_reason().await, None);
+        assert_eq!(*phone.probes.lock().unwrap(), 1);
+
+        // Installed while a probe of the old store is out: its "not a phone" is not kept.
+        let old = FakeStore::new();
+        old.probe_failures
+            .lock()
+            .unwrap()
+            .push_back(DeviceStoreError::Unavailable(
+                DeviceUnavailableReason::NotSupported,
+            ));
+        let device = Arc::new(crate::device_unlock::DeviceUnlock::default());
+        device.install(Arc::clone(&old) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        let new = FakeStore::new();
+        *old.during_probe.lock().unwrap() = Some(Box::new({
+            let (device, new) = (Arc::clone(&device), Arc::clone(&new));
+            move || device.install(new as Arc<dyn crate::device_unlock::DeviceSecretStore>)
+        }));
+        assert_eq!(device.pin_reason().await, None);
+        assert_eq!(device.pin_reason().await, None);
+        assert_eq!(*new.probes.lock().unwrap(), 1);
+    });
+}
+
 /// A PIN the store refuses to keep (no secure hardware): no vault is made, and nothing the PIN made
 /// is left, neither the index nor a temporary file nor a store item, and no file holds the PIN.
 /// The device lock refused for want of a screen lock leaves nothing either.
