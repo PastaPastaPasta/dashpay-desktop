@@ -2265,8 +2265,6 @@ mod tests {
         vec!["127.0.0.1".parse().unwrap()]
     }
 
-    /// A listener that records whether anything connected, and what the
-    /// first line was.
     /// A listener keeping the first request line it is sent, stored before
     /// the connection closes: a client sees the close only once it is kept.
     fn watch() -> (u16, std::sync::Arc<std::sync::Mutex<Option<String>>>) {
@@ -2941,7 +2939,10 @@ mod tests {
             let saved = context.read_session().await.unwrap().unwrap();
             context.write_session(Some(&StoredSession { access: None, ..saved })).await.unwrap();
         });
-        let asked = || (lookups.0.load(std::sync::atomic::Ordering::SeqCst), ctx_seen.lock().unwrap().clone(), posted.lock().unwrap().len());
+        let asked = || {
+            let seen = watched(&ctx_seen);
+            (lookups.0.load(std::sync::atomic::Ordering::SeqCst), seen, posted.lock().unwrap().len())
+        };
         state.gift_cards.ctx_request_pay_off.store(true, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::default(), "nothing kept, switch off");
         state.gift_cards.ctx_request_pay_off.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -2950,11 +2951,9 @@ mod tests {
         let later = super::super::now() + 600;
         keep_payment(&demo, wallet, &format!("{ack_base}/ack"), 1, later);
         assert_eq!(post_due(&demo, wallet), CtxPaymentRetry::new(0, Some(later), false), "kept, not due");
-        std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(asked(), (0, None, 0), "nothing looked up or connected to");
         due_now(&demo, wallet);
         assert!(post_due(&demo, wallet).failed, "CTX's API did not answer");
-        std::thread::sleep(std::time::Duration::from_millis(200));
         let (looked_up, seen, _) = asked();
         assert!(looked_up > 0 && seen.is_some(), "the observers see a due one's read: {looked_up} {seen:?}");
     }
@@ -2975,11 +2974,16 @@ mod tests {
         let running = PostingRun::claim(&state, scope.clone()).unwrap();
         let (answered, answer) = std::sync::mpsc::channel();
         let again = scope.clone();
+        let shared: &'static crate::state::AppState = demo.state().inner();
         thread::spawn(move || {
-            let claimed = PostingRun::claim(&demo.state(), again).is_some();
-            answered.send((claimed, post_due(demo, wallet))).unwrap();
+            let claimed = PostingRun::claim(shared, again).is_some();
+            let retry = tauri::async_runtime::block_on(ctx_post_due(shared, &wallet.to_string())).unwrap();
+            answered.send((claimed, retry)).unwrap();
         });
-        let (claimed, answer) = answer.recv_timeout(std::time::Duration::from_secs(10)).expect("returns at once, not waiting on the running one");
+        let Ok((claimed, answer)) = answer.recv_timeout(std::time::Duration::from_secs(10)) else {
+            std::mem::forget(running);
+            panic!("a retry while another runs returns at once, not waiting on the running one");
+        };
         assert!(!claimed, "one claim per wallet");
         assert_eq!(answer, CtxPaymentRetry::new(0, None, true));
         assert!(PostingRun::claim(&state, scope.clone()).is_none(), "the running one's claim stays");
@@ -2997,9 +3001,11 @@ mod tests {
         record_payment(&demo, key);
         keep_payment(&demo, wallet, &format!("http://{}/ack", silent.local_addr().unwrap()), 1, 0);
         let state = demo.state();
+        state.bip70.trust_for_tests(vec![TestPki::new("CTX").root_der().to_vec()]);
         let wallet_id = wallet.to_string();
-        let post = request::post_pending(&state, &wallet_id, ORDER);
-        let cut = tauri::async_runtime::block_on(tokio::time::timeout(std::time::Duration::from_millis(500), post));
+        let cut = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_millis(500), request::post_pending(&state, &wallet_id, ORDER)).await
+        });
         assert!(cut.is_err(), "the post was still waiting on its answer");
         let kept = stored_order(&demo, wallet).pending_payment.unwrap();
         assert_eq!(kept.posts, 2);
