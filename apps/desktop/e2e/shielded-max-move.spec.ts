@@ -46,7 +46,8 @@ for (const theme of THEMES) {
     await page.getByTestId("transfer-continue").click();
     const review = page.getByTestId("shielded-quote");
     await expect(review).toBeVisible();
-    await expect(page.getByTestId("shielded-quote-fee")).toContainText(shown((fee(6) + fee(3)) / 1000n));
+    // What leaves rounds up to the duff.
+    await expect(page.getByTestId("shielded-quote-fee")).toContainText(shown((fee(6) + fee(3) + 999n) / 1000n));
     await reconciles(review);
     await shot(page, `${theme}-desktop-review`);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -147,7 +148,6 @@ test('the window: From with and without "X of Y", empty and after Max, moves no 
     await page.keyboard.press("Escape");
   }
   await expect.poll(() => states.length).toBe(4);
-  // With "X of Y" and without, at the same amount: every part the same box.
-  expectSameParts(states[0], states[2]);
-  expectSameParts(states[1], states[3]);
+  // With "X of Y" and without, empty and after Max: every part the same box.
+  for (const s of states.slice(1)) expectSameParts(states[0], s);
 });

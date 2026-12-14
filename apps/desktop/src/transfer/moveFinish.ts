@@ -19,11 +19,13 @@ export interface MoveFinishing {
 }
 
 /** A move Home names: `needsUser`, only the user's Finish runs the rest; `waiting`, nothing runs it while
- * a payment of unknown outcome lost its record (the engine refuses a finish then); `stopped`, it ended
- * part way; `unreadable`, another version of the app wrote it and this one never runs it. */
+ * a payment of unknown outcome lost its record (the engine refuses a finish then); `stalled`, a note
+ * received since takes its notes' place, so a finish would refuse until that note is spent: no Finish
+ * until it can work; `stopped`, it ended part way; `unreadable`, another version of the app wrote it
+ * and this one never runs it. */
 export interface MoveLine {
   id: string;
-  kind: "needsUser" | "waiting" | "stopped" | "unreadable";
+  kind: "needsUser" | "waiting" | "stalled" | "stopped" | "unreadable";
   moved: string;
   left: string;
   remaining: string;
@@ -54,8 +56,8 @@ export class MoveFinisher extends Model {
   /** The lines Home shows. */
   get lines(): MoveLine[] {
     const open = this.moves
-      .filter((m) => m.id !== null && m.state === "unfinished" && BigInt(m.leftCredits) > 0n && (this.unrecorded || this.entries.get(m.id)?.needsUser))
-      .map((m) => lineOf(m, this.unrecorded ? "waiting" : "needsUser", m.remainingCredits));
+      .filter((m) => m.id !== null && m.state === "unfinished" && BigInt(m.leftCredits) > 0n && (this.unrecorded || !m.canFinish || this.entries.get(m.id)?.needsUser))
+      .map((m) => lineOf(m, this.unrecorded ? "waiting" : m.canFinish ? "needsUser" : "stalled", m.remainingCredits));
     const other = this.moves.filter((m) => m.id !== null && m.state === "unreadable").map((m) => lineOf(m, "unreadable", "0"));
     return [...open, ...this.stopped.values(), ...other];
   }
@@ -67,7 +69,7 @@ export class MoveFinisher extends Model {
     this.changed();
     if (!ready || unrecorded || this.running !== null) return;
     for (const m of this.moves) {
-      if (m.id === null || m.state !== "unfinished") continue;
+      if (m.id === null || m.state !== "unfinished" || !m.canFinish) continue;
       const e = this.entries.get(m.id) ?? { tries: 0, lastTry: 0, needsUser: false };
       const wait = e.needsUser ? NEEDS_USER_RECHECK_MS : RETRY_MS;
       if (e.tries >= MAX_TRIES || this.now() - e.lastTry < wait) continue;
@@ -79,7 +81,7 @@ export class MoveFinisher extends Model {
   /** The user's Finish of `id`: it asks. */
   async byUser(id: string) {
     const m = this.moves.find((x) => x.id === id);
-    if (!m || this.unrecorded || this.running !== null) return;
+    if (!m || !m.canFinish || this.unrecorded || this.running !== null) return;
     await this.run(m, this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: true }, false);
   }
 

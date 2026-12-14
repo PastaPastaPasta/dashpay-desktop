@@ -81,8 +81,54 @@ for (const scale of ["1", "1.3"])
       states[`${scenario} max`] = await partBoxes(sheet(page), PARTS);
     }
     await expect(page.getByTestId("transfer-from")).toContainText(" of ");
-    // With "X of Y" and without, at the same amount: every part the same box. The figure's own box is
+    // With "X of Y" and without, empty and after Max: every part the same box. The figure's own box is
     // as wide as its words, on the same line and height.
     const frame = (s: (typeof states)[string]) => ({ ...s, fromFigure: s.fromFigure && { ...s.fromFigure, x: 0, width: 0 } });
-    for (const at of ["empty", "max"]) expectSameParts(frame(states[`shielded-nine-notes ${at}`]), frame(states[`shielded-many-notes ${at}`]));
+    const [first, ...rest] = Object.values(states);
+    for (const s of rest) expectSameParts(frame(first), frame(s));
+  });
+
+/** The Transfer sheet's walk (transfer-geometry.spec.ts) from Shielded, with "X of Y" in From. */
+const WALK = {
+  sheet: '[data-testid="transfer-sheet"]',
+  ends: ".transfer-ends",
+  from: '[data-testid="transfer-from"]',
+  to: '[data-testid="transfer-to"]',
+  swap: ".transfer-swap",
+  amount: ".ph-amount-row",
+  fee: '[data-testid="transfer-fee"]',
+  go: '[data-testid="transfer-continue"]',
+};
+
+for (const scale of ["1", "1.3"])
+  test(`with "X of Y" in From, nothing moves from empty to Max and on, nor when swapped (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-many-notes", "light", info, `&textScale=${scale}`);
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await expect(page.getByTestId("transfer-from")).toContainText(" of ");
+    const parts = () => partBoxes(page.locator("body"), WALK);
+    const key = async (text: string) => {
+      for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+      await settle(page);
+    };
+    const clear = async () => {
+      await page.getByTestId("transfer-amount").fill("");
+      await settle(page);
+    };
+    const empty = await parts();
+    for (const step of [
+      () => key("1"),
+      async () => (await clear(), await page.getByTestId("transfer-max").tap(), await expect(page.getByTestId("transfer-max")).toHaveAttribute("aria-pressed", "true"), await settle(page)),
+      async () => (await clear(), await key("0.12345678")),
+      async () => (await clear(), await key("99")),
+    ]) {
+      await step();
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+      await settle(page);
+      expectSameParts(empty, await parts());
+    }
+    await clear();
+    await page.locator(".transfer-swap").tap();
+    await settle(page);
+    expectSameParts(empty, await parts());
   });

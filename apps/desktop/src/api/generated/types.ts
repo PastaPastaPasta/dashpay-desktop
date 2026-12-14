@@ -5109,7 +5109,13 @@ steps: string[],
  * The ids of the activity rows of the transitions handed off: the rows
  * that are this move's.
  */
-activities: Array<string>, };
+activities: Array<string>,
+/**
+ * An unfinished move's next transition would sign now as reviewed; while
+ * it would not (a note received since takes its notes' place), Finish
+ * would only refuse.
+ */
+canFinish: boolean, };
 
 /**
  * Why a pending shielded spend was refused at broadcast while its signed

@@ -8,7 +8,7 @@ import type { QuietFinish } from "../shielded/flow";
 import { MoveFinisher } from "./moveFinish";
 import { MAX_TRIES, RETRY_MS } from "./pendingFinish";
 
-const unfinished = moveView({ id: "m1", credits: "749000000000", movedCredits: "599000000000", leftCredits: "150000300000", remainingCredits: "150000300000", transitions: 2, doneTransitions: 1, state: "unfinished" });
+const unfinished = moveView({ id: "m1", credits: "749000000000", movedCredits: "599000000000", leftCredits: "150000300000", remainingCredits: "150000300000", transitions: 2, doneTransitions: 1, state: "unfinished", canFinish: true });
 const outcome = (state: "done" | "unfinished" | "stopped", left = "150000300000"): ShieldedMoveOutcome => ({ view: { ...unfinished, state, movedCredits: state === "done" ? "749000000000" : "599000000000", leftCredits: state === "done" ? "0" : left }, balance: "0", stopped: null, unresolved: null, pendingReason: null, record: null });
 
 function setup(answers: QuietFinish<ShieldedMoveOutcome>[]) {
@@ -57,6 +57,18 @@ describe("MoveFinisher", () => {
     f.seen("m1");
     f.update([{ ...unfinished, state: "stopped" }], true);
     expect(f.lines).toEqual([]);
+  });
+
+  it("while a received note takes the next transition's notes' place: the line says what moved and what stays, with no Finish, and nothing runs it", async () => {
+    const { f, flow } = setup([{ kind: "ran", outcome: outcome("done") }]);
+    const stalled = { ...unfinished, canFinish: false };
+    f.update([stalled], true);
+    expect(f.lines).toMatchObject([{ id: "m1", kind: "stalled", moved: "599000000000", left: "150000300000" }]);
+    await f.byUser("m1");
+    expect(flow.finishMove).not.toHaveBeenCalled();
+    // Once the pick is its own again, it finishes by itself.
+    f.update([unfinished], true);
+    await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true));
   });
 
   it("a move with nothing left in Shielded has no line, whether it waits or stopped", async () => {
