@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { IDENTITY } from "../src/fixture/dashpay";
 import { TOKEN } from "../src/fixture/tokens";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // My Profile's Tokens card on the fixture: the wallet's list with each token's balance placed by its
 // decimals, a token's sheet with its transfers (or the note that the token keeps none), adding a
@@ -103,3 +104,53 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
   await expect(page.getByTestId("tokens-empty")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+// Sending from Send → Send tokens: a Shielded send quotes its fee in Dash before Confirm and stays
+// pending; an identity send shows its maximum fee in Dash and is done once Platform proves it.
+for (const theme of THEMES) {
+  test(`tokens ${theme}: send from Shielded and from the identity, fees in Dash, 0 serious axe issues`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-tokens", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.getByTestId("pay-tokens").click();
+    await row(page, TOKEN.gem).getByTestId("tokens-shielded-balance").waitFor();
+    await expect(row(page, TOKEN.gem).getByTestId("tokens-shielded-balance")).toHaveText("765.25");
+    await row(page, TOKEN.gem).click();
+    await page.getByTestId("token-send").click();
+
+    const sheet = page.getByTestId("token-send-sheet");
+    const problem = page.getByTestId("token-send-problem");
+    const box = await sheet.boundingBox();
+    await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+    await page.getByTestId("token-send-amount").fill("9999");
+    await expect(problem).toHaveText("The amount is greater than your available balance.");
+    expect((await sheet.boundingBox())?.height).toBe(box?.height);
+    await expect(page.getByTestId("token-send-review")).toBeDisabled();
+    await page.getByTestId("token-send-amount").fill("100");
+    await expect(problem).toHaveText("");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
+    await expect(sheet).not.toContainText(/credit/i);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("token-send-confirm").click();
+    await authorize(page);
+    await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "pending");
+    await expect(page.getByTestId("token-send-success")).toContainText("awaiting confirmation");
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("token-reserved")).toContainText("100");
+
+    await page.getByTestId("token-send").click();
+    await sheet.getByRole("radio", { name: "Identity" }).check();
+    await page.getByTestId("token-send-recipient").fill(IDENTITY.bob);
+    await page.getByTestId("token-send-amount").fill("25");
+    await sheet.getByLabel("Public note (optional)").fill("Dinner");
+    await page.getByTestId("token-send-review").click();
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.00300000 tDASH");
+    await expect(sheet).not.toContainText(/credit/i);
+    await page.getByTestId("token-send-confirm").click();
+    await authorize(page);
+    await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "done");
+    expect(errors).toEqual([]);
+  });
+}

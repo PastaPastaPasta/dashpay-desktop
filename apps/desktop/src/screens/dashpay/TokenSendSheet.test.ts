@@ -24,13 +24,13 @@ const token: TokenInfo = {
 };
 const quote: ShieldedSpendQuote = { credits: "0", feeCredits: "12345000", totalCredits: "12345000" } as ShieldedSpendQuote;
 
-const render = (over: { quote?: ShieldedSpendQuote | null; busy?: boolean; unit?: "dash" | "milliDash"; discreet?: boolean } = {}) => {
+const render = (over: { quote?: ShieldedSpendQuote | null; busy?: boolean; unit?: "dash" | "milliDash"; discreet?: boolean; source?: "shielded" | "identity" } = {}) => {
   const shown = display({ unit: over.unit ?? "dash", decimalDigits: 2 }, NETWORK);
   const show = { discreet: false, masked: shown.masked(), date: () => "", credits: feeInDash(shown, over.discreet ?? false) };
   return renderToStaticMarkup(
     createElement(TokenSendReview, {
       token,
-      source: "shielded",
+      source: over.source ?? "shielded",
       recipient: "tdash1recipient",
       amount: "1.5",
       note: null,
@@ -53,6 +53,14 @@ describe("the token send review", () => {
     expect(fee(html)).not.toContain("12345000");
     expect(fee(html)).not.toMatch(/12,345,000|12\.345\.000/);
     expect(text(html)).not.toMatch(/credit/i);
+  });
+
+  it("shows an identity transfer's maximum fee in Dash", () => {
+    const html = render({ source: "identity", quote: null });
+    expect(fee(html)).toContain("0.00300000 tDASH");
+    expect(text(html)).toContain("Maximum fee");
+    expect(text(html)).not.toMatch(/credit/i);
+    expect(html).not.toMatch(/data-testid="token-send-confirm"[^>]*disabled/);
   });
 
   it("follows the display unit and Discreet Mode", () => {

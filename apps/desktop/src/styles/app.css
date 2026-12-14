@@ -8181,6 +8181,10 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+.token-send-problem {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .tokens-row-balance {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;

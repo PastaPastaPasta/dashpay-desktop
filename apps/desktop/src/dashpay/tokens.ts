@@ -92,11 +92,13 @@ export function addErrorText(e: unknown): string {
 }
 
 export type SendSource = "identity" | "shielded";
-export type SendProblem = "invalidAmount" | "insufficient" | "invalidRecipient" | "longNote" | "unavailableSource";
+export type SendProblem = "invalidAmount" | "tooLarge" | "insufficient" | "invalidRecipient" | "longNote" | "unavailableSource";
 
 const IDENTITY_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SHIELDED_ADDRESS = /^t?dash1[a-z0-9]{70,}$/i;
 const MAX_NOTE_BYTES = 2048;
+/** Platform's limit on one identity token transfer (`MAX_DISTRIBUTION_PARAM`). */
+const MAX_IDENTITY_TRANSFER = (1n << 48n) - 1n;
 
 /** Why the send form cannot go to review yet, or `null`. */
 export function sendProblem(f: { source: SendSource; recipient: string; amount: string; note: string; token: TokenInfo; row: TokenBalance; identity: string | null }): SendProblem | null {
@@ -104,6 +106,7 @@ export function sendProblem(f: { source: SendSource; recipient: string; amount: 
   if (!(f.source === "identity" ? IDENTITY_ID : SHIELDED_ADDRESS).test(f.recipient)) return "invalidRecipient";
   const raw = tokenUnits(f.amount, f.token.decimals);
   if (raw === null) return "invalidAmount";
+  if (f.source === "identity" && BigInt(raw) > MAX_IDENTITY_TRANSFER) return "tooLarge";
   const available = f.source === "shielded" ? BigInt(f.row.shieldedBalance ?? "0") - BigInt(f.row.shieldedReserved) : BigInt(f.row.balance ?? "0");
   if (BigInt(raw) > available) return "insufficient";
   if (new TextEncoder().encode(f.note).length > MAX_NOTE_BYTES) return "longNote";

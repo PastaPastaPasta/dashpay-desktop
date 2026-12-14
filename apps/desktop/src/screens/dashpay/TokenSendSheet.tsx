@@ -16,6 +16,7 @@ const IDENTITY_FEE_CAP = "300000000";
 
 const PROBLEM_COPY = {
   invalidAmount: "tokens.detail.sendSheet.invalidAmount",
+  tooLarge: "tokens.detail.sendSheet.tooLarge",
   insufficient: "tokens.detail.sendSheet.insufficient",
   invalidRecipient: "tokens.detail.sendSheet.invalidRecipient",
   longNote: "tokens.detail.sendSheet.longNote",
@@ -153,7 +154,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
               </label>
             )}
             {source === "identity" && <p className="field-hint">{t("tokens.detail.sendSheet.public")}</p>}
-            <p className="form-problem" role="alert" data-testid="token-send-problem">
+            <p className="form-problem token-send-problem" role="alert" data-testid="token-send-problem">
               {(recipient || amount) && problem ? t(PROBLEM_COPY[problem]) : ""}
             </p>
             <div className="sheet-actions">
@@ -197,13 +198,17 @@ export function TokenSendReview({ token, source, recipient, amount, note, quote,
           <span className="mono">{recipient}</span>
         </DetailRow>
         {note && <DetailRow label={t("tokens.detail.sendSheet.note")}>{note}</DetailRow>}
-        {source === "shielded" && (
+        {source === "shielded" ? (
           <DetailRow label={t("tokens.detail.sendSheet.fee")} testId="token-send-fee">
             <bdi dir="ltr">{quote ? show.credits(quote.feeCredits) : t("tokens.detail.sendSheet.checking")}</bdi>
           </DetailRow>
+        ) : (
+          <DetailRow label={t("tokens.detail.sendSheet.maxFee")} testId="token-send-fee">
+            <bdi dir="ltr">{show.credits(IDENTITY_FEE_CAP)}</bdi>
+          </DetailRow>
         )}
       </dl>
-      <p className="form-problem" role="alert" data-testid="token-send-error">
+      <p className="form-problem token-send-problem" role="alert" data-testid="token-send-error">
         {error ?? ""}
       </p>
       <div className="sheet-actions">

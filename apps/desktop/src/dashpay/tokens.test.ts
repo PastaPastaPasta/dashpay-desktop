@@ -116,6 +116,9 @@ describe("sending", () => {
     expect(sendProblem({ ...ready, amount: "1,5" })).toBe("invalidAmount");
     expect(sendProblem({ ...ready, amount: "2.5" })).toBe("insufficient");
     expect(sendProblem({ ...ready, note: "x".repeat(2049) })).toBe("longNote");
+    const identity = { ...ready, source: "identity" as const, recipient: "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN", identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", token: { ...ready.token, decimals: 0 }, row: { ...ready.row, balance: "18446744073709551615" } };
+    expect(sendProblem({ ...identity, amount: "281474976710655" })).toBeNull();
+    expect(sendProblem({ ...identity, amount: "281474976710656" })).toBe("tooLarge");
   });
   it("never shows engine text for a failed send", () => {
     const err = (code: string) => ({ code, message: "needed 10000000 credits", data: null });
