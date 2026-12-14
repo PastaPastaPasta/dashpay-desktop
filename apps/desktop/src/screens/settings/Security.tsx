@@ -12,7 +12,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -192,8 +192,10 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const deviceUnlock = useDeviceUnlock();
   const pinWallet = isPinWallet(deviceUnlock);
-  // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one.
-  const pinSupported = usePinAvailable();
+  // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one; a phone
+  // shows the page once it knows, so no row is offered and then taken back.
+  const pinOffer = usePinOffer();
+  const pinSupported = pinOffer === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();
@@ -202,6 +204,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
+  if (pinOffer === "waiting") return null;
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations, settleAnimations } from "../axe";
 import { fromMore, horizontalOverflow, openPhone } from "./phone";
@@ -165,4 +166,79 @@ test("Set a PIN's Advanced sheet is what a screen reader reaches, and the pad un
 test("the reset's new PIN: its Advanced sheet is what a screen reader reaches, and the pad under it is not", async ({ page }) => {
   await toResetNewPin(page);
   await onlyTheSheetIsExposed(page, "forgot");
+});
+
+/** From now on, records which of `selectors` ever shows, on any change of the page, and whether the
+ * reset's sheet title ever names a PIN. */
+async function watchFor(page: Page, selectors: string[]) {
+  await page.evaluate((sel) => {
+    const w = window as unknown as { __seen: string[] };
+    w.__seen = [];
+    const note = (what: string) => w.__seen.includes(what) || w.__seen.push(what);
+    const check = () => {
+      for (const s of sel) if (document.querySelector(s)) note(s);
+      if (document.getElementById("forgot-passphrase-title")?.textContent?.includes("PIN")) note("title names a PIN");
+    };
+    check();
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, selectors);
+}
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+/** The next device-unlock status read answers only at `releaseStatus`. */
+const holdStatus = (page: Page) =>
+  page.evaluate(() => {
+    (window as unknown as { __releaseStatus: () => void }).__releaseStatus = window.__dwFixture!.hold("device_unlock_status");
+  });
+const releaseStatus = (page: Page) => page.evaluate(() => (window as unknown as { __releaseStatus: () => void }).__releaseStatus());
+
+const PIN_OFFERS = ['[data-testid="settings-protection-advanced"]', '[data-testid="settings-use-pin"]', '[data-testid="settings-set-pin"]'];
+
+for (const phone of ["noHardware", "capable"] as const)
+  test(`Security waits for the phone's answer and only then offers what it can keep (${phone === "noHardware" ? "no secure hardware" : "a phone that can keep a PIN"})`, async ({ page }) => {
+    await openPhone(page, "locked", "light", `&unlock=passphrase${phone === "noHardware" ? "&pin=noHardware" : ""}`);
+    await page.getByTestId("lock-field").waitFor();
+    // The unlocked vault's status is read anew: held, Security has no answer yet.
+    await holdStatus(page);
+    await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 15_000 });
+    await watchFor(page, [...PIN_OFFERS, '[data-testid="settings-change-passphrase"]']);
+    await fromMore(page, "settings-security");
+    await page.getByTestId("page-settings").waitFor();
+    await page.waitForTimeout(800);
+    expect(await seen(page), "nothing of the protection card while the phone has not answered").toEqual([]);
+    await releaseStatus(page);
+    const change = page.getByTestId("settings-change-passphrase");
+    await expect(change).toBeVisible();
+    const at = await change.boundingBox();
+    await page.waitForTimeout(800);
+    expect(await change.boundingBox()).toEqual(at);
+    if (phone === "noHardware") {
+      expect((await seen(page)).filter((s) => PIN_OFFERS.includes(s))).toEqual([]);
+    } else {
+      await expect(page.getByTestId("settings-protection-advanced")).toBeVisible();
+    }
+  });
+
+test("no secure hardware: a status read again during the reset never turns it into a PIN reset", async ({ page }) => {
+  await openPhone(page, "locked", "light", "&prompt=cancel&unlock=pin-nobio&pin=noHardware");
+  await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+  await page.getByTestId("lock-forgot").tap();
+  await page.getByTestId("forgot-passphrase").waitFor();
+  await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
+  if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
+  if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
+  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+  await watchFor(page, ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-pin-advanced"]']);
+  await page.getByTestId("forgot-continue").tap();
+  await page.getByTestId("forgot-new-new").fill("a new long passphrase");
+  await page.getByTestId("forgot-new-repeat").fill("a new long passphrase");
+  // The reset opens the vault: its status is read again, and held.
+  await holdStatus(page);
+  await page.getByTestId("forgot-new-submit").tap();
+  await expect(page.getByTestId("forgot-done")).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(800);
+  await releaseStatus(page);
+  await page.waitForTimeout(500);
+  expect(await seen(page)).toEqual([]);
 });

@@ -40,7 +40,19 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
  * pad shows, so nobody types a PIN twice to learn it was never possible. */
 export function usePinAvailable(): boolean {
   const supported = useBackend().pinSupported === true;
-  return supported && useDeviceUnlock()?.pinReason == null;
+  const status = useDeviceUnlock();
+  // Only an answer offers a PIN: a status not yet read is not one this device can keep.
+  return supported && status !== null && status.pinReason == null;
+}
+
+/** On a phone, whether a new PIN is offered, or `"waiting"` until the engine has said: a screen that
+ * offers one waits, as onboarding's step does, never showing a PIN pad and then taking it back. A
+ * computer offers none and never waits. */
+export function usePinOffer(): boolean | "waiting" {
+  const available = usePinAvailable();
+  const pending = useDeviceUnlockPending();
+  if (!device.info.mobile) return false;
+  return pending ? "waiting" : available;
 }
 
 /** When a PIN wallet's wait (`pinWaitSecs`) ends, on [`monotonicMs`] (never the wall clock), timed
