@@ -14,12 +14,13 @@ const NONE: ReadonlyMap<string, TxPurpose> = new Map();
 
 type Read<T> = { data?: T | null; isError: boolean };
 
-/** The names the three reads give. A read that failed, the last one included even with an earlier answer kept,
- * names nothing: the record it missed could be the rival. */
+/** The names the three reads give. A read that failed, the last one included even with an earlier answer kept, or
+ * one with no answer yet, names nothing: the record it missed could be the rival. A build without Shielded answers
+ * `null`: no Shielded withdrawal exists. */
 export function namesFrom(unlocks: Read<HistoryRows>, platform: Read<PlatformActivity[]>, shielded: Read<ShieldedActivity[]>): ReadonlyMap<string, TxPurpose> {
-  if (unlocks.isError || platform.isError || shielded.isError) return NONE;
-  if (!unlocks.data || !platform.data || !shielded.data) return NONE;
-  return payoutNames(unlocks.data.rows, unlocks.data.nextCursor === null, platform.data, shielded.data);
+  if (unlocks.isError || platform.isError || shielded.isError || shielded.data === undefined) return NONE;
+  if (!unlocks.data || !platform.data) return NONE;
+  return payoutNames(unlocks.data.rows, unlocks.data.nextCursor === null, platform.data, shielded.data ?? []);
 }
 
 /** Whether any record could name an unlock: a done Platform move to the Dash wallet with its recorded payout. Only

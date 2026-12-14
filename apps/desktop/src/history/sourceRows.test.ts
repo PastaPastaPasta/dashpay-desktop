@@ -669,6 +669,8 @@ describe("merging into Activity", () => {
       expect(namesFrom({ ...unlocks, isError: true }, platform, shielded).size).toBe(0);
       expect(namesFrom(unlocks, platform, { isError: true }).size).toBe(0);
       expect(namesFrom(unlocks, platform, { isError: false }).size).toBe(0);
+      // A build without Shielded answers null: no Shielded withdrawal can be a rival.
+      expect(Object.fromEntries(namesFrom(unlocks, platform, { data: null, isError: false }))).toEqual({ own: { kind: "fromPlatform" } });
     });
 
     it("reads the wallet's unlocks only when a done move with a recorded payout could name one", () => {
