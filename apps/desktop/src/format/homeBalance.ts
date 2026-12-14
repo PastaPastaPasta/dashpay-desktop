@@ -310,9 +310,10 @@ export function rowsWithFigures<T extends { pool: Pool }>(rows: readonly T[], po
 }
 
 /** The balances under the total still being read for the first time: they may get a row soon. A
- * read that failed gets none until it is read again; the total says it is not final meanwhile. */
-export function poolsAwaitingFigure(pools: HomeBalance["pools"]): Pool[] {
-  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "loading");
+ * read that failed gets none until it is read again; the total says it is not final meanwhile. A
+ * Shielded account that cannot be read (watch-only, or until a full unlock) awaits nothing. */
+export function poolsAwaitingFigure(pools: HomeBalance["pools"], shieldedReadable = true): Pool[] {
+  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "loading" && (pool !== "shielded" || shieldedReadable));
 }
 
 /** A balance under the total whose read failed with no figure to show. */
@@ -320,14 +321,39 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
   return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "failed");
 }
 
-/** How many rows of room Home's band keeps under the total. While balances are awaited: what the
- * strip would hold were each to get its row (Dash's own row joins the first other), and never fewer
- * than it kept already (`kept`), so a row that arrives fills room the band has. Once nothing is
- * awaited: the strip's own rows, so a balance that read zero leaves no blank room. `shown`: the
- * strip's rows now (0 with no strip). */
-export function roomRows(shown: number, awaited: number, kept: number): number {
-  if (awaited === 0) return shown;
-  return Math.max(Math.max(shown, 1) + awaited, kept);
+/** What a slot of Home's band shows: a balance's row; a zero row for a held balance that read zero
+ * (drawn only, never counted as a balance); the figure of a balance the rows leave out (Dash alone,
+ * with nothing pending), drawn only, its amount already in the total; a skeleton row while its first
+ * read is out; a row with "—" while that read has failed. */
+export type BandSlotKind = "row" | "zero" | "figure" | "pending" | "failed";
+
+/** A phone's band under the total, slot by slot in `POOL_ROWS` order. While Home is on screen, a
+ * balance that has awaited a figure or shown a row (`held`) keeps its own slot, and so does Dash, so a
+ * row that arrives takes the place of its slot's skeleton and moves no row already shown. Every slot
+ * is a row of one size, so the band never gives height back while Home is shown (`kept`: slots it
+ * held already). With nothing held the strip is its rows, and one balance (`single`) draws none. */
+export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number): { strip: { pool: Pool; kind: BandSlotKind }[]; room: number; slots: number } {
+  const rows = new Set(rowPools);
+  if (held.size === 0) {
+    if (single) return { strip: [], room: 0, slots: 0 };
+    return { strip: rowPools.map((pool) => ({ pool, kind: "row" as const })), room: 0, slots: rowPools.length };
+  }
+  const kind = (pool: Pool): BandSlotKind | null => {
+    if (rows.has(pool)) return "row";
+    const reading = pools[pool];
+    if (known(reading)) return reading === 0 ? "zero" : "figure";
+    if (reading === "loading") return "pending";
+    if (reading === "failed") return "failed";
+    return null;
+  };
+  const strip = POOL_ROWS.map(({ pool }) => pool)
+    .filter((pool) => rows.has(pool) || held.has(pool) || pool === "core")
+    .flatMap((pool) => {
+      const k = kind(pool);
+      return k ? [{ pool, kind: k }] : [];
+    });
+  const total = Math.max(strip.length, kept);
+  return { strip, room: total - strip.length, slots: total };
 }
 
 /** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openPhone, settle } from "./phone";
 
-// While a wallet syncs, a balance with no figure has no row: no spinner, no "…", no placeholder.
-// With only Dash read, the total stands alone. Each row appears when its figure is first read, in
-// room the band kept from the start, so the action card, the DashPay card and History never move.
+// While a wallet syncs, a balance with no figure yet is a skeleton row in its own slot: no spinner,
+// no "…", no figure. Each row takes its slot when its figure is first read, so the action card, the
+// DashPay card and History never move.
 // (funded: Dash 30.39, Shielded 1.25, Platform 0.40.)
 
 /** Where the parts under the band are, and what the band shows. */
@@ -20,7 +20,7 @@ function look(page: Page) {
       rows,
       shown: [...document.querySelectorAll('[data-testid="hero-breakdown"] .breakdown-amount')].map((a) => digits(a.textContent)),
       total: digits(document.querySelector('[data-testid="hero-amount"]')?.textContent),
-      placeholders: document.querySelectorAll('[data-testid="hero"] .breakdown-amount [aria-hidden="true"]').length,
+      skeletons: document.querySelectorAll('[data-testid="hero"] .breakdown-cell[data-pending] .breakdown-amount [aria-hidden="true"]').length,
     };
   });
 }
@@ -31,22 +31,23 @@ for (const size of [
   { name: "390", width: 390, height: 844 },
   { name: "SE", width: 375, height: 667 },
 ])
-  test(`${size.name}: syncing with no row → the first row read → every row, and nothing under the band moves`, async ({ page }) => {
+  test(`${size.name}: syncing with skeleton rows → the first row read → every row, and nothing under the band moves`, async ({ page }) => {
     await page.setViewportSize(size);
     await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=shielded_status&hold=platform_addresses");
     await page.getByTestId("hero-amount").waitFor();
+    await page.getByTestId("breakdown-platform-pending").waitFor();
     await settle(page);
     const none = await look(page);
-    expect(none.rows).toEqual([]);
-    expect(none.placeholders).toBe(0);
-    await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+    expect(none.rows).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform-pending"]);
+    expect(none.skeletons).toBe(2);
     await expect(page.getByTestId("hero")).not.toContainText("…");
 
     await page.evaluate(() => window.__dwFixture!.release("platform_addresses"));
     await expect(page.getByTestId("breakdown-platform")).toBeVisible();
     await settle(page);
     const first = await look(page);
-    expect(first.rows).toEqual(["breakdown-core", "breakdown-platform"]);
+    // Shielded's slot stays between them, a skeleton row, so its row arrives without moving Platform's.
+    expect(first.rows).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform"]);
     expect(first.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(first.total));
 
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
@@ -62,7 +63,7 @@ for (const size of [
     }
   });
 
-test("a wallet catching up shows its total as not final, never a bare figure, and no row without a figure", async ({ page }) => {
+test("a wallet catching up shows its total as not final, never a bare figure, and no figure for a balance not read yet", async ({ page }) => {
   await openPhone(page, "catching-up-nothing-yet", "light", "&hold=shielded_status&hold=platform_addresses");
   const hero = page.getByTestId("hero-amount");
   await hero.waitFor();
@@ -70,7 +71,10 @@ test("a wallet catching up shows its total as not final, never a bare figure, an
   await expect(hero).toHaveAttribute("data-provisional", "true");
   await expect(hero).toContainText("syncing");
   await expect(page.getByTestId("hero-sync")).toBeVisible();
-  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-shielded-pending")).toBeVisible();
+  await expect(page.getByTestId("breakdown-platform-pending")).toBeVisible();
+  for (const pool of ["shielded", "platform"]) await expect(page.getByTestId(`breakdown-${pool}-pending`)).not.toContainText(/\d/);
+  await expect(page.getByTestId("hero")).not.toContainText("…");
 });
 
 test("kept figures from an earlier session still show at a cold start, as not final, before their balances read", async ({ page }) => {

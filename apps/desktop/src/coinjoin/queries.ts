@@ -48,7 +48,7 @@ export function useSaveCoinJoinSettings() {
 /** An amount as the CoinJoin surfaces show it ("1.2345 tDASH"). */
 export function useCoinJoinAmount(network: NetworkInfo) {
   const display = useDisplay(network);
-  return (duffs: number) => `${display.compact(duffs)} ${display.name}`;
+  return (duffs: number) => display.briefWithUnit(duffs);
 }
 
 /** A balance on the CoinJoin page: the phone's short form ("9.11 tDASH"), every digit in a window. */

@@ -151,7 +151,7 @@ for (const theme of THEMES) {
       await openActivity(page);
       await page.locator("[data-txid]").first().tap();
       await page.getByTestId("tx-detail-technical").tap();
-      await expect(page.getByTestId("tx-detail-status")).toHaveText(/Waiting/);
+      await expect(page.getByTestId("tx-detail-status")).toHaveText("Pending");
       await expect(page.getByTestId("tx-abandon")).toHaveCount(0);
       // An unconfirmed payment out: Abandon, inside Details.
       await openPhone(page, "abandon-settled-child", theme);
@@ -195,18 +195,20 @@ for (const theme of THEMES) {
       await shot(page, info, theme, "10-create-passphrase");
     });
 
-    test("recovery phrase: a full-height sheet, the words on a card of their own", async ({ page }, info) => {
+    test("recovery phrase: one height from the PIN to Done, the words on a card of their own", async ({ page }, info) => {
       await openPhone(page, "funded", theme);
       await fromMore(page, "settings-wallets");
       // A phone opens it from the wallet's own row.
       await page.getByTestId("settings-wallet-list").locator('[data-testid$="-phrase"]').first().tap();
       await page.getByTestId("recovery-passphrase-pin-keys").waitFor();
+      await settle(page);
+      const asked = (await page.getByTestId("recovery-phrase").boundingBox())!;
       await shot(page, info, theme, "11-recovery-confirm");
       await confirmPrompt(page, "recovery-passphrase");
       await expect(page.getByTestId("recovery-words")).toBeVisible();
       await settle(page);
-      const sheet = (await page.getByTestId("recovery-phrase").boundingBox())!;
-      expect(sheet.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
+      // The taller step's height for both steps (stepped sheets keep one height), not the screen's.
+      expect(await page.getByTestId("recovery-phrase").boundingBox()).toEqual(asked);
       await shot(page, info, theme, "12-recovery-words");
     });
 

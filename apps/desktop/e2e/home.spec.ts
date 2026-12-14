@@ -281,8 +281,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(row).toContainText("—");
     await expect(row).toContainText("not available");
     await expect(page.getByTestId("breakdown-platform-fiat")).toHaveCount(0);
-    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.64698287 tDASH");
+    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25, and
+    // says it is not final while Platform is not in it.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64698287 tDASH\s*syncing$/);
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
@@ -469,3 +470,36 @@ for (const [pool, scenario, route, go, resume] of [
     expect(await page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, resume)).toBe(1);
   });
 }
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a balance whose first read failed leaves the window's total not final, with the treatment a catching-up total has (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&fail=platform_addresses:none"));
+    await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
+    await expect(page.getByTestId("hero-amount")).toContainText("syncing");
+    await expect(page.getByText("Not in the total yet")).toHaveCount(0);
+  });
+
+test("a window narrowed to the phone layout, scrolled until its balance fades, then widened keeps the balance whole and pressable, and narrowed again fades it again", async ({ page }) => {
+  const hero = page.getByTestId("hero-amount");
+  const faded = () => hero.evaluate((el) => ({ opacity: el.style.opacity, events: el.style.pointerEvents }));
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await hero.waitFor();
+  await page.locator(".page-overview .tx-row").first().waitFor();
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(page.locator("html")).not.toHaveAttribute("data-layout", "compact");
+  await expect.poll(faded).toEqual({ opacity: "", events: "" });
+  const shown = (await hero.textContent()) ?? "";
+  await hero.click();
+  await expect(hero).not.toHaveText(shown);
+  await hero.click();
+  await expect(hero).toHaveText(shown);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => Number((await faded()).opacity || 1)).toBeLessThan(1);
+});

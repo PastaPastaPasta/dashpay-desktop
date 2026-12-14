@@ -45,6 +45,18 @@ export async function show(page: Page, screen: Screen, theme: Theme) {
   await fontsReady(page);
 }
 
+/** Pauses the page's clock 100 ms past its own time. A loaded page can take longer than that to take the call, its
+ * clock already past the point ("Cannot fast-forward to the past"): then 100 ms past its time again. */
+export async function pauseSoon(page: Page) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+    } catch (e) {
+      if (attempt >= 5 || !String(e).includes("fast-forward to the past")) throw e;
+    }
+  }
+}
+
 /** The fixture build's URL for a scenario (src/fixture/index.ts `fixtureOptionsFromUrl`). */
 export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;

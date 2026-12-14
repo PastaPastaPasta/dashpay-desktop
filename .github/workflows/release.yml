@@ -94,11 +94,11 @@
 # Tenderdash sources, the .deb files, CycloneDX, the Android SDK pieces, Gradle and its dependencies afresh, each
 # checked against its pin (pinned-sources and linux-host-deps with `cache: 'false'`, android-sdk.sh,
 # android-release-build.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
-# see a secret, build nothing, and only `publish` may write.
+# see a secret, build nothing, and only `publish` may write (and `preempt`, only actions: write, to cancel scheduled runs).
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
-# (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
-# main, or a release tag vX.Y.Z[-rc.N], in this repository, on a commit that is an ancestor of a
+# (contents, id-token, attestations), but for `preempt`'s actions: write (used only to cancel runs). `publish`
+# runs only when a read-only `decide` job says so (a push to main, or a release tag vX.Y.Z[-rc.N], in this repository, on a commit that is an ancestor of a
 # freshly fetched origin/main) and the event is a push; the script checks again. Dry-run tags
 # (v0.0.0-rel<N>) build only and never start the publish job.
 # Repository setting: "Immutable releases" must stay off while candidates replace latest.json on the rolling
@@ -135,7 +135,9 @@ defaults:
   run:
     shell: bash
 
-# A new push cancels its branch's running build; main and tags are never cancelled.
+# A new push cancels its branch's running build; main and tags are never cancelled. The group is per ref, so a tag's run
+# and a scheduled build of main do not exclude each other: `preempt` cancels the schedule's run (and a dispatch on main)
+# when a tag's run starts, and `decide` skips the builds of one that starts while a tag's run is unfinished.
 concurrency:
   group: release-build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
@@ -180,11 +182,14 @@ jobs:
       - run: ci/github/tauri-bundler-tools-test.sh
       - run: python3 -I ci/github/appimage-runtime-test.py
       - run: ci/github/release-build-facts-test.sh
+      - run: ci/github/release-preempt-test.sh
 
   script-tests-macos:
     name: Release scripts (macOS Bash 3.2, Python, osslsigncode)
-    # Keep PR CI Linux-only (PR #58: 5-concurrent macOS cap shared across repos); run on main, tags, schedule, dispatch.
-    if: ${{ github.event_name != 'pull_request' }}
+    # Keep PR CI Linux-only (PR #58: 5-concurrent macOS cap shared across repos); run on main, tags, schedule, dispatch,
+    # but not on a scheduled run or dispatch on main that decide deferred to an unfinished tag's run.
+    needs: decide
+    if: ${{ github.event_name != 'pull_request' && needs.decide.outputs.build == 'true' }}
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -209,12 +214,37 @@ jobs:
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash scripts/sign-stable-release-test.sh
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash ci/github/release-build-facts-test.sh
 
+  # A release tag's run never waits behind a scheduled build of main for the macOS runners (v1.0.0-rc.44's macOS
+  # and iOS jobs queued for an hour behind the nightly's): cancel the unfinished scheduled runs and dispatches on
+  # main, never a tag or pull request run (ci/github/release-preempt.sh cancel). Its only write is actions: write.
+  preempt:
+    name: Cancel scheduled builds a release tag would wait behind
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ci/github/release-preempt.sh cancel
+
   # Read-only: what this run builds and whether it may publish. Gates the builds (docs-only branch and
-  # pull-request changes skip them) and the publish job (a release tag outside main never starts it).
+  # pull-request changes skip them, and so does the schedule or a dispatch on main while a release tag's run is
+  # unfinished) and the publish job (a release tag outside main never starts it).
   decide:
     name: What this run builds and publishes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       build: ${{ steps.kind.outputs.build }}
       publish: ${{ steps.kind.outputs.publish }}
@@ -230,9 +260,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: defer
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ci/github/release-preempt.sh defer
       - id: kind
         env:
           DECIDE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DECIDE_DEFER: ${{ steps.defer.outputs.defer }}
           DW_ALLOW_UNSIGNED_STABLE: ${{ vars.DW_ALLOW_UNSIGNED_STABLE }}
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}

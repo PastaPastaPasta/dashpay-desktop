@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/types";
-import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, statusText } from "./TxDetailSheet";
+import { abandonQuestion, actionProblem, confirmationDetail, headingAmount, phoneStatus, statusText } from "./TxDetailSheet";
 import { summary, WALLET_A } from "../onboarding/testWorld";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -130,5 +130,16 @@ describe("a refused abandon", () => {
 
   it("gives any other refusal the engine's message", () => {
     expect(actionProblem(refused("instantLocked", "transaction action refused: InstantLocked"), "abandon")).toBe("transaction action refused: InstantLocked");
+  });
+});
+
+describe("a phone's status (A-55)", () => {
+  const s = (over: Partial<TxStatusInfo>): TxStatusInfo => ({ kind: "confirmed", confirmations: 3, instantLocked: false, chainLocked: false, maturesIn: null, ...over }) as TxStatusInfo;
+  it("says Pending while it waits and Confirmed once final, an InstantSend lock included", () => {
+    expect(phoneStatus(s({ kind: "unconfirmed", confirmations: 0 }))).toEqual({ text: "Pending", tone: "progress" });
+    expect(phoneStatus(s({ kind: "unconfirmed", confirmations: 0, instantLocked: true }))).toEqual({ text: "Confirmed", tone: "final" });
+    expect(phoneStatus(s({ kind: "confirming" }))).toEqual({ text: "Confirmed", tone: "final" });
+    expect(phoneStatus(s({ kind: "immature", maturesIn: 10 })).tone).toBe("progress");
+    expect(phoneStatus(s({ kind: "conflicted" })).tone).toBe("problem");
   });
 });

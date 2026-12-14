@@ -22,7 +22,8 @@ import type { GrantModel } from "../tools/grant";
 import { useBackHandler } from "../app/navigation";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
-import { sheetOpened } from "./sheetOrder";
+import { keepLastWordsTogether } from "./sheetTitle";
+import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 
 // What last lost focus: a sheet opened before its code arrived reads its opener from here (the page
 // goes inert first, and the browser moves focus to the body).
@@ -240,6 +241,28 @@ export function dropSelectionIn(panel: Node, selection: Selection | null) {
   if (panel.contains(selection.anchorNode) || panel.contains(selection.focusNode)) selection.removeAllRanges();
 }
 
+/** Focus that left `panel` for nothing (a focused button went disabled while its action runs, or
+ * the element was removed) comes back to the panel itself on the next frame, so Escape and Tab still
+ * reach the sheet. Not when another sheet covers this one (`covered`), when focus went somewhere,
+ * or when the window itself lost focus (its active element stays). */
+export function keepFocusIn(e: Pick<FocusEvent, "relatedTarget" | "target">, panel: HTMLElement | null, covered: () => boolean, frame: (run: () => void) => void = requestAnimationFrame) {
+  const from = e.target as Element | null;
+  if (e.relatedTarget !== null || !panel || !from || from.closest('[aria-modal="true"]') !== panel) return;
+  frame(() => {
+    const at = panel.ownerDocument.activeElement;
+    if (!panel.isConnected || covered() || panel.closest("[inert]") || (at && at !== panel.ownerDocument.body)) return;
+    panel.focus({ preventScroll: true });
+  });
+}
+
+/** Whether focus has nowhere to be: on nothing or the page, or, for `el`, parked on the panel of the sheet
+ * that holds `el` (`keepFocusIn` puts focus that fell to nothing there). Code that gives focus back only
+ * when it is lost asks this, so a control in that sheet may take it back from its own panel. */
+export function focusIsLost(el?: Element | null, doc: Pick<Document, "activeElement" | "body"> = el?.ownerDocument ?? document): boolean {
+  const at = doc.activeElement;
+  return at === null || at === doc.body || (!!el && at.matches('[aria-modal="true"]') && at.contains(el));
+}
+
 /** How many frames a closed sheet keeps trying to give focus back while it is lost. */
 const RETURN_FOCUS_FRAMES = 30;
 
@@ -247,6 +270,46 @@ const RETURN_FOCUS_FRAMES = 30;
  * control (every request's Accept), not the one that opened the sheet. */
 function openerName(el: HTMLElement | null): string | null {
   return el?.dataset.txid ? `[data-txid="${CSS.escape(el.dataset.txid)}"]` : null;
+}
+
+/** Whether `body` has content past its end. A footer pinned over that content is marked
+ * `data-covers` and draws its top edge, so what scrolls under it does not look like the end. */
+export function moreBelow(body: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">): boolean {
+  return body.scrollHeight - body.scrollTop - body.clientHeight > 1;
+}
+
+/** A sheet's own pinned footers: its actions, or a form's submit (compact.css). */
+const FOOTERS = ".sheet-actions, form > .dash-button[type='submit']";
+
+/** Marks a sheet's pinned footers `data-covers` while its body has more below them. Only a phone styles the
+ * mark, so only a phone watches (`enabled`). */
+function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: HTMLElement | null }, enabled: boolean) {
+  useEffect(() => {
+    const el = body.current;
+    const at = panel.current;
+    if (!enabled || !el || !at) return;
+    const mark = () => {
+      const more = moreBelow(el);
+      // A sheet opened from inside this one is drawn inside it, and marks its own.
+      for (const footer of el.querySelectorAll(FOOTERS)) if (footer.closest(".sheet") === at) footer.toggleAttribute("data-covers", more);
+    };
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    const watch = () => {
+      sizes?.disconnect();
+      sizes?.observe(el);
+      for (const child of el.children) sizes?.observe(child);
+      mark();
+    };
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    added?.observe(el, { childList: true, subtree: true });
+    el.addEventListener("scroll", mark, { passive: true });
+    watch();
+    return () => {
+      sizes?.disconnect();
+      added?.disconnect();
+      el.removeEventListener("scroll", mark);
+    };
+  }, [enabled]);
 }
 
 export function Sheet({
@@ -292,7 +355,14 @@ export function Sheet({
     hold(1);
     return () => hold(-1);
   }, [layer]);
-  useEffect(sheetOpened, []);
+  // Its place in the stack: a sheet opened over this one covers it (`data-covered`).
+  const order = useRef(0);
+  useEffect(() => {
+    const close = sheetOpened(panel.current);
+    order.current = lastSheetOpened();
+    return close;
+  }, []);
+  const covered = useSyncExternalStore(watchSheets, () => sheetCovered(order.current, panel.current), () => false);
   useEffect(() => {
     // The opener first: the effect below moves focus away from it. A sheet whose code arrived late
     // finds the page already inert and focus on the body: its opener is what lost focus to that.
@@ -301,12 +371,13 @@ export function Sheet({
     // A list read again while the sheet was open may have drawn the opener anew: found by its name.
     const name = openerName(opener);
     return () => {
-      const lost = () => !document.activeElement || document.activeElement === document.body;
+      const target = () => returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
+      const lost = () => focusIsLost(target());
       // Focus into an inert part of the page does nothing: while the opener is still inside one (the
       // shell under a layer, until React has committed its release), wait a frame and look again,
       // returning focus only while it is still lost (not if another sheet or the user took it).
       const back = (frames = RETURN_FOCUS_FRAMES) => {
-        const to = returnFocus?.() ?? (opener?.isConnected ? opener : name ? document.querySelector<HTMLElement>(name) : null);
+        const to = target();
         if (!to?.isConnected) return;
         if (!to.closest("[inert]")) to.focus();
         // A part of the page that goes inert for a moment as the sheet leaves drops focus without a
@@ -319,6 +390,8 @@ export function Sheet({
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
   const slot = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useMoreBelow(panel, body, compact);
   useCredentialHost(() => panel.current, slot, grants);
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
@@ -361,6 +434,7 @@ export function Sheet({
       <div
         ref={panel}
         className={`sheet sheet-${width}`}
+        data-covered={covered || undefined}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${testId}-title`}
@@ -370,12 +444,13 @@ export function Sheet({
         data-testid={testId}
         onKeyDown={onKeyDown}
         onFocus={(e) => focusMoved(e.target, panel.current, placed)}
+        onBlur={(e) => keepFocusIn(e, panel.current, () => inert || covered)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
           {/* A phone centres the title between two equal sides. */}
           {compact && <span className="sheet-header-side" />}
           <h2 id={`${testId}-title`} className="sheet-title">
-            {title}
+            {compact && typeof title === "string" ? keepLastWordsTogether(title) : title}
           </h2>
           <span className="sheet-header-side">
             <button type="button" className="sheet-close" aria-label={t("components.sheet.close")} disabled={!closable} onClick={onClose}>
@@ -385,7 +460,7 @@ export function Sheet({
             </button>
           </span>
         </header>
-        <div className="sheet-body">
+        <div ref={body} className="sheet-body">
           <SheetClose.Provider value={onClose}>{children}</SheetClose.Provider>
           <div ref={slot} className="sheet-credential" />
         </div>
@@ -395,7 +470,9 @@ export function Sheet({
   return layer ? createPortal(sheet, layer) : sheet;
 }
 
-/** A question with Cancel and one confirming button; `onConfirm` runs after the sheet has closed. */
+/** A question with Cancel and one confirming button; `onConfirm` runs after the sheet has closed. On a
+ * phone the header's × (and the drag) is the Cancel (B-91): the button shows only beside a confirm
+ * that cannot be taken back (`destructive`, or one that arms). */
 export function QuestionSheet({
   title,
   text,
@@ -405,6 +482,7 @@ export function QuestionSheet({
   onConfirm,
   onClose,
   arm = false,
+  destructive = false,
 }: {
   title: string;
   text: string;
@@ -415,13 +493,17 @@ export function QuestionSheet({
   onClose: () => void;
   /** Its confirm asks for a grant: it takes no press while it arms (`DashButton`'s `arm`). */
   arm?: boolean;
+  /** Its confirm removes, sends or ends something for good: Cancel stays beside it on a phone too. */
+  destructive?: boolean;
 }) {
   const t = useT();
+  const compact = useCompact();
+  const cancelIsClose = !arm && !destructive;
   return (
     <Sheet title={title} width="small" testId={testId} onClose={onClose}>
       <p className="sheet-text">{text}</p>
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" data-autofocus onClick={onClose}>
+        <DashButton variant="tintedGray" data-autofocus={!(compact && cancelIsClose) || undefined} data-dismiss={cancelIsClose || undefined} data-testid={`${testId}-cancel`} onClick={onClose}>
           {t("common.cancel")}
         </DashButton>
         <DashButton

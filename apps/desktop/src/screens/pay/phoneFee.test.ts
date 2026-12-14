@@ -24,9 +24,12 @@ describe("a fee as a phone says it", () => {
 });
 
 describe("a phone's amount size", () => {
-  it("steps down as the amount grows, so ten characters still fit beside Max", () => {
+  it("steps down past six characters and again past ten", () => {
     expect(amountSize(4)).toBe("l");
-    expect(amountSize(7)).toBe("m");
+    expect(amountSize(6)).toBe("l");
+    expect(amountSize(7)).toBe("s");
     expect(amountSize(10)).toBe("s");
+    expect(amountSize(11)).toBe("xs");
+    expect(amountSize(17)).toBe("xs");
   });
 });

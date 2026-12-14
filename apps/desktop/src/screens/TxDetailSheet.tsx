@@ -4,7 +4,7 @@
 
 import { DetailsSheet } from "../components/DetailsSheet";
 import { SelectMenu } from "../components/SelectMenu";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
@@ -65,6 +65,15 @@ export function statusText(s: TxStatusInfo): string {
   }
 }
 
+/** A phone's status (A-55): the list's words, Pending while it waits and Confirmed once final, an
+ * InstantSend lock included; `tone` gives its colour: blue in progress, green final, red a problem. */
+export function phoneStatus(s: TxStatusInfo): { text: string; tone: "progress" | "final" | "problem" } {
+  if (s.dropped || isProblem(s)) return { text: statusText(s), tone: "problem" };
+  if (s.kind === "unconfirmed") return s.instantLocked ? { text: statusText({ ...s, kind: "confirmed" }), tone: "final" } : { text: t("activity.sourceDetail.status.pending"), tone: "progress" };
+  if (s.kind === "immature") return { text: statusText(s), tone: "progress" };
+  return { text: statusText(s), tone: "final" };
+}
+
 /** Opens the transaction on Insight in the system browser. The app builds the URL from its own
  * network; this only asks, and only when this network has a page. A failure stays on the sheet. */
 function ExplorerButton({ txid, kind, row = false }: { txid: string; kind: NetworkKind; row?: boolean }) {
@@ -112,11 +121,11 @@ function Chevron() {
 
 /** A phone's links under the facts: the explorer and the OS share sheet, each a row. A window keeps
  * the explorer link under the amount and has no share sheet. */
-function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
+function DetailLinks({ txid, kind, children }: { txid: string; kind: NetworkKind; children?: ReactNode }) {
   const t = useT();
   const url = explorerUrl(kind, txid);
   const canShare = device.info.capabilities.share;
-  if (!url && !canShare) return null;
+  if (!url && !canShare && !children) return null;
   return (
     <ul className="compact-only tx-detail-links card-l1" role="list" data-testid="tx-detail-links">
       {url && (
@@ -137,6 +146,7 @@ function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
           </button>
         </li>
       )}
+      {children && <li>{children}</li>}
     </ul>
   );
 }
@@ -759,7 +769,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
             {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : what}
           </h3>
-          {who && who !== what && (
+          {/* A phone's Note row shows the label right below: the hero does not repeat it (A-24). */}
+          {who && who !== what && !(compact && d.label && who === d.label) && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
@@ -777,8 +788,13 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               {detailDate(date, backend.locale)}
             </span>
           )}
-          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-state={d.status.dropped ? "dropped" : d.status.kind} data-testid="tx-detail-status">
-            {pendingFund ? t("activity.sourceDetail.status.pending") : statusText(d.status)}
+          <span
+            className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"}
+            data-state={d.status.dropped ? "dropped" : d.status.kind}
+            data-tone={compact ? (pendingFund ? "progress" : phoneStatus(d.status).tone) : undefined}
+            data-testid="tx-detail-status"
+          >
+            {pendingFund ? t("activity.sourceDetail.status.pending") : compact ? phoneStatus(d.status).text : statusText(d.status)}
           </span>
         </div>
         {d.status.dropped && (
@@ -795,7 +811,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {pendingFund && <DetailRow label={t("transfer.pools.core")}>{statusText(d.status)}</DetailRow>}
         {fund?.state === "done" && (
           <DetailRow label={t("transfer.pools.platform")} testId="tx-detail-platform-credit">
-            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.full(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
+            <AmountText text={`${fund.estimated ? "≈ " : ""}${display.exact(creditsToDuffs(fund.credits))}`} unitName={unit} glyph={false} />
           </DetailRow>
         )}
         {fund?.address && (
@@ -844,11 +860,22 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {row && <TaxCategoryField key={`tax-${d.txid}`} walletId={walletId} txid={d.txid} row={{ txType: row.txType, amount }} />}
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
-      <DetailLinks txid={d.txid} kind={network.kind} />
-      {!compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
-      <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
-        <TxTechnical d={d} network={network} walletId={walletId} />
-      </DetailsSheet>
+      {compact ? (
+        // A phone's links and Details are rows of one card, one row style (A-23).
+        <DetailLinks txid={d.txid} kind={network.kind}>
+          <DetailsSheet label="Details" testId="tx-detail-technical" className="tx-detail-link">
+            <TxTechnical d={d} network={network} walletId={walletId} />
+          </DetailsSheet>
+        </DetailLinks>
+      ) : (
+        <>
+          <DetailLinks txid={d.txid} kind={network.kind} />
+          <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
+          <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
+            <TxTechnical d={d} network={network} walletId={walletId} />
+          </DetailsSheet>
+        </>
+      )}
     </>
   );
 }
@@ -867,7 +894,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
-              <AmountText text={display.full(d.fee)} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(d.fee)} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
@@ -890,7 +917,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
                 <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
               </span>
               <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={display.full(i.amount)} unitName={unit} glyph={false} /> : <span title="Not a wallet input">—</span>}
+              {i.amount !== null ? <AmountText text={display.exact(i.amount)} unitName={unit} glyph={false} /> : compact ? null : <span title="Not a wallet input">—</span>}
             </li>
           ))}
         </ul>
@@ -899,11 +926,18 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
           {d.outputs.map((o) => (
             <li key={o.vout} className="io-row">
               <span className="mono io-ref">#{o.vout}</span>
-              <span>
-                {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
-                {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
-              </span>
-              <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
+              {compact ? (
+                <span className="io-address">
+                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
+                  {(o.isChange || o.isMine) && <span className="io-own">{o.isChange ? t("activity.detail.changeChip") : t("activity.detail.ownChip")}</span>}
+                </span>
+              ) : (
+                <span>
+                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
+                  {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
+                </span>
+              )}
+              <AmountText text={display.exact(o.amount)} unitName={unit} glyph={false} />
             </li>
           ))}
         </ul>
@@ -913,10 +947,22 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
   );
 }
 
+/** How long a phone holds the sheet back for its transaction, so it slides up at its own height
+ * rather than as a short loading sheet that then grows; a slower read shows the loading sheet. */
+const HOLD_FOR_DETAIL_MS = 400;
+
 export function TxDetailSheet({ walletId, txid, network }: { walletId: string; txid: string; network: NetworkInfo }) {
   const detail = useTxDetail(walletId, txid);
   // View contact closed the sheet: its opener (a row) went with the page (D4).
   const viewed = useRef(false);
+  const compact = useCompact();
+  const [held, setHeld] = useState(compact);
+  useEffect(() => {
+    if (!held) return;
+    const id = setTimeout(() => setHeld(false), HOLD_FOR_DETAIL_MS);
+    return () => clearTimeout(id);
+  }, [held]);
+  if (held && !detail.data && !detail.isError) return null;
   return (
     <Sheet
       title="Transaction details"

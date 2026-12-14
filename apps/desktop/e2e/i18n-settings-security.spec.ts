@@ -98,8 +98,7 @@ export const STATES: Record<string, State> = {
   "wipe-mismatch": state("funded", ["settings-wipe-sheet"], async (p) => {
     await toWipe(p);
     await p.getByTestId("settings-wipe-sentence").fill("I accept");
-    await p.getByTestId("settings-wipe-continue").click();
-    await expect(p.getByTestId("settings-wipe-error")).toBeVisible();
+    await expect(p.getByTestId("settings-wipe-continue")).toBeDisabled();
   }),
   "wipe-passphrase": state("funded", ["settings-wipe-sheet"], async (p) => {
     await pastSentence(p);

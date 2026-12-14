@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -391,5 +391,13 @@ describe("one icon and sign per move, the same in the list and the details sheet
   });
   it("draws a Received unlock with a plus", () => {
     expect(shownAmount(99_999_981, figureType(core("platformTransfer", 99_999_981)))).toEqual({ duffs: 99_999_981, signed: true });
+  });
+});
+
+describe("a phone's chip (A-55)", () => {
+  it("drops InstantSend, which is final, and keeps every other word", () => {
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0, instantLocked: true })))).toBeNull();
+    expect(phoneChip(txChip(status({ kind: "unconfirmed", confirmations: 0 })))).toBe("Pending");
+    expect(phoneChip(txChip(status({ kind: "conflicted" })))).toBe("Conflicted");
   });
 });
