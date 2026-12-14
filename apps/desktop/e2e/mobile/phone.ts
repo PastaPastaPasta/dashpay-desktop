@@ -284,6 +284,10 @@ export async function raiseKeyboard(page: Page, os: "ios" | "android", px: numbe
     { up, ios: os === "ios" },
   );
   await page.setViewportSize({ width: full.width, height: full.height - px });
+  // A loaded WebKit takes the new size a while after setViewportSize returns: wait until the page has it
+  // and has drawn two frames with it, so what follows reads what the page painted.
+  await page.waitForFunction((height) => window.innerHeight === height, full.height - px);
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   if (!up)
     await page.evaluate(() => {
       const w = window as { __dwSafeBottom?: string };
