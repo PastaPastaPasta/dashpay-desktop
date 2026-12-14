@@ -12,6 +12,10 @@ test("XSS payloads in a label, a contact name and the wallet name render as text
   await expect(page.locator(".tx-row-title", { hasText: XSS_PAYLOADS.contact })).toHaveCount(1);
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => (window as unknown as { __xss?: string }).__xss)).toBeUndefined();
-  expect(await page.locator('img[src="x"], script:not([type="module"]), svg[onload]').count()).toBe(0);
+  expect(await page.locator('img[src="x"], svg[onload]').count()).toBe(0);
+  // No inline script, and no classic script but the web view floor's two own files (index.html,
+  // #2309): an injected one, inline or loaded, fails here.
+  expect(await page.locator("script:not([src])").count()).toBe(0);
+  expect(await page.locator('script:not([type="module"])').evaluateAll((all) => all.map((s) => s.getAttribute("src")))).toEqual(["/webview-floor-syntax.js", "/webview-floor.js"]);
   expect(errors).toEqual([]);
 });
