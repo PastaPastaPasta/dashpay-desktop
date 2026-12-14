@@ -85,7 +85,7 @@ test("every History row keeps its amount and its value; a receipt worth less tha
 
 test("a move between balances is tinted like the other rows, not grey", async ({ page }) => {
   await home(page, "fiat-testnet-home-rows");
-  const move = page.locator(".page-overview .tx-row", { hasText: "Added to Shielded" }).locator(".tx-row-icon");
+  const move = page.locator(".page-overview .tx-row", { has: page.locator(".tx-row-title", { hasText: /^Shield$/ }) }).locator(".tx-row-icon");
   await expect(move).toHaveClass(/is-accent/);
   await expect(move).not.toHaveClass(/is-neutral/);
 });
