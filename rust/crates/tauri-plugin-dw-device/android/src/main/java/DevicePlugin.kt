@@ -26,7 +26,6 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
-import android.view.ViewTreeObserver
 import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.os.Vibrator
@@ -503,16 +502,14 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
     val fresh = runCatching { invoke.parseArgs(LocateArgs::class.java).fresh }.getOrDefault(false)
     val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (coarse) locationRequest.granted()
     when {
       granted(Manifest.permission.ACCESS_FINE_LOCATION) -> fix(invoke)
       // The background request after a recent answer never prompts.
       fresh && coarse -> fix(invoke)
       fresh -> invoke.resolve(JSObject().put("kind", "unavailable"))
       else -> {
-        val window = activity.window.decorView
-        locationRequest.start(shouldAskAgain(), window.hasWindowFocus())
-        window.viewTreeObserver.removeOnWindowFocusChangeListener(focusWatch)
-        window.viewTreeObserver.addOnWindowFocusChangeListener(focusWatch)
+        locationRequest.start(shouldAskAgain())
         requestPermissionForAlias("location", invoke, "locationPermission")
       }
     }
@@ -522,18 +519,21 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun shouldAskAgain() =
     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-  /** The last location permission request (LocatePermission.kt). */
-  private val locationRequest = LocationRequest(SystemClock::elapsedRealtime)
-
-  /** While a location permission request is out: the OS's dialog takes the window's focus. */
-  private val focusWatch = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-    if (!focused) locationRequest.focusLost()
-  }
+  /** The location permission requests (LocatePermission.kt). */
+  private val locationRequest = LocationRequest(
+    SystemClock::elapsedRealtime,
+    object : RefusalMemory {
+      private val prefs get() = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      override var refusedOnce: Boolean
+        get() = prefs.getBoolean(LOCATION_REFUSED_ONCE, false)
+        set(value) = prefs.edit().putBoolean(LOCATION_REFUSED_ONCE, value).apply()
+    },
+  )
 
   @PermissionCallback
   private fun locationPermission(invoke: Invoke) {
-    activity.window.decorView.viewTreeObserver.removeOnWindowFocusChangeListener(focusWatch)
     if (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+      locationRequest.granted()
       fix(invoke)
     } else {
       // Only a refusal for good leads to Settings (LocatePermission.kt).
@@ -750,6 +750,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
     const val RECENT_FIX_NANOS = 120_000_000_000L
+    /** The plugin's SharedPreferences (app data is never backed up). */
+    const val PREFS = "dw-device"
+    const val LOCATION_REFUSED_ONCE = "location-refused-once"
 
     /** Longest wait for the browser's Custom Tabs service before the tab opens without a session. */
     const val TAB_CONNECT_MS = 3_000L
