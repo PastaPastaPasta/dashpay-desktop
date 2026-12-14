@@ -12,10 +12,11 @@ import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
-import { Sheet } from "../../components/sheet";
+import { CredentialPlace, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
@@ -23,6 +24,7 @@ import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { SAVED_LINKS_KEY } from "../SavedLinks";
+import { initials } from "../../contacts/model";
 import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
@@ -43,7 +45,7 @@ function Inviter({ card }: { card: InviterCard }) {
     <div className="claim-inviter" data-testid="claim-inviter">
       <p className="claim-label">{CLAIM_COPY.invited.from}</p>
       <div className="claim-inviter-row">
-        <Avatar letters={(shown ?? "?").replace(/^@/, "").slice(0, 1).toUpperCase()} identity={card.identity} />
+        <Avatar letters={initials(shown ?? "")} identity={card.identity} />
         <div className="claim-inviter-names">
           {shown && <span className="claim-inviter-primary verbatim" data-testid="claim-inviter-primary">{shown}</span>}
           {card.name && card.username && <span className="claim-inviter-secondary">{card.name}</span>}
@@ -131,13 +133,13 @@ export function ClaimScreen({
           {problem}
         </p>
       )}
-      <div className="registration-actions">
+      <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
         ))}
-      </div>
+      </ActionBar>
     </section>
   );
 }
@@ -148,7 +150,6 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const tr = useT();
   useModel(wiz);
   const id = useId();
-  const [accepted, setAccepted] = useState(false);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
   const asking = wiz.requestInviter && inviter !== null;
@@ -158,10 +159,10 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
-  const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null || (contested && !accepted);
+  const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
+      <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line verbatim">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
@@ -186,17 +187,11 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
               </p>
               <p className="registration-line claim-recipient-id">
                 <span className="claim-label">{CLAIM_COPY.confirm.recipientId}</span>{" "}
-                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate />
+                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate line />
               </p>
             </>
           )}
         </div>
-      )}
-      {contested && (
-        <label className="registration-accept">
-          <input type="checkbox" data-testid="registration-accept" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          {REG_COPY.confirm.accept}
-        </label>
       )}
       {waitingForSync && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
@@ -204,13 +199,13 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
         </p>
       )}
       <ErrorLine wiz={wiz} inputs={inputs} />
-      <div className="registration-actions">
+      <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
         <DashButton
           variant="filledBlue"
-          data-testid="registration-pay"
+          data-testid="registration-pay" arm
           aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
           disabled={disabled}
           onClick={() => !disabled && quote.data && void wiz.confirm(quote.data)}
@@ -218,7 +213,8 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {CLAIM_COPY.confirm.claim}
         </DashButton>
-      </div>
+      </ActionBar>
+      <CredentialPlace grants={wiz.grants} />
       <GrantSheet grants={wiz.grants} />
     </section>
   );

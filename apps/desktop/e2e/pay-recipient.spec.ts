@@ -75,7 +75,7 @@ test("pasting a QR image resolves in the same field", async ({ page }) => {
   }, ADDRESS);
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
   await expect(field).toHaveValue(ADDRESS);
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
 });
 
 test("changing a quoted recipient requires a fresh estimate before review", async ({ page }) => {
@@ -172,7 +172,7 @@ test("a wallet without an identity can join DashPay from a username or user link
 });
 
 for (const [scenario, message] of [
-  ["dashpay-starting", "Your DashPay identity is not available. Try again once DashPay has synced."],
+  ["dashpay-starting", "Your DashPay account isn't available. Try again once DashPay has synced."],
   ["dashpay-waiting-for-sync", "You can join DashPay once the wallet has synced."],
   ["dashpay-watch-only", "A watch-only wallet cannot pay contacts."],
 ]) {
@@ -280,7 +280,7 @@ test("a payment link with an amount preserves a typed amount, and picking a cont
   await page.getByTestId("pay-recipient-clear").click();
   await field.fill(`dash:${ADDRESS}?amount=0.25&label=Rent`);
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
-  await expect(amount).toHaveValue("0.25000000");
+  await expect(amount).toHaveValue("0.25");
   await page.getByTestId("pay-contacts").click();
   await page.getByRole("option", { name: /Bob Builder/ }).first().click();
   await expect(page.getByTestId("pay-recipient-chip")).toContainText("Bob Builder");
@@ -411,7 +411,7 @@ test("link-derived amount, label and message clear when the recipient changes, w
   const next = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
   await field.fill(`dash:${ADDRESS}?amount=0.25&label=Rent&message=June`);
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
   await expect(page.getByTestId("pay-message")).toHaveValue("June");
 

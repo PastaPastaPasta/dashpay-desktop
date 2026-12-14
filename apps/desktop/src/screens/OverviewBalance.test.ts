@@ -34,6 +34,8 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
   const render = (pending: boolean) => {
     const unconfirmed = pending ? 10_000_000 : 0;
     client.setQueryData(keys.balance(walletId), { ...balances, unconfirmed, total: balances.confirmed + unconfirmed });
+    client.setQueryData([...keys.balance(walletId), "incoming"], []);
+    client.setQueryData(keys.homePools(walletId), { shielded: null, platform: null });
     client.setQueryData(keys.shieldedStatus(walletId), { ...shielded, balance: "0", pending: pending ? "49609190000" : "0" });
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, home)));
   };
@@ -47,7 +49,7 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
   expect(settled).toContain('data-no-strip="true"');
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
-  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Unconfirmed funds are included in your balance</);
+  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Included in your balance while it confirms</);
   expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
   expect(settled).not.toContain("Pending history (in + out): 0.4960919");

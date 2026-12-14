@@ -11,6 +11,8 @@ export type ThemeChoice = ThemeName | null;
 
 /** Settings' tabs (U-04 D1). */
 export type SettingsTab = "general" | "security" | "wallets" | "coinjoin" | "backups" | "advanced" | "about";
+/** The tabs of Spend & buy (screens/explore/ExplorePage.tsx). */
+export type ExploreTabId = "spend" | "atms" | "buy";
 
 /** Pay's two ways (DASHPAY §4): to a contact, or to an address. */
 
@@ -70,6 +72,8 @@ export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } |
 
 export interface UiState {
   route: Route;
+  /** The compact layout's More hub covers the route (app/navigation.ts); every navigation closes it. */
+  more: boolean;
   /** Kept until cleared on Activity, replaced by a navigation that sets one. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
@@ -79,6 +83,10 @@ export interface UiState {
   dexPrefill: DexPrefill | null;
   /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
   dexOrderId: string | null;
+  /** The phone's full-screen scanner is open over the page (components/ScanScreen.tsx). */
+  scanner: boolean;
+  /** Pay opens its review once the payment a scan filled in is ready; Pay clears it once taken. */
+  payReview: boolean;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   /** Counts the entries that opened a fresh Activity (openActivity). */
@@ -94,6 +102,8 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
+  exploreTab: ExploreTabId | null;
   focusUpdates: boolean;
   /** The invitation the claim screen shows (DP5-03 D3): its stash id, and whether onboarding's
    * replayed link (`welcome`) or a link opened in a wallet (`join`) opened it; `null`: none. */
@@ -111,6 +121,8 @@ export interface UiState {
   /** The wallet Show Recovery Phrase opens on when Settings ▸ Wallets picked one; `null`: the
    * window's wallet. */
   recoveryWallet: string | null;
+  /** The recovery phrase sheet is the backup: the phrase, then its check. */
+  recoveryBackup: boolean;
   /** The role Masternode keys opens on (`null`: owner). */
   mnKeysRole: MasternodeKeyRoleName | null;
   /** Onboarding covers the shell: the first wallet, or Wallet ▸ Add Wallet… (U-02 D1). Only
@@ -150,7 +162,8 @@ export interface UiState {
   system: ThemeName;
 }
 
-/** dw-app's `UiSettings::default()`: what a missing settings file reads as. */
+/** dw-app's `UiSettings::default()` on a computer: what a missing settings file reads as until the
+ * engine answers (a phone's Auto-Lock default is settings/autoLock.ts `defaultAutoLockSecs`). */
 export const DEFAULT_PREFS: UiSettings = {
   theme: null,
   unit: "dash",
@@ -170,6 +183,7 @@ export const DEFAULT_PREFS: UiSettings = {
   bitrefillGiftCardsNetworks: [],
   cardsrelayGiftCardsNetworks: ["testnet"],
   walletConnectNetworks: [],
+  homeShortcuts: {},
 };
 
 /** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */
@@ -186,11 +200,14 @@ function savedSidebarCollapsed(): boolean {
 
 let state: UiState = {
   route: "home",
+  more: false,
   activityFilter: null,
   payPrefill: null,
   payRequest: null,
   dexPrefill: null,
   dexOrderId: null,
+  scanner: false,
+  payReview: false,
   payLinks: 0,
   activityLinks: 0,
   contactPrefill: null,
@@ -199,6 +216,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  exploreTab: null,
   focusUpdates: false,
   invitation: null,
   appConnect: null,
@@ -207,6 +225,7 @@ let state: UiState = {
   detail: null,
   dialog: null,
   recoveryWallet: null,
+  recoveryBackup: false,
   mnKeysRole: null,
   onboarding: false,
   forgotPassphrase: false,
@@ -241,7 +260,7 @@ export const ui = {
 
 /** A view holding unsaved work (DP4-03 D11): asked before `navigate` leaves for `route`; `true`
  * when it holds the navigation, which it runs with `go` once the user agrees. */
-export type LeaveGuard = (route: Route, go: () => void) => boolean;
+export type LeaveGuard = (route: Route | "more", go: () => void) => boolean;
 let leaveGuard: LeaveGuard | null = null;
 
 /** Installs `guard` until the returned function removes it. */
@@ -259,14 +278,29 @@ export const switchWallet = (walletId: string) => ui.set({ walletId, detail: nul
 /** Opens `route`, closing the detail sheet. Pages keep what they held (App.tsx): Pay keeps its
  * payee and form unless the caller names a contact or fills the form (openPayForm). */
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
-  const go = () => ui.set({ route, detail: null, dexOrderId: null, ...patch });
+  const go = () => ui.set({ route, more: false, scanner: false, payReview: false, detail: null, dexOrderId: null, exploreTab: null, ...patch });
   if (!leaveGuard?.(route, go)) go();
+}
+
+/** Opens Spend & buy on one product's tab. */
+export const openExplore = (tab: ExploreTabId) => navigate("explore", { exploreTab: tab });
+
+/** Opens the compact layout's More hub over the route, as `navigate` does: a view holding unsaved
+ * work is asked first. */
+export function openMore() {
+  const go = () => ui.set({ more: true, detail: null });
+  if (!leaveGuard?.("more", go)) go();
 }
 
 /** Opens a fresh Pay ▸ To an address form (each call starts a new one), with what a link or a
  * tool put in it. */
-export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins"> = {}) {
-  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payLinks: ui.get().payLinks + 1, ...patch });
+export function openPayForm(patch: Pick<Partial<UiState>, "payPrefill" | "payCoins" | "payReview"> = {}) {
+  navigate("pay", { payPrefill: null, payRequest: null, payCoins: null, payContact: null, payReview: false, payLinks: ui.get().payLinks + 1, ...patch });
+}
+
+/** Opens the phone's scanner over the page; what it reads opens where it belongs (app/scanRoute.ts). */
+export function openScanner() {
+  ui.set({ scanner: true });
 }
 
 /** Opens a fresh Pay form to a contact the user picked elsewhere. */
@@ -297,7 +331,13 @@ export function useSecretScreen(active = true): Protection {
   useEffect(() => {
     if (!active) return;
     ui.set({ secrets: ui.get().secrets + 1 });
-    return () => ui.set({ secrets: ui.get().secrets - 1 });
+    // Released a frame after the view is gone, so no frame of it is drawn unprotected; a secret view
+    // that replaces this one counts before then, so the protection never drops between them.
+    return () => {
+      const release = () => ui.set({ secrets: ui.get().secrets - 1 });
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(release));
+      else release();
+    };
   }, [active]);
   // Before the shell has heard of this view, whatever the store says is about the last one.
   return useUi((s) => (s.secrets > 0 ? s.protection : "pending"));

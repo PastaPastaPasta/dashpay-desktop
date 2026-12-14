@@ -79,6 +79,7 @@ describe("fixture backend", () => {
       "dashpay.ts",
       "dex.ts",
       "errors.ts",
+      "explore.ts",
       "fixture.test.ts",
       "giftCards.ts",
       "governance.test.ts",
@@ -88,6 +89,7 @@ describe("fixture backend", () => {
       "historyContacts.test.ts",
       "identities.test.ts",
       "identities.ts",
+      "incoming.ts",
       "index.ts",
       "links.test.ts",
       "links.ts",
@@ -97,6 +99,7 @@ describe("fixture backend", () => {
       "masternodes.ts",
       "names.test.ts",
       "names.ts",
+      "notes.test.ts",
       "notifications.test.ts",
       "pane.test.ts",
       "payContact.test.ts",
@@ -104,6 +107,7 @@ describe("fixture backend", () => {
       "paymentRequests.ts",
       "pending.test.ts",
       "pending.ts",
+      "phone.ts",
       "profile.test.ts",
       "rates.test.ts",
       "rates.ts",
@@ -146,7 +150,7 @@ describe("fixture backend", () => {
     ]);
     // Only `*.test.ts` is a test (vite.config.ts `test.include`): a `*.test.mts` is a module.
     const modules = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith(".test.ts"));
-    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "sendRoute.ts", "settings.ts", "shared.ts", "shielded.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
+    expect(modules).toEqual(["avatarFixtures.ts", "coinjoin.ts", "connect.ts", "dashpay.ts", "dex.ts", "errors.ts", "explore.ts", "giftCards.ts", "governance.ts", "handlers.ts", "identities.ts", "incoming.ts", "index.ts", "links.ts", "marketplace.ts", "masternodes.ts", "names.ts", "paymentRequests.ts", "pending.ts", "phone.ts", "rates.ts", "recovery.ts", "registration.ts", "scan.ts", "scenarios.ts", "send.ts", "sendRoute.ts", "settings.ts", "shared.ts", "shielded.ts", "tokens.ts", "tools.ts", "topup.ts", "transfer.ts", "updates.ts", "vault.ts", "wallet.ts", "walletconnect.ts"]);
     const { bySource } = await fixtureSentinels(fileURLToPath(new URL("../..", import.meta.url)));
     for (const f of modules) {
       expect(readFileSync(join(dir, f), "utf8").startsWith("// dw-fixture-module"), f).toBe(true);
@@ -202,7 +206,7 @@ describe("fixture backend", () => {
       const launch = await b.launchInfo();
       expect(launch.engineVersion, scenario).toBe("fixture");
       // Prices are Mainnet's (MP-01): the fiat scenarios open it, as does a first run with no choice saved.
-      const network = scenario.startsWith("fiat") || scenario === "no-wallet-mainnet" || scenario.endsWith("-mainnet") ? "mainnet" : scenario === "network-pinned" ? "regtest" : "testnet";
+      const network = (scenario.startsWith("fiat") && !scenario.startsWith("fiat-testnet")) || scenario === "no-wallet-mainnet" || scenario.endsWith("-mainnet") ? "mainnet" : scenario === "network-pinned" ? "regtest" : "testnet";
       expect((await b.openNetwork()).network.dirName, scenario).toBe(network);
       const wallets = await b.listWallets();
       const count = scenario.startsWith("no-wallet") || scenario === "fiat-first-run" ? 0 : scenario.endsWith("two-wallets") ? 2 : 1;

@@ -11,6 +11,7 @@ import { useT } from "../i18n";
 import { TransferOutcome } from "../components/TransferOutcome";
 import { confirmedFees, payoutFeeCredits, ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
+import { usePhoneAmount } from "../components/phoneAmount";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
@@ -110,7 +111,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           <DashButton
             variant="filledBlue"
             size="large"
-            data-testid="platform-move-go"
+            data-testid="platform-move-go" arm
             why={unresolved ? exitCheck : block === "checking" ? C.check.loading : block === "failed" ? C.check.failed : quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : flow.running ? C.running.title : C.quoting}
             whyId={unresolved ? checkingId : undefined}
             disabled={block !== null || !q || quote.isError || quote.isFetching || flow.running || unresolved}
@@ -132,8 +133,10 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const credits = (c: string) => amount(creditsToDuffs(c));
+  // "About" a figure: a phone's short one, not eight decimals.
+  const phone = usePhoneAmount();
   const row = activity.data?.find((a) => a.id === flow.outcome?.id);
   // Activity's final answer replaces what the move returned: done, replaced, or failed and unable to land.
   const final = row && (row.state === "done" || row.state === "replaced" || (row.state === "failed" && !row.mayLand));
@@ -162,13 +165,12 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
         <TransferOutcome
           kind={network.kind} prefix="platform-move"
           success={step === "done"}
-          detailsOpen={step === "running"}
           title={step === "done" && outcome?.expectedDuffs != null
             ? tr("transfer.outcome.onItsWay")
             : C.running.title}
           currentStep={stage && tr(`transfer.shielded.progress.stage.${stage}`)}
           text={step === "done" && outcome?.expectedDuffs != null
-            ? tr.rich("transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{amount(outcome.expectedDuffs)}</bdi> })
+            ? tr.rich("transfer.outcome.arrivesInWallet", { amount: <bdi dir="ltr">{phone ? phone(outcome.expectedDuffs).text : amount(outcome.expectedDuffs)}</bdi> })
             : C.running.text}
           details={<>
             {step === "done" && <p>{tr("transfer.outcome.withdrawalMined")}</p>}

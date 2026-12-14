@@ -45,7 +45,7 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
   const problem = useId();
   const price = `${fmt.compact(creditsToDuffsUp(name.price ?? "0"))} ${fmt.name}`;
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.buy.title", { name: name.label })}</span>} width="small" testId="marketplace-buy-sheet" closable={!trade.busy} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.buy.title", { name: name.label })}</span>} width="small" testId="marketplace-buy-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose}>
       <p className="sheet-text verbatim">{t("marketplace.buy.text", { name: name.label, price })}</p>
       <p className="sheet-text">{t("marketplace.buy.fee")}</p>
       <Problem trade={trade} kind="buy" id={problem} />
@@ -53,7 +53,7 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
           {t("marketplace.cancel")}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="marketplace-buy-confirm" disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.buy(name))}>
+        <DashButton variant="filledBlue" data-testid="marketplace-buy-confirm" arm disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.buy(name))}>
           {t("marketplace.action.buy", { price })}
         </DashButton>
       </div>
@@ -82,6 +82,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
       title={<span className="verbatim">{t(listed ? "marketplace.list.changeTitle" : "marketplace.list.title", { name: name.label })}</span>}
       width="small"
       testId="marketplace-list-sheet"
+      grants={trade.grants}
       closable={!trade.busy}
       onClose={onClose}
     >
@@ -118,7 +119,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
           <DashButton variant="tintedGray" type="button" onClick={onClose} disabled={trade.busy}>
             {t("marketplace.cancel")}
           </DashButton>
-          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-list-confirm" disabled={trade.busy || !text.trim()}>
+          <DashButton variant="filledBlue" type="submit" data-testid="marketplace-list-confirm" arm disabled={trade.busy || !text.trim()}>
             {t(listed ? "marketplace.list.change" : "marketplace.action.list")}
           </DashButton>
         </div>
@@ -132,14 +133,14 @@ export function DelistSheet({ trade, name, onClose }: SheetProps) {
   const run = useRun(trade, onClose);
   const problem = useId();
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.delist.title", { name: name.label })}</span>} width="small" testId="marketplace-delist-sheet" closable={!trade.busy} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.delist.title", { name: name.label })}</span>} width="small" testId="marketplace-delist-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose}>
       <p className="sheet-text verbatim">{t("marketplace.delist.text", { name: name.label })}</p>
       <Problem trade={trade} kind="delist" id={problem} />
       <div className="sheet-actions">
         <DashButton variant="tintedGray" onClick={onClose} disabled={trade.busy}>
           {t("marketplace.cancel")}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="marketplace-delist-confirm" disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.delist(name))}>
+        <DashButton variant="filledBlue" data-testid="marketplace-delist-confirm" arm disabled={trade.busy} aria-describedby={problem} onClick={() => void run(() => trade.delist(name))}>
           {t("marketplace.action.delist")}
         </DashButton>
       </div>
@@ -190,7 +191,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
   if (recipient) {
     const who = recipient.username ? `@${recipient.username}` : recipient.identity;
     return (
-      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!trade.busy} onClose={onClose} focusKey="confirm">
+      <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose} focusKey="confirm">
         <p className="sheet-text verbatim">{t("marketplace.transfer.confirm", { name: name.label, who })}</p>
         {recipient.username && (
           <p className="sheet-text mono" data-testid="marketplace-transfer-recipient-id">
@@ -210,7 +211,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
           >
             {t("marketplace.back")}
           </DashButton>
-          <DashButton variant="filledBlue" data-testid="marketplace-transfer-confirm" disabled={trade.busy} onClick={() => void run(() => trade.transfer(name, recipient.identity))}>
+          <DashButton variant="filledBlue" data-testid="marketplace-transfer-confirm" arm disabled={trade.busy} onClick={() => void run(() => trade.transfer(name, recipient.identity))}>
             {t("marketplace.action.transfer")}
           </DashButton>
         </div>

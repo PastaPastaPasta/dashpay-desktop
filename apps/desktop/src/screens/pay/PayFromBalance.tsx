@@ -2,11 +2,13 @@
 // (C-funding D-C5, fromBalance.ts). The amount typed is what leaves the balance; the confirm says
 // about what the contact receives and the fee (P13). No Max, no "subtract fee", no coin control.
 
-import { useEffect, useId, useState, useSyncExternalStore, type Ref } from "react";
+import { leaveFinishedFlow } from "../../app/navigation";
+import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
+import { useShownSync } from "../../api/syncDisplay";
 import { openActivity, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailsPanel } from "../../components/ReviewSummary";
@@ -16,6 +18,10 @@ import { FiatSecondary, FiatToggle } from "../../fiat/entry";
 import { useT } from "../../i18n";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
+import { FoldOnPhone } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
+import { CoinJoinFree } from "../../components/CoinJoinFree";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { FormField, type usePayAmount } from "./form";
 import { contactPayFor, fromErrorText, outcomeText, sourceLabel, totalText, type ContactPayFlow, type FromRow, type PaySource } from "./fromBalance";
 import { contactsUpdatingNotice } from "./model";
@@ -29,7 +35,7 @@ import { nextMoveText } from "./sendMatrix";
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
  * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
  * so its source stays. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false }: {
+export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
   rows: readonly FromRow[];
   source: PaySource;
   onChange: (s: PaySource) => void;
@@ -38,15 +44,24 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
   /** What part of the picked Shielded balance waits on an earlier payment. */
   held?: string | null;
   disabled?: boolean;
+  /** Frees what the Dash wallet's row says is in CoinJoin (components/CoinJoinFree.tsx `useCoinJoinFree`). */
+  onFreeCoinJoin?: () => void;
 }) {
   const t = useT();
   const id = useId();
+  const compact = useCompact();
   const chosen = rows.find((r) => r.source === source);
+  const coreFree = rows.find((r) => r.source === "core")?.freeable;
+  // A phone says the Dash wallet's difference in From's row, under its figure; a window under the tiles.
+  const detailSaid = !compact && chosen?.detail && (chosen.reason === null || chosen.source === "core");
   return (
     <fieldset className="pay-from" data-testid="pay-from" disabled={disabled} aria-labelledby={`${id}-title`} aria-describedby={chosenForYou ? `${id}-chosen` : undefined}>
       <legend className="field-label" id={`${id}-title`}>
         {t("pay.contact.from.title")}
       </legend>
+      <FoldOnPhone title={t("pay.contact.from.title")} value={chosen && <FromValue row={chosen} id={`${id}-${chosen.source}-detail`} />} testId="pay-from-fold" disabled={disabled}>
+        {(close) => (
+      <>
       <div className="pay-from-list" data-count={rows.length}>
         {rows.map((r) => {
           const picked = source === r.source;
@@ -56,13 +71,21 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                 type="radio"
                 name={`${id}-source`}
                 checked={picked}
-                aria-describedby={r.reason !== null ? `${id}-${r.source}-reason` : r.detail ? `${id}-${r.source}-detail` : undefined}
-                onChange={() => onChange(r.source)}
+                aria-describedby={[r.reason !== null && `${id}-${r.source}-reason`, r.detail && (r.reason === null || r.source === "core") && `${id}-${r.source}-detail`].filter(Boolean).join(" ") || undefined}
+                onChange={() => {
+                  onChange(r.source);
+                  close();
+                }}
               />
               <span className="pay-from-name">{r.label}</span>
-              {r.balance !== null && (
-                <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`}>
+              {r.balance !== null ? (
+                <span className="pay-from-balance" data-testid={`pay-from-${r.source}-balance`} style={{ "--balance-chars": r.balance.length } as CSSProperties}>
                   <bdi dir="ltr">{r.balance}</bdi>
+                </span>
+              ) : (
+                // The balance's line stays while it is unread (coins still to choose): the card keeps its height.
+                <span className="pay-from-balance" aria-hidden="true">
+                  {"\u00a0"}
                 </span>
               )}
               {!picked && r.reason !== null && (
@@ -70,7 +93,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
                   {r.reason}
                 </span>
               )}
-              {!picked && r.reason === null && r.detail && (
+              {!picked && r.detail && (r.reason === null || r.source === "core") && (
                 <span className="sr-only" id={`${id}-${r.source}-detail`}>
                   {r.detail}
                 </span>
@@ -79,17 +102,23 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
           );
         })}
       </div>
+      {compact && coreFree && onFreeCoinJoin && <CoinJoinFree text={coreFree} onFree={onFreeCoinJoin} testId="pay-from-sheet-coinjoin-free" before={close} />}
+      </>
+        )}
+      </FoldOnPhone>
+      {/* Beside the Dash wallet's figure that says what is in CoinJoin, the action that frees it. */}
+      {compact && chosen?.source === "core" && chosen.freeable && onFreeCoinJoin && <CoinJoinFree text={chosen.freeable} onFree={onFreeCoinJoin} testId="pay-from-coinjoin-free" />}
       <div className="pay-from-said" data-testid="pay-from-said">
-        {chosen && chosen.reason !== null ? (
+        {chosen && chosen.reason !== null && (
           <span className="pay-from-note pay-with-reason" id={`${id}-${chosen.source}-reason`} data-testid={`pay-from-${chosen.source}-reason`}>
             {chosen.reason}
           </span>
-        ) : (
-          chosen?.detail && (
-            <span className="pay-from-note" id={`${id}-${chosen.source}-detail`}>
-              {chosen.detail}
-            </span>
-          )
+        )}
+        {/* The Dash wallet's difference from Home's figure is said whether or not it can pay. */}
+        {detailSaid && (
+          <span className="pay-from-note" id={`${id}-${chosen.source}-detail`} data-testid={`pay-from-${chosen.source}-detail`}>
+            {chosen.detail}
+          </span>
         )}
         {chosenForYou && chosen && (
           <span className="pay-from-note pay-from-chosen" id={`${id}-chosen`} data-testid="pay-from-chosen">
@@ -113,6 +142,29 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
   );
 }
 
+/** The picked source on the phone's From row: its name and balance. */
+/** The chosen source on a phone's From row: its name, its figure and, for the Dash wallet, what of Home's figure
+ * that leaves out. The row keeps that third line's room whatever is chosen, so nothing moves as it comes, goes
+ * or changes (compact-money.css). */
+function FromValue({ row, id }: { row: FromRow; id: string }) {
+  const detail = row.detail && (row.reason === null || row.source === "core") ? row.detail : null;
+  return (
+    <span className="pay-from-value" data-testid="pay-from-value">
+      <span className="pay-from-value-name">{row.label}</span>
+      {row.balance !== null && (
+        <span className="pay-from-value-balance">
+          <bdi dir="ltr">{row.balance}</bdi>
+        </span>
+      )}
+      {detail && (
+        <span className="pay-from-value-detail" id={id} data-testid={`pay-from-${row.source}-detail`} title={detail}>
+          {detail}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The amount from a balance: what leaves it (P13), with no "subtract fee". A contact's payment has
  * no Max; a send from Shielded passes its `max` (PayFromShielded.tsx) and its refusal as `error`. */
 export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
@@ -125,14 +177,15 @@ export function BalanceAmount({ shown, amount, inputRef, max, error = null }: {
 }) {
   const t = useT();
   const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
   return (
     <FormField kept label={t("pay.form.amount", { unit: fiat.unitName })} error={fiat.error ?? amount.error ?? error} hint={fiat.toggle.shown ? <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" /> : undefined}>
       {(p) => (
         <span className="amount-entry">
-          <input {...p} ref={inputRef} data-testid="pay-amount" value={fiat.value} inputMode="decimal" autoComplete="off" placeholder={fiat.placeholder} onChange={(e) => fiat.onChange(e.target.value)} />
+          <AmountInput {...p} inputRef={inputRef} data-testid="pay-amount" value={fiat.value} autoComplete="off" placeholder={fiat.placeholder} onValue={fiat.onChange} />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
           {max && (
-            <DashButton variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
+            <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" aria-busy={max.busy} disabled={max.disabled} title={max.disabled ? (max.why ?? undefined) : undefined} onClick={max.run}>
               {t("pay.form.max")}
             </DashButton>
           )}
@@ -263,20 +316,26 @@ export function BalancePaySheet({
   onRetry: () => void;
 }) {
   const t = useT();
+  const sync = useShownSync(useBackend());
   const { amount, credit } = useMaskedAmounts(shown);
   const { step, outcome } = flow;
   // A prompt still open when the sheet goes (a lock) is cancelled: the flow is not left running.
   useEffect(() => () => flow.grants.cancel(), [flow]);
   const close = () => onClose((step === "done" && outcome !== null && outcome.state !== "notSent") || step === "lost");
   const state = step === "lost" ? "pending" : outcome?.state;
+  // A payment sent: its Done, the close button, back and a drag all return to where Send was opened from.
+  const finish = () => {
+    close();
+    if (state === "sent") leaveFinishedFlow();
+  };
   const text = state ? outcomeText(state, name) : null;
-  const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true) : null;
+  const updating = step === "refused" ? contactsUpdatingNotice(flow.error, true, null, sync?.caughtUp !== true) : null;
   // A Shielded payment refused because one from before a restart may still go through: the user
   // may send anyway, as Transfer and a send from Shielded offer (DEC-1057).
   const unrecorded = step === "refused" && quote?.source === "shielded" && isCode(flow.error, SHIELDED_CODES.unrecordedSpend) ? quote : null;
   return (
     <>
-      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" closable={!flow.running && !retrying} onClose={close}>
+      <Sheet title={t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })} width="small" testId="pay-balance-sheet" grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>
@@ -300,7 +359,7 @@ export function BalancePaySheet({
                 <DashButton variant="tintedGray" size="large" data-testid="pay-balance-cancel" disabled={flow.running} onClick={() => onClose(false)}>
                   {t("common.cancel")}
                 </DashButton>
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-go" arm disabled={flow.running} onClick={() => void flow.pay(quote, note, before)}>
                   {t("pay.confirm.send")}
                 </DashButton>
               </div>
@@ -343,7 +402,7 @@ export function BalancePaySheet({
                     {t("pay.result.show")}
                   </DashButton>
                 )}
-                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={close}>
+                <DashButton variant="filledBlue" size="large" data-testid="pay-balance-done" data-result-action={state === "sent" ? "" : undefined} onClick={finish}>
                   {state === "sent" ? t("transfer.outcome.done") : state === "notSent" ? t("pay.result.back") : t("pay.result.close")}
                 </DashButton>
               </div>
@@ -376,7 +435,7 @@ export function BalancePaySheet({
                   {t("pay.result.close")}
                 </DashButton>
                 {unrecorded && (
-                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" onClick={() => void flow.pay(unrecorded, note, before, true)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="pay-balance-anyway" arm onClick={() => void flow.pay(unrecorded, note, before, true)}>
                     {SHIELDED_COPY.unrecorded.go.send}
                   </DashButton>
                 )}

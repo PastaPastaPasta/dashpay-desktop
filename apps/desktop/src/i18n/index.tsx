@@ -2,11 +2,13 @@
 // choice, else the system's when a complete catalog exists for it, else English), `t` and
 // `useT`, and the `<html lang dir>` and formatting locale that follow it.
 
+import { device } from "../app/device";
 import { Fragment, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { ui, useUi } from "../app/ui";
 import { acrossParagraphs, build, fill, flatten, own, pluralForm, pseudoCatalog, renderTag, type At, type KeyOf, type Message, type Params, type ParamNames, type TagNames } from "./core";
 import { en } from "./en";
 import { messagesFor, SHIPPED_LOCALES, translatedKeysFor } from "./locales";
+import { productName, variantKeys } from "./deviceCopy";
 
 export type { Catalog } from "./core";
 export type Key = KeyOf<typeof en>;
@@ -162,11 +164,14 @@ type RichArgs<K extends Key> = [values: Params<At<typeof en, K>, ReactNode> & Re
 
 /** The message for `key`, in its plural form chosen by the rules of the catalog that supplied it:
  * English's forms by English's rules when the language lacks the key. `fallback` says English
- * stood in for a right-to-left language, so the whole message is drawn left to right. */
+ * stood in for a right-to-left language, so the whole message is drawn left to right. The device's
+ * own wording (deviceCopy.ts) stands in for the message where the catalog has one. */
 function lookup(language: Language, key: string, values: Record<string, unknown>): { text: string; fallback: boolean } {
-  const translated = !language.translated || language.translated.has(key) ? language.messages.get(key) : undefined;
-  if (translated !== undefined) return { text: pluralForm(translated, own(values, "count"), language.tag), fallback: false };
-  return { text: pluralForm(english.get(key) ?? key, own(values, "count"), "en"), fallback: language.dir === "rtl" };
+  const info = device.info;
+  const shown = variantKeys(key, info).find((k) => english.has(k)) ?? key;
+  const translated = !language.translated || language.translated.has(shown) ? language.messages.get(shown) : undefined;
+  if (translated !== undefined) return { text: productName(pluralForm(translated, own(values, "count"), language.tag), language.tag, info.mobile), fallback: false };
+  return { text: productName(pluralForm(english.get(shown) ?? key, own(values, "count"), "en"), "en", info.mobile), fallback: language.dir === "rtl" };
 }
 
 /** Left-to-right isolate (U+2066 … U+2069). */

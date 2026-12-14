@@ -23,8 +23,8 @@ async function open(page: Page, scenario: string, theme: "light" | "dark" = "lig
 for (const theme of THEMES) {
   test(`governance list ${theme}: clock, budget, rows and pane; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "governance", theme);
-    await expect(page.getByTestId("governance-clock-title")).toHaveText("About 1 day 7 hours left to vote for the Oct 10 payout");
-    await expect(page.getByTestId("governance-budget")).toContainText("goes to 1 passing proposal");
+    await expect(page.getByTestId("governance-clock-title")).toHaveText("About 1 day 7 hours left to vote");
+    await expect(page.getByTestId("governance-budget")).toContainText("to 1 proposal");
     await expect(page.getByTestId("governance-filter-all")).toHaveText("All 5");
     await expect(page.getByTestId("proposal-row-dash-incubator-nov")).toHaveAttribute("aria-current", "true");
     await expect(page.getByTestId("proposal-row-alt-wallet-hardening")).toContainText("Too close to call");
@@ -41,7 +41,7 @@ for (const theme of THEMES) {
     const sheet = page.getByTestId("vote-sheet");
     await expect(sheet).toBeVisible();
     // The banned masternode is listed, disabled with its reason; the other two start checked.
-    await expect(sheet.getByTestId("vote-node-c3c3c3c3")).toContainText("PoSe banned");
+    await expect(sheet.getByTestId("vote-node-c3c3c3c3")).toContainText("Banned: can't vote");
     await expect(page.getByTestId("vote-privacy")).toBeVisible();
     await expect(page.getByTestId("vote-selection")).toHaveText("2 masternodes · weight 5 · no fee");
     await page.getByTestId("vote-outcome-yes").click();
@@ -136,6 +136,12 @@ test("the outcome is a radiogroup: one tab stop, the arrow keys choose (n1)", as
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByTestId("vote-outcome-abstain")).toHaveAttribute("aria-checked", "true");
   expect(await seriousAxeViolations(page)).toEqual([]);
+});
+
+test("governance data never turned on: a desktop's Masternodes asks with the Disabled notice and turns nothing on itself", async ({ page }) => {
+  await open(page, "governance-never-on");
+  await expect(page.getByTestId("governance-disabled")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "governance_set_sync_enabled").length)).toBe(0);
 });
 
 test("sync off: the Disabled notice turns governance on", async ({ page }) => {
@@ -250,7 +256,8 @@ for (const theme of THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("create-continue").click();
     await expect(page.getByTestId("create-step-2")).toBeVisible();
-    await page.getByTestId("create-count").selectOption("3");
+    await page.getByTestId("create-count").click();
+    await page.getByTestId("create-count-3").click();
     await page.getByTestId("create-amount").fill("12.5");
     await expect(page.getByTestId("create-total")).toContainText("37.5");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -279,7 +286,8 @@ test("create: an address the engine refuses goes back to Payments with the field
   await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
   await page.getByTestId("create-continue").click();
   await page.getByTestId("create-amount").fill("10");
-  await page.getByTestId("create-pay-to").selectOption("other");
+  await page.getByTestId("create-pay-to").click();
+  await page.getByTestId("create-pay-to-other").click();
   await page.getByTestId("create-address").fill("Xnotatestnetaddress");
   await page.getByTestId("create-continue").click();
   await expect(page.getByTestId("create-step-2")).toBeVisible();
@@ -309,9 +317,8 @@ for (const theme of THEMES) {
     await expect(field).toBeInViewport({ ratio: 1 });
     await page.setViewportSize({ width: 920, height: 600 });
     await expect(footer).toBeInViewport({ ratio: 1 });
-    await sheet.locator("summary").click();
-    await expect(page.getByTestId("create-json")).toBeVisible();
-    await expect(footer).toBeInViewport({ ratio: 1 });
+    // The review shows no raw JSON (bcedaeef8): its footer and credential stay reachable without it.
+    await expect(page.getByTestId("create-json")).toHaveCount(0);
     await page.keyboard.press("Tab");
     await expect(field).toBeFocused();
     await expect(field).toBeInViewport({ ratio: 1 });
@@ -350,7 +357,7 @@ test("create: a network fee that changed at Pay stops for a fresh confirm, then 
   await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH, so you pay 1.00004500 tDASH in all. Nothing was paid");
+  await expect(page.getByTestId("create-fee-changed")).toContainText("The network fee changed to 0.00004500 tDASH (1.00004500 tDASH in all). Nothing was paid.");
   await expect(page.getByTestId("create-review-total")).toHaveText(/1\.00004500\s*tDASH/);
   expect(await createCalls(page)).toBe(0);
   // The next press confirms the figures now shown; the fixture refuses a grant above them plus the margin.
@@ -384,8 +391,8 @@ test("create: a background re-read never changes the figures the review shows; P
 test("create: a first superblock that passes on the review takes a fresh preview and says so (D33)", async ({ page }) => {
   await open(page, "governance");
   await toReview(page);
-  const json = page.getByTestId("create-json");
-  const before = JSON.parse((await json.textContent())!).start_epoch as number;
+  const payments = page.getByTestId("create-review-payments");
+  const before = await payments.textContent();
   // The chosen superblock (the second, the first's cutoff being near: MG-06 D13) leaves the
   // upcoming list: the wizard moves the first payment on.
   await page.evaluate(() => {
@@ -394,7 +401,7 @@ test("create: a first superblock that passes on the review takes a fresh preview
     f.emit({ kind: "governance", network: f.world.launch.network.dirName });
   });
   await expect(page.getByTestId("create-first-moved")).toContainText("The first payment moved to Dec");
-  await expect.poll(async () => JSON.parse((await json.textContent())!).start_epoch as number).toBeGreaterThan(before);
+  await expect.poll(() => payments.textContent()).not.toBe(before);
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
   await expect(page.getByTestId("create-sheet")).toBeHidden();
@@ -445,7 +452,7 @@ test("create: a second Pay for a name in progress is refused and sends the user 
   await toReview(page);
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-in-progress")).toContainText("desktop-translations is already in progress in this wallet, so Pay stays off. Nothing was paid just now.");
+  await expect(page.getByTestId("create-in-progress")).toContainText("desktop-translations is already in progress. Nothing was paid.");
   await expect(page.getByTestId("create-already-made")).toHaveCount(0);
   await expect(page.getByTestId("create-pay")).toBeDisabled();
   await expect(page.getByTestId("create-back")).toBeEnabled();
@@ -462,7 +469,7 @@ test("create: a second Pay for a name in progress is refused and sends the user 
   await toReview(page, "desktop-docs");
   await page.getByTestId("create-passphrase").fill("demo");
   await page.getByTestId("create-pay").click();
-  await expect(page.getByTestId("create-underway")).toContainText("A payment for a proposal named desktop-docs is already under way, so Pay stays off. Nothing was paid just now.");
+  await expect(page.getByTestId("create-underway")).toContainText("A payment for desktop-docs is already under way. Nothing was paid.");
   await expect(page.getByTestId("create-pay")).toBeDisabled();
   await expect(page.getByTestId("mine-chip-desktop-docs")).toHaveCount(0);
   // A refusal paid nothing: Back works, and another name can be paid for (#188).
@@ -508,7 +515,7 @@ test("Governance numbers and the status bar's voting item", async ({ page }) => 
   await page.getByTestId("governance-more").click();
   await page.getByTestId("governance-more-numbers").click();
   await expect(page.getByTestId("numbers-cycle")).toContainText("Block 2,375,048 · about Oct 10");
-  await expect(page.getByTestId("numbers-votes")).toContainText("2,850 masternodes and 180 evonodes");
+  await expect(page.getByTestId("numbers-votes")).toContainText("3,570");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("numbers-done").click();

@@ -2,15 +2,20 @@
 // facts (research 02 §4.6), the label editor, and Abandon / Resend where they apply (U-03 D15). With prices
 // (MP-01), what the payment was worth when first seen (its stamp, rates-engine §6) and its value now.
 
+import { DetailsSheet } from "../components/DetailsSheet";
+import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind, NetworkInfo, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
+import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
+import { device } from "../app/device";
+import { useCompact } from "../app/layout";
 import { AmountText, DashButton, Icon } from "../components/basics";
+import { CompactOnly } from "../components/adaptive";
 import type { UsedIcon } from "../components/icons";
 import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
@@ -22,14 +27,16 @@ import { droppedLine, invalidSourceDetail, recipientOf } from "../history/droppe
 import { isPlatformFund, platformFundId } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
-import { readTxNote, writeTxNote } from "../history/notes";
+import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
+import { defaultTaxClass, TAX_CATEGORIES, taxClassTitle, txNotesKey, useTxNotes } from "../history/taxCategory";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
+import { phoneDigits } from "../format/homeBalance";
 import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
@@ -59,35 +66,77 @@ export function statusText(s: TxStatusInfo): string {
 
 /** Opens the transaction on Insight in the system browser. The app builds the URL from its own
  * network; this only asks, and only when this network has a page. A failure stays on the sheet. */
-function ExplorerButton({ txid, kind }: { txid: string; kind: NetworkKind }) {
+function ExplorerButton({ txid, kind, row = false }: { txid: string; kind: NetworkKind; row?: boolean }) {
   const backend = useBackend();
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   if (!explorerUrl(kind, txid)) return null;
+  const open = () => {
+    setProblem(null);
+    setOpening(true);
+    void backend
+      .openTxInExplorer(txid)
+      .catch(() => setProblem("Could not open the explorer."))
+      .finally(() => setOpening(false));
+  };
+  const label = opening ? "Opening the explorer…" : "View in explorer";
   return (
     <>
-      <button
-        type="button"
-        className="tx-detail-explorer"
-        data-testid="tx-detail-explorer"
-        disabled={opening}
-        onClick={() => {
-          setProblem(null);
-          setOpening(true);
-          void backend
-            .openTxInExplorer(txid)
-            .catch(() => setProblem("Could not open the explorer."))
-            .finally(() => setOpening(false));
-        }}
-      >
-        {opening ? "Opening the explorer…" : "View in explorer"}
-      </button>
+      {row ? (
+        <button type="button" className="tx-detail-link" data-testid="tx-detail-explorer-row" disabled={opening} onClick={open}>
+          {label}
+          <Chevron />
+        </button>
+      ) : (
+        <button type="button" className="tx-detail-explorer" data-testid="tx-detail-explorer" disabled={opening} onClick={open}>
+          {label}
+        </button>
+      )}
       {problem && (
-        <p className="field-error" role="alert" data-testid="tx-detail-explorer-error">
+        <p className="field-error" role="alert" data-testid={row ? "tx-detail-explorer-row-error" : "tx-detail-explorer-error"}>
           {problem}
         </p>
       )}
     </>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="tx-detail-link-chevron">
+      <path d="M6 3.5 10.5 8 6 12.5" />
+    </svg>
+  );
+}
+
+/** A phone's links under the facts: the explorer and the OS share sheet, each a row. A window keeps
+ * the explorer link under the amount and has no share sheet. */
+function DetailLinks({ txid, kind }: { txid: string; kind: NetworkKind }) {
+  const t = useT();
+  const url = explorerUrl(kind, txid);
+  const canShare = device.info.capabilities.share;
+  if (!url && !canShare) return null;
+  return (
+    <ul className="compact-only tx-detail-links card-l1" role="list" data-testid="tx-detail-links">
+      {url && (
+        <li>
+          <ExplorerButton txid={txid} kind={kind} row />
+        </li>
+      )}
+      {canShare && (
+        <li>
+          <button
+            type="button"
+            className="tx-detail-link"
+            data-testid="tx-detail-share"
+            onClick={() => void device.share({ title: t("activity.detail.shareTitle"), text: txid, url: url ?? undefined })}
+          >
+            {t("activity.detail.share")}
+            <Chevron />
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
 
@@ -118,13 +167,22 @@ function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duf
 
 /** The transaction's label (QT-093): saved on Save, cleared when empty. */
 function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string; label: string | null }) {
+  const t = useT();
   const b = useBackend();
+  // A phone edits in place: the field saves when it loses focus or on Done, with no Save button.
+  const inPlace = useCompact();
   const client = useQueryClient();
   const id = useId();
-  const [text, setText] = useState(label ?? "");
+  // What is typed, over the stored label: a label saved as the sheet closed reads back when it reopens.
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? label ?? "";
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const changed = text.trim() !== (label ?? "");
+  // A phone's sheet can close (back, Escape) with no blur: what was typed is saved then.
+  const pending = useRef<(() => void) | null>(null);
+  pending.current = inPlace && changed && !busy ? () => void save() : null;
+  useEffect(() => () => pending.current?.(), []);
   const save = async () => {
     setBusy(true);
     setProblem(null);
@@ -132,8 +190,10 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
       await b.setTxLabel(walletId, txid, text.trim() || null);
       await client.invalidateQueries({ queryKey: keys.historyAll(walletId) });
       await client.invalidateQueries({ queryKey: keys.txDetail(walletId, txid) });
+      device.haptic("success");
     } catch (e) {
       setProblem(errorMessage(e));
+      device.haptic("error");
     } finally {
       setBusy(false);
     }
@@ -147,10 +207,20 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
         if (changed && !busy) void save();
       }}
     >
-      <label htmlFor={id}>Label</label>
-      <input id={id} data-testid="tx-label-input" value={text} autoComplete="off" placeholder="Add a label" onChange={(e) => setText(e.target.value)} />
+      {/* A phone has one note on a transaction: this label (Activity's title, search, exports). */}
+      <label htmlFor={id}>{inPlace ? t("activity.label.note") : t("activity.label.title")}</label>
+      <input
+        id={id}
+        data-testid="tx-label-input"
+        value={text}
+        autoComplete="off"
+        enterKeyHint="done"
+        placeholder={inPlace ? t("activity.label.notePlaceholder") : t("activity.label.placeholder")}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => inPlace && changed && !busy && void save()}
+      />
       <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-label-save" disabled={!changed || busy}>
-        Save
+        {t("activity.label.save")}
       </DashButton>
       {problem && (
         <span className="field-error" role="alert">
@@ -161,30 +231,174 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
   );
 }
 
+/** The private note, kept in the wallet's store and its backups. A note the web view still holds
+ * from an earlier version moves in as the sheet opens (history/notes.ts), never over a stored one. */
 function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
   const id = useId();
-  const [text, setText] = useState(() => readTxNote(walletId, txid));
-  const [saved, setSaved] = useState(false);
+  const inPlace = useCompact();
+  const notes = useTxNotes(walletId);
+  const stored = notes.data?.get(txid)?.note ?? "";
+  const [legacy, setLegacy] = useState(() => legacyNote(walletId, txid));
+  const [draft, setDraft] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const loaded = notes.data !== undefined;
+  const legacyMoves = legacy !== null && !stored && noteFits(legacy);
+  // A note the wallet will not take stays on this device: shown as it is, never written over.
+  const earlier = loaded && legacy?.trim() && legacy !== stored && !legacyMoves ? legacy : null;
+  const text = draft ?? (loaded ? stored || (legacyMoves ? legacy : "") : "");
+  useEffect(() => {
+    if (!loaded || !legacyMoves) return;
+    void importLegacyNotes(b, walletId, () => Promise.resolve(true), txid)
+      .then(() => client.invalidateQueries({ queryKey: txNotesKey(walletId) }))
+      .catch(() => undefined);
+  }, [b, client, walletId, txid, loaded, legacyMoves]);
+  const changed = loaded && text.trim() !== stored;
+  const canSave = changed && state !== "saving";
+  const persist = (value: string) =>
+    b.setTxNote(walletId, txid, value.trim() || null).then(() => client.invalidateQueries({ queryKey: txNotesKey(walletId) }));
+  const save = async (value: string) => {
+    setState("saving");
+    try {
+      await persist(value);
+      setDraft((d) => (d === value ? null : d));
+      setState("saved");
+      device.haptic("success");
+    } catch {
+      setState("failed");
+      device.haptic("error");
+    }
+  };
+  // A phone's sheet can close (back, Escape) with no blur: what was typed is saved then.
+  const pending = useRef<(() => void) | null>(null);
+  pending.current = inPlace && canSave ? () => void persist(text).catch(() => undefined) : null;
+  useEffect(() => () => pending.current?.(), []);
+  // A phone edits one note, the label; a private note already written shows here as it is.
+  if (inPlace) {
+    if (!text.trim()) return null;
+    return (
+      <div className="tx-notes-field" data-testid="tx-detail-note">
+        <span className="tx-notes-head">{t("activity.note.title")}</span>
+        <p className="tx-note-readonly" data-testid="tx-note-text">
+          {text}
+        </p>
+      </div>
+    );
+  }
   return (
     <form
       className="tx-notes-field"
       data-testid="tx-detail-note"
       onSubmit={(e) => {
         e.preventDefault();
-        writeTxNote(walletId, txid, text);
-        setText(readTxNote(walletId, txid));
-        setSaved(true);
+        if (canSave) void save(text);
       }}
     >
       <span className="tx-notes-head">
-        <label htmlFor={id}>Private note</label>
-        {saved && <span className="placeholder-note" role="status">Saved on this device.</span>}
+        <label htmlFor={id}>{t("activity.note.title")}</label>
+        {state === "saved" && !changed && (
+          <span className="placeholder-note" role="status" data-testid="tx-note-saved">
+            {t("activity.note.saved")}
+          </span>
+        )}
       </span>
-      <textarea id={id} data-testid="tx-note-input" value={text} placeholder="Add a private note" rows={3} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
-      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
-        Save note
+      <textarea
+        id={id}
+        data-testid="tx-note-input"
+        value={text}
+        disabled={!loaded}
+        maxLength={MAX_NOTE_CHARS}
+        placeholder={t("activity.note.placeholder")}
+        rows={3}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setState("idle");
+        }}
+        onBlur={() => {
+          if (inPlace && canSave) void save(text);
+        }}
+      />
+      <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save" disabled={!canSave}>
+        {t("activity.note.save")}
       </DashButton>
+      {(state === "failed" || notes.isError) && (
+        <span className="field-error" role="alert" data-testid="tx-note-error">
+          {t("activity.note.failed")}
+        </span>
+      )}
+      {earlier !== null && (
+        <div className="tx-note-earlier" data-testid="tx-note-earlier">
+          <span className="tx-notes-head">{t("activity.note.earlier")}</span>
+          <p className="tx-note-earlier-text">{earlier}</p>
+          <DashButton
+            type="button"
+            variant="tintedGray"
+            size="small"
+            data-testid="tx-note-earlier-remove"
+            onClick={() => {
+              forgetLegacyNote(walletId, txid);
+              setLegacy(null);
+            }}
+          >
+            {t("activity.note.removeEarlier")}
+          </DashButton>
+        </div>
+      )}
     </form>
+  );
+}
+
+/** The tax category: Automatic follows what the transaction did (history/taxCategory.ts); a choice is
+ * kept with the private note. */
+function TaxCategoryField({ walletId, txid, row }: { walletId: string; txid: string; row: Pick<TxRow, "txType" | "amount"> }) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const id = useId();
+  const notes = useTxNotes(walletId);
+  const chosen = notes.data?.get(txid)?.category ?? null;
+  const [problem, setProblem] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pick = async (value: string) => {
+    const category = value === "" ? null : (value as TaxCategoryName);
+    setBusy(true);
+    setProblem(false);
+    try {
+      await b.setTxTaxCategory(walletId, txid, category);
+      await client.invalidateQueries({ queryKey: txNotesKey(walletId) });
+      device.haptic("selection");
+    } catch {
+      setProblem(true);
+      device.haptic("error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="tx-notes-field tx-tax-field" data-testid="tx-detail-tax">
+      <label id={id}>{t("activity.tax.title")}</label>
+      <SelectMenu<string>
+        className="tx-tax-menu"
+        testId="tx-tax-select"
+        label={t("activity.tax.title")}
+        labelledBy={id}
+        align="end"
+        value={chosen ?? ""}
+        disabled={busy || notes.data === undefined}
+        onChange={(v) => void pick(v)}
+        options={[
+          { value: "", label: t("activity.tax.automatic", { category: taxClassTitle(defaultTaxClass(row)) }), testId: "tx-tax-select-automatic" },
+          ...TAX_CATEGORIES.map((c) => ({ value: c, label: taxClassTitle(c) })),
+        ]}
+      />
+      {problem && (
+        <span className="field-error" role="alert">
+          {t("activity.tax.failed")}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -274,7 +488,7 @@ function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
 }
 
 /** Abandon and Resend (QT-091), shown only when the engine says they apply. */
-export function Actions({ walletId, txid }: { walletId: string; txid: string }) {
+export function Actions({ walletId, txid, problem = false }: { walletId: string; txid: string; problem?: boolean }) {
   const b = useBackend();
   const client = useQueryClient();
   const extras = useTxDetailExtras(walletId, txid);
@@ -283,7 +497,12 @@ export function Actions({ walletId, txid }: { walletId: string; txid: string }) 
   const [busy, setBusy] = useState(false);
   const x = extras.data;
   const walletRestored = useRestoredGate();
-  const abandon = actionOffer(!!x?.canAbandon, walletRestored);
+  const compact = useCompact();
+  // A phone does not offer Abandon on money coming in that is simply on its way (live, nothing of
+  // this wallet's spent, nothing held back): dropping it is not something a person does there. A
+  // payment that failed, is held, or left the network keeps it, as a window always does.
+  const arriving = x !== undefined && x.totalDebit === 0 && x.net > 0 && !problem && !withholds(x) && x.inMempool !== false;
+  const abandon = actionOffer(!!x?.canAbandon && !(compact && arriving), walletRestored);
   const resend = actionOffer(!!x?.canResend, walletRestored);
   useEffect(() => {
     if (confirming === "abandon" && abandon !== "offer") setConfirming(null);
@@ -457,6 +676,7 @@ function ContactFact({
   );
 }
 
+/** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
   const backend = useBackend();
@@ -478,6 +698,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const shown = shownAmount(amount, fund ? "platformTransfer" : row?.txType ?? "other");
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
+  const compact = useCompact();
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
@@ -494,24 +715,29 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const now = discreet ? null : fiat.text(shown.duffs);
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
-  const confirmations = confirmationDetail(d.status);
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
+  // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
+  const exact = display.full(shown.duffs, shown.signed);
+  const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary">
+      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
             {what}
           </h3>
           {who && who !== what && (
-            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-testid="tx-detail-who">
+            <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">
               <span className="tx-detail-who-name">{who}</span>
               {sub && <span className="tx-detail-who-user"> {sub}</span>}
             </p>
           )}
         </div>
-        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="tx-detail-amount" testId="tx-detail-amount" text={digits.major} minor={digits.minor} unitName={unit} glyphFactor={0.8} />
+        <CompactOnly>
+          <FiatLine fiat={fiat} duffs={shown.duffs} hidden={discreet} className="tx-detail-fiat" testId="tx-detail-fiat" />
+        </CompactOnly>
         <div className="tx-detail-status">
           {stamp && <FiatThen stamp={stamp} duffs={shown.duffs} sent={amount < 0} internal={!shown.signed} locale={backend.locale} />}
           {date && (
@@ -519,7 +745,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               {detailDate(date, backend.locale)}
             </span>
           )}
-          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-testid="tx-detail-status">
+          <span className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"} data-state={d.status.dropped ? "dropped" : d.status.kind} data-testid="tx-detail-status">
             {pendingFund ? t("activity.sourceDetail.status.pending") : statusText(d.status)}
           </span>
         </div>
@@ -568,9 +794,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         )}
         {contact && row?.counterparty && <ContactFact walletId={walletId} counterparty={row.counterparty} name={contact} sent={amount < 0} onView={onViewContact} />}
         {counterparty && (
-          <DetailRow label={amount < 0 ? "To" : "Received with"}>
+          <DetailRow label={amount < 0 ? t("activity.detail.to") : t("activity.detail.receivedWith")}>
             <CopyValue value={counterparty} label="address" truncate />
-            {own && <span className="detail-note"> (own address)</span>}
+            {/* Money in comes to an own address anyway: a phone says it only for a payment to yourself. */}
+            {own && !(compact && amount >= 0) && <span className="detail-note">{` ${t("activity.detail.ownAddress")}`}</span>}
           </DetailRow>
         )}
         {now !== null && (
@@ -582,11 +809,29 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       </dl>
       <div className="tx-notes card-l1">
         <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
+        {row && <TaxCategoryField key={`tax-${d.txid}`} walletId={walletId} txid={d.txid} row={{ txType: row.txType, amount }} />}
         <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       </div>
-      <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
-      <details className="disclosure card-l1" data-testid="tx-detail-technical">
-        <summary>Details</summary>
+      <DetailLinks txid={d.txid} kind={network.kind} />
+      {!compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />}
+      <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
+        <TxTechnical d={d} network={network} walletId={walletId} />
+      </DetailsSheet>
+    </>
+  );
+}
+
+/** What a transaction's Details sheet holds: the fee, confirmations, block, id, size, the raw
+ * transaction, inputs and outputs, and on a phone Abandon and Resend. */
+export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: NetworkInfo; walletId: string }) {
+  const t = useT();
+  const backend = useBackend();
+  const display = useDisplay(network);
+  const compact = useCompact();
+  const unit = display.name;
+  const confirmations = confirmationDetail(d.status);
+  return (
+    <>
         <dl className="detail-list">
           {d.fee !== null && (
             <DetailRow label="Network fee">
@@ -601,7 +846,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
           {d.rawHex && (
             <DetailRow label={t("activity.detail.rawTransaction")} testId="tx-detail-raw">
-              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono display={d.rawHex.length > 32 ? `${d.rawHex.slice(0, 32)}…` : d.rawHex} />
+              <CopyValue value={d.rawHex} action={t("activity.detail.copyRawTransaction")} mono line display={compact || d.rawHex.length <= 32 ? undefined : `${d.rawHex.slice(0, 32)}…`} />
             </DetailRow>
           )}
         </dl>
@@ -624,13 +869,14 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
               <span className="mono io-ref">#{o.vout}</span>
               <span>
                 {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
-                {o.isChange ? " (change)" : o.isMine ? " (own address)" : ""}
+                {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
               </span>
               <AmountText text={display.full(o.amount)} unitName={unit} glyph={false} />
             </li>
           ))}
         </ul>
-      </details>
+        {/* A phone keeps Abandon and Resend with the technical details, not as a headline row. */}
+        {compact && <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} problem={isProblem(d.status)} />}
     </>
   );
 }

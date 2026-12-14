@@ -125,7 +125,7 @@ for (const pool of ["platform", "shielded"] as const) {
     await open(page, "light");
     await page.getByTestId("request-label").fill("Draft rent");
     await pick(page, pool);
-    const address = await page.getByTestId(`${pool}-receive-address`).innerText();
+    const address = (await page.getByTestId(`${pool}-receive-address`).textContent())!.trim();
     if (pool === "platform") await expect(page.getByTestId("platform-receive-warning")).toContainText("cannot pay this address");
     else await expect(page.getByTestId("request-include-username")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -150,7 +150,7 @@ for (const pool of ["platform", "shielded"] as const) {
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").fill(uri);
     await expect(page.getByTestId("pay-address")).toHaveValue(address);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
     await expect(page.getByTestId(`pay-from-${pool}`).getByRole("radio")).toBeChecked();
   });
 }
@@ -217,7 +217,7 @@ test("Shielded unlocked for mixing only shows no address, and its Unlock fully s
   await page.goto(fixtureUrl("shielded-mixing-only", "light"));
   await page.getByTestId("sidebar-receive").click();
   await page.getByTestId("shielded-receive-open").click();
-  await expect(page.getByTestId("shielded-receive-locked")).toContainText("The wallet is unlocked for mixing only. Unlock it fully to show your Shielded address.");
+  await expect(page.getByTestId("shielded-receive-locked")).toContainText("Unlock the wallet fully to show your Shielded address.");
   await expect(page.getByTestId("shielded-receive-unlock")).toHaveText("Unlock fully");
   await expect(page.getByTestId("shielded-receive-address")).toHaveCount(0);
   await expect(page.getByTestId("shielded-receive-progress")).toHaveCount(0);

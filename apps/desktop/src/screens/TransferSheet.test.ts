@@ -104,17 +104,35 @@ describe("Transfer endpoints", () => {
     return transfer;
   }
 
-  it("describes destinations and keeps account balances in the From picker", () => {
+  it("lists each end's balances in a menu, the chosen one checked", () => {
     const transfer = model();
     transfer.togglePicker("to");
-    expect(picker(transfer)).toContain("Hold Dash for private payments.");
-    expect(picker(transfer)).toContain("Move Dash to your Platform addresses.");
-    expect(picker(transfer)).not.toContain("transfer-end-balance");
+    const to = picker(transfer);
+    expect(to).toContain('data-testid="transfer-picker"');
+    expect(to).not.toContain("Hold Dash for private payments.");
+    expect(to).toContain("1.25000000 DASH");
+    expect(to).toContain("0.40000000 DASH");
+    expect(to).toMatch(/data-testid="transfer-picker-shielded" aria-pressed="true"/);
+    // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
+    const platformOption = to.split('data-testid="transfer-picker-platform"')[1].split("</button>")[0].replace(/<[^>]*>/g, "").replace(/^[^>]*>/, "");
+    expect(platformOption).not.toMatch(/top up|identity/i);
+    expect(platformOption).toBe("Platform0.40000000 DASH");
 
     transfer.togglePicker("from");
-    expect(picker(transfer)).toContain("3.00000000 DASH");
-    expect(picker(transfer)).toContain("1.25000000 DASH");
-    expect(picker(transfer)).toContain("0.40000000 DASH");
+    const from = picker(transfer);
+    expect(from).toContain("3.00000000 DASH");
+    expect(from).toContain("1.25000000 DASH");
+    expect(from).toContain("0.40000000 DASH");
+    expect(from).not.toContain('disabled=""');
+  });
+
+  it("does not offer an empty balance as the source", () => {
+    const transfer = model();
+    transfer.togglePicker("from");
+    const empty: Pools = { ...pools, platform: { ...pools.platform!, duffs: 0 } };
+    const from = renderToStaticMarkup(createElement(TransferEndpoints, { t: transfer, pools: empty, fmt, receive: null })).split("<ul")[1];
+    expect(from).toMatch(/data-testid="transfer-picker-platform" aria-pressed="false" disabled=""/);
+    expect(from).not.toMatch(/data-testid="transfer-picker-shielded"[^>]*disabled=""/);
   });
 
   it("keeps the To amount row empty until an amount is available", () => {
@@ -136,7 +154,7 @@ describe("Transfer endpoints", () => {
     expect(transfer.route).toBe("shieldedToCore");
     transfer.togglePicker("to");
     expect(picker(transfer)).not.toContain('data-testid="transfer-picker-shielded"');
-    expect(picker(transfer)).toContain('data-testid="transfer-picker-core" aria-pressed="true"');
+    expect(picker(transfer)).toMatch(/data-testid="transfer-picker-core" aria-pressed="true"/);
   });
 });
 

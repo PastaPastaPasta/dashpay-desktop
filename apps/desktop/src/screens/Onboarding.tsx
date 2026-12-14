@@ -3,7 +3,14 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { isPinWallet } from "../app/pin";
+import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
+import { useBackHandler, useBackSuspended } from "../app/navigation";
+import { useCompact } from "../app/layout";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { canPickFiles, device } from "../app/device";
+import { showToast } from "../components/toast";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useRestored, useWallets } from "../api/queries";
@@ -11,29 +18,35 @@ import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
-import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
-import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
+import { Bip39Field, PhraseCopy, PhraseGrid, PhraseInput, ProtectionPending, VerifyWords } from "../components/phrase";
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
-import { bip39PassphraseProblem, PassphraseText } from "../onboarding/passphrase";
+import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
-import { useLockTimer } from "./LockScreen";
+import { MethodGlyph, useLockTimer } from "./LockScreen";
+import { useStatusBarOver } from "../app/statusBar";
+import { DateField, dayText } from "../components/DateField";
+import { DashMark } from "../components/icons/dashMark";
+import { VectorIcon } from "../components/icons/vector";
+import { Sheet } from "../components/sheet";
+import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
+import { SwitchInput } from "../components/adaptive";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([
   "hardware",
   "choosePassphrase",
+  "biometricOffer",
   "unlockVault",
+  "backupOffer",
   "showPhrase",
   "verifyPhrase",
   "restorePhrase",
   "restoreFile",
 ]);
-
-const SECRET_STEPS: ReadonlySet<OnboardingStep> = new Set(["showPhrase", "verifyPhrase", "restorePhrase"]);
 
 export function Onboarding({
   network,
@@ -50,26 +63,42 @@ export function Onboarding({
 }) {
   const t = useT();
   const backend = useBackend();
-  const [model] = useState(() => new OnboardingModel(backend, network.kind, { files: { api: backend, network: network.dirName }, device: backend }));
+  const [model] = useState(() => {
+    const m = new OnboardingModel(backend, network.kind, { files: { api: backend, network: network.dirName }, device: backend });
+    m.phone = device.info.mobile;
+    return m;
+  });
   useModel(model);
   useLockTimer(model.lock);
   const { step } = model;
+  const compact = useCompact();
   const [restoreText, setRestoreText] = useState("");
   useEffect(() => () => model.dispose(), [model]);
   // The restore text goes with the flow: once the wallet is added, or back at Welcome.
   useEffect(() => {
     if (step === "done" || step === "welcome") setRestoreText("");
   }, [step]);
-  // The steps that show or take a recovery phrase: none shows until the window is kept out of
-  // screen captures (D15, D27). The rest of the flow holds no phrase and can be captured.
-  const secret = SECRET_STEPS.has(step);
-  const protection = useSecretScreen(secret);
-  const ready = !secret || protection === "on" || protection === "unavailable";
+  // The steps that show or take a recovery phrase keep the screen out of captures, each waiting for
+  // that before it shows (`SecretStep`, D15, D27); on a phone so do a passphrase's steps, and the
+  // app switcher is covered. A window's other steps can be captured (#2258).
+  // System back (compact layout) steps back through the flow, or closes Add Wallet at Welcome;
+  // the pages under the flow never take it.
+  useBackSuspended(true);
+  const stepsBack = BACK_STEPS.has(step);
+  useBackHandler(!inert && (stepsBack || (step === "welcome" && onCancel !== null)), () => {
+    if (model.busy) return;
+    if (BACK_STEPS.has(model.step)) model.back();
+    else onCancel?.();
+  });
 
-  // Each step starts on its first field, else its title, so screen readers hear the step.
+  // Each step starts on its first field, else its title, so screen readers hear the step. On a
+  // phone a text field waits for a tap: focusing it raises the keyboard over the step's choices.
   const body = useRef<HTMLElement>(null);
-  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
-  useEffect(focusStep, [step, ready, model.file?.step]);
+  // A phone's first welcome is a brand screen (compact-core.css): blue under the status bar.
+  const hero = step === "welcome" && onCancel === null;
+  useStatusBarOver("light", compact && hero);
+  const focusStep = () => focusStepIn(body.current, compact);
+  useEffect(focusStep, [step, model.file?.step]);
   // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
     if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
@@ -79,6 +108,7 @@ export function Onboarding({
     <div
       className="onboarding"
       data-testid="onboarding"
+      data-hero={hero || undefined}
       inert={inert}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
@@ -98,21 +128,70 @@ export function Onboarding({
           </span>
           <span className="onboarding-brand">
             <DashLogo className="onboarding-logo" />
-            <NetworkCapsule network={network} />
+            <NetworkCapsule network={network} testId="onboarding-network-capsule" />
           </span>
           <span className="onboarding-header-side" />
+          <StepProgress flow={model.flow} step={step} newVault={model.vaultState === "noVault"} pinRoute={!model.passphraseRoute} />
         </header>
-        <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
-          {ready ? (
-            <>
-              {secret && protection === "unavailable" && <CaptureUnavailableNotice />}
-              <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
-            </>
-          ) : (
-            <ProtectionPending protection={protection} onCancel={onCancel} />
-          )}
+        <main className="onboarding-body" ref={body} data-testid={`onboarding-${step}`}>
+          <SecretSteps.Provider value={{ onCancel, focus: focusStep }}>
+            <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+          </SecretSteps.Provider>
         </main>
       </div>
+    </div>
+  );
+}
+
+/** The flow's Cancel and its focus, for a step that waits for the screen protection. */
+const SecretSteps = createContext<{ onCancel: (() => void) | null; focus: () => void }>({ onCancel: null, focus: () => undefined });
+
+/** A step that shows or takes a secret (a recovery phrase, its check, a restore, a passphrase):
+ * shown only once the screen is kept out of captures and the app switcher (D15, D27), and that
+ * protection lasts until a frame after it is gone (`useSecretScreen`). A window protects only the
+ * recovery phrase's steps (`phrase`, #2258); a phone protects every one. `when` false: no secret
+ * here, shown as it is. */
+function SecretStep({ when = true, phrase = false, children }: { when?: boolean; phrase?: boolean; children: ReactNode }) {
+  return when && (phrase || device.info.mobile) ? <ProtectedStep>{children}</ProtectedStep> : <>{children}</>;
+}
+
+function ProtectedStep({ children }: { children: ReactNode }) {
+  const { onCancel, focus } = useContext(SecretSteps);
+  const protection = useSecretScreen();
+  const ready = protection === "on" || protection === "unavailable";
+  useEffect(() => {
+    if (ready) focus();
+  }, [ready]);
+  return ready ? <>{children}</> : <ProtectionPending protection={protection} onCancel={onCancel} />;
+}
+
+/** A flow's own steps, for a phone's step indicator: choosing a passphrase only when there is no
+ * vault yet, and a new vault's "Use Face ID?" (create and restore) as a step of its own where the
+ * phone offers it.
+ * Welcome, unlocking an existing vault and the end show none. */
+function flowSteps(flow: string | null, newVault: boolean, biometric = false): OnboardingStep[] {
+  const passphrase: OnboardingStep[] = newVault ? ["choosePassphrase"] : [];
+  if (flow === "create") return [...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : []), "showPhrase", "verifyPhrase"];
+  if (flow === "restore") return ["restorePhrase", ...passphrase, ...(newVault && biometric ? (["biometricOffer"] as const) : [])];
+  if (flow === "file") return ["restoreFile", ...passphrase];
+  return [];
+}
+
+function StepProgress({ flow, step, newVault, pinRoute }: { flow: string | null; step: OnboardingStep; newVault: boolean; pinRoute: boolean }) {
+  const t = useT();
+  // As the PIN step offers it (`ChoosePassphrase`).
+  const unlock = useDeviceUnlock();
+  const pinSupported = useBackend().pinSupported === true;
+  const biometric = step === "biometricOffer" || (pinRoute && pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
+  const steps = flowSteps(flow, newVault, biometric);
+  const at = steps.indexOf(step === "biometricOffer" && !steps.includes(step) ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
+  if (at === 0 || steps.length < 2) return null;
+  const label = t("onboarding.progress", { step: at, count: steps.length });
+  return (
+    <div className="compact-only onboarding-progress" role="progressbar" aria-label={label} aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at} data-testid="onboarding-progress">
+      {steps.map((s, i) => (
+        <span key={s} className="onboarding-progress-step" data-done={i < at || undefined} />
+      ))}
     </div>
   );
 }
@@ -141,6 +220,9 @@ function Step({
   setRestoreText: (text: string) => void;
 }) {
   const t = useT();
+  const deviceLock = useDeviceProtected();
+  const method = useUnlockMethodName();
+  const pinVault = isPinWallet(useDeviceUnlock());
   switch (model.step) {
     case "welcome":
       return <Welcome model={model} onCancel={onCancel} />;
@@ -173,30 +255,43 @@ function Step({
       );
     case "choosePassphrase":
       return <ChoosePassphrase model={model} />;
+    case "biometricOffer":
+      return <BiometricOffer model={model} />;
     case "unlockVault":
       return (
         <>
           <Title>{t("onboarding.unlock.title")}</Title>
-          <p className="onboarding-text">{t("onboarding.unlock.text")}</p>
-          <PassphrasePrompt
-            testId="onboarding-unlock"
-            error={model.lock.message}
-            busy={model.busy}
-            disabled={model.lock.blocked}
-            submitLabel={t("onboarding.unlock.submit")}
-            onSubmit={(p) => model.unlockVault(p)}
-          />
+          {!pinVault && <p className="onboarding-text">{deviceLock ? t("lock.device.screenWith", { method }) : t("onboarding.unlock.text")}</p>}
+          <SecretStep when={!pinVault && !deviceLock}>
+            <PassphrasePrompt
+              testId="onboarding-unlock"
+              error={model.lock.message}
+              busy={model.busy}
+              disabled={model.lock.blocked}
+              submitLabel={t("onboarding.unlock.submit")}
+              onSubmit={(p) => model.unlockVault(p)}
+            />
+          </SecretStep>
         </>
       );
+    case "backupOffer":
+      return <BackupOffer model={model} />;
     case "showPhrase":
-      return <ShowPhrase model={model} />;
+      return (
+        <SecretStep phrase>
+          <ShowPhrase model={model} />
+        </SecretStep>
+      );
     case "verifyPhrase":
-      return <VerifyPhrase model={model} />;
+      return (
+        <SecretStep phrase>
+          <VerifyPhrase model={model} />
+        </SecretStep>
+      );
     case "restorePhrase":
       return (
-        <>
+        <SecretStep phrase>
           <Title>{t("onboarding.restore.title")}</Title>
-          <p className="onboarding-text">{t("onboarding.restore.text")}</p>
           <PhraseInput
             testId="restore"
             entry={model.entry}
@@ -218,10 +313,14 @@ function Step({
           >
             {t(model.vaultState === "noVault" ? "onboarding.continue" : "onboarding.options.finish")}
           </DashButton>
-        </>
+        </SecretStep>
       );
     case "restoreFile":
-      return <RestoreFile model={model} network={network.dirName} />;
+      return (
+        <SecretStep>
+          <RestoreFile model={model} network={network.dirName} />
+        </SecretStep>
+      );
     case "working":
       return (
         <>
@@ -232,7 +331,7 @@ function Step({
         </>
       );
     case "done":
-      return <Done model={model} network={network} onDone={onDone} />;
+      return <Done model={model} onDone={onDone} />;
     case "failed":
       return (
         <>
@@ -248,26 +347,36 @@ function Step({
   }
 }
 
-/** The last step; on Mainnet it carries the price disclosure (MP-01), saved by "Open wallet".
- * A list read that fails after the wallet is saved stays here: it says so and tries the read again,
- * and Open wallet does not stay disabled. */
-function Done({ model, network, onDone }: { model: OnboardingModel; network: NetworkInfo; onDone: (walletId: string | null) => void | Promise<void> }) {
+/** The last step. A list read that fails after the wallet is saved stays here: it says so and tries
+ * the read again, and Open wallet does not stay disabled. A phone goes straight to the wallet with a
+ * success toast, unless the step has more to say (keys a file left out, a failed read). */
+function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: string | null) => void | Promise<void> }) {
   const t = useT();
-  const consent = useRatesConsent(network);
   const wallets = useWallets();
-  const [ratesOn, setRatesOn] = useState(true);
   const [opening, setOpening] = useState(false);
-  const listFailed = !walletReadyToOpen(model.walletId, wallets.data) && wallets.isError;
+  const ready = walletReadyToOpen(model.walletId, wallets.data);
+  const listFailed = !ready && wallets.isError;
   const open = () => {
     setOpening(true);
-    const finish = () => {
-      void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
-    };
-    if (!consent.needed) return finish();
-    void consent.answer(ratesOn).finally(finish);
+    void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
+  const goesStraightOn = device.info.mobile && !model.restoredSkipped;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!goesStraightOn || !ready || opened.current) return;
+    opened.current = true;
+    device.haptic("success");
+    showToast(t("onboarding.ready.title"));
+    open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goesStraightOn, ready]);
   return (
     <>
+      <span className="compact-only onboarding-success-art" aria-hidden="true">
+        <svg viewBox="0 0 48 48" className="onboarding-success-glyph">
+          <path d="M14 25l7 7 13-15" />
+        </svg>
+      </span>
       <Title>{t("onboarding.ready.title")}</Title>
       <p className="onboarding-text">
         {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
@@ -283,7 +392,6 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
           {model.restoredSkipped.scripts > 0 && t("onboarding.file.scriptsSkipped", { count: model.restoredSkipped.scripts })}
         </p>
       )}
-      {consent.needed && <OnboardingRatesChoice consent={consent} on={ratesOn} setOn={setRatesOn} />}
       {listFailed && (
         <p className="form-problem" role="alert" data-testid="onboarding-list-error">
           {t("onboarding.ready.listFailed")}
@@ -297,6 +405,20 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
   );
 }
 
+/** A phone's first run picked Mainnet for a Create or Restore tap; the page boots again on it and
+ * goes on with that tap (sessionStorage: this tab only). */
+const WELCOME_INTENT = "dw-onboarding-intent";
+
+function takeIntent(): "create" | "restore" | null {
+  try {
+    const intent = sessionStorage.getItem(WELCOME_INTENT);
+    sessionStorage.removeItem(WELCOME_INTENT);
+    return intent === "create" || intent === "restore" ? intent : null;
+  } catch {
+    return null;
+  }
+}
+
 export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel: (() => void) | null }) {
   // A wallet is made on the network this window runs on. Choosing the other one moves the window
   // there (the page boots again), so until then neither action may go on. "Add a wallet" adds to
@@ -305,19 +427,55 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
   const restoreOnly = useRestored().data === true;
   const picker = useNetworkPicker();
   const showPicker = onCancel === null && (picker.available || picker.loading);
+  // A phone keeps the network under Advanced options with Mainnet as the default (screen-level
+  // phone branch): a first run's Create or Restore picks Mainnet, then goes on.
+  const compact = useCompact();
+  const pickOnTap = compact && showPicker && picker.firstRun;
   // A first run opens no network until the choice (issue 1867): neither action goes on before it.
-  const wait = showPicker && (picker.loading || picker.switching !== null || picker.firstRun);
+  const wait = showPicker && (picker.loading || picker.switching !== null || (picker.firstRun && !compact));
+  const start = (intent: "create" | "restore") => {
+    if (pickOnTap) {
+      try {
+        sessionStorage.setItem(WELCOME_INTENT, intent);
+      } catch {
+        // Without storage the tap only picks the network; the next tap goes on.
+      }
+      return picker.choose("mainnet");
+    }
+    void (intent === "create" ? model.startCreate() : model.startRestore());
+  };
+  const busy = model.busy;
+  useEffect(() => {
+    if (!compact || onCancel !== null || wait || picker.firstRun || busy) return;
+    const intent = takeIntent();
+    if (intent) void (intent === "create" ? model.startCreate() : model.startRestore());
+  }, [compact, onCancel, wait, picker.firstRun, busy, model]);
+  const picked = showPicker && <NetworkPicker state={picker} testId="onboarding-network" assumed={compact ? "mainnet" : undefined} />;
+  // A phone offers a file only once its picker hands back a file the app can read: never a typed path.
+  const fileRestore = model.file && !restoreOnly && canPickFiles() && (
+    <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
+      {t("onboarding.welcome.restoreFile")}
+    </DashButton>
+  );
   return (
     <>
+      {!onCancel && (
+        <div className="compact-only welcome-art" aria-hidden="true">
+          <DashMark className="welcome-mark" />
+        </div>
+      )}
       <Title>{onCancel ? t("onboarding.welcome.addTitle") : t("onboarding.welcome.title")}</Title>
-      <p className="onboarding-text" data-testid="onboarding-welcome-text">
-        {restoreOnly ? t(onCancel ? "onboarding.welcome.restoreOnlyAdd" : "onboarding.welcome.restoreOnly") : t("onboarding.welcome.text")}
-      </p>
+      {/* The title and the buttons say what this is; only a restore-only wallet folder needs a line. */}
+      {restoreOnly && (
+        <p className="onboarding-text" data-testid="onboarding-welcome-text">
+          {t(`onboarding.welcome.${onCancel ? "restoreOnlyAdd" : "restoreOnly"}${model.device && !model.phone ? "Hardware" : ""}`)}
+        </p>
+      )}
       {/* Without the command (a build before it) the first screen shows no picker. */}
-      {showPicker && <NetworkPicker state={picker} testId="onboarding-network" />}
-      <div className="onboarding-actions">
+      {!compact && picked}
+      <div className="onboarding-actions" data-network-choice={(compact && !!picked) || undefined}>
         {!restoreOnly && (
-          <DashButton variant="filledBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-create" onClick={() => void model.startCreate()}>
+          <DashButton variant="filledBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-create" onClick={() => start("create")}>
             {t("onboarding.welcome.create")}
           </DashButton>
         )}
@@ -327,16 +485,13 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
           fill
           disabled={model.busy || wait}
           data-testid="onboarding-restore"
-          onClick={() => void model.startRestore()}
+          onClick={() => start("restore")}
         >
           {t("onboarding.welcome.restore")}
         </DashButton>
-        {model.file && !restoreOnly && (
-          <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-restore-file" onClick={() => void model.startFileRestore()}>
-            {t("onboarding.welcome.restoreFile")}
-          </DashButton>
-        )}
-        {model.device && (
+        {!compact && fileRestore}
+        {/* A Trezor connects over USB: a computer's way in only. */}
+        {model.device && !model.phone && (
           <DashButton variant="tintedBlue" size="large" fill disabled={model.busy || wait} data-testid="onboarding-trezor" onClick={() => model.startHardware()}>
             {t("onboarding.hardware.start")}
           </DashButton>
@@ -348,18 +503,18 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
         )}
       </div>
       {!restoreOnly && (
-        <details className="onboarding-advanced">
-          <summary>{t("onboarding.advanced")}</summary>
+        <AdvancedDisclosure testId="onboarding-advanced" summary={t("onboarding.advanced")}>
+          {compact && picked}
           <label className="check-row">
-            <input
-              type="checkbox"
+            <SwitchInput
               data-testid="onboarding-24-words"
               checked={model.wordCount === 24}
               onChange={(e) => model.setWordCount(e.target.checked ? 24 : 12)}
             />
             {t("onboarding.welcome.words24")}
           </label>
-        </details>
+          {compact && fileRestore}
+        </AdvancedDisclosure>
       )}
     </>
   );
@@ -432,7 +587,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
           <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={reading} onClick={() => void choose()}>
             {t("onboarding.file.choose")}
           </DashButton>
-          <div className="form-field">
+          {device.info.capabilities.fileManager && <div className="form-field">
             <label htmlFor={`${id}-path`}>{t("onboarding.file.path")}</label>
             <input
               id={`${id}-path`}
@@ -448,7 +603,7 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
             <p id={`${id}-path-help`} className="form-hint">
               {t("onboarding.file.pathHelp")}
             </p>
-          </div>
+          </div>}
           {(file.error || chooseError) && (
             <p className="form-problem" role="alert" data-testid="restore-file-error">
               {chooseError ?? file.error}
@@ -558,12 +713,68 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
   );
 }
 
+/** Focuses a step's first field, else its title, so screen readers hear the step; on a phone a
+ * text field waits for a tap, and a control still disabled cannot take focus. */
+function focusStepIn(body: HTMLElement | null, compact: boolean) {
+  const first = body?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
+  const typed = first?.matches("input:not([type=checkbox], [type=radio]), textarea, [contenteditable]") ?? false;
+  (first && !(compact && typed) ? first : body?.querySelector<HTMLElement>("h1"))?.focus();
+}
+
 function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   const t = useT();
+  const compact = useCompact();
+  // A phone's default is an app PIN, with its biometric offered next (briefs/pin-unlock.md); a
+  // passphrase is under Advanced. A computer chooses a passphrase, as before.
+  const unlock = useDeviceUnlock();
+  const phone = unlock !== null && unlock.reason !== "notSupported";
+  // Until this build makes PIN wallets (the native lane's commands), the phone's lock stands in.
+  const pinSupported = useBackend().pinSupported === true;
+  const methodName = useUnlockMethodName();
+  const [passphrase, setPassphrase] = useState(false);
+  useLayoutEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
+  // Never on a phone, even before the engine answers: it has no OS keyring to hold the key.
+  const keyringOffered = !device.info.mobile && !phone;
+  // A phone shows its choices once it knows them, never one and then the other.
+  const waiting = useDeviceUnlockPending() && device.info.mobile;
+  const choice = waiting ? "waiting" : phone && !passphrase ? (pinSupported ? "pin" : unlock.available ? "device" : "passphrase") : "passphrase";
+  useEffect(() => {
+    if (choice !== "waiting") focusStepIn(document.querySelector<HTMLElement>(".onboarding-body"), compact);
+  }, [choice, compact]);
+  if (choice === "waiting") return null;
+  if (choice === "pin") return <SetPin model={model} offerBiometric={unlock?.biometrics === true || device.info.capabilities.biometrics} onPassphrase={() => setPassphrase(true)} />;
+  if (choice === "device")
+    return (
+      <>
+        <span className="onboarding-protect-art" aria-hidden="true">
+          <MethodGlyph method={unlockMethod(unlock)} />
+        </span>
+        <Title>{t("onboarding.device.title")}</Title>
+        {model.passphraseError && (
+          <p className="form-problem" role="alert" data-testid="onboarding-device-error">
+            {model.passphraseError}
+          </p>
+        )}
+        <div className="onboarding-actions">
+          <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-device-lock" onClick={() => void model.chooseDeviceLock()}>
+            {t("onboarding.device.useWith", { method: methodName })}
+          </DashButton>
+          <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-use-passphrase" onClick={() => setPassphrase(true)}>
+            {t("onboarding.device.usePassphrase")}
+          </DashButton>
+        </div>
+      </>
+    );
   return (
-    <>
+    <SecretStep>
       <Title>{t("onboarding.passphrase.title")}</Title>
-      <p className="onboarding-text">{t(model.flow === "hardware" ? "onboarding.hardware.local" : "onboarding.passphrase.text")}</p>
+      {phone && !pinSupported && !unlock.available ? (
+        <p className="onboarding-warning" role="note" data-testid="onboarding-device-no-lock">
+          {unlock.reason === "noSecureLockScreen" ? t("onboarding.device.noLock") : t("onboarding.device.unsupported")}
+        </p>
+      ) : (
+        <p className="onboarding-text">{t(model.flow === "hardware" ? "onboarding.hardware.local" : "onboarding.passphrase.text")}</p>
+      )}
       <NewPassphraseForm
         testId="onboarding-passphrase"
         error={model.passphraseError}
@@ -571,15 +782,130 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onEdit={() => model.passphraseEdited()}
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
-        <p className="onboarding-note">{model.flow === "hardware" ? t("onboarding.hardware.recovery") : PassphraseText.warning}</p>
+        {phone && (pinSupported || unlock.available) && (
+          <DashButton variant="tintedBlue" data-testid="onboarding-use-pin" onClick={() => setPassphrase(false)}>
+            {pinSupported ? t("onboarding.pin.usePin") : t("onboarding.device.useWith", { method: methodName })}
+          </DashButton>
+        )}
+        {model.flow === "hardware" && <p className="onboarding-note">{t("onboarding.hardware.recovery")}</p>}
       </NewPassphraseForm>
-      <details className="onboarding-advanced">
-        <summary>{t("onboarding.advanced")}</summary>
-        <p className="onboarding-note">{t(model.flow === "hardware" ? "onboarding.hardware.noPassphrase" : "onboarding.passphrase.noPassphrase")}</p>
-        <DashButton variant="tintedGray" disabled={model.busy} data-testid="onboarding-skip-passphrase" onClick={() => void model.skipEncryption()}>
-          {t("onboarding.passphrase.skip")}
+      {keyringOffered && (
+      <AdvancedDisclosure testId="onboarding-passphrase-advanced" summary={t("onboarding.advanced")}>
+        {(close) => (
+          <>
+            <p className="onboarding-note">{t(model.flow === "hardware" ? "onboarding.hardware.noPassphrase" : "onboarding.passphrase.noPassphrase")}</p>
+            <DashButton
+              variant="tintedGray"
+              disabled={model.busy}
+              data-testid="onboarding-skip-passphrase"
+              onClick={() => {
+                // A refusal shows on the step: the sheet goes first.
+                close();
+                void model.skipEncryption();
+              }}
+            >
+              {t("onboarding.passphrase.skip")}
+            </DashButton>
+          </>
+        )}
+      </AdvancedDisclosure>
+      )}
+    </SecretStep>
+  );
+}
+
+/** Set a PIN, then Confirm PIN: the first entry waits in a ref, never in state, and is dropped once
+ * the two match or the step goes away. A mismatch shakes and asks the confirmation again. */
+function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingModel; offerBiometric: boolean; onPassphrase: () => void }) {
+  const t = useT();
+  const { entry, confirming, mismatch } = useNewPin({ disabled: model.busy, onPin: (pin) => model.choosePin(pin, offerBiometric) });
+  // The title changes in place: focus stays on the step, and a screen reader hears the new title.
+  return (
+    <div className="pin-step" data-testid="onboarding-pin">
+      <Title key={confirming ? "confirm" : "set"}>{confirming ? t("lock.pin.confirm") : t("lock.pin.set")}</Title>
+      <PinDots entry={entry} testId="onboarding-pin" />
+      <p className="pin-status" role="alert" data-testid="onboarding-pin-status">
+        {mismatch ? t("lock.pin.mismatch") : model.passphraseError}
+      </p>
+      <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
+      <PinAdvanced disabled={model.busy} onPassphrase={onPassphrase} />
+    </div>
+  );
+}
+
+/** Set PIN's foot: a quiet Advanced, its one choice (a passphrase) in a sheet, so nothing on the
+ * step moves when it opens. */
+function PinAdvanced({ disabled, onPassphrase }: { disabled: boolean; onPassphrase: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="pin-step-foot" disabled={disabled} data-testid="onboarding-pin-advanced" onClick={() => setOpen(true)}>
+        {t("onboarding.advanced")}
+      </button>
+      {open && (
+        <Sheet title={t("onboarding.advanced")} width="small" testId="onboarding-pin-advanced-sheet" onClose={() => setOpen(false)}>
+          <DashButton
+            variant="tintedBlue"
+            size="large"
+            fill
+            data-testid="onboarding-use-passphrase"
+            onClick={() => {
+              setOpen(false);
+              onPassphrase();
+            }}
+          >
+            {t("onboarding.device.usePassphrase")}
+          </DashButton>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/** "Use Face ID?" once the PIN is set: the phone's prompt shows when the wallet is made with it. */
+function BiometricOffer({ model }: { model: OnboardingModel }) {
+  const t = useT();
+  const method = biometricMethod();
+  const name = t(`lock.method.${method}`);
+  return (
+    <>
+      <span className="onboarding-protect-art" aria-hidden="true">
+        <MethodGlyph method={method} />
+      </span>
+      <Title>{t("lock.pin.useBiometric", { method: name })}</Title>
+      <div className="onboarding-actions">
+        <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-biometric-yes" onClick={() => void model.answerBiometric(true)}>
+          {t("lock.pin.useBiometricYes")}
         </DashButton>
-      </details>
+        <DashButton variant="tintedBlue" size="large" fill disabled={model.busy} data-testid="onboarding-biometric-no" onClick={() => void model.answerBiometric(false)}>
+          {t("lock.pin.notNow")}
+        </DashButton>
+      </div>
+    </>
+  );
+}
+
+/** A phone's new wallet: its backup now, or later from Home (the wallet is made either way). */
+function BackupOffer({ model }: { model: OnboardingModel }) {
+  const t = useT();
+  return (
+    <>
+      <span className="onboarding-protect-art" aria-hidden="true">
+        <VectorIcon name="backup" size={40} />
+      </span>
+      <Title>{t("onboarding.backup.title")}</Title>
+      <p className="onboarding-text" data-testid="onboarding-backup-why">
+        {t("onboarding.backup.why")}
+      </p>
+      <div className="onboarding-actions">
+        <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-autofocus data-testid="onboarding-backup-now" onClick={() => model.backUpNow()}>
+          {t("onboarding.backup.now")}
+        </DashButton>
+        <DashButton variant="tintedGray" size="large" fill disabled={model.busy} data-testid="onboarding-backup-later" onClick={() => void model.backUpLater()}>
+          {t("onboarding.backup.later")}
+        </DashButton>
+      </div>
     </>
   );
 }
@@ -592,9 +918,6 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
     <>
       <Title>{t("onboarding.showPhrase.title")}</Title>
       <p className="onboarding-text">{RecoveryText.writeDown}</p>
-      <p className="onboarding-warning" role="note">
-        {RecoveryText.warning}
-      </p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
       <PhraseCopy words={model.phraseWords} />
       {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
@@ -669,8 +992,7 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
       </div>
     );
   return (
-    <details className="onboarding-advanced" data-testid="create-bip39-passphrase">
-      <summary>{t("onboarding.createPassphrase.title")}</summary>
+    <AdvancedDisclosure testId="create-bip39-passphrase" summary={t("onboarding.createPassphrase.title")}>
       <p className="onboarding-note">{t("onboarding.createPassphrase.text")}</p>
       {warning}
       <form className="secret-form" onSubmit={submit}>
@@ -703,7 +1025,7 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
           {t("onboarding.createPassphrase.submit")}
         </DashButton>
       </form>
-    </details>
+    </AdvancedDisclosure>
   );
 }
 
@@ -713,63 +1035,58 @@ function VerifyPhrase({ model }: { model: OnboardingModel }) {
     <>
       <Title>{t("onboarding.verify.title")}</Title>
       <p className="onboarding-text">{t("onboarding.verify.text")}</p>
-      <ol className="verify-slots" onCopy={noCopy}>
-        {model.verifyChallenge.map((position, i) => (
-          <li key={position} className="verify-slot" data-testid="verify-slot" data-filled={i < model.verifiedCount}>
-            <span className="verify-slot-label">{t("onboarding.verify.word", { number: String(position + 1) })}</span>
-            <span className="verify-slot-word">{model.verifiedWords[i] ?? ""}</span>
-          </li>
-        ))}
-      </ol>
-      <div className={model.verifyMistake ? "verify-chips verify-chips-mistake" : "verify-chips"} role="group" aria-label={t("onboarding.verify.words")} onCopy={noCopy}>
-        {model.verifyChips.map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            className="verify-chip"
-            data-testid="verify-chip"
-            disabled={chip.used || model.busy}
-            onClick={() => void model.select(chip.id)}
-          >
-            {chip.word}
-          </button>
-        ))}
-      </div>
-      {/* A new element per wrong chip, so each one is announced. */}
-      <p key={model.verifyMistakes} className="form-problem" role="alert" data-testid="verify-mistake">
-        {model.verifyMistake ? t("onboarding.verify.mistake") : ""}
-      </p>
+      <VerifyWords check={model} />
     </>
   );
 }
 
+/** The restore's options under Advanced on the phrase's screen: open from the start when they are
+ * not the defaults. A phone keeps them in a sheet, so nothing on the screen moves. */
 function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   const t = useT();
+  const compact = useCompact();
   const [open, setOpen] = useState(model.customRestoreOptions);
+  // Outlives the options' closing, so a date already left keeps its error when they reopen.
+  const touched = useState(false);
+  const summary = t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced");
+  if (compact)
+    return (
+      <AdvancedDisclosure testId="restore-advanced" summary={summary}>
+        <RestoreOptionsFields model={model} touched={touched} />
+      </AdvancedDisclosure>
+    );
   return (
     <>
       <details className="onboarding-advanced" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary data-testid="restore-advanced">
-          {t(!open && model.customRestoreOptions ? "onboarding.options.custom" : "onboarding.advanced")}
-        </summary>
-        <RestoreOptions model={model} open={open} />
+        <summary data-testid="restore-advanced">{summary}</summary>
+        {open && (
+          <div className="onboarding-body" data-testid="restore-options">
+            <RestoreOptionsFields model={model} touched={touched} />
+          </div>
+        )}
       </details>
       {!open && model.birthDateError && <p className="form-problem" role="alert">{model.birthDateError}</p>}
     </>
   );
 }
 
-function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean }) {
+/** Today on this device's calendar, as a date field's value. */
+function localToday(): string {
+  const now = new Date();
+  return dayText({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
+}
+
+/** The restore's options: the BIP39 passphrase, Dash Core compatibility and where the scan starts. */
+function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touched: [boolean, (on: boolean) => void] }) {
   const t = useT();
   const id = useId();
-  const [dateTouched, setDateTouched] = useState(false);
-  if (!open) return null;
-
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
+  const [dateTouched, setDateTouched] = touched;
+  const compact = useCompact();
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
-    <div className="onboarding-body" data-testid="restore-options">
+    <>
       <Bip39Field
         testId="restore-bip39"
         revealable
@@ -778,8 +1095,7 @@ function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean
         onChange={(text) => model.setBip39Passphrase(text)}
       />
       <label className="check-row">
-        <input
-          type="checkbox"
+        <SwitchInput
           data-testid="restore-core-compat"
           checked={coreCompat}
           disabled={model.entry.coreOnly}
@@ -800,18 +1116,20 @@ function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean
           {t("onboarding.options.date")}
         </label>
         {scan === "date" && (
-          <input
-            type="date"
-            className="scan-input"
-            aria-label={t("onboarding.options.dateLabel")}
-            data-testid="restore-date"
-            value={model.scanDate}
-            onChange={(e) => {
-              setDateTouched(true);
-              model.setScanDate(e.target.value);
-            }}
-            onBlur={() => setDateTouched(true)}
-          />
+          // A computer's field counts as touched once left; a phone's opens a sheet, so only a pick does.
+          <span className="scan-date" onBlur={compact ? undefined : () => setDateTouched(true)}>
+            <DateField
+              label={t("onboarding.options.dateLabel")}
+              placeholder={t("onboarding.options.dateLabel")}
+              testId="restore-date"
+              value={model.scanDate}
+              max={localToday()}
+              onChange={(day) => {
+                setDateTouched(true);
+                model.setScanDate(day);
+              }}
+            />
+          </span>
         )}
         <label className="check-row">
           <input type="radio" name={`${id}-scan`} data-testid="restore-scan-height" checked={scan === "height"} onChange={() => model.setScanStart("height")} />
@@ -830,9 +1148,12 @@ function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean
           />
         )}
         {datePending ? (
-          <p className="form-hint" data-testid="restore-date-hint">
-            {t("onboarding.options.datePick")}
-          </p>
+          // A phone's field says it in its own placeholder.
+          !compact && (
+            <p className="form-hint" data-testid="restore-date-hint">
+              {t("onboarding.options.datePick")}
+            </p>
+          )
         ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}
@@ -850,6 +1171,6 @@ function RestoreOptions({ model, open }: { model: OnboardingModel; open: boolean
           </>
         )}
       </div>
-    </div>
+    </>
   );
 }

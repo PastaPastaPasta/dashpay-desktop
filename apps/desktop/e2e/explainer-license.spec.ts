@@ -19,8 +19,8 @@ for (const theme of THEMES) {
     await page.getByTestId("coinjoin-explainer-open").click();
     const sheet = page.getByTestId("coinjoin-explainer");
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText("CoinJoin makes it harder to trace where your Dash came from.");
-    await expect(sheet).toContainText("Other payments can use coins that aren't mixed.");
+    await expect(sheet).toContainText("CoinJoin mixes your Dash with other people's");
+    await expect(sheet).toContainText("choose Fully mixed funds only when you send.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await fontsReady(page);
     await sheet.screenshot({ path: artifactPath(info, `${theme}-coinjoin-explainer.png`) });
@@ -42,7 +42,7 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await showSettingsView(page, "about", theme);
     const card = page.getByTestId("settings-about-license");
-    await expect(card).toContainText("DashPay Desktop is free software, released under the MIT License.");
+    await expect(card).toContainText("MIT License");
     const text = page.getByTestId("settings-about-license-text");
     await expect(text).toContainText("Copyright (c) Dash Wallet Desktop contributors");
     await expect(text).toContainText('THE SOFTWARE IS PROVIDED "AS IS"');

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { merchantSections } from "./favorites";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetWalletLocalState, giftFavoritesKey } from "../../app/walletLocalState";
+import { merchantSections, storedGiftFavorites, toggleGiftFavorite } from "./favorites";
 import { mergeMerchants, type UnifiedOrder } from "./model";
 
 const merchants = mergeMerchants([], Array.from({ length: 8 }, (_, index) => ({ id: String(index), name: `Shop ${index}` })), []);
@@ -25,5 +26,36 @@ describe("pinned gift card merchants", () => {
     expect(merchantSections(merchants, [order(0)], stars)).toEqual({
       pinned: merchants.slice(1), hasFavorites: true, rest: [merchants[0]],
     });
+  });
+});
+
+describe("a wallet's favorite stores", () => {
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("go with the wallet: a removed wallet restored in the same session has none", () => {
+    const key = giftFavoritesKey("w-restored", "testnet", "US");
+    toggleGiftFavorite(key, "shop 1");
+    const before = storedGiftFavorites(key);
+    expect(storedGiftFavorites(key)).toBe(before);
+    expect([...before]).toEqual(["shop 1"]);
+    forgetWalletLocalState("w-restored");
+    expect([...storedGiftFavorites(key)]).toEqual([]);
+    toggleGiftFavorite(key, "shop 2");
+    expect(JSON.parse(store.get(key) ?? "[]")).toEqual(["shop 2"]);
   });
 });

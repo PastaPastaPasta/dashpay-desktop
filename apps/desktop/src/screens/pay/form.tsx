@@ -5,13 +5,19 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/backend";
-import { keys, useBackend, useBalance } from "../../api/queries";
-import { openActivity, ui } from "../../app/ui";
+import { keys, useBackend, usePaymentPending } from "../../api/queries";
+import { useShownSync } from "../../api/syncDisplay";
+import { device } from "../../app/device";
+import { openActivity, ui, useUi } from "../../app/ui";
+import { useFiat } from "../../fiat/rates";
 import { useDebounced } from "../../app/useDebounced";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
+import { AmountText, DashButton, Glyph } from "../../components/basics";
+import { InfoTip } from "../../components/InfoTip";
+import { SwitchInput } from "../../components/adaptive";
 import { FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/entry";
-import type { useDisplay } from "../../format/display";
-import { pendingCoreDuffs, pendingShortfall } from "../../format/spendable";
+import { fieldAmount, type useDisplay } from "../../format/display";
+import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
@@ -160,6 +166,7 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
   clearRef.current = clear;
   const scope = useRef(0);
   const mounted = useRef(true);
+  const clearOnDone = useRef(false);
   const lastKey = useRef(key);
   if (lastKey.current !== key) {
     lastKey.current = key;
@@ -180,7 +187,11 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     // `null`: a notice, which leaves the form as it was.
     const settled = (o: Outcome | null) => {
       if (!live()) return;
-      if (o && o.kind !== "failed") clearRef.current();
+      // A phone keeps the form as it was behind the sent sheet until that sheet is dismissed.
+      if (o && o.kind !== "failed") {
+        if (o.kind === "sent" && device.info.mobile) clearOnDone.current = true;
+        else clearRef.current();
+      }
       setConfirm(null);
     };
     return { live, settled };
@@ -237,6 +248,10 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
       if (stored?.kind !== "result") return;
       const o = acknowledge(key, stored.attempt);
       if (!o) return;
+      if (clearOnDone.current) {
+        clearOnDone.current = false;
+        clearRef.current();
+      }
       if (o.kind !== "failed") {
         void draft.close();
         void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
@@ -315,12 +330,17 @@ export function useAmountField(shown: Shown, initial: string) {
     staleTime: Infinity,
   });
   const duffs = checked !== "" ? parsed.data : undefined;
-  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount), settled: checked === typed };
+  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount, checked), settled: checked === typed };
 }
 
+/** Zeros and at most one separator ("0", "0.", "0.0"): an amount still being typed on its way to
+ * "0.01", not a zero amount to refuse. Review stays off until the amount is above 0. */
+const UNFINISHED_ZERO = /^(0+[.,]?0*|[.,]0+)$/;
+
 /** The engine parses a sign as dash-qt does, so "-1" is a negative amount: refused as zero is. */
-export function amountFieldError(duffs: number | null | undefined, invalid: string): string | null {
+export function amountFieldError(duffs: number | null | undefined, invalid: string, text = ""): string | null {
   if (duffs === null) return invalid;
+  if (duffs === 0 && UNFINISHED_ZERO.test(text.trim())) return null;
   return duffs !== undefined && duffs <= 0 ? t("pay.error.invalidAmount") : null;
 }
 
@@ -357,6 +377,7 @@ export function useAvailableRead(walletId: string, advanced: Advanced, hold: boo
  * nothing (locked, or the form says why not). */
 export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec | null, advanced: Advanced, hold: boolean, shown: Shown, recipientRevision: string) {
   const b = useBackend();
+  const sync = useShownSync(b);
   const { chain, amountUnit } = shown;
   // Under the wallet's coin keys: a payment or new coins refresh the estimate (events.ts).
   const estimate = useQuery({
@@ -370,10 +391,13 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   const normal = spec?.source.kind === "any";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   // A disabled query keeps its cached data: the hints are for the normal source alone.
-  const { fullyMixed = 0, denominated = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
-  const stalled = denominated > fullyMixed + mixableUnfinished;
-  const hints = normal ? { mixed: fullyMixed > 0, mixing: mixableUnfinished > 0, stalled } : undefined;
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const { fullyMixed = 0, mixableUnfinished = 0 } = mixing.data?.balances ?? {};
+  // With no mixing session running, a normal payment already counts the CoinJoin coins: nothing to point at.
+  // Denominations the wallet cannot mix (restored BIP44 ones) are the send account's: a normal payment counts
+  // them too, so none "stays apart".
+  const idle = mixing.data?.state === "idle" && mixing.data.sessions.length === 0;
+  const hints = normal ? { mixed: !idle && fullyMixed > 0, mixing: !idle && mixableUnfinished > 0, stalled: false } : undefined;
+  const pending = usePaymentPending(walletId).confirming;
   const error = estimate.error;
   let refusal = estimate.isError ? sendErrorText(error, chain, amountUnit, hints) : null;
   if (normal && spec) {
@@ -397,7 +421,7 @@ export function useEstimate(walletId: string, draft: DraftApi, spec: DraftSpec |
   let notice: PayNotice | null = null;
   if (mixed) general = mixed;
   // A refusal of a field shows under it and here too: Review's reason is the footer's.
-  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null));
+  else if (estimate.isError) ({ general, notice } = estimateRefusal(estimate.error, !!spec && isContact(spec.recipient), refusal?.text ?? null, sync?.caughtUp !== true));
   else if (advanced.coins === "selected" && advanced.selected.length === 0) general = t("pay.form.chooseCoins");
   else if (!feeMode(advanced)) general = t("pay.form.enterRate");
   else if (advanced.changeAddress !== null && advanced.changeAddress.trim() === "") general = t("pay.form.enterChangeAddress");
@@ -425,7 +449,7 @@ export function useMax(
   const [error, setError] = useState<string | null>(null);
   const fee = feeMode(advanced);
   const source = coinSource(advanced);
-  const pending = pendingCoreDuffs(useBalance(walletId).data);
+  const pending = usePaymentPending(walletId).confirming;
   const scope = JSON.stringify([walletId, source, fee, shown.unit, recipientRevision]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -450,7 +474,7 @@ export function useMax(
       // With added recipients, Max is what is left once they are paid.
       if (!current()) return;
       if (max > asked) {
-        set(shown.full(max - asked));
+        set(fieldAmount(shown, max - asked));
       } else {
         setError((advanced.coins === "any" ? pendingShortfall(asked + 1, max, pending, shown.withUnit) : null)
           ?? t(asked > 0 ? "pay.error.exceedsBalance" : "common.noSpendable"));
@@ -475,6 +499,7 @@ export function AmountFields({
   subtractFee,
   onSubtractFee,
   inputRef,
+  dock = false,
 }: {
   shown: Shown;
   amount: ReturnType<typeof usePayAmount>;
@@ -487,9 +512,13 @@ export function AmountFields({
   subtractFee: boolean;
   onSubtractFee: (on: boolean) => void;
   inputRef?: Ref<HTMLInputElement>;
+  /** A recipient is set: a phone's keypad comes up. */
+  dock?: boolean;
 }) {
   const t = useT();
   const { fiat } = amount;
+  const keepsKeypad = useKeepsKeypad();
+  const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
   return (
     <FormField
       label={t("pay.form.amount", { unit: fiat.unitName })}
@@ -498,35 +527,58 @@ export function AmountFields({
         (available !== undefined || fiat.toggle.shown) && (
           <>
             <FiatSecondary entry={fiat} duffs={amount.duffs} testId="pay-amount-other" />
-            {available !== undefined && t("pay.form.availableLine", { label: availableLabel(coins), amount: shown.full(available), unit: shown.name })}
-            {available !== undefined && pending > 0 && <> · {t("common.pendingAmount", { amount: shown.withUnit(pending) })}</>}
+            {available !== undefined &&
+              (shown.phone ? (
+                // One quiet line; the ⓘ only when part of the balance is still arriving.
+                <span className="pay-available-line">
+                  <span className="pay-available" data-testid="pay-available">
+                    {coins === "any"
+                      ? t("pay.form.availableShort", { amount: availableAmount, unit: shown.name })
+                      : t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
+                  </span>
+                  {pending > 0 && !fiat.discreet && <AvailableInfo shown={shown} available={available} pending={pending} />}
+                </span>
+              ) : (
+                <>
+                  <span className="pay-available" data-testid="pay-available">
+                    {t("pay.form.availableLine", { label: availableLabel(coins), amount: availableAmount, unit: shown.name })}
+                  </span>
+                  {pending > 0 && (
+                    <span className="pay-available-pending">
+                      <span className="pay-available-dot"> · </span>
+                      {t("common.pendingAmount", { amount: shown.withUnit(pending) })}
+                    </span>
+                  )}
+                </>
+              ))}
           </>
         )
       }
       aside={
         <label className="checkbox-row pay-subtract-fee">
-          <input type="checkbox" data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
+          <SwitchInput data-testid="pay-subtract-fee" checked={subtractFee} onChange={(e) => onSubtractFee(e.target.checked)} />
           {t("pay.form.subtractFee")}
         </label>
       }
     >
       {(p) => (
         <span className="amount-entry">
-          <input
+          <AmountInput
             {...p}
-            ref={inputRef}
+            inputRef={inputRef}
+            dock={dock}
+            unit={fiat.active ? fiat.currency : <Glyph factor={0.78} />}
             data-testid="pay-amount"
             value={fiat.value}
-            inputMode="decimal"
             autoComplete="off"
             placeholder={fiat.placeholder}
-            onChange={(e) => {
+            onValue={(text) => {
               max.clearError();
-              fiat.onChange(e.target.value);
+              fiat.onChange(text);
             }}
           />
           <FiatToggle entry={fiat} shown={shown} testId="pay-amount-toggle" />
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
+          <DashButton {...keepsKeypad} variant="tintedBlue" size="small" data-testid="pay-max" onClick={() => void max.run()} disabled={max.disabled}>
             {t("pay.form.max")}
           </DashButton>
         </span>
@@ -535,6 +587,42 @@ export function AmountFields({
   );
 }
 
+
+/** A phone's ⓘ after the available line: the exact amount, and what is still arriving. */
+function AvailableInfo({ shown, available, pending }: { shown: Shown; available: number; pending: number }) {
+  const t = useT();
+  return (
+    <InfoTip label={t("pay.form.availableInfo.open")} title={t("pay.form.availableInfo.title")} testId="pay-available-info">
+      <p className="sheet-text" data-testid="pay-available-exact">
+        {t("pay.form.availableInfo.available", { amount: shown.withUnit(available) })}
+      </p>
+      {pending > 0 && (
+        <p className="sheet-text" data-testid="pay-available-pending">
+          {t("pay.form.availableInfo.pending", { amount: shown.withUnit(pending) })}
+        </p>
+      )}
+    </InfoTip>
+  );
+}
+
+/** Today's value of an amount where a phone shows it (none while Discreet mode hides amounts). */
+export function usePhoneFiat(phone: boolean): ((duffs: number) => string | null) | null {
+  const fiat = useFiat();
+  const discreet = useUi((s) => s.discreet);
+  return phone && !discreet ? fiat.text : null;
+}
+
+/** A fee as a phone says it: in the local currency, else short, never eight decimals of dust. */
+export function phoneFee(duffs: number, shown: Shown, fiat: ((duffs: number) => string | null) | null): string {
+  const money = fiat?.(duffs);
+  if (money) return money;
+  if (duffs > 0 && duffs < TINY_FEE) return t("pay.form.feeUnder", { amount: shown.brief(TINY_FEE), unit: shown.name });
+  const short = shown.brief(duffs);
+  return short === shown.exact(duffs) ? `${short} ${shown.name}` : t("pay.form.feeAbout", { amount: short, unit: shown.name });
+}
+
+/** Below this a fee is "under" it (0.0001 DASH). */
+const TINY_FEE = 10_000;
 
 /** The fee line, or what holds the payment back; then Review. */
 export function PayFooter({
@@ -566,6 +654,7 @@ export function PayFooter({
   reviewRef: Ref<HTMLButtonElement>;
 }) {
   const t = useT();
+  const fiat = usePhoneFiat(shown.phone);
   const waiting = incomplete ? incompleteText(form) : t("pay.checking");
   return (
     <div className="pay-footer" data-testid="pay-footer">
@@ -587,11 +676,15 @@ export function PayFooter({
             )}
           </>
         ) : fee !== null ? (
+          // A phone says the fee in one quiet line, in money people know; the exact fee and the total
+          // are the Review's.
           <span className="pay-footer-sum" id="pay-reason">
             <span className="pay-fee-line" data-testid="pay-fee-line">
-              {t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
+              {shown.phone
+                ? t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })
+                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.full(fee)} unitName={shown.name} glyph={false} /> })}
             </span>
-            {total !== null && (
+            {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
                 {t.rich("pay.form.total", { amount: <AmountText text={shown.full(total)} unitName={shown.name} glyph={false} /> })}
               </span>
