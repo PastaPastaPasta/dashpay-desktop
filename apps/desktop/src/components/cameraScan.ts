@@ -254,9 +254,11 @@ function stopTracks(stream: MediaStream) {
 const HAVE_CURRENT_DATA = 2;
 /** How long a preview may show no frame before it is given its stream again. */
 export const PREVIEW_STALL_MS = 1500;
-/** How many times a preview with no frame is given its stream again before the camera counts as
- * not starting. */
+/** How many times a preview with no frame is given its stream again. */
 export const PREVIEW_REATTACHES = 3;
+/** How long a preview may show no frame, the window in view, before the camera counts as not
+ * starting: long enough for a slow real camera's first frame. */
+export const PREVIEW_GIVE_UP_MS = 15_000;
 
 export interface PreviewEnv {
   /** Whether the window is out of view, where a preview shows no frame and nothing is counted. */
@@ -269,8 +271,8 @@ const windowHidden = () => typeof document !== "undefined" && document.visibilit
 
 /** Shows `stream` in `video`. WebKit sometimes never starts a stream it was given (no frame, and
  * `play()` never settles) until it is given the stream again: a preview with no frame after
- * `PREVIEW_STALL_MS` gets it again, up to `PREVIEW_REATTACHES` times, and `onStalled` runs if it
- * still has none. The watch ends at the first frame, when the camera's track ends or is muted, or
+ * `PREVIEW_STALL_MS` gets it again, up to `PREVIEW_REATTACHES` times, and `onStalled` runs once it
+ * has shown none for `PREVIEW_GIVE_UP_MS`. The watch ends at the first frame, when the camera's track ends or is muted, or
  * with the returned stop. */
 export function showStream(video: HTMLVideoElement, stream: MediaStream | null, onStalled: () => void, env: PreviewEnv = {}): () => void {
   video.srcObject = stream;
@@ -280,6 +282,7 @@ export function showStream(video: HTMLVideoElement, stream: MediaStream | null, 
   const setTimer = env.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = env.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   let reattached = 0;
+  let waited = 0;
   let timer: unknown = null;
   const check = () => {
     timer = null;
@@ -290,11 +293,14 @@ export function showStream(video: HTMLVideoElement, stream: MediaStream | null, 
       timer = setTimer(check, PREVIEW_STALL_MS);
       return;
     }
-    if (reattached === PREVIEW_REATTACHES) return onStalled();
-    reattached += 1;
-    video.srcObject = null;
-    video.srcObject = stream;
-    void video.play().catch(() => undefined);
+    waited += PREVIEW_STALL_MS;
+    if (waited >= PREVIEW_GIVE_UP_MS) return onStalled();
+    if (reattached < PREVIEW_REATTACHES) {
+      reattached += 1;
+      video.srcObject = null;
+      video.srcObject = stream;
+      void video.play().catch(() => undefined);
+    }
     timer = setTimer(check, PREVIEW_STALL_MS);
   };
   timer = setTimer(check, PREVIEW_STALL_MS);

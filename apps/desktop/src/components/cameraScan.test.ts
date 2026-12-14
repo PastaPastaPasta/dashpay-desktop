@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { appError } from "../onboarding/testWorld";
-import { cameraFailure, CameraScanModel, cameraSupported, FRAME_INTERVAL_MS, PREVIEW_REATTACHES, PREVIEW_STALL_MS, showStream, type CameraEnv, type CameraMedia } from "./cameraScan";
+import { cameraFailure, CameraScanModel, cameraSupported, FRAME_INTERVAL_MS, PREVIEW_GIVE_UP_MS, PREVIEW_REATTACHES, PREVIEW_STALL_MS, showStream, type CameraEnv, type CameraMedia } from "./cameraScan";
 
 type FakeTrack = { stop: ReturnType<typeof vi.fn>; stopped: boolean; end: () => void; deviceId: string };
 
@@ -406,9 +406,26 @@ describe("showStream", () => {
     expect(t.onStalled).not.toHaveBeenCalled();
   });
 
-  it(`after ${PREVIEW_REATTACHES} tries with no frame says the camera did not start, once, and stops`, () => {
+  // Runs the checks up to `ms` after the stream was set; the first frame arrives at `frameAt`.
+  const runTo = (t: ReturnType<typeof setup>, ms: number, frameAt = Infinity) => {
+    for (let at = PREVIEW_STALL_MS; at <= ms; at += PREVIEW_STALL_MS) {
+      if (at >= frameAt) t.video.readyState = 2;
+      if (!t.tick()) return;
+    }
+  };
+
+  for (const frameAt of [7_000, 10_000, 14_000])
+    it(`a slow camera whose first frame comes at ${frameAt / 1000} s shows it and never fails`, () => {
+      const t = setup();
+      runTo(t, 30_000, frameAt);
+      expect(t.onStalled).not.toHaveBeenCalled();
+      expect(t.timers.size).toBe(0);
+      expect(t.attached.filter((s) => s === null)).toHaveLength(PREVIEW_REATTACHES);
+    });
+
+  it(`gives the stream again only ${PREVIEW_REATTACHES} times, and with no frame by ${PREVIEW_GIVE_UP_MS / 1000} s says the camera did not start, once`, () => {
     const t = setup();
-    for (let i = 0; i < PREVIEW_REATTACHES; i++) t.tick();
+    runTo(t, PREVIEW_GIVE_UP_MS - PREVIEW_STALL_MS);
     expect(t.attached.filter((s) => s === null)).toHaveLength(PREVIEW_REATTACHES);
     expect(t.onStalled).not.toHaveBeenCalled();
     expect(t.tick()).toBe(true);
@@ -450,7 +467,7 @@ describe("showStream", () => {
 
   it("counts nothing while the window is hidden, and goes on once it is back", () => {
     const t = setup({ hidden: true });
-    for (let i = 0; i < PREVIEW_REATTACHES + 3; i++) expect(t.tick()).toBe(true);
+    for (let i = 0; i < (2 * PREVIEW_GIVE_UP_MS) / PREVIEW_STALL_MS; i++) expect(t.tick()).toBe(true);
     expect(t.attached).toEqual([t.stream]);
     expect(t.onStalled).not.toHaveBeenCalled();
     t.state.hidden = false;

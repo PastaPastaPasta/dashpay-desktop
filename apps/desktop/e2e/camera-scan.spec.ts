@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PREVIEW_GIVE_UP_MS } from "../src/components/cameraScan";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
 import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
@@ -258,6 +259,7 @@ for (const [camera, state, title] of [
 }
 
 test("a preview that never shows a frame keeps its place, then says the camera could not be started; Try again asks again", async ({ page }) => {
+  test.setTimeout(PREVIEW_GIVE_UP_MS + 45_000);
   const errors = await openPay(page, "frozen");
   await page.getByTestId("pay-scan-camera").click();
   const box = view(page);
@@ -267,7 +269,11 @@ test("a preview that never shows a frame keeps its place, then says the camera c
   await page.waitForTimeout(2_000);
   await expect(box).toHaveAttribute("data-state", "live");
   expect(await box.boundingBox()).toEqual(live);
-  await expect(box).toHaveAttribute("data-state", "unavailable", { timeout: 15_000 });
+  // A slow camera still has time: past its last re-attach the preview waits on.
+  await page.waitForTimeout(6_000);
+  await expect(box).toHaveAttribute("data-state", "live");
+  expect(await box.boundingBox()).toEqual(live);
+  await expect(box).toHaveAttribute("data-state", "unavailable", { timeout: PREVIEW_GIVE_UP_MS });
   await expect(box).toContainText("The camera could not be started.");
   expect(await tracksLive(page)).toBe(0);
   await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
