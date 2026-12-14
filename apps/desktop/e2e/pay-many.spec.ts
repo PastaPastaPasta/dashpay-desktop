@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
@@ -31,7 +31,7 @@ async function shot(page: Page, name: string, theme: Theme) {
 const world = <T>(page: Page, fn: (w: NonNullable<Window["__dwFixture"]>["world"]) => T) =>
   page.evaluate(`(${fn.toString()})(window.__dwFixture.world)`) as Promise<T>;
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`the pay footer stays in the viewport at the default height, with extra recipients (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 820 });
     const errors = await open(page, "funded", theme);
@@ -49,7 +49,7 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`pays two recipients in one transaction ${theme}: each row, the confirm list, the signed outputs`, async ({ page }) => {
     const errors = await open(page, "funded", theme);
     await page.getByTestId("pay-address").fill(PAYEE);

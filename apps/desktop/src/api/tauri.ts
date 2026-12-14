@@ -301,6 +301,8 @@ export class IpcBackend implements Backend {
   ctxGiftCardDetails = cmd.ctxGiftCardDetails;
   ctxGiftCardOrders = cmd.ctxGiftCardOrders;
   ctxGiftCardDraft = cmd.ctxGiftCardDraft;
+  ctxGiftCardOpenRequest = cmd.ctxGiftCardOpenRequest;
+  ctxGiftCardRequestBroadcast = cmd.ctxGiftCardRequestBroadcast;
   ctxGiftCardBroadcast = cmd.ctxGiftCardBroadcast;
   bitrefillGiftCardAccount = cmd.bitrefillGiftCardAccount;
   bitrefillGiftCardResume = cmd.bitrefillGiftCardResume;
@@ -467,6 +469,7 @@ export class IpcBackend implements Backend {
   tokenBalances = cmd.tokenBalances;
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;
+  tokenAddCancel = cmd.tokenAddCancel;
   tokenRemove = cmd.tokenRemove;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;

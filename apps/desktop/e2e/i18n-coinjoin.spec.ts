@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedExplainerDismissed } from "./coinjoin";
-import { authorize, fixtureUrl, openToolsTab, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): CoinJoin under the two pseudo-locales (./pseudo.ts): the CoinJoin page
@@ -52,7 +52,7 @@ const STATES: Record<string, State> = {
   "explainer": {
     roots: ["coinjoin-explainer"],
     open: async (page, theme, lang) => {
-      await openCoinJoin(page, "funded", theme, lang);
+      await openCoinJoin(page, "coinjoin-enabled", theme, lang);
       await page.getByTestId("coinjoin-explainer-open").click();
       await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
     },
@@ -69,7 +69,7 @@ const STATES: Record<string, State> = {
   "page-empty": {
     roots: ["page-coinJoin", "coinjoin-details"],
     open: async (page, theme, lang) => {
-      await openCoinJoin(page, "empty", theme, lang);
+      await openCoinJoin(page, "coinjoin-empty", theme, lang);
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "tooLittle");
       await page.getByTestId("coinjoin-details-open").click();
       await expect(page.getByTestId("coinjoin-sessions")).toBeVisible();
@@ -92,7 +92,7 @@ const STATES: Record<string, State> = {
   "page-read-failed": {
     roots: ["page-coinJoin"],
     open: async (page, theme, lang) => {
-      await page.goto(fixtureUrl("funded", theme, `&fail=coinjoin_status:none&lang=${lang}`));
+      await page.goto(fixtureUrl("coinjoin-enabled", theme, `&fail=coinjoin_status:none&lang=${lang}`));
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
       await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "readFailed");
@@ -252,7 +252,7 @@ const STATES: Record<string, State> = {
   },
 };
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const pseudo of PSEUDO)
     for (const [name, state] of Object.entries(STATES))
       test(`CoinJoin ${name} shows only catalog text under ${pseudo[0]}, fits, and passes axe, ${theme}`, async ({ page }, info) => {

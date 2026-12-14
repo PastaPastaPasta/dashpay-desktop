@@ -3281,6 +3281,7 @@ dependencies = [
  "dw-vault",
  "hex",
  "libc",
+ "rayon-core",
  "serde",
  "serde_json",
  "tracing",

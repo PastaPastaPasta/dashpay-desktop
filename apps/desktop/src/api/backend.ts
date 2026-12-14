@@ -267,6 +267,8 @@ export interface Backend {
   ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
   ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;
   ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;
+  ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open>;
+  ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
   ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount>;
   bitrefillGiftCardResume(walletId: string): Promise<BitrefillAccount>;
@@ -516,7 +518,9 @@ export interface Backend {
   /** `identity`'s transfers of `token`, newest first. */
   tokenHistory(walletId: string, identity: string, token: string): Promise<TokenHistory>;
   /** Adds a token by id once Platform proves it exists. */
-  tokenAdd(walletId: string, token: string): Promise<TokenInfo>;
+  tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo>;
+  /** Drops an add of a token still checking: it adds nothing. */
+  tokenAddCancel(walletId: string, token: string, addId: string): Promise<null>;
   /** Removes a token the user added. */
   tokenRemove(walletId: string, token: string): Promise<null>;
   // The contact pane and the bell (DP2-09).

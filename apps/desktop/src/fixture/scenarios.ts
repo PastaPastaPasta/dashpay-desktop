@@ -7,7 +7,7 @@ import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { CtxInvoiceProblem } from "../api/generated/types";
+import type { Bip70Failure, CtxInvoiceProblem } from "../api/generated/types";
 import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
@@ -25,7 +25,7 @@ import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
-import { coinjoinScenarios, newCoinJoinWorld, type CoinJoinWorld } from "./coinjoin";
+import { coinjoinScenarios, newCoinJoinWorld, withCoinJoin, type CoinJoinWorld } from "./coinjoin";
 import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
@@ -248,6 +248,15 @@ export interface World {
   ctxGiftCards?: CtxSaved;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
+   * does; with `"notYetAcknowledged"` CTX has not acknowledged the payment yet and still shows the order
+   * unpaid (posts left), with `"notAcknowledged"` it never does (no post left) (giftCards.ts).
+   * Unset: a plain invoice. */
+  ctxPaymentRequest?: "acknowledged" | "notYetAcknowledged" | "notAcknowledged";
+  /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
+  ctxRequestFailure?: Bip70Failure;
+  /** Seconds CTX's payment request stays valid once opened (giftCards.ts); unset: 15 minutes. */
+  ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
@@ -2533,6 +2542,18 @@ const SCENARIOS = {
     w.tokens!.unverified = [TOKEN.forged];
     return w;
   },
+  /** Platform never answers an add's check: it ends at the engine's bound. */
+  "dashpay-tokens-no-answer": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = null;
+    return w;
+  },
+  /** Platform answers an add's check after 10 s. */
+  "dashpay-tokens-slow": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = 10_000;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));
@@ -2638,6 +2659,8 @@ const SCENARIOS = {
   /** A cut call reported under its label (no id to check): unresolved for good. */
   "lock-report-call": (t) => unnamedCall(base(t)),
   // CoinJoin (U-06): coinjoin.ts.
+  "coinjoin-enabled": (t) => withCoinJoin(base(t, "default", true)),
+  "coinjoin-empty": (t) => withCoinJoin(base(t, "empty")),
   ...coinjoinScenarios(base),
   /** "alice" with her contacts, and coins held on the CoinJoin account after a round. */
   "coinjoin-held-dashpay": (t) => {
@@ -2664,6 +2687,30 @@ const SCENARIOS = {
   /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
    * phone's Home shows one balance. */
   "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),
+  /** Every coin in Shielded (17.04), Dash and Platform empty, with prices: one balance under the total. */
+  "fiat-testnet-shielded-only": (t): World => {
+    const w = withTestnetPrices(withEmptyPools(base(t)));
+    const main = w.wallets[0];
+    main.summary = { ...main.summary, balances: { ...ZERO_BALANCES } };
+    if (w.pending.shielded) w.pending.shielded.balance = String(1_704_000_000 * 1000);
+    return w;
+  },
+  /** `fiat-testnet-shielded-only` with a DashPay name and today's rows: Dash added to Shielded, and three
+   * Platform receipts (0.00006843, a fraction of a duff, 0.0009). */
+  "fiat-testnet-home-rows": (t): World => {
+    const w = buildWorld("fiat-testnet-shielded-only", t);
+    w.dashpay = registered();
+    const at = secs(FIXTURE_NOW);
+    const { platform, shielded } = w.pending;
+    if (shielded)
+      shielded.activity = [{ id: "sh-today", kind: "shieldFromCore", direction: "selfTransfer", credits: "565000000000", feeCredits: "10000000", counterparty: null, memo: null, blockHeight: 1_200_200, status: "confirmed", createdAt: at - 1_800 }];
+    if (platform) {
+      const address = platform.addresses[0].address;
+      const receipt = (id: string, credits: string, ago: number) => ({ id, kind: "incoming" as const, state: "done" as const, credits, address, to: null, expectedDuffs: null, feeCredits: null, at: at - ago, mayLand: false, estimated: false });
+      platform.activity = [receipt("pa-dust-1", "6843000", 3_000), receipt("pa-dust-2", "420", 3_010), receipt("pa-dust-3", "90000000", 3_020)];
+    }
+    return w;
+  },
   /** Platform protocol version not learned yet (`null`). */
   "protocol-unknown": (t): World => ({ ...base(t, "default", true), protocolCompatibility: { networkVersion: null, supportedVersion: 15 } }),
   /** Platform protocol version equal to this build's supported version (`15`). */

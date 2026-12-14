@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { qrPath } from "../src/components/qr";
 import { qrMatrix } from "../src/fixture/send";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, selectWallet, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE, WALLET_VIEWS, showWalletView } from "./wallet";
 
 // U-03: Home's shortcuts, Pay ▸ To an address (estimate, refusals, coin control, confirm with
@@ -1191,7 +1191,7 @@ test.describe("DashPay attribution and username", () => {
 });
 
 test.describe("axe", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const view of WALLET_VIEWS)
       test(`axe ${view} ${theme}`, async ({ page }) => {
         const errors = trackPageErrors(page);

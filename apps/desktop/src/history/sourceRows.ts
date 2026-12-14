@@ -27,6 +27,8 @@ export type ActivityRow = TxRow & {
   /** A Shielded spend whose cost is not known: a scan found it moved only change, and its fee is underivable
    * from scan data (the library's `ShieldedSpend`, `fee: None`). Its amount is 0 only for want of one. */
   amountUnknown?: true;
+  /** Credits that came to less than one duff: the row's amount is 0 only because duffs cannot hold it. */
+  belowDuff?: true;
 };
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
@@ -156,6 +158,7 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
     address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
+    ...(amount === 0 && !replaced && !unknown && creditsToDuffs(a.credits) === 0 && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
   };
 }
 
@@ -194,6 +197,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     ...(a.notBefore !== undefined ? { notBefore: a.notBefore } : {}),
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
     ...(a.kind === "spend" && a.direction === "out" && BigInt(a.credits) === 0n && a.feeCredits === null ? { amountUnknown: true as const } : {}),
+    ...(amount === 0 && !toSelf && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
   };
 }
 

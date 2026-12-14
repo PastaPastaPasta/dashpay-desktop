@@ -225,9 +225,17 @@ pub enum Located {
     Found {
         lat: f64,
         lon: f64,
+        /// The OS's last fix, a few minutes old at most, answered at once
+        /// (not `fresh`): a call with `fresh` brings a newer one.
+        #[serde(default)]
+        recent: bool,
     },
-    /// The user or a restriction refused the permission.
+    /// The user or a restriction refused the permission, and the OS asks no
+    /// more: only Settings can change it.
     Denied,
+    /// The user said no this time; the OS asks again on the next call
+    /// (Android before "Don't ask again").
+    Dismissed,
     /// No fix (location services off, no signal, timed out).
     Unavailable,
 }
@@ -441,9 +449,11 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// One location fix behind the when-in-use permission (asked once).
-    pub fn locate(&self) -> Result<Located> {
-        self.call("locate", ())
+    /// Where the device is, asked of the OS on every call (its permission
+    /// prompt included). `fresh`: only a fix newer than the call, else the
+    /// OS's last one at once when it is recent.
+    pub fn locate(&self, fresh: bool) -> Result<Located> {
+        self.call("locate", serde_json::json!({ "fresh": fresh }))
     }
 
     /// Opens `url` (https) in the OS's in-app browser over the app.

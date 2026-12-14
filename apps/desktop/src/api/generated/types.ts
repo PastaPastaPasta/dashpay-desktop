@@ -354,7 +354,7 @@ export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kin
 /**
  * Why a payment request could not be opened.
  */
-export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" };
+export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" } | { "kind": "noPaymentUrl" };
 
 /**
  * Who sent the request.
@@ -656,7 +656,7 @@ denominations: Array<number>,
  */
 minMixingBalance: number, collateralAmount: number, maxCollateralAmount: number, minRounds: number, maxRounds: number, minSessions: number, maxSessions: number, minAmountDash: number, maxAmountDash: number, minDenoms: number, maxDenoms: number,
 /**
- * The defaults dash-qt starts with.
+ * The network defaults used until saved or when restoring settings.
  */
 defaults: CoinJoinSettings, };
 
@@ -718,7 +718,7 @@ proTxHash: string | null, service: string | null, denomination: number | null, s
  */
 export type CoinJoinSettings = {
 /**
- * `enablecoinjoin`, default on; off by default on a phone.
+ * `enablecoinjoin`, default off.
  */
 enabled: boolean,
 /**
@@ -1237,7 +1237,13 @@ export type CtxInvoiceProblem = "noInvoice" | "changed" | "unreadable";
 
 export type CtxMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean, };
 
-export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null,
+/**
+ * What CTX asks for through a payment request (BIP70) instead of
+ * `invoice`: paid only as the request it fetches says, for exactly
+ * this amount.
+ */
+request: CtxPaymentRequest | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };
 
 export type CtxOrderDetails = { order: CtxOrder, invoiceVerifiable: boolean,
 /**
@@ -1257,9 +1263,20 @@ extras: Array<GiftCardField>,
  * Why an unpaid order inside its quote window has no pay step, read
  * from CTX's answer just now.
  */
-invoiceProblem: CtxInvoiceProblem | null, };
+invoiceProblem: CtxInvoiceProblem | null,
+/**
+ * The payment was sent but CTX was never told and still shows the
+ * order unpaid, after every try.
+ */
+paymentUnacknowledged: boolean, };
 
 export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unknown";
+
+/**
+ * A CTX order's payment request: the amount the order asks for and the
+ * host serving the request.
+ */
+export type CtxPaymentRequest = { duffs: number, host: string, };
 
 /**
  * A row of the currency picker.
@@ -2451,7 +2468,12 @@ export type ListedMasternode = { proTxHash: string, facts: ListFacts, tracked: b
 /**
  * What `device_locate` answers (`Located` in app/device.ts).
  */
-export type Located = { "kind": "found", at: GeoPoint, } | { "kind": "denied" } | { "kind": "unavailable" };
+export type Located = { "kind": "found", at: GeoPoint,
+/**
+ * The OS's last fix, a few minutes old at most, answered at once:
+ * `device_locate(fresh)` brings a newer one.
+ */
+recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.

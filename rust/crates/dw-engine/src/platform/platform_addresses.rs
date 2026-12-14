@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use futures_util::future::AbortHandle;
+
 use serde::{Deserialize, Serialize};
 
 use super::TipBinding;
@@ -20,6 +22,7 @@ use super::shielded::move_progress;
 use super::shielded_pool;
 use super::unfinished::UnfinishedState;
 use crate::MoveProgressStatus;
+use crate::bounded_read::{abortable, bounded, read_budget};
 
 /// The wallet's Platform addresses (payment account 0), as the last sync
 /// pass left them; no network read.
@@ -622,23 +625,29 @@ impl DashPay {
     /// payment account, the same until a sync pass sees it funded. No
     /// vault, no network.
     pub async fn platform_receive_address(&self) -> Result<PlatformReceiveAddress, CreditsError> {
-        self.on_wallet(move |session, manager, wallet| async move {
-            if !session.platform.enabled() {
-                return Err(PlatformError::FeatureOff {
-                    feature: "platform".into(),
+        let (abort, registration) = AbortHandle::new_pair();
+        let read = self.on_wallet(move |session, manager, wallet| {
+            abortable(registration, async move {
+                if !session.platform.enabled() {
+                    return Err(PlatformError::FeatureOff {
+                        feature: "platform".into(),
+                    }
+                    .into());
                 }
-                .into());
-            }
-            let net = platform_moves::SdkMoves {
-                sdk: manager.sdk_arc(),
-                wallet: Arc::clone(&wallet),
-            };
-            Ok(
-                platform_moves::receive_address(&net, &session, &wallet, session.vault.network())
-                    .await?,
-            )
-        })
-        .await
+                let net = platform_moves::SdkMoves {
+                    sdk: manager.sdk_arc(),
+                    wallet: Arc::clone(&wallet),
+                };
+                Ok(platform_moves::receive_address(
+                    &net,
+                    &session,
+                    &wallet,
+                    session.vault.network(),
+                )
+                .await?)
+            })
+        });
+        bounded(read_budget(&self.session), &abort, read).await
     }
 
     /// What sending `amount` of the Platform addresses' credits to the

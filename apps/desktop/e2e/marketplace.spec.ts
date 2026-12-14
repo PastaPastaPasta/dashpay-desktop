@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { marketplaceWorld } from "../src/fixture/marketplace";
 import { seriousAxeViolations } from "./axe";
-import { armed, authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The username marketplace on the fixture: names for sale lead, cheapest first, and the rest show
 // in a search or under All names; its trade controls buy a listed name, list, reprice and delist one
@@ -36,7 +36,7 @@ async function openName(page: Page, label: string, theme: Theme = "light") {
   return errors;
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`marketplace ${theme}: names for sale lead, cheapest first; All names and a search add the rest; 0 serious axe issues`, async ({ page }) => {
     const errors = await openMarketplace(page, theme);
     await expectCards(page, "marketplace-for-sale", FOR_SALE);
@@ -103,7 +103,7 @@ test("a chosen name's pane sits beside the names in a wide window and takes thei
   await expect(page.getByTestId("marketplace-name-bob-shop")).toBeFocused();
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`marketplace ${theme}: another identity's listed name offers Buy, an own name List, Remove and Transfer; 0 serious axe issues`, async ({ page }) => {
     const errors = await openName(page, "bob-shop", theme);
     const actions = page.getByTestId("marketplace-actions");

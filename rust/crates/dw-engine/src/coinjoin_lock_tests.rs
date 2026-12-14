@@ -74,6 +74,7 @@ fn psbt() -> PartiallySignedTransaction {
 #[test]
 fn auto_lock_while_mixing_keeps_mixing_keys_and_refuses_every_other_key_use() {
     let f = fixture(true);
+    f.enable_coinjoin();
     f.credit(1, 10 * COIN);
     let w = f.wallet;
     let spend = GrantPurpose::Spend {
@@ -202,6 +203,7 @@ fn auto_lock_while_mixing_keeps_mixing_keys_and_refuses_every_other_key_use() {
 #[test]
 fn the_mixing_target_and_settings_need_an_unlock_while_mixing_continues() {
     let f = fixture(true);
+    f.enable_coinjoin();
     let w = f.wallet;
     let before = f.session.coinjoin_settings().unwrap();
     let raised = before.target_amount_dash + 1;
@@ -360,6 +362,7 @@ fn a_restart_locks_fully() {
 #[test]
 fn the_mixing_loop_runs_through_auto_lock_and_stops_on_a_manual_lock() {
     let f = fixture(true);
+    f.enable_coinjoin();
     for n in 1..=4 {
         f.credit_coinjoin(n, COIN);
     }

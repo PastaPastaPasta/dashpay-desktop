@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Resume mixing from Home: the Mixing tile and the Mixing balance sheet start the mixer again with
 // the saved settings in one click, or say why they cannot. And the Mixing card: no line while the
@@ -24,7 +24,7 @@ const calls = (page: Page) =>
   page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_mixing" || c === "stop_mixing" || c === "set_coinjoin_settings"));
 const settings = (page: Page) => page.evaluate(() => JSON.stringify(window.__dwFixture!.world.coinjoin.settings));
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the Mixing tile resumes mixing in one click with the saved settings (${theme})`, async ({ page }) => {
     const errors = await open(page, "coinjoin-resume", theme);
     const before = await settings(page);

@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, THEMES } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, platformMoveWhy, SHELL_WIDTHS, FUNCTIONAL_THEMES } from "./helpers";
 
 /** The Home pool sections and their rows that only repeated what the sheets say. */
 const POOL_CARDS = ["shielded-card", "platform-card", "platform-card-dust", "platform-card-waiting", "platform-card-send-held", "shielded-card-pending", "shielded-card-why"];
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`the balance card keeps all actions reachable when hiding balances (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-avatars", theme));
     const balance = page.getByTestId("hero-amount");
@@ -103,7 +103,7 @@ for (const theme of THEMES) {
 }
 
 test("An open Shielded passphrase prompt survives a pending amount appearing and going", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", THEMES[0]));
+  await page.goto(fixtureUrl("funded", FUNCTIONAL_THEMES[0]));
   await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   const caption = page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle");
   await expect(caption).not.toHaveText(/pending/);
@@ -137,7 +137,7 @@ test("An open Shielded passphrase prompt survives a pending amount appearing and
   await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home asks to join DashPay once, and the hero balance reads like the mobile wallets (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-no-identity", theme));
     const home = page.getByTestId("page-home");
@@ -218,7 +218,7 @@ test("Home keeps Core alone while it has funds pending, masks them in discreet m
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`pending shows an empty balance type's row on its own, and the row goes when it clears (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await setCore(page, { unconfirmed: 0 });
@@ -286,13 +286,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
-  test(`a pool never read keeps a placeholder row that says it is not in the total, which shows at once (${theme})`, async ({ page }) => {
+  test(`a pool never read keeps a placeholder row in a window, which shows at once, with no caption (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&hold=shielded_status"));
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
     const row = page.getByTestId("breakdown-shielded");
     await expect(row).toContainText("…");
     await expect(row).toContainText("loading");
-    await expect(row).toContainText("Not in the total yet");
+    await expect(row.locator(".breakdown-subtitle")).toHaveText("");
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79698287 tDASH");
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
@@ -425,7 +425,7 @@ test.describe("the voting card's instant username", () => {
 });
 
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Home separates CoinJoin funds and keeps the total (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
     await expect(page.getByTestId("hero-amount")).toContainText("32.04");

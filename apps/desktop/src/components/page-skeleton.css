@@ -165,7 +165,7 @@
 
 [data-layout="compact"] .page-skeleton-hero {
   padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
-  background: linear-gradient(180deg, var(--ph-hero-top), var(--dw-role-hero) 72%);
+  background: linear-gradient(180deg, var(--ph-hero-top), var(--ph-hero-end) 72%);
 }
 
 [data-layout="compact"] .page-skeleton-shortcuts {

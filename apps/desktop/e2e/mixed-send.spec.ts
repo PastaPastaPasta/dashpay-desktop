@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-06b: a payment from fully mixed coins says, on its confirm sheet, how many mixed coins it
@@ -81,7 +81,7 @@ async function expectElevenCoins(page: Page) {
   await expect(page.getByTestId("pay-confirm-fee")).toContainText(((11 * DENOM - 105_000_000) / 1e8).toFixed(8));
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const tab of ["address", "contact"] as const) {
     test(`U-06b to ${tab === "address" ? "an address" : "a contact"} ${theme}: eleven mixed coins warn and name the left-over`, async ({ page }, info) => {
       const errors = await open(page, theme, tab);
@@ -148,7 +148,7 @@ for (const theme of THEMES) {
 // shows. Two coins pay with 340 bytes, one with 192, at 1000 duffs/kB; with subtract fee the
 // remainder covers that fee, so the numbers are the same.
 const duffs = (n: number) => (n / 1e8).toFixed(8);
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const subtract of [false, true]) {
     test(`U-06b left-over ${theme}${subtract ? ", subtract fee" : ""}: 0.01 or more warns in place of the note (#668)`, async ({ page }, info) => {
       const errors = await open(page, theme, "address");
