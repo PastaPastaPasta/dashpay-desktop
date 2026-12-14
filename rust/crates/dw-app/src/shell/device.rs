@@ -179,6 +179,11 @@ pub struct ShareFile {
     pub mime_type: String,
     /// The bytes, base64.
     pub data_base64: String,
+    /// A plaintext key export: the sheet offers only ways to save or send the
+    /// file, no copy, print or contact. Set by dw-app alone, never over IPC.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub holds_keys: bool,
 }
 
 /// How the share sheet closed, as far as the OS tells.
