@@ -2023,7 +2023,7 @@
   padding-bottom: var(--dw-space-m);
 }
 
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary > :is(.icon, img):first-child {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-summary > :is(.icon, img, .tx-detail-icon-skeleton):first-child {
   width: 64px;
   height: 64px;
   margin-bottom: var(--dw-space-xs);

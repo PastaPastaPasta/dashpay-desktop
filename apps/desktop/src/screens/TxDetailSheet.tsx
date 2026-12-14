@@ -24,6 +24,7 @@ import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -676,6 +677,20 @@ function ContactFact({
   );
 }
 
+/** The longest the details sheet holds a move's name and icon for the reads that may name it. */
+const HOLD_NAME_MS = 1_500;
+
+/** `waiting`, for `ms` at most from when it began; false once it ends or the time is up. */
+function useHeldFor(waiting: boolean, ms: number): boolean {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setTimeout(() => setExpired(true), ms);
+    return () => clearTimeout(id);
+  }, [waiting, ms]);
+  return waiting && !expired;
+}
+
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
@@ -683,12 +698,15 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const row = d.rows[0];
   const fundId = row && platformFundId(row);
   // A lock or unlock the engine names no move for reads as History names it: by Shielded's scan and pending
-  // locks, or by the withdrawal it pays out.
+  // locks, or by the withdrawal it pays out (`usePayoutNames`, the lists' own names).
   const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
-  const platform = usePlatformActivity(walletId, !!fundId || unnamed);
+  const platform = usePlatformActivity(walletId, !!fundId);
   const shieldedLegs = useShieldedHistory(walletId, unnamed);
   const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
-  const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, platform });
+  const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
+  const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
+  // The name and icon wait for those reads for a moment at most, then show what is known.
+  const held = useHeldFor(settling, HOLD_NAME_MS);
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
@@ -703,7 +721,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // The row's address; else, received: our own output, sent: the first output that is not ours.
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
-  const shown = shownAmount(amount, type);
+  // While the name is held the amount shows without a sign: the sign is the name's.
+  const shown = held ? { ...shownAmount(amount, type), signed: false } : shownAmount(amount, type);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
@@ -729,11 +748,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className={settling ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={settling || undefined} data-testid="tx-detail-summary" data-icon={settling || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
-        {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
+      <div className={held ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={held || undefined} data-testid="tx-detail-summary" data-icon={held || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+        {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : held ? <span className="tx-detail-icon-skeleton" aria-hidden="true" /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
-          <h3 className="tx-detail-title" title={settling ? undefined : what} data-testid="tx-detail-title">
-            {settling ? "\u00a0" : what}
+          <h3 className="tx-detail-title" title={held ? undefined : what} data-testid="tx-detail-title">
+            {held ? <span className="tx-detail-title-skeleton" aria-hidden="true">{"\u00a0"}</span> : what}
           </h3>
           {who && who !== what && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">

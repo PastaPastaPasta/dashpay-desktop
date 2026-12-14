@@ -3417,12 +3417,24 @@ select.verbatim,
   gap: var(--dw-space-xs);
 }
 
-/* While a read that may name the move has not answered, the heading keeps its place and shows nothing
- * yet, so no name or sign appears first and then changes. */
-.tx-detail-summary.is-settling > :first-child,
-.tx-detail-summary.is-settling .tx-detail-heading,
-.tx-detail-summary.is-settling .tx-detail-amount,
-.tx-detail-summary.is-settling .tx-detail-fiat {
+/* While a read that may name the move has not answered (a moment at most), the icon and name are skeletons
+ * of their own size and the price line keeps its place, so nothing moves and no wrong name shows first. */
+.tx-detail-icon-skeleton {
+  display: block;
+  inline-size: 50px;
+  block-size: 50px;
+  border-radius: 50%;
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-title-skeleton {
+  display: inline-block;
+  inline-size: 120px;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-summary.is-settling .tx-detail-fiat-then {
   visibility: hidden;
 }
 
