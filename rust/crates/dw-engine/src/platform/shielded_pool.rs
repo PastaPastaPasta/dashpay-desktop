@@ -1316,6 +1316,42 @@ pub(super) fn mark_shield_payments(
     }
 }
 
+/// The row a Shielded payment of `amount` credits to `to` added, among
+/// `added` (the rows that appeared while it applied), labelled Sent to `to`:
+/// the one `ShieldFromAssetLock` row of `amount` whose single note is not
+/// the wallet's own and, once a pass has recovered it as an outgoing note,
+/// pays `to` that value. Right after the payment applies its note is in
+/// neither set: the library records the row from the bundle it built, and
+/// a pass stores a row's notes before the row. `None` unless exactly one
+/// row matches.
+pub(super) fn payment_row(
+    added: Vec<ShieldedActivityEntry>,
+    own: &[ShieldedNote],
+    outgoing: &[ShieldedOutgoingNote],
+    to: &[u8; 43],
+    amount: u64,
+) -> Option<ShieldedActivityEntry> {
+    let mut paid = added.into_iter().filter(|row| {
+        let [cmx] = row.note_cmxs.as_slice() else {
+            return false;
+        };
+        row.kind == Kind::ShieldFromAssetLock
+            && row.amount == amount
+            && !own.iter().any(|note| note.cmx == *cmx)
+            && (outgoing.iter())
+                .filter(|note| note.cmx == *cmx)
+                .all(|note| note.recipient == to[..] && note.value == amount)
+    });
+    let mut row = paid.next()?;
+    if paid.next().is_some() {
+        return None;
+    }
+    row.kind = Kind::Sent;
+    row.direction = Direction::Out;
+    row.counterparty = Some(to.to_vec());
+    Some(row)
+}
+
 /// Platform's fees at `version`, as a scan's rows are matched against the
 /// Core legs.
 struct PlatformFees<'a> {
@@ -3384,36 +3420,59 @@ impl PwShielded {
         SubwalletId::new(self.pw.wallet_id.0, self.account)
     }
 
+    /// Labels the row the payment of `amount` credits to `to` added as Sent
+    /// to `to` ([`payment_row`]), among the rows added since `before`. With
+    /// none, or more than one, that matches, nothing is labelled here: the
+    /// recovery of payment rows labels it once a pass recovers its note.
+    /// The tracked lock's credit output at `outpoint`.
+    async fn credit_output(&self, outpoint: OutPoint) -> Option<dashcore::TxOut> {
+        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+        let locks = self.pw.wallet.asset_locks().list_tracked_locks().await;
+        let lock = locks.into_iter().find(|l| l.out_point == outpoint)?;
+        let Some(TransactionPayload::AssetLockPayloadType(payload)) =
+            lock.transaction.special_transaction_payload
+        else {
+            return None;
+        };
+        payload.credit_outputs.get(outpoint.vout as usize).cloned()
+    }
+
+    /// What a shield of the tracked lock at `outpoint` puts in its note: the
+    /// lock's credits less the pool fee at the protocol version the SDK
+    /// holds, as the library computes it.
+    async fn shield_credits(&self, outpoint: OutPoint) -> Option<u64> {
+        let duffs = self.credit_output(outpoint).await?.value;
+        let fee = shield_pool_fee(rules_at(self.protocol_version()).ok()?).ok()?;
+        duffs.checked_mul(CREDITS_PER_DUFF)?.checked_sub(fee)
+    }
+
     async fn keep_payment(
         &self,
         txid: Txid,
         to: [u8; 43],
+        amount: u64,
         before: BTreeSet<[u8; 32]>,
     ) -> Result<(), PlatformError> {
         let account = self.subwallet();
-        let mut added = None;
-        {
+        let row = {
             let store = self.coordinator.store().read().await;
             let ids = store.get_activity_ids(account).map_err(store_error)?;
+            let mut added = Vec::new();
             for id in ids.difference(&before) {
                 if let Some(row) = store
                     .get_activity_by_entry_id(account, id)
                     .map_err(store_error)?
-                    && row.kind == Kind::ShieldFromAssetLock
                 {
-                    if added.is_some() {
-                        return Ok(());
-                    }
-                    added = Some(row);
+                    added.push(row);
                 }
             }
-        }
-        let Some(mut row) = added else {
+            let own = store.get_all_notes(account).map_err(store_error)?;
+            let outgoing = store.get_outgoing_notes(account).map_err(store_error)?;
+            payment_row(added, &own, &outgoing, &to, amount)
+        };
+        let Some(row) = row else {
             return Ok(());
         };
-        row.kind = Kind::Sent;
-        row.direction = Direction::Out;
-        row.counterparty = Some(to.to_vec());
         let wallet = self.pw.wallet_id;
         self.on_appdb(move |db| super::shielded_kept::write_payment(db, wallet, txid, &row))
             .await
@@ -5826,16 +5885,7 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn credit_script(&self, outpoint: OutPoint) -> Option<dashcore::ScriptBuf> {
-        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-        let locks = self.pw.wallet.asset_locks().list_tracked_locks().await;
-        let lock = locks.into_iter().find(|l| l.out_point == outpoint)?;
-        let Some(TransactionPayload::AssetLockPayloadType(payload)) =
-            lock.transaction.special_transaction_payload
-        else {
-            return None;
-        };
-        let output = payload.credit_outputs.get(outpoint.vout as usize)?;
-        Some(output.script_pubkey.clone())
+        Some(self.credit_output(outpoint).await?.script_pubkey)
     }
 
     async fn apply<S>(
@@ -5851,12 +5901,13 @@ impl ShieldedLib for PwShielded {
             + Sync,
     {
         let before = if recipient.as_ref().is_some_and(|to| !to.own) {
-            self.coordinator
-                .store()
-                .read()
-                .await
+            let ids = (self.coordinator.store().read().await)
                 .get_activity_ids(self.subwallet())
-                .ok()
+                .ok();
+            match (ids, self.shield_credits(outpoint).await) {
+                (Some(ids), Some(credits)) => Some((ids, credits)),
+                _ => None,
+            }
         } else {
             None
         };
@@ -5887,8 +5938,8 @@ impl ShieldedLib for PwShielded {
             )
             .await;
         if applied.is_ok()
-            && let Some(before) = before
-            && let Err(error) = self.keep_payment(outpoint.txid, raw, before).await
+            && let Some((before, credits)) = before
+            && let Err(error) = self.keep_payment(outpoint.txid, raw, credits, before).await
         {
             tracing::warn!(%outpoint, %error, "could not link Shielded payment history");
         }
