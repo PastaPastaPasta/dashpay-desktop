@@ -52,6 +52,9 @@ function useCameraPresent(ask: boolean): boolean | null {
   return asking ? present : true;
 }
 
+/** How long the group waits, unseen, for its answers before it shows as it is. */
+const SETTLE_MS = 3000;
+
 export function QrSources(props: QrSourcesProps) {
   return useCompact() ? <PhoneScan {...props} /> : <WindowSources {...props} />;
 }
@@ -91,8 +94,16 @@ function WindowSources({ testIds, primary = false, size = "small", fill = false,
   const nativeScan = () => void device.scan().then((codes) => codes && onCodes(codes));
   const present = useCameraPresent(primary && supported);
   const screen = device.info.capabilities.screenCapture ? offered : null;
-  // Camera's weight and Screen's place come from answers: the group shows once both are in, as it stays.
-  const settling = present === null || (screenPending && device.info.capabilities.screenCapture);
+  // Camera's weight and Screen's place come from answers: the group shows once both are in, as it stays,
+  // or after SETTLE_MS if one never comes.
+  const answering = present === null || (screenPending && device.info.capabilities.screenCapture);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!answering) return;
+    const timer = setTimeout(() => setWaited(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [answering]);
+  const settling = answering && !waited;
   const source = (testId: string, icon: ReactNode, label: string, onClick: () => void, filled = false, enabled = !disabled) => (
     <DashButton type="button" variant={filled ? "filledBlue" : compact ? "tintedGray" : "tintedBlue"} size={size} data-testid={testId} disabled={!enabled} title={compact ? label : undefined} onClick={onClick}>
       {icon}

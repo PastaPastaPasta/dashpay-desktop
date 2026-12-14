@@ -392,6 +392,20 @@ test("IOS-043 the Scan tab's sources show once the system has said whether there
   expect(await page.getByTestId("add-contact-drop").boundingBox()).toEqual(drop);
 });
 
+test("IOS-043 a camera list that never answers still shows the Scan tab's sources, Camera not the primary one", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new Error("no camera")), enumerateDevices: () => new Promise(() => undefined) },
+    });
+  });
+  await openAdd(page);
+  await tab(page, "scan").click();
+  await expect(page.getByTestId("add-contact-drop").locator(".qr-sources")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("add-contact-camera")).not.toHaveClass(/dash-button-filledBlue/);
+  await expect(page.getByTestId("add-contact-screen")).toBeVisible();
+});
+
 test("IOS-073 My QR shows the plain link as a QR code with Copy Link; no username says so", async ({ page }) => {
   await openAdd(page);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_my_user_link"));
