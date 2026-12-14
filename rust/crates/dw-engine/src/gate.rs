@@ -329,6 +329,11 @@ impl OpGate {
         hold
     }
 
+    /// A switch's close pauses the gate now.
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
     /// Tests: no pause in force.
     #[cfg(test)]
     pub(crate) fn pause_ended(&self) -> bool {
