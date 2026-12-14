@@ -2026,9 +2026,11 @@ async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 
-/// A background pass (no read's bound on its task, as the sync passes and
-/// any task a read spawns) keeps its whole wait: still waiting past the
-/// interactive deadline, and served once SPV verifies the quorum.
+/// A background pass (no read's bound on its task: the sync passes, and a
+/// task a read starts with a plain spawn; the engine's runtime helpers carry
+/// a read's bound on purpose, `WaitBound::carry`) keeps its whole wait:
+/// still waiting past the interactive deadline, and served once SPV
+/// verifies the quorum.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_pass_keeps_its_whole_wait() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -2037,10 +2039,14 @@ async fn a_background_pass_keeps_its_whole_wait() {
     r.spv.set(A, SpvAnswer::Held(REAL));
     let trust = Arc::clone(&r.trust);
     let started = Instant::now();
-    let pass = WaitBound::scope(WaitBound::new(Duration::ZERO), async move {
-        tokio::spawn(async move { trust.quorum_public_key(A.0, A.1, 1000) })
+    let mut pass = None;
+    WaitBound::scope(WaitBound::new(Duration::ZERO), async {
+        pass = Some(tokio::spawn(async move {
+            trust.quorum_public_key(A.0, A.1, 1000)
+        }));
     })
     .await;
+    let pass = pass.unwrap();
     let spv = Arc::clone(&r.spv);
     let verify = tokio::spawn(async move {
         tokio::time::sleep(INTERACTIVE_QUORUM_WAIT + Duration::from_secs(1)).await;
@@ -2100,8 +2106,8 @@ async fn an_ended_bound_never_serves_an_unverified_key() {
     })
     .await;
     assert!(
-        refused.is_err(),
-        "a bound past its deadline refuses at once"
+        matches!(refused, Err(ContextProviderError::Config(_))),
+        "a bound past its deadline refuses at once, and no node is asked again: {refused:?}"
     );
     assert_eq!(r.trusted.calls(), 0);
 }

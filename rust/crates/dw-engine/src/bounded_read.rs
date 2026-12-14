@@ -63,8 +63,14 @@ pub(crate) struct ReadStart {
 /// A read's cancel and start, its quorum waits bounded by
 /// [`INTERACTIVE_QUORUM_WAIT`] from now.
 pub(crate) fn read_handles() -> (ReadCancel, ReadStart) {
+    read_handles_for(1)
+}
+
+/// [`read_handles`] for a read of `rounds` rounds, each with its own
+/// [`INTERACTIVE_QUORUM_WAIT`].
+pub(crate) fn read_handles_for(rounds: u32) -> (ReadCancel, ReadStart) {
     let (abort, registration) = AbortHandle::new_pair();
-    let waits = WaitBound::new(INTERACTIVE_QUORUM_WAIT);
+    let waits = WaitBound::new(INTERACTIVE_QUORUM_WAIT * rounds.max(1));
     (
         ReadCancel {
             abort,
@@ -133,6 +139,12 @@ where
     let (cancel, start) = read_handles();
     let _left = Left(&cancel);
     bounded(budget, &cancel, under(start.waits, read)).await
+}
+
+/// A payment quote's budget: the read budget past rule 5's wait, which its
+/// read of the payment account keeps (`platform_moves::read`).
+pub(crate) fn quote_budget(session: &NetworkSession) -> Duration {
+    read_budget(session) + session.platform.money_gate.waits().wait
 }
 
 /// Ends a read's quorum waits once its caller is done with it.

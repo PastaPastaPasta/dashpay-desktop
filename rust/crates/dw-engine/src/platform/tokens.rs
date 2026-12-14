@@ -34,7 +34,9 @@ use super::errors::{IdentityError, PlatformError};
 use super::registration_flow::{b58, parse_identity};
 use super::runtime::guard;
 use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet};
-use crate::bounded_read::{ReadCancel, ReadStart, abortable, bounded, read_budget, read_handles};
+use crate::bounded_read::{
+    ReadCancel, ReadStart, abortable, bounded, read_budget, read_handles, read_handles_for,
+};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -559,7 +561,8 @@ impl DashPay {
         F: FnOnce(Arc<NetworkSession>, Arc<Manager>, Arc<PlatformWallet>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
-        self.abortable_read(rounds, read_handles(), body).await
+        self.abortable_read(rounds, read_handles_for(rounds as u32), body)
+            .await
     }
 
     /// [`Self::on_wallet`] within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET) for each of `rounds`

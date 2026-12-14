@@ -564,11 +564,10 @@ impl TrustProvider {
         }
         let spv = self.spv_answer(attached, quorum, height);
         // A read whose bound ended takes no key, not even the trusted one.
-        if WaitBound::current().is_some_and(|b| b.cut().is_some()) {
-            return Err(ContextProviderError::QuorumSourceUnavailable(format!(
-                "quorum {} is not verified by SPV: the read ended",
-                hex::encode(quorum_hash)
-            )));
+        if !matches!(spv, SpvAnswer::Invalid)
+            && WaitBound::current().is_some_and(|b| b.cut().is_some())
+        {
+            return Err(read_ended(quorum_hash));
         }
         let mode = self.mode();
         match (mode, spv) {
@@ -638,10 +637,10 @@ impl TrustProvider {
     /// `QuorumSourceUnavailable`: our side has no answer, so the SDK bans no
     /// node for it and only steps over the one that answered (2 s) to ask
     /// another, and the read is `context_unavailable`. Inside a read's
-    /// [`WaitBound`] the wait also ends at its deadline or its cancel, with
-    /// the same refusal, and then marks no quorum failed closed: the quorum
-    /// stays exactly as unknown as it was, and every later lookup in that
-    /// read refuses at once.
+    /// [`WaitBound`] the wait also ends at its deadline or its cancel, and
+    /// then marks no quorum failed closed: the quorum stays exactly as
+    /// unknown as it was. That refusal, and every later lookup in that read,
+    /// is [`read_ended`], which the SDK does not take to another node.
     fn wait_for_verified(
         &self,
         attached: &Attached,
@@ -672,7 +671,7 @@ impl TrustProvider {
         if let Some(bound) = &bound
             && bound.over()
         {
-            return Err(unknown());
+            return Err(read_ended(quorum.1));
         }
         let spv = Arc::clone(&attached.spv);
         let listed = Arc::clone(&self.list_height);
@@ -740,7 +739,7 @@ impl TrustProvider {
                 if let Some(bound) = &bound {
                     bound.end(Cut::Deadline);
                 }
-                Err(unknown())
+                Err(read_ended(quorum.1))
             }
         }
     }
@@ -894,6 +893,17 @@ async fn unless_cut<F: Future>(bound: Option<Arc<WaitBound>>, fut: F) -> Option<
         _ = bound.ended() => None,
         out = fut => Some(out),
     }
+}
+
+/// A lookup of a read whose [`WaitBound`] ended. `Config`: no node can
+/// answer this read any more, so the SDK neither retries it on another node
+/// nor bans the one that answered, and the read ends at once
+/// (`context_unavailable`, which the read's bound reports as its cut).
+fn read_ended(quorum_hash: [u8; 32]) -> ContextProviderError {
+    ContextProviderError::Config(format!(
+        "quorum {} is not verified by SPV and the read that waited for it ended",
+        hex::encode(quorum_hash)
+    ))
 }
 
 /// The quorum is not in SPV's masternode lists, which reach `height`. Our

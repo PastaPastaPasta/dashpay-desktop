@@ -20,7 +20,9 @@ use super::shielded::move_progress;
 use super::shielded_pool;
 use super::unfinished::UnfinishedState;
 use crate::MoveProgressStatus;
-use crate::bounded_read::{abortable, bounded, interactive, read_budget, read_handles};
+use crate::bounded_read::{
+    abortable, bounded, interactive, quote_budget, read_budget, read_handles,
+};
 
 /// The wallet's Platform addresses (payment account 0), as the last sync
 /// pass left them; no network read.
@@ -666,7 +668,7 @@ impl DashPay {
             let ask = (to.as_str(), amount, retry_of.as_deref());
             platform_moves::send_quote(&net, &session, &wallet, wallet_id, ask).await
         });
-        interactive(read_budget(&self.session), read).await
+        interactive(quote_budget(&self.session), read).await
     }
 
     /// The grant the quoted send `operation` takes: no duffs, and its
