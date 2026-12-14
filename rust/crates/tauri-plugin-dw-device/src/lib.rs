@@ -451,7 +451,8 @@ impl<R: Runtime> DwDevice<R> {
         struct Reply {
             opened: bool,
         }
-        self.call::<Reply>("openLocationSettings", ()).map(|r| r.opened)
+        self.call::<Reply>("openLocationSettings", ())
+            .map(|r| r.opened)
     }
 
     /// Full screen brightness and no screen auto-lock while `on`; the
