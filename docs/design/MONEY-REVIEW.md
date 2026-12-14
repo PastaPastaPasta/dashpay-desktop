@@ -45,6 +45,9 @@ What every phone screen that shows or confirms money follows. The acceptance hel
   - Platform → Shielded: the same Platform balance;
   - Top Up from Shielded: the Shielded balance;
   - an identity's withdrawal (My Profile ▸ Withdraw, Max): the identity's credit balance.
+  - Pay's two-step payment from Shielded or Platform to a Dash address (Send Max): step 1's credits,
+    against the source's balance as From shows it (`useRouteSourceBalance`: Shielded's, or Platform's
+    `movableCredits`), in the confirm sheet's Total and the phone footer's.
 
   Reviews taken from the Dash wallet (Shield, Top Up from Dash, Send, Move mixed, Return to Core) take
   whole duffs, so their Totals never fall within a duff of a balance. Top Up from Platform's Total is an
