@@ -790,7 +790,7 @@ jobs:
   # Release candidates (decide: sign_android): signs the android job's APK with CI's candidate Android key, the same key
   # for every candidate so that each installs over the one before. The only job that sees that key; like macos-sign it
   # builds nothing: it fetches the pinned build tools (zipalign, apksigner) before any secret is in reach, and only the
-  # signing step gets the four ANDROID_RC_* secrets. Without them, or without the certificate pin
+  # signing step gets the four ANDROID_RC_* secrets; without them, or without the certificate pin
   # DW_ANDROID_RC_CERT_SHA256, it signs nothing (configured=false) and the candidate's notes say the key is not
   # configured. No fallback key.
   android-sign:
