@@ -52,19 +52,6 @@ where
         })
 }
 
-/// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted:
-/// a task the read started runs on to its end (for work that must, such as
-/// a first bind of the shielded accounts).
-pub(crate) async fn bounded_unaborted<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
-where
-    Fut: Future<Output = Result<T, E>>,
-    E: From<PlatformError>,
-{
-    tokio::time::timeout(budget, read)
-        .await
-        .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
-}
-
 /// `body`, ended `platform.cancelled` at its next await once its
 /// [`AbortHandle`] aborts.
 pub(crate) fn abortable<T, E, Fut>(
