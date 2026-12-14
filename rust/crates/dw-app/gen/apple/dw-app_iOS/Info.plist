@@ -48,6 +48,11 @@
 	<string>DashPay uses Face ID to unlock your wallet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>To show stores near you.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>StoresNearby</key>
+		<string>To show stores near you.</string>
+	</dict>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
