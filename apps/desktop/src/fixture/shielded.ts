@@ -107,10 +107,17 @@ export interface ShieldedWorld {
    * Repair lists it, priced on every spendable coin of the main balance. `"blocked"`: Repair lists it
    * and can never settle it (no known lock). */
   shieldUnknown?: boolean | "blocked";
+  /** An earlier lock of the wallet is still being sent (`platform.will_be_sent`): `"row"` names an
+   * unresumed lock row by its 64-hex txid (not listed in Repair); `"step"` names `SHIELD_STEP` and
+   * `"drainStep"` names `DRAIN_STEP` (both listed in Tools ▸ Repair). */
+  shieldWillBeSent?: "row" | "step" | "drainStep";
 }
 
 /** The step of the shield `shieldUnknown` leaves possibly sent. */
 export const SHIELD_STEP = "shield/1/funding";
+
+/** The txid of the unresumed lock row `shieldWillBeSent: "row"` names. */
+export const SHIELD_ROW_TXID = "9f".repeat(32);
 
 export const newShieldedWorld = (): ShieldedWorld => ({
   active: true,
@@ -603,6 +610,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     useGrant(ctx.world, grant);
     // The engine's funding gate: a shield's asset lock waits while Core sync is not caught up.
     if (ctx.world.sync.running && !ctx.world.sync.caughtUp) raise(SHIELDED_CODES.notSynced, "Core sync is not caught up", { kind: "reason", reason: "core" });
+    if (s.shieldWillBeSent) {
+      const artifact = s.shieldWillBeSent === "row" ? SHIELD_ROW_TXID : s.shieldWillBeSent === "drainStep" ? DRAIN_STEP : SHIELD_STEP;
+      raise("platform.will_be_sent", "earlier transfer is still being sent", { kind: "artifact", artifact });
+    }
     ctx.moveStage?.("coreAssetLock");
     if (s.next === "refused") raise("platform.unavailable", "the fixture refuses the shield");
     const outcome = shieldEnd(s, `lock${(s.activity.length + 1).toString(16).padStart(8, "0")}`, duffs);
@@ -634,6 +645,11 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const { quote, coins } = drainQuote(ctx, walletId, "shield_mixed_coins");
     const unknown = () => raise("platform.broadcast_unknown", "funding outcome unknown", { kind: "artifact", artifact: DRAIN_STEP });
     if (ctx.world.coinjoin.drainUnknown === "stuck") unknown();
+    if (ctx.world.pending.shielded?.shieldWillBeSent) {
+      const mode = ctx.world.pending.shielded.shieldWillBeSent;
+      const artifact = mode === "row" ? SHIELD_ROW_TXID : mode === "step" ? SHIELD_STEP : DRAIN_STEP;
+      raise("platform.will_be_sent", "earlier transfer is still being sent", { kind: "artifact", artifact });
+    }
     const g = checkGrant(ctx.world, grant, walletId, ["spend"]);
     if (g?.grant.purpose.kind !== "spend") return raise("platform.grant_invalid", "grant invalid");
     if (g.grant.purpose.maxDuffs < quote.totalDuffs) raise("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "funding", needed: String(quote.totalDuffs), remaining: String(g.grant.purpose.maxDuffs) });
