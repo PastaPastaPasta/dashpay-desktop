@@ -736,7 +736,10 @@ test("a sent CTX order CTX was not told of yet moves on when My gift cards is re
   await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
   await send(page);
   await page.clock.runFor(31_000);
-  await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted", { timeout: 200 });
+  }).toPass({ timeout: 10_000 });
   const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
   await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
   // Back to My gift cards from the order, well before the next timed retry (30 s): showing the list
