@@ -13,10 +13,10 @@ import { TOKEN } from "./tokens";
 const grant = async (maxCredits = "300000000") => (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, { kind: "passphrase", passphrase: "demo" })).id;
 const ME = IDENTITY.alice;
 const codeOf = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string }) => e.code);
-const install = (scenario: ScenarioName) => {
+const install = (scenario: ScenarioName, network?: "mainnet") => {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-  installFixture({ scenario });
+  installFixture({ scenario, network });
 };
 
 afterEach(() => {
@@ -96,6 +96,13 @@ describe("fixture tokens", () => {
     expect((await cmd.tokenHistory(W, ME, TOKEN.gem)).transfers).toHaveLength(4);
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "66525000001", to))).toBe("invalid_argument");
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", IDENTITY.bob))).toBe("shielded.invalid_address");
+  });
+
+  it("takes the Shielded address prefix of the window's network", async () => {
+    install("dashpay-tokens", "mainnet");
+    const tail = "z" + "q".repeat(76);
+    expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", "tdash1" + tail))).toBe("shielded.invalid_address");
+    expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", "dash1" + tail))).toBe("ok");
   });
 
   it("refuses unreadable, invalid, and overdrawn token sends", async () => {

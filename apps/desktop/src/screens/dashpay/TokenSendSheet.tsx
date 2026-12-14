@@ -19,6 +19,7 @@ const PROBLEM_COPY = {
   tooLarge: "tokens.detail.sendSheet.tooLarge",
   insufficient: "tokens.detail.sendSheet.insufficient",
   invalidRecipient: "tokens.detail.sendSheet.invalidRecipient",
+  ownIdentity: "tokens.detail.sendSheet.ownIdentity",
   longNote: "tokens.detail.sendSheet.longNote",
   unavailableSource: "tokens.detail.sendSheet.unavailableSource",
 } as const;
@@ -46,12 +47,15 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
   const raw = tokenUnits(amount, token.decimals);
   const name = tokenName(token);
 
+  const quoteRun = useRef(0);
   const fetchQuote = async () => {
+    const run = ++quoteRun.current;
     setQuote(null);
     try {
-      setQuote(await b.shieldedTokenQuote(walletId, token.tokenId, raw!, to));
+      const next = await b.shieldedTokenQuote(walletId, token.tokenId, raw!, to);
+      if (run === quoteRun.current) setQuote(next);
     } catch (e) {
-      setError(sendErrorText(e, "quote"));
+      if (run === quoteRun.current) setError(sendErrorText(e, "quote"));
     }
   };
 
@@ -114,6 +118,8 @@ export function TokenSendSheet({ walletId, identity, row, token, show, onClose }
             busy={busy}
             show={show}
             onBack={() => {
+              quoteRun.current++;
+              setQuote(null);
               setError(null);
               setReview(false);
             }}

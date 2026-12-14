@@ -115,7 +115,11 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("dashpay-tokens", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+    await page.evaluate(() => window.__dwFixture!.fail("identities", "none"));
     await page.getByTestId("pay-tokens").click();
+    await expect(page.getByTestId("wallet-tokens-identities-error")).toContainText("Couldn't read your identities");
+    await page.evaluate(() => window.__dwFixture!.fail("identities", null));
+    await page.getByTestId("wallet-tokens-identities-retry").click();
     await row(page, TOKEN.gem).getByTestId("tokens-shielded-balance").waitFor();
     await expect(row(page, TOKEN.gem).getByTestId("tokens-shielded-balance")).toHaveText("765.25");
     await row(page, TOKEN.gem).click();
@@ -135,8 +139,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
     await expect(sheet).not.toContainText(/credit/i);
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.getByTestId("token-send-confirm").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("token-send-confirm"));
     await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "pending");
     await expect(page.getByTestId("token-send-success")).toContainText("awaiting confirmation");
     await sheet.getByRole("button", { name: "Done" }).click();
@@ -150,8 +153,7 @@ for (const theme of THEMES) {
     await page.getByTestId("token-send-review").click();
     await expect(page.getByTestId("token-send-fee")).toContainText("0.00300000 tDASH");
     await expect(sheet).not.toContainText(/credit/i);
-    await page.getByTestId("token-send-confirm").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("token-send-confirm"));
     await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "done");
     expect(errors).toEqual([]);
   });

@@ -92,7 +92,7 @@ export function addErrorText(e: unknown): string {
 }
 
 export type SendSource = "identity" | "shielded";
-export type SendProblem = "invalidAmount" | "tooLarge" | "insufficient" | "invalidRecipient" | "longNote" | "unavailableSource";
+export type SendProblem = "invalidAmount" | "tooLarge" | "insufficient" | "invalidRecipient" | "ownIdentity" | "longNote" | "unavailableSource";
 
 const IDENTITY_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SHIELDED_ADDRESS = /^t?dash1[a-z0-9]{70,}$/i;
@@ -104,10 +104,12 @@ const MAX_IDENTITY_TRANSFER = (1n << 48n) - 1n;
 export function sendProblem(f: { source: SendSource; recipient: string; amount: string; note: string; token: TokenInfo; row: TokenBalance; identity: string | null }): SendProblem | null {
   if (f.source === "identity" ? f.identity === null : !f.token.hasShieldedPool) return "unavailableSource";
   if (!(f.source === "identity" ? IDENTITY_ID : SHIELDED_ADDRESS).test(f.recipient)) return "invalidRecipient";
+  if (f.source === "identity" && f.recipient === f.identity) return "ownIdentity";
   const raw = tokenUnits(f.amount, f.token.decimals);
   if (raw === null) return "invalidAmount";
   if (f.source === "identity" && BigInt(raw) > MAX_IDENTITY_TRANSFER) return "tooLarge";
-  const available = f.source === "shielded" ? BigInt(f.row.shieldedBalance ?? "0") - BigInt(f.row.shieldedReserved) : BigInt(f.row.balance ?? "0");
+  // The Shielded balance already leaves out notes a pending spend holds (`shieldedReserved`).
+  const available = BigInt((f.source === "shielded" ? f.row.shieldedBalance : f.row.balance) ?? "0");
   if (BigInt(raw) > available) return "insufficient";
   if (new TextEncoder().encode(f.note).length > MAX_NOTE_BYTES) return "longNote";
   return null;

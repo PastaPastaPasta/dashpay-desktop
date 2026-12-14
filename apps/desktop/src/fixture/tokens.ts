@@ -154,7 +154,8 @@ export function tokenHandlers(d: Deps): Handlers {
     d.wallet(world, walletId);
     const info = list(world, walletId).find((x) => x.tokenId === token)?.info;
     if (!info?.hasShieldedPool || !info.transferable || !/^[1-9]\d*$/.test(amount)) throw d.fail("invalid_argument", "invalid shielded token transfer");
-    if (!/^tdash1[a-z0-9]{70,}$/i.test(recipient)) throw d.fail("shielded.invalid_address", "invalid shielded address");
+    const hrp = world.launch.network.kind === "mainnet" ? "dash1" : "tdash1";
+    if (!recipient.toLowerCase().startsWith(hrp) || !/^t?dash1[a-z0-9]{70,}$/i.test(recipient)) throw d.fail("shielded.invalid_address", "invalid shielded address");
     if (BigInt(amount) > BigInt(tokens(world).shielded[walletId]?.[token] ?? "0")) throw d.fail("invalid_argument", "insufficient shielded tokens");
     const fee = "20000000";
     return { credits: "0", feeCredits: fee, totalCredits: fee, expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: fee } };

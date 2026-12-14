@@ -38,20 +38,34 @@ function WalletTokensSheet({ walletId, network, onClose }: { walletId: string; n
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const [selected, setSelected] = useState<string>();
-  const identities = useIdentityList(walletId).data ?? [];
+  const list = useIdentityList(walletId);
+  const identities = list.data ?? [];
   const current = identities.find((i) => i.identity === selected) ?? identities.find((i) => i.isMain) ?? identities[0];
   const identity = current?.identity ?? null;
   const date = (secs: number) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" });
   return (
     <Sheet title={t("tokens.title")} width="medium" testId="wallet-tokens" onClose={onClose}>
-      {identities.length > 1 && (
-        <label className="form-field">{t("tokens.detail.sendSheet.identity")}
-          <select value={identity ?? ""} onChange={(e) => setSelected(e.target.value)}>
-            {identities.map((i) => <option key={i.identity} value={i.identity}>{i.mainName ?? middleTruncate(i.identity)}</option>)}
-          </select>
-        </label>
+      {list.isError ? (
+        <div className="tokens-empty" data-testid="wallet-tokens-identities-error">
+          <p className="form-problem" role="alert">{t("tokens.identitiesError")}</p>
+          <DashButton variant="tintedBlue" size="small" data-testid="wallet-tokens-identities-retry" onClick={() => void list.refetch()}>
+            {t("tokens.retry")}
+          </DashButton>
+        </div>
+      ) : list.isPending ? (
+        <p className="profile-credits-line" role="status">{t("tokens.loading")}</p>
+      ) : (
+        <>
+          {identities.length > 1 && (
+            <label className="form-field">{t("tokens.detail.sendSheet.identity")}
+              <select value={identity ?? ""} onChange={(e) => setSelected(e.target.value)}>
+                {identities.map((i) => <option key={i.identity} value={i.identity}>{i.mainName ?? middleTruncate(i.identity)}</option>)}
+              </select>
+            </label>
+          )}
+          <TokensCard key={identity} walletId={walletId} identity={identity} show={{ discreet, masked: shown.masked(), date, credits: feeInDash(shown, discreet) }} embedded />
+        </>
       )}
-      <TokensCard key={identity} walletId={walletId} identity={identity} show={{ discreet, masked: shown.masked(), date, credits: feeInDash(shown, discreet) }} embedded />
     </Sheet>
   );
 }
@@ -187,7 +201,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
   const token = row.token;
   const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
   const remove = useRemoveToken(walletId);
-  const [sending, setSending] = useState<TokenBalance | null>(null);
+  const [sending, setSending] = useState(false);
   const name = rowName(row);
   const onRemove = () =>
     remove.mutate(row.tokenId, {
@@ -196,7 +210,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         onClose();
       },
     });
-  if (sending?.token) return <TokenSendSheet walletId={walletId} identity={identity} row={sending} token={sending.token} show={show} onClose={() => setSending(null)} />;
+  if (sending && token) return <TokenSendSheet walletId={walletId} identity={identity} row={row} token={token} show={show} onClose={() => setSending(false)} />;
   return (
     <Sheet title={name} width="medium" testId="token-sheet" onClose={onClose}>
       <dl className="detail-list">
@@ -242,7 +256,7 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
       )}
       <div className="sheet-actions">
         {token?.transferable && (BigInt(row.shieldedBalance ?? "0") > 0n || BigInt(row.balance ?? "0") > 0n) && (
-          <DashButton variant="tintedBlue" size="large" data-testid="token-send" disabled={remove.isPending} onClick={() => setSending(row)}>
+          <DashButton variant="tintedBlue" size="large" data-testid="token-send" disabled={remove.isPending} onClick={() => setSending(true)}>
             {t("tokens.detail.send")}
           </DashButton>
         )}
