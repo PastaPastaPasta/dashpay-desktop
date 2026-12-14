@@ -154,9 +154,11 @@ describe("nativeBridge", () => {
     expect(computer.pasteText).toBeUndefined();
     expect(computer.pasteHint).toBeUndefined();
   });
-  it("copies a secret through Android's plugin, which marks it sensitive and clears it; elsewhere the web view writes it", async () => {
+  it("copies a secret through the shell, which marks it sensitive and clears it; on Linux the web view writes it", async () => {
     expect(typeof nativeBridge(fromNative({ os: "android", mobile: true, capabilities }, {})).copySecret).toBe("function");
     expect(typeof nativeBridge(fromNative({ os: "ios", mobile: true, capabilities }, {})).copySecret).toBe("function");
+    expect(typeof nativeBridge(fromNative({ os: "windows", mobile: false, capabilities }, {})).copySecret).toBe("function");
+    expect(typeof nativeBridge(fromNative({ os: "macos", mobile: false, capabilities }, {})).copySecret).toBe("function");
     expect(nativeBridge(fromNative({ os: "linux", mobile: false, capabilities }, {})).copySecret).toBeUndefined();
     const before = device.info;
     const writeText = vi.fn(async (_text: string) => {});

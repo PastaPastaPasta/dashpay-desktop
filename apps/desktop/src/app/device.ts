@@ -256,7 +256,10 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.os === "android" || info.os === "ios"
       ? { uncover: () => cmd.deviceUncover().then(() => undefined), pageLoaded: () => cmd.devicePageLoaded().then(() => undefined) }
       : {}),
-    ...(info.os === "android" || info.os === "ios" ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) } : {}),
+    // Windows and macOS keep it out of clipboard history and other devices, and clear it at the lock.
+    ...(info.os === "android" || info.os === "ios" || info.os === "windows" || info.os === "macos"
+      ? { copySecret: (text: string) => cmd.deviceCopySecret(text).then(() => undefined) }
+      : {}),
   };
 }
 
@@ -624,8 +627,8 @@ export const device = {
     if (!bridge.pasteHint) return null;
     return bridge.pasteHint().catch(() => null);
   },
-  /** Copies a secret (a key): through the shell where it marks it sensitive and clears it later
-   * (Android), else through the web view's clipboard. */
+  /** Copies a secret (a key, the recovery words): through the shell where it marks it sensitive and
+   * clears it later (a phone, Windows, macOS), else through the web view's clipboard. */
   async copySecret(text: string): Promise<void> {
     if (bridge.copySecret) return bridge.copySecret(text);
     await nav!.clipboard!.writeText(text);
