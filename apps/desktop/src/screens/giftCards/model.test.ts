@@ -287,6 +287,16 @@ describe("automatic best-discount provider selection", () => {
       hasTxid: false,
     });
   });
+
+  it("combineOrders never lists a CTX order money left for as cancelled", () => {
+    const ctx = (id: string, txid: string | null, paymentUnknown: boolean) => ({
+      id, merchantName: "Coffee", cents: 2500, status: "rejected" as const, invoice: null, request: null, txid, paymentUnknown, createdAt: 1, expiresAt: 0,
+    });
+    const combined = combineOrders([], [ctx("paid", "abc123", false), ctx("maybe", null, true), ctx("never", null, false)]);
+    expect(combined.find((o) => o.id === "paid")?.statusHint).toBe("paymentSubmitted");
+    expect(combined.find((o) => o.id === "maybe")?.statusHint).toBe("unknown");
+    expect(combined.find((o) => o.id === "never")?.statusHint).toBe("cancelled");
+  });
 });
 
 describe("offers that cover the amount survive the catalog merge", () => {

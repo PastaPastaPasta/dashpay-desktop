@@ -7,8 +7,11 @@
 //!
 //! A guarded transport (`Transport::guarded`, for a request URL a provider's
 //! answer named) also reaches only hosts under its domains, never an IP
-//! literal, and connects only to public addresses: a provider's answer
-//! cannot steer the wallet to a local or private address.
+//! literal, and, when the wallet resolves such a name itself, connects only
+//! to its public addresses: a provider's answer cannot steer the wallet to a
+//! local or private address. It goes through a configured proxy as the
+//! provider's other calls do (`crate::https::client_builder`); the proxy's
+//! own name resolves as any other, and the proxy resolves the host.
 
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
@@ -59,21 +62,49 @@ impl FetchFailure {
     }
 }
 
-#[derive(Clone, Copy)]
+/// Tests: the addresses a name resolves to, in place of the system's.
+#[cfg(test)]
+pub(crate) type Lookup = fn(&str) -> Vec<IpAddr>;
+
+#[derive(Clone)]
 pub(crate) struct Transport {
     policy: UrlPolicy,
     domains: Option<&'static [&'static str]>,
+    #[cfg(test)]
+    lookup: Option<Lookup>,
+    #[cfg(test)]
+    proxy: Option<Url>,
 }
 
 impl Transport {
     pub(crate) fn new(policy: UrlPolicy) -> Transport {
-        Transport { policy, domains: None }
+        Transport::with_domains(policy, None)
     }
 
     /// A transport reaching only hosts under `domains`, by name, at public
     /// addresses.
     pub(crate) fn guarded(policy: UrlPolicy, domains: &'static [&'static str]) -> Transport {
-        Transport { policy, domains: Some(domains) }
+        Transport::with_domains(policy, Some(domains))
+    }
+
+    fn with_domains(policy: UrlPolicy, domains: Option<&'static [&'static str]>) -> Transport {
+        Transport {
+            policy,
+            domains,
+            #[cfg(test)]
+            lookup: None,
+            #[cfg(test)]
+            proxy: None,
+        }
+    }
+
+    /// Tests: names resolve through `lookup`, and connections go through
+    /// `proxy` when given.
+    #[cfg(test)]
+    pub(crate) fn for_tests(mut self, lookup: Lookup, proxy: Option<Url>) -> Transport {
+        self.lookup = Some(lookup);
+        self.proxy = proxy;
+        self
     }
 
     /// Whether `url` is https (as the policy allows) and, guarded, names a
@@ -95,8 +126,7 @@ impl Transport {
         if host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
             return false;
         }
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        domains.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+        under(domains, host)
     }
 
     fn guarded_strictly(&self) -> bool {
@@ -110,7 +140,7 @@ impl Transport {
     /// A client following redirects only when given `redirected`, which it
     /// sets on the first redirect it is answered with.
     fn client(&self, redirected: Option<Arc<AtomicBool>>) -> Result<Client, FetchFailure> {
-        let this = *self;
+        let this = self.clone();
         crate::updates::install_crypto_provider();
         let redirects = match redirected {
             Some(redirected) => redirect::Policy::custom(move |attempt| {
@@ -126,10 +156,18 @@ impl Transport {
             }),
             None => redirect::Policy::none(),
         };
-        let builder = match self.guarded_strictly() {
-            true => crate::https::client_builder().dns_resolver(PublicOnly).no_proxy(),
-            false => crate::https::client_builder(),
-        };
+        let mut builder = crate::https::client_builder();
+        if let Some(domains) = self.domains.filter(|_| self.guarded_strictly()) {
+            builder = builder.dns_resolver(Arc::new(PublicOnly {
+                domains,
+                #[cfg(test)]
+                lookup: self.lookup,
+            }));
+        }
+        #[cfg(test)]
+        if let Some(proxy) = &self.proxy {
+            builder = builder.proxy(reqwest::Proxy::all(proxy.clone()).map_err(|_| FetchFailure::Unreachable)?);
+        }
         builder
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
@@ -210,67 +248,101 @@ async fn read(mut response: Response, media_type: &str) -> Result<Vec<u8>, Fetch
     Ok(body)
 }
 
-/// Resolves a name to its public addresses only; none leaves the name
-/// unresolved.
-struct PublicOnly;
+/// Whether `host` is one of `domains` or a name under one.
+fn under(domains: &[&str], host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    domains.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+/// Resolves a name under `domains` to its public addresses only (none
+/// leaves it unresolved); any other name, a proxy's, as the system does.
+struct PublicOnly {
+    domains: &'static [&'static str],
+    #[cfg(test)]
+    lookup: Option<Lookup>,
+}
 
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
+        let guarded = under(self.domains, &host);
+        #[cfg(test)]
+        let lookup = self.lookup;
         Box::pin(async move {
-            let found = tokio::task::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<SocketAddr>>))
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
-            let public: Vec<SocketAddr> = found.into_iter().filter(|a| is_public(a.ip())).collect();
-            if public.is_empty() {
+            #[cfg(test)]
+            let found = match lookup {
+                Some(lookup) => lookup(&host).into_iter().map(|ip| SocketAddr::new(ip, 0)).collect(),
+                None => system_lookup(host).await?,
+            };
+            #[cfg(not(test))]
+            let found = system_lookup(host).await?;
+            let reachable: Vec<SocketAddr> = found.into_iter().filter(|a| !guarded || is_public(a.ip())).collect();
+            if reachable.is_empty() {
                 return Err("the name has no public address".into());
             }
-            Ok(Box::new(public.into_iter()) as Addrs)
+            Ok(Box::new(reachable.into_iter()) as Addrs)
         })
     }
 }
 
-/// An address on the public internet: not loopback, private, link-local,
-/// shared (CGNAT), benchmarking, unspecified, multicast, documentation or
-/// reserved, nor one of those inside an IPv6 form (mapped, compatible,
-/// NAT64, 6to4).
+async fn system_lookup(host: String) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error + Send + Sync>> {
+    let found = tokio::task::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<SocketAddr>>))
+        .await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)??;
+    Ok(found)
+}
+
+/// IANA's IPv4 special-purpose blocks, and multicast: refused whole,
+/// globally reachable or not (no provider host lives in one).
+const V4_SPECIAL: &[([u8; 4], u8)] = &[
+    ([0, 0, 0, 0], 8),
+    ([10, 0, 0, 0], 8),
+    ([100, 64, 0, 0], 10),
+    ([127, 0, 0, 0], 8),
+    ([169, 254, 0, 0], 16),
+    ([172, 16, 0, 0], 12),
+    ([192, 0, 0, 0], 24),
+    ([192, 0, 2, 0], 24),
+    ([192, 31, 196, 0], 24),
+    ([192, 52, 193, 0], 24),
+    ([192, 88, 99, 0], 24),
+    ([192, 168, 0, 0], 16),
+    ([192, 175, 48, 0], 24),
+    ([198, 18, 0, 0], 15),
+    ([198, 51, 100, 0], 24),
+    ([203, 0, 113, 0], 24),
+    ([224, 0, 0, 0], 4),
+    ([240, 0, 0, 0], 4),
+];
+
+/// An address on the public internet. IPv4: outside every special-purpose
+/// block. IPv6: global unicast (`2000::/3`) only, outside the IETF protocol
+/// assignments (`2001::/23`, Teredo and ORCHID among them) and the
+/// documentation blocks (`2001:db8::/32`, `3fff::/20`); 6to4 (`2002::/16`)
+/// and the well-known NAT64 prefix (`64:ff9b::/96`) only around a public
+/// IPv4 address. Nothing else: mapped, compatible, local NAT64, unique
+/// local, link-local, multicast.
 pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => {
-            let [o0, o1, o2, _] = a.octets();
-            !(a.is_loopback()
-                || a.is_private()
-                || a.is_link_local()
-                || a.is_unspecified()
-                || a.is_broadcast()
-                || a.is_multicast()
-                || a.is_documentation()
-                || o0 == 0
-                || o0 >= 240
-                || (o0 == 100 && (o1 & 0xc0) == 64)
-                || (o0 == 192 && o1 == 0 && o2 == 0)
-                || (o0 == 192 && o1 == 88 && o2 == 99)
-                || (o0 == 198 && (o1 & 0xfe) == 18))
+            let bits = u32::from(a);
+            !V4_SPECIAL.iter().any(|&(net, len)| bits >> (32 - len) == u32::from_be_bytes(net) >> (32 - len))
         }
         IpAddr::V6(a) => {
             let s = a.segments();
-            let embedded = |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
-            if let Some(v4) = a.to_ipv4_mapped() {
-                return is_public(IpAddr::V4(v4));
-            }
-            if s[..6] == [0; 6] {
-                return !a.is_unspecified() && !a.is_loopback() && is_public(IpAddr::V4(embedded(s[6], s[7])));
-            }
+            let embedded = |hi: u16, lo: u16| IpAddr::V4(std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
             if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                return is_public(IpAddr::V4(embedded(s[6], s[7])));
+                return is_public(embedded(s[6], s[7]));
+            }
+            if s[0] & 0xe000 != 0x2000 {
+                return false;
             }
             if s[0] == 0x2002 {
-                return is_public(IpAddr::V4(embedded(s[1], s[2])));
+                return is_public(embedded(s[1], s[2]));
             }
-            !(a.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00
-                || (s[0] & 0xffc0) == 0xfe80
-                || (s[0] == 0x2001 && s[1] == 0x0db8))
+            let protocol_assignments = s[0] == 0x2001 && s[1] < 0x0200;
+            let documentation = (s[0] == 0x2001 && s[1] == 0x0db8) || (s[0] == 0x3fff && s[1] < 0x1000);
+            !(protocol_assignments || documentation)
         }
     }
 }

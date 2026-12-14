@@ -46,15 +46,22 @@ function useNow(expiresAt: number | null | undefined, ticking: boolean): number 
   return now;
 }
 
-const factsOf = (r: Bip70Request): RequestFacts => ({ merchant: r.merchant, requestHost: r.requestHost, memo: r.memo, expiresAt: r.expiresAt });
+const factsOf = (r: Bip70Request, provider: string | undefined): RequestFacts => ({
+  merchant: r.merchant,
+  requestHost: r.requestHost,
+  memo: r.memo,
+  expiresAt: r.expiresAt,
+  provider,
+});
 
 /** The request's draft (`bip70Draft`): estimated, signed and sent as the confirm sheet asks; sent with
- * `bip70Broadcast`, or `send` for a provider's order (a CTX gift card). */
+ * `bip70Broadcast`, or `send` for `provider`'s order (a CTX gift card). */
 export function useRequestDraft(
   walletId: string,
   locked: boolean,
   request: Bip70Request | null,
   send?: (requestId: string, draft: number, prepared: number) => Promise<Bip70Payment>,
+  provider?: string,
 ): DraftApi {
   const b = useBackend();
   const draftRef = useRef<Promise<number> | null>(null);
@@ -139,7 +146,7 @@ export function useRequestDraft(
     return ack ? ackNote(ack) : undefined;
   }, []);
 
-  const facts = useMemo(() => (request ? factsOf(request) : undefined), [request]);
+  const facts = useMemo(() => (request ? factsOf(request, provider) : undefined), [request, provider]);
   return useMemo(
     () => ({ paymentRequest: facts, sentNote, estimate, prepare, createUnsigned, broadcast, abandon, close }),
     [facts, sentNote, estimate, prepare, createUnsigned, broadcast, abandon, close],

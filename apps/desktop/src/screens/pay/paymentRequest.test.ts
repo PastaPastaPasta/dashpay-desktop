@@ -234,6 +234,23 @@ describe("payment request confirm sheet", () => {
     }
   });
 
+  it("shows an unsigned request a provider's order named as that provider's, with no warning", () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const r = request({ merchant: { kind: "unverified" }, requestHost: "pay.ctx.com" });
+      const html = confirm({ merchant: r.merchant, requestHost: r.requestHost, memo: r.memo, expiresAt: r.expiresAt, provider: "CTX" }, r);
+      const t = text(html);
+      expect(html).toContain('data-testid="pay-confirm-request-name"');
+      expect(t).toContain("CTX");
+      expect(html).toContain('data-testid="pay-confirm-request-host"');
+      expect(t).toContain("pay.ctx.com");
+      expect(t).not.toContain("Not verified");
+      expect(html).not.toContain('data-testid="pay-confirm-request-unverified"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("warns about an unsigned request and refuses Send once it expired", () => {
     vi.useFakeTimers({ now: NOW });
     try {

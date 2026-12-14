@@ -471,8 +471,10 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order?.request || order.status !== "unpaid") throw fail("The CTX invoice is unavailable.");
       if (order.txid) throw { code: "uri.payment_request_paid", message: "this payment request already has a payment", data: null } as AppError;
-      if (world.ctxInvoiceProblem === "changed") throw fail("CTX changed this order's price.");
-      const request = openProviderRequest(world, `ctx:${orderId}`, order.request.host, "CTX", [{ address: ADDRESS, amount: order.request.duffs }], world.ctxPaymentRequest ?? "acknowledged");
+      const failure = world.ctxInvoiceProblem === "changed" ? { kind: "invalidAmount" as const } : world.ctxRequestFailure;
+      if (failure) return { kind: "failed", reason: failure, fallback: null };
+      const ack = world.ctxPaymentRequest === "acknowledged" || world.ctxPaymentRequest === undefined ? "acknowledged" : "notAcknowledged";
+      const request = openProviderRequest(world, `ctx:${orderId}`, order.request.host, null, [{ address: ADDRESS, amount: order.request.duffs }], ack);
       return { kind: "ready", request };
     },
     ctx_gift_card_request_broadcast: ({ orderId, requestId, draft, prepared }, ctx) => {
@@ -486,7 +488,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (payment.ack.kind === "acknowledged") {
         order.paid = true;
         order.status = "paid";
-      } else {
+      } else if (world.ctxPaymentRequest !== "notYetAcknowledged") {
         order.unacknowledged = true;
       }
       return payment;

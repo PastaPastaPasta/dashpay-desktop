@@ -10,8 +10,11 @@
 //!    the URI's own address, when it has a valid one, as a fallback the user
 //!    may choose; an answer refusing the request does not (it can mean the
 //!    order is already paid).
-//! 2. `bip70_draft`: a draft bound to the request's order key, refused once
-//!    the request expired or the key already has a payment.
+//! 2. `bip70_draft`: a draft bound to the request's key, refused once the
+//!    request expired or the key already has a payment. That key is the
+//!    request's own order key (`VerifiedRequest::order_key`), or for a
+//!    provider's order the order's own key (`insert_for_provider`: a CTX
+//!    gift card's `ctx_invoice_key`).
 //! 3. `draft_prepare` (send.rs) runs `check_before_prepare` for the key:
 //!    expiry and payment again, then writes the request's outputs into the
 //!    draft right before it signs, so the transaction pays exactly them.
@@ -181,7 +184,15 @@ pub(crate) struct OpenRequest {
     /// The link a provider's order named it by (a CTX gift card's): sent
     /// only through that provider's broadcast, which reads the order first.
     provider: Option<String>,
+    /// When the provider last answered for it (the order read with the
+    /// request fetch): `check_before_prepare` reads both again past
+    /// `PROVIDER_FRESH`.
+    answered_at: tokio::time::Instant,
 }
+
+/// How long a provider's answer stands before signing without being read
+/// again.
+pub(crate) const PROVIDER_FRESH: Duration = Duration::from_secs(10);
 
 impl OpenRequest {
     pub(crate) fn key(&self) -> [u8; 32] {
@@ -190,6 +201,22 @@ impl OpenRequest {
 
     pub(crate) fn provider_link(&self) -> Option<&str> {
         self.provider.as_deref()
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The provider answered within `PROVIDER_FRESH`.
+    pub(crate) fn answered_recently(&self) -> bool {
+        self.answered_at.elapsed() <= PROVIDER_FRESH
+    }
+
+    /// `fresh` asks for the same payment: the same outputs, total and
+    /// payment URL.
+    pub(crate) fn same_payment(&self, fresh: &VerifiedRequest) -> bool {
+        let r = &self.request;
+        r.outputs == fresh.outputs && r.total == fresh.total && r.payment_url == fresh.payment_url
     }
 
     fn recipients(&self) -> Vec<Recipient> {
@@ -251,16 +278,30 @@ impl Bip70State {
     }
 
     pub(crate) fn insert(&self, key: [u8; 32], network: Network, request: VerifiedRequest) -> String {
-        self.insert_as(key, network, request, None)
+        self.insert_as(key, network, request, None, tokio::time::Instant::now())
     }
 
     /// Opens a request for a provider's order, under that order's key, with
-    /// the link the order named it by.
-    pub(crate) fn insert_for_provider(&self, key: [u8; 32], network: Network, request: VerifiedRequest, link: String) -> String {
-        self.insert_as(key, network, request, Some(link))
+    /// the link the order named it by and when the provider answered for it.
+    pub(crate) fn insert_for_provider(
+        &self,
+        key: [u8; 32],
+        network: Network,
+        request: VerifiedRequest,
+        link: String,
+        answered_at: tokio::time::Instant,
+    ) -> String {
+        self.insert_as(key, network, request, Some(link), answered_at)
     }
 
-    fn insert_as(&self, key: [u8; 32], network: Network, request: VerifiedRequest, provider: Option<String>) -> String {
+    fn insert_as(
+        &self,
+        key: [u8; 32],
+        network: Network,
+        request: VerifiedRequest,
+        provider: Option<String>,
+        answered_at: tokio::time::Instant,
+    ) -> String {
         let mut open = self.lock();
         open.0 += 1;
         let id = format!("r{}", open.0);
@@ -274,8 +315,16 @@ impl Bip70State {
             network,
             request,
             provider,
+            answered_at,
         });
         id
+    }
+
+    /// The provider answered again for the open request `id`, at `at`.
+    pub(crate) fn answered(&self, id: &str, at: tokio::time::Instant) {
+        if let Some(r) = self.lock().1.iter_mut().find(|r| r.id == id) {
+            r.answered_at = at;
+        }
     }
 
     pub(crate) fn get(&self, id: &str) -> Result<OpenRequest, AppError> {
@@ -322,6 +371,14 @@ impl Bip70State {
                 },
             ),
             Some(roots) => dw_bip70::verify_request_with_roots(raw, network, now, &roots, urls),
+        }
+    }
+
+    /// Tests: the provider last answered for `id` `ago`.
+    #[cfg(test)]
+    pub(crate) fn answered_for_tests(&self, id: &str, ago: Duration) {
+        if let Some(r) = self.lock().1.iter_mut().find(|r| r.id == id) {
+            r.answered_at = tokio::time::Instant::now().checked_sub(ago).unwrap();
         }
     }
 
@@ -546,17 +603,32 @@ pub(crate) struct SentRequest {
     pub transaction: Vec<u8>,
 }
 
-/// Broadcasts a request's prepared transaction for its order, at most one
-/// per order, before the request expires (and before `cap`, when given),
-/// after checking it pays exactly the request's outputs.
-pub(crate) async fn broadcast_request(
+/// A request's prepared transaction, checked and not yet handed to the
+/// network (`ReadyRequest::broadcast`).
+pub(crate) struct ReadyRequest {
+    pub session: Arc<NetworkSession>,
+    pub wallet: dw_engine::WalletId,
+    pub txid: String,
+    pub transaction: Vec<u8>,
+    draft: Arc<dw_engine::TxDraft>,
+    tx: Arc<dw_engine::PreparedTx>,
+    prepared: u64,
+    key: [u8; 32],
+    deadline: Option<tokio::time::Instant>,
+}
+
+/// Checks a request's prepared transaction for its order: the request's
+/// draft, exactly the request's outputs, no other payment for the order;
+/// with the deadline the broadcast must meet (the request's expiry, and
+/// `cap` when given).
+pub(crate) async fn ready_request(
     state: &AppState,
     open: &OpenRequest,
     request_id: &str,
     draft: u64,
     prepared: u64,
     cap: Option<tokio::time::Instant>,
-) -> Result<SentRequest, AppError> {
+) -> Result<ReadyRequest, AppError> {
     if state.sends.invoice_key(draft)? != Some(open.key)
         || state.bip70.draft_request(draft).as_deref() != Some(request_id)
     {
@@ -578,16 +650,47 @@ pub(crate) async fn broadcast_request(
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     };
-    let outcome = match deadline {
-        Some(deadline) => send::broadcast_before(state, d, tx, prepared, open.key, deadline).await?,
-        None => send::broadcast(state, d, tx, prepared, Some(open.key)).await?,
-    };
-    Ok(SentRequest {
-        outcome: outcome.into(),
+    Ok(ReadyRequest {
         session,
         wallet,
+        txid,
         transaction: raw,
+        draft: d,
+        tx,
+        prepared,
+        key: open.key,
+        deadline,
     })
+}
+
+impl ReadyRequest {
+    /// Hands the transaction to the network under the order key, at most one
+    /// per order, before the deadline.
+    pub(crate) async fn broadcast(self, state: &AppState) -> Result<SentRequest, AppError> {
+        let outcome = match self.deadline {
+            Some(deadline) => send::broadcast_before(state, self.draft, self.tx, self.prepared, self.key, deadline).await?,
+            None => send::broadcast(state, self.draft, self.tx, self.prepared, Some(self.key)).await?,
+        };
+        Ok(SentRequest {
+            outcome: outcome.into(),
+            session: self.session,
+            wallet: self.wallet,
+            transaction: self.transaction,
+        })
+    }
+}
+
+/// Broadcasts a request's prepared transaction for its order (see
+/// `ready_request`).
+pub(crate) async fn broadcast_request(
+    state: &AppState,
+    open: &OpenRequest,
+    request_id: &str,
+    draft: u64,
+    prepared: u64,
+    cap: Option<tokio::time::Instant>,
+) -> Result<SentRequest, AppError> {
+    ready_request(state, open, request_id, draft, prepared, cap).await?.broadcast(state).await
 }
 
 crate::ipc::commands! {

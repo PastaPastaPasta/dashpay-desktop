@@ -498,6 +498,66 @@ pub async fn credit_confirmed_coin(
         .await
 }
 
+/// Makes `draft`'s broadcast hand-off fail: with its outcome unknown when
+/// `maybe_sent` (the engine keeps the transaction's record), else refused by
+/// the network before it left (the record is dropped).
+pub fn fail_broadcasts(draft: &crate::TxDraft, maybe_sent: bool) {
+    struct Fail(bool);
+    impl crate::send::TestBroadcaster for Fail {
+        fn before_entry(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+            Box::pin(async {})
+        }
+
+        fn broadcast(
+            &self,
+            _: &dashcore::Transaction,
+            _: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn Future<Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>>
+                    + Send,
+            >,
+        > {
+            let error = match self.0 {
+                true => platform_wallet::PlatformWalletError::TransactionBroadcastUnconfirmed(
+                    "no answer".into(),
+                ),
+                false => {
+                    platform_wallet::PlatformWalletError::TransactionBroadcast("rejected".into())
+                }
+            };
+            Box::pin(async move { Err(error) })
+        }
+    }
+    *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Fail(maybe_sent)));
+}
+
+/// Makes `draft`'s broadcast hand-off never return: the transaction is
+/// marked sent, then handed to a network that does not answer (an app
+/// stopped mid-hand-off, when its caller is dropped).
+pub fn hang_broadcasts(draft: &crate::TxDraft) {
+    struct Hang;
+    impl crate::send::TestBroadcaster for Hang {
+        fn before_entry(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+            Box::pin(async {})
+        }
+
+        fn broadcast(
+            &self,
+            _: &dashcore::Transaction,
+            _: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn Future<Output = Result<dashcore::Txid, platform_wallet::PlatformWalletError>>
+                    + Send,
+            >,
+        > {
+            Box::pin(std::future::pending())
+        }
+    }
+    *draft.broadcaster.lock().unwrap() = Some(std::sync::Arc::new(Hang));
+}
+
 /// Makes `draft`'s broadcast hand-off succeed without SPV: the library's
 /// network call is stood in for and accepts the transaction; everything the
 /// engine does before and after it (the order binding, the send record)

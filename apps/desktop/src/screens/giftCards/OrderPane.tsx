@@ -657,9 +657,12 @@ function CtxOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
+  // Finished with money sent: deletable once CTX fulfilled or refunded it (a refund reads as an
+  // unknown status), never once it rejected or expired it.
+  const settled = isFinished && details !== undefined && (details.order.status === "fulfilled" || details.order.status === "unknown");
   const canDelete = deleteOffered(
     inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished,
+    isFinished && ((details?.order.txid == null && !details?.order.paymentUnknown) || settled),
   );
   const isSafeOneClick = () =>
     !inGraceWindow &&
@@ -692,13 +695,21 @@ function CtxOrderPane({
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
+    !details.order.paymentUnknown &&
     expiryNow >= details.order.expiresAt * 1000;
+  const paymentSent =
+    details !== undefined &&
+    (details.order.txid !== null || details.order.paymentUnknown) &&
+    details.order.status !== "paid" &&
+    !settled;
   const statusLabel = inGraceWindow
     ? t("giftCards.issuingStatus")
     : details
       ? isExpiredUnpaid
         ? t("giftCards.expiredStatus")
-        : t(`giftCards.ctx.status.${details.order.status}`)
+        : paymentSent
+          ? t("giftCards.status.paymentSubmitted")
+          : t(`giftCards.ctx.status.${details.order.status}`)
       : null;
   const statusTone: StatusTone = inGraceWindow
     ? "processing"
@@ -706,7 +717,7 @@ function CtxOrderPane({
       ? "muted"
       : details.order.status === "fulfilled"
         ? "ready"
-        : details.order.status === "paid"
+        : details.order.status === "paid" || paymentSent
           ? "processing"
           : details.order.status === "rejected"
             ? "danger"
@@ -751,7 +762,7 @@ function CtxOrderPane({
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
-          {details.order.request && !details.order.invoice && !details.paymentUnacknowledged && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
+          {details.order.request && !details.order.invoice && !details.paymentUnacknowledged && (details.invoiceVerifiable || details.order.txid !== null || details.order.paymentUnknown || hadRecentSend) && (
             <CtxRequestCheckout
               order={details.order}
               request={details.order.request}
@@ -759,6 +770,9 @@ function CtxOrderPane({
               walletId={walletId}
               inGraceWindow={inGraceWindow}
               onPaymentSent={markSent}
+              merchantKey={matchedMerchant?.key}
+              onBuyAgain={onBuyAgain}
+              onOtherStore={onOtherStore}
             />
           )}
           {details.paymentUnacknowledged && details.order.txid !== null && (
@@ -789,6 +803,7 @@ function CtxOrderPane({
             details.order.status === "unpaid" &&
             !details.invoiceVerifiable &&
             details.order.txid === null &&
+            !details.order.paymentUnknown &&
             !hadRecentSend &&
             !isExpiredUnpaid && (
               <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">

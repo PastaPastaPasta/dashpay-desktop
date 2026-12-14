@@ -1168,9 +1168,11 @@ export function combineOrders(
           ? "processing"
           : o.status === "fulfilled"
             ? "complete"
-            : o.status === "rejected"
-              ? "cancelled"
-              : "unknown";
+            : o.txid !== null
+              ? "paymentSubmitted"
+              : o.status === "rejected" && !o.paymentUnknown
+                ? "cancelled"
+                : "unknown";
     out.push({
       key: `ctx:${o.id}`,
       provider: "ctx",

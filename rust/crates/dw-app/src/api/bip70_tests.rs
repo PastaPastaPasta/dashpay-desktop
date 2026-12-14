@@ -571,6 +571,7 @@ fn the_signed_outputs_must_be_the_requests() {
         network: Network::Regtest,
         request,
         provider: None,
+        answered_at: tokio::time::Instant::now(),
     };
     let change = out(Some("yChange"), 5_000, true, true);
     let pa = out(Some(REGTEST_A), 150_000, false, false);

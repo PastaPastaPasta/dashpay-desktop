@@ -63,6 +63,10 @@ pub(crate) struct GiftCards {
     pub(super) ctx_staging: OnceLock<Result<ctx::Ctx, AppError>>,
     #[cfg(test)]
     pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
+    /// Tests: CTX orders are not paid through their payment request, as on
+    /// mainnet with the owner's switch off.
+    #[cfg(test)]
+    pub(super) ctx_request_pay_off: AtomicBool,
     pub(super) ctx_logos: logo::Logos,
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
@@ -114,6 +118,8 @@ impl Default for GiftCards {
             ctx_staging: OnceLock::new(),
             #[cfg(test)]
             ctx_test: OnceLock::new(),
+            #[cfg(test)]
+            ctx_request_pay_off: AtomicBool::new(false),
             ctx_logos: logo::Logos::new(logo::CTX),
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
@@ -1556,7 +1562,12 @@ pub(super) async fn check_before_prepare(
         return Ok(None);
     }
     if let Some(request) = state.bip70.request_of_draft(draft, key) {
-        super::bip70::check_before_prepare(state, draft, request?).await?;
+        let request = request?;
+        if request.provider_link().is_some() {
+            let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
+            ctx_commands::check_request_fresh(state, wallet, &request).await?;
+        }
+        super::bip70::check_before_prepare(state, draft, request).await?;
         return Ok(None);
     }
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();

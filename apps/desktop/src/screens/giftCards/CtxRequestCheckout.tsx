@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
-import type { CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
+import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
 import { AmountText, DashButton } from "../../components/basics";
@@ -15,8 +15,17 @@ import { requestSpec, useRequestDraft } from "../pay/PaymentRequestPay";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { confirmSheetVisible, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity } from "./ProviderIdentity";
+import { OrderNextStep } from "./RedeemCard";
 
-type Order = { id: string; expiresAt: number; status: string; txid: string | null };
+type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean };
+
+/** The way out of a request that did not open: fetch it again, a new price (it expired, or its
+ * total is not CTX's price), or another store (CTX's request can't be paid here). */
+function exitOf(failed: Bip70Failure | null, errored: boolean): "retry" | "newPrice" | "otherStore" | null {
+  if (errored || failed?.kind === "fetchFailed") return "retry";
+  if (failed?.kind === "expired" || failed?.kind === "invalidAmount") return "newPrice";
+  return failed ? "otherStore" : null;
+}
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -33,6 +42,9 @@ export function CtxRequestCheckout({
   walletId,
   inGraceWindow,
   onPaymentSent,
+  merchantKey,
+  onBuyAgain,
+  onOtherStore,
 }: {
   order: Order;
   request: CtxPaymentRequest;
@@ -40,6 +52,9 @@ export function CtxRequestCheckout({
   walletId: string;
   inGraceWindow: boolean;
   onPaymentSent: (txid: string) => void;
+  merchantKey: string | undefined;
+  onBuyAgain: (merchantKey: string) => void;
+  onOtherStore?: () => void;
 }) {
   const t = useT();
   const b = useBackend();
@@ -65,7 +80,7 @@ export function CtxRequestCheckout({
     void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
     void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "detail", order.id] });
   };
-  const pending = paidHere || inGraceWindow || order.txid !== null;
+  const pending = paidHere || inGraceWindow || order.txid !== null || order.paymentUnknown;
   const remainingMs = order.expiresAt * 1000 - now;
   const expired = remainingMs <= 0;
   const payable = order.status === "unpaid" && !expired && !pending;
@@ -79,7 +94,7 @@ export function CtxRequestCheckout({
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const send = useCallback((id: string, d: number, p: number) => b.ctxGiftCardRequestBroadcast(order.id, id, d, p), [b, order.id]);
-  const draft = useRequestDraft(walletId, locked, request, send);
+  const draft = useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName"));
   const sheets = usePaySheets(`ctxRequest:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();
@@ -102,12 +117,15 @@ export function CtxRequestCheckout({
   const spec = payable && request ? requestSpec(request) : null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held || !payable, shown, `ctxRequest:${request?.id ?? ""}`);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
+  const failed = opened.data?.kind === "failed" ? opened.data.reason : null;
   const openFailure = opened.isError
     ? errorMessage(opened.error)
-    : opened.data?.kind === "failed"
-      ? requestFailureText(opened.data.reason)
-      : null;
-  const canRetry = opened.isError || (opened.data?.kind === "failed" && opened.data.reason.kind === "fetchFailed");
+    : failed?.kind === "invalidAmount"
+      ? t("giftCards.ctx.invoiceChanged")
+      : failed
+        ? requestFailureText(failed)
+        : null;
+  const exit = exitOf(failed, opened.isError);
 
   return (
     <>
@@ -125,10 +143,18 @@ export function CtxRequestCheckout({
               <p className="field-hint" role="status">{t(request ? "giftCards.ctx.preparing" : "giftCards.ctx.requestLoading")}</p>
             )}
           </div>
-          {canRetry ? (
-            <DashButton className="gift-cta-full" variant="tintedBlue" size="large" onClick={() => setAttempt((n) => n + 1)}>
+          {exit === "retry" ? (
+            <DashButton className="gift-cta-full" variant="tintedBlue" size="large" data-testid="ctx-request-retry" onClick={() => setAttempt((n) => n + 1)}>
               {t("pay.request.tryAgain")}
             </DashButton>
+          ) : exit !== null ? (
+            <OrderNextStep
+              merchantKey={exit === "newPrice" ? merchantKey : undefined}
+              label={t("giftCards.newPrice")}
+              onBuyAgain={onBuyAgain}
+              onOtherStore={onOtherStore}
+              testId="ctx-new-price"
+            />
           ) : (
             <DashButton ref={review} className="gift-cta-full" variant="filledBlue" size="large" disabled={!ready || !spec || !estimate.data} onClick={() => {
               if (spec && estimate.data && ready) sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec);
