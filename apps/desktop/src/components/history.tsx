@@ -366,7 +366,7 @@ export function TxTable({
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>
-                    {ctx.fiat.text(figure.duffs)}
+                    {ctx.fiat.text(figure.duffs) ?? (figure.duffs === 0 ? (ctx.fiat.zero ?? null) : null)}
                   </td>
                 )}
               </tr>

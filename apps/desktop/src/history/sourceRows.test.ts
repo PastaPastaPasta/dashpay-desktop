@@ -13,6 +13,9 @@ import type { NetworkInfo, TxPurpose, TxRow, PlatformActivity, ShieldedActivity,
 import { BackendContext, keys } from "../api/queries";
 import { namesAnyPayout, namesFrom } from "./payoutNames";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
+import { TxGroups, TxTable, type RowContext } from "../components/history";
+import { display } from "../format/display";
+import { DEFAULT_PREFS } from "../app/ui";
 import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
@@ -270,6 +273,25 @@ describe("platform activity rows", () => {
     const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${(duffs / 1e8).toFixed(8)}`;
     expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt)).toEqual({ text: "< 0.00000001", duffs: 1, below: true });
     expect(rowFigure(platformRow(act("d-2", { credits: "90000000" })), fmt)).toEqual({ text: "+0.00090000", duffs: 90_000, below: false });
+  });
+
+  it("prints one figure for a row worth less than a duff in the list, the table and its sheet", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const record = act("sub-1", { credits: "420" });
+    const row = platformRow(record);
+    const shown = display(DEFAULT_PREFS, network);
+    const ctx: RowContext = { display: shown, locale: "en-US", now: new Date("2026-01-02T00:00:00Z"), discreet: false, fiat: { text: () => null, stale: false, shown: false, view: undefined, staleTitle: undefined } };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(keys.platformActivity("w1"), [record]);
+    const render = (el: ReturnType<typeof createElement>) =>
+      renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, el))).replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<");
+    const list = render(createElement(TxGroups, { rows: [row], ctx, onOpen: () => {}, testIdPrefix: "t" }));
+    const table = render(createElement(TxTable, { rows: [row], ctx, onOpen: () => {}, sort: "newestFirst", onSort: () => {} }));
+    const sheet = render(createElement(SourceDetailSheet, { walletId: "w1", txid: row.txid, network }));
+    expect(list).toContain(rowFigure(row, shown.brief).text);
+    expect(table).toContain(rowFigure(row, shown.full).text);
+    expect(sheet).toContain(rowFigure(row, shown.full).text);
+    expect(rowFigure(row, shown.full).text).toMatch(/^< /);
   });
 
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {
