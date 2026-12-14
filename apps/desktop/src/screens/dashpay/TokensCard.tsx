@@ -9,6 +9,7 @@ import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { addErrorText, addProblem, feeInDash, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
+import { localId } from "../../app/localId";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
 export interface TokenShow {
@@ -297,14 +298,14 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
-    const req = { token: text, addId: crypto.randomUUID() };
+    const req = { token: text, addId: localId() };
     checking.current.set(req.addId, req);
     current.current = req.addId;
     add
       .mutateAsync(req)
       .then(
         (info) => {
-          if (current.current !== req.addId) return;
+          if (current.current !== req.addId || !checking.current.has(req.addId)) return;
           showToast(t("tokens.addSheet.done", { name: tokenName(info) }));
           onClose();
         },
