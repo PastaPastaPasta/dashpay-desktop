@@ -12293,6 +12293,10 @@ button.hero-amount {
   gap: var(--dw-space-s);
 }
 
+.qr-sources.is-settling {
+  visibility: hidden;
+}
+
 .qr-sources.is-fill {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

@@ -1039,9 +1039,25 @@ async fn forget_every_slot(state: &AppState, session: &NetworkSession) {
 }
 
 /// The device slots set aside hold secrets of an earlier vault: a wipe or a new vault keeps none.
+/// One the store refuses to delete stays named in its file for the next new vault, recovery or
+/// start on a vault to try again ([`forget_stale_set_aside`]); the wipe or the new vault itself
+/// still went through, so the caller is not told it failed.
 async fn forget_set_aside(state: &AppState, session: &NetworkSession) {
-    if let Err(e) = state.device.forget_set_aside(session.data_dir()).await {
-        tracing::warn!(error = %e, "a set-aside device slot was not removed");
+    if let Err(e) = state.device.forget_set_aside(session.data_dir(), None).await {
+        tracing::warn!(error = %e, "a set-aside device slot was not removed; a later one tries again");
+    }
+}
+
+/// A session that just opened on a vault: device slots set aside for another vault are what a
+/// new vault or recovery could not delete, and go now. Without a vault id nothing goes (a vault
+/// file that can't be read keeps the slot that may be the key to an earlier copy); the next new
+/// vault or recovery deletes them. Run under the session slot, before any command reaches it.
+pub(crate) async fn forget_stale_set_aside(state: &AppState, session: &NetworkSession) {
+    let Some(keep) = session.vault().vault_id() else {
+        return;
+    };
+    if let Err(e) = state.device.forget_set_aside(session.data_dir(), Some(keep)).await {
+        tracing::warn!(error = %e, "a set-aside device slot was not removed; a later one tries again");
     }
 }
 
