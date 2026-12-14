@@ -23,11 +23,10 @@ use super::registration_flow::b58;
 use super::runtime::guard;
 use super::tokens::{
     ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, TokenUnreadable, balances,
-    cap_refused, history, resolve, watch_list,
+    cap_refused, history, resolve, transfer_plan, transfer_receipt, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 use crate::{Engine, NetworkSession, WalletId};
-use futures_util::future::AbortHandle;
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -43,6 +42,8 @@ fn config(decimals: u8, kept: bool) -> TokenConfig {
         plural: "Gems".into(),
         decimals,
         keeps_transfer_history: kept,
+        has_shielded_pool: false,
+        transferable: true,
     }
 }
 
@@ -185,6 +186,82 @@ fn watch_list_puts_defaults_first_then_added_by_time_without_repeats() {
 }
 
 #[tokio::test]
+async fn transfer_requires_a_listed_token_and_a_proved_sufficient_balance() {
+    let contract = id(3);
+    let token = token_of(contract, 1);
+    let list = [(token, TokenSource::Added)];
+    let mut net = FakeNet::default().with_token(contract, 1, config(8, true));
+    let sender = id(4);
+    assert!(transfer_plan(&net, &[], token, sender, 1).await.is_err());
+    assert!(net.asked_balances.lock().unwrap().is_empty());
+    assert_eq!(
+        transfer_plan(&net, &list, token, sender, 1).await,
+        Err(PlatformError::ProofInvalid)
+    );
+    net.balances.insert(token, None);
+    assert!(transfer_plan(&net, &list, token, sender, 1).await.is_err());
+    net.balances.insert(token, Some(5));
+    for amount in [0, 6] {
+        assert!(
+            transfer_plan(&net, &list, token, sender, amount)
+                .await
+                .is_err()
+        );
+    }
+    let plan = transfer_plan(&net, &list, token, sender, 5).await.unwrap();
+    assert_eq!((plan.contract_id, plan.position), (b58(&contract), 1));
+    net.bad_proofs.push(token);
+    assert_eq!(
+        transfer_plan(&net, &list, token, sender, 5).await,
+        Err(PlatformError::ProofInvalid)
+    );
+}
+
+#[test]
+fn only_a_transfer_document_matching_the_payment_confirms_it() {
+    use dash_sdk::platform::tokens::transitions::TransferResult;
+    use dpp::document::{Document, DocumentV0};
+    use dpp::platform_value::Value;
+
+    let (token, sender, recipient) = (id(1), id(2), id(3));
+    let receipt = TransferResult::HistoricalDocument(Document::V0(DocumentV0 {
+        id: id(4),
+        owner_id: sender,
+        properties: BTreeMap::from([
+            ("tokenId".into(), Value::Identifier(token.to_buffer())),
+            (
+                "toIdentityId".into(),
+                Value::Identifier(recipient.to_buffer()),
+            ),
+            ("amount".into(), Value::U64(10)),
+        ]),
+        ..Default::default()
+    }));
+    assert_eq!(
+        transfer_receipt(&receipt, token, sender, recipient, 10),
+        Some(b58(&id(4)))
+    );
+    assert_eq!(
+        transfer_receipt(&receipt, id(5), sender, recipient, 10),
+        None
+    );
+    assert_eq!(
+        transfer_receipt(&receipt, token, id(5), recipient, 10),
+        None
+    );
+    assert_eq!(transfer_receipt(&receipt, token, sender, id(5), 10), None);
+    assert_eq!(
+        transfer_receipt(&receipt, token, sender, recipient, 11),
+        None
+    );
+    let snapshot = TransferResult::IdentitiesBalances(BTreeMap::from([(recipient, 10)]));
+    assert_eq!(
+        transfer_receipt(&snapshot, token, sender, recipient, 10),
+        None
+    );
+}
+
+#[tokio::test]
 async fn resolve_reads_the_contract_and_carries_its_decimals() {
     let contract = id(7);
     let net = FakeNet::default().with_token(contract, 2, config(8, true));
@@ -235,7 +312,7 @@ async fn balances_are_proved_answers_absence_zero_and_unanswered_none() {
         (t2, TokenSource::Added),
         (t3, TokenSource::Added),
     ];
-    let rows = balances(&net, id(50), &list).await.unwrap();
+    let rows = balances(&net, Some(id(50)), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
         .map(|r| {
@@ -274,7 +351,7 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
         (mismatched, TokenSource::Added),
         (unverified, TokenSource::Added),
     ];
-    let rows = balances(&net, id(50), &list).await.unwrap();
+    let rows = balances(&net, Some(id(50)), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
         .map(|r| {
@@ -297,7 +374,7 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
     );
     assert_eq!(*net.asked_balances.lock().unwrap(), vec![vec![t1]]);
 
-    let only_missing = balances(&net, id(50), &[(missing, TokenSource::Added)]).await;
+    let only_missing = balances(&net, Some(id(50)), &[(missing, TokenSource::Added)]).await;
     assert_eq!(only_missing.unwrap()[0].token, None);
     assert_eq!(net.asked_balances.lock().unwrap().len(), 1);
 }
@@ -305,14 +382,14 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
 #[tokio::test]
 async fn balances_of_an_empty_list_ask_nothing_and_a_failed_read_fails() {
     let net = FakeNet::default();
-    assert!(balances(&net, id(50), &[]).await.unwrap().is_empty());
+    assert!(balances(&net, Some(id(50)), &[]).await.unwrap().is_empty());
     assert!(net.asked_balances.lock().unwrap().is_empty());
 
     let net = FakeNet {
         unavailable: true,
         ..FakeNet::default()
     };
-    let err = (balances(&net, id(50), &[(id(1), TokenSource::Added)]).await).unwrap_err();
+    let err = (balances(&net, Some(id(50)), &[(id(1), TokenSource::Added)]).await).unwrap_err();
     assert_eq!(err.code(), PlatformError::Unavailable.code());
 }
 
@@ -496,6 +573,13 @@ impl Adds {
     fn hold_write(&self) -> Arc<crate::coins::TestPause> {
         let pause = Arc::new(crate::coins::TestPause::default());
         *guard(&self.session.platform.token_adds.hold_write) = Some(Arc::clone(&pause));
+        pause
+    }
+
+    /// Holds the next add once its write is noted.
+    fn hold_wrote(&self) -> Arc<crate::coins::TestPause> {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *guard(&self.session.platform.token_adds.hold_wrote) = Some(Arc::clone(&pause));
         pause
     }
 
@@ -691,11 +775,44 @@ fn a_cancelled_add_of_a_listed_token_keeps_it() {
     assert_eq!(t.stored(), stored);
 }
 
+/// Another window's add finds the token listed, by an add still in flight
+/// that is then cancelled: the cancel's delete leaves the row the other
+/// window was told is there.
+#[test]
+fn a_cancelled_adds_delete_leaves_the_row_another_add_found_listed() {
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let pause = t.hold_wrote();
+    struct Release<'a>(&'a crate::coins::TestPause);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release.notify_one();
+        }
+    }
+    std::thread::scope(|s| {
+        let a = s.spawn(|| t.add_as(token, "a"));
+        let release = Release(&pause);
+        assert!(
+            pause.wait_reached(Duration::from_secs(30)),
+            "the add never wrote"
+        );
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(2);
+        drop(release);
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+        assert!(b.join().unwrap().is_ok(), "the other add answers listed");
+    });
+    assert_eq!(t.stored().len(), 1, "the row it answered with stays");
+}
+
 #[test]
 fn a_cancel_deletes_only_what_its_add_created_and_no_add_wrote_since() {
     let adds = super::tokens::TokenAdds::default();
     let (wallet, token) = (WalletId([1; 32]), id(9));
-    let pair = || AbortHandle::new_pair().0;
+    let pair = || crate::bounded_read::read_handles().0;
     let checking = adds.begin(wallet, token, "a".into(), pair());
     assert_eq!(adds.cancel(wallet, token, "a"), None, "nothing written yet");
     assert!(!adds.claim_write(checking.ticket));
@@ -805,4 +922,53 @@ fn a_cancel_after_the_claim_deletes_the_row_the_add_created() {
         assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
     });
     assert!(t.stored().is_empty());
+}
+
+/// Removing an added token needs only the app database: with the Shielded
+/// store unable to open, the token still comes off the list.
+#[test]
+fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
+    use super::unfinished::{LockKindId, open_fails};
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    t.add(token).unwrap();
+    assert_eq!(t.stored().len(), 1);
+    open_fails::set(&t.session, LockKindId::Shielded, true);
+    t.engine.block_on(t.dp.remove_token(b58(&token))).unwrap();
+    open_fails::set(&t.session, LockKindId::Shielded, false);
+    assert!(t.stored().is_empty());
+}
+
+/// A read's quorum-wait bound reaches the task each engine hop spawns
+/// (`on_runtime`, `DashPay::on_wallet`, `topup::on_lib`), read as the hop is
+/// first polled: hops made before the bound and awaited under it carry it,
+/// and one awaited outside it carries none.
+#[test]
+fn each_engine_hop_carries_the_read_bound_into_its_task() {
+    use super::trust::WaitBound;
+    type Seen = Option<Arc<WaitBound>>;
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let (session, dp, wallet) = (Arc::clone(&t.session), Arc::clone(&t.dp), t.wallet);
+    let bound = WaitBound::new(Duration::from_secs(60));
+    let under = Arc::clone(&bound);
+    let (runtime, on_wallet, on_lib, outside) = t.engine.block_on(async move {
+        let runtime = session.on_runtime(async { Ok(WaitBound::current()) });
+        let on_wallet =
+            dp.on_wallet(|_, _, _| async { Ok::<Seen, PlatformError>(WaitBound::current()) });
+        let on_lib = super::topup::on_lib(&session, wallet, |_, _| async {
+            Ok::<Seen, PlatformError>(WaitBound::current())
+        });
+        let carried = WaitBound::scope(under, async {
+            (runtime.await, on_wallet.await, on_lib.await)
+        })
+        .await;
+        let outside = session.on_runtime(async { Ok(WaitBound::current()) }).await;
+        (carried.0, carried.1, carried.2, outside)
+    });
+    let is_bound = |seen: Seen| seen.is_some_and(|b| Arc::ptr_eq(&b, &bound));
+    assert!(is_bound(runtime.unwrap()), "on_runtime");
+    assert!(is_bound(on_wallet.unwrap()), "on_wallet");
+    assert!(is_bound(on_lib.unwrap()), "on_lib");
+    assert!(outside.unwrap().is_none(), "no bound outside a read");
 }

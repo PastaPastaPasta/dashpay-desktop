@@ -1279,6 +1279,26 @@ export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unk
 export type CtxPaymentRequest = { duffs: number, host: string, };
 
 /**
+ * When the wallet's CTX `Payment`s should be posted again.
+ */
+export type CtxPaymentRetry = {
+/**
+ * Due ones whose order was read from CTX this run (and posted when
+ * still unpaid there).
+ */
+handled: number,
+/**
+ * UNIX seconds when the next kept `Payment` is due; none when none is
+ * left to post (or no CTX sign-in to read its order with).
+ */
+nextAt: number | null,
+/**
+ * A due `Payment` could not be handled now (CTX out of reach, or one
+ * still due after this run): try again later.
+ */
+failed: boolean, };
+
+/**
  * A row of the currency picker.
  */
 export type CurrencyRate = { code: string, price: string, rateAt: number, source: RateSourceName, };
@@ -1452,6 +1472,10 @@ pasteButton?: boolean,
  * `device_open_app_settings` opens the app's page in the system settings.
  */
 appSettings?: boolean,
+/**
+ * `device_open_location_settings` opens the system's location switch.
+ */
+locationSettings?: boolean,
 /**
  * `device_set_screen_bright` turns the screen to full and keeps it on.
  */
@@ -1891,7 +1915,7 @@ unread: Array<LockKind>, };
 /**
  * What a lease is for; it fixes which budgets its grants may fund.
  */
-export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "appConnect" | "appDisconnect";
+export type FlowKindName = "registration" | "topUp" | "withdraw" | "nameRegistration" | "profileEdit" | "contactRequest" | "accept" | "acceptAndPay" | "privateDetails" | "enableDashPayKeys" | "contactPayment" | "voting" | "masternodeRegistration" | "keyChange" | "sharedMasternode" | "dissolution" | "proposal" | "platformAddressMove" | "platformAddressSend" | "shield" | "platformAddressFund" | "shieldedSpend" | "shieldDrain" | "masternodeWithdraw" | "contactPayFromBalance" | "marketplaceTrade" | "tokenTransfer" | "appConnect" | "appDisconnect";
 
 export type FlowLockReport = {
 /**
@@ -5508,7 +5532,7 @@ unreadable: TokenUnreadableName | null,
  * Proved, in the token's smallest unit; `null` when the token is
  * unreadable or Platform gave no proved answer.
  */
-balance: string | null, };
+balance: string | null, shieldedBalance: string | null, shieldedReserved: string, };
 
 export type TokenDirectionName = "received" | "sent";
 
@@ -5522,7 +5546,7 @@ export type TokenInfo = { tokenId: string, contractId: string, position: number,
 /**
  * The contract's English singular name; empty when it has none.
  */
-name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, source: TokenSourceName, };
+name: string, pluralName: string, decimals: number, keepsTransferHistory: boolean, hasShieldedPool: boolean, transferable: boolean, source: TokenSourceName, };
 
 export type TokenSourceName = "default" | "added";
 
@@ -5531,6 +5555,16 @@ export type TokenTransfer = { id: string, direction: TokenDirectionName,
  * The recipient of a send, the sender of a receipt.
  */
 counterparty: string, amount: string, createdAtMs: number | null, publicNote: string | null, };
+
+export type TokenTransferOutcome = {
+/**
+ * The proved transfer document id, empty when execution has not been proved.
+ */
+id: string, tokenId: string, amount: string, source: TokenTransferSource, recipient: string, state: TokenTransferState, };
+
+export type TokenTransferSource = "identity" | "shielded";
+
+export type TokenTransferState = "done" | "pending";
 
 /**
  * Why a listed token could not be read.

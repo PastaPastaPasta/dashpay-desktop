@@ -122,4 +122,4 @@ export function Chip({ tone = "info", quiet = false, children }: { tone?: Tone; 
   return <span className={`chip chip-${tone}${quiet ? " chip-quiet" : ""}`}>{children}</span>;
 }
 
-export { DashButton, type ButtonSize, type ButtonStyle } from "./button";
+export { DashButton, SlotLabel, type ButtonSize, type ButtonStyle } from "./button";

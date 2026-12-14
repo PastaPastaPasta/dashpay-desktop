@@ -63,9 +63,32 @@ To turn it on for mainnet, set `DW_CTX_REQUEST_PAY_MAINNET=1`:
      expired." with "Buy again" after it.
    - A mark with no outcome (the app stopped after the mark, at the hand-off) reads as maybe sent,
      never as payable.
-5. **Telling CTX.** The `Payment` is posted right after the broadcast. Later it is posted again on
-   reads of the order and of the order list, at 30 s, 2 min, 10 min, 30 min and 2 h, until CTX
-   acknowledges it or shows the order paid. Six posts in all.
+5. **Telling CTX.** The `Payment` is posted right after the broadcast. Later it is posted again at
+   30 s, 2 min, 10 min, 30 min and 2 h, until CTX acknowledges it or shows the order paid. Six posts
+   in all.
+   - The wallet's retry posts them (`ctx_gift_card_post_due`, `useCtxPaymentRetry`). It runs while
+     the wallet is open and CTX is on for its network: at unlock, when the next kept `Payment` is
+     due, and when My gift cards is shown or read. After a failed run it waits 30 s, doubling up to 30 min.
+     A phone app shown again past the due time runs it at once. Locking, another wallet or network,
+     or CTX turned off stops it. Opening an order posts its due `Payment` too. The order list does
+     not post.
+   - It runs only for the selected wallet on the selected network, and only with CTX on in
+     Settings there. Another wallet's reports wait until that wallet is selected.
+   - It posts only for orders of the CTX account signed in now. Another account's reports wait
+     until that account signs in again; with no CTX sign-in, nothing is posted.
+   - A refreshed list, or My gift cards shown, does not cut a backoff short. A due report counts as
+     handled only when the run changed what the order keeps (the report claimed, answered or
+     forgotten, or the order's status). One left as it was is not handled and the run reports a
+     failure: its claim could not be saved, CTX gave a status the wallet does not read, a read
+     failed, or the post stopped early.
+   - The retry reads what the wallet keeps first. With none due, nothing is contacted: no CTX
+     sign-in refresh, no lookup, no connection. A due one has its order read from CTX first, as
+     Order Details does, so a paid, fulfilled or refunded order forgets its `Payment` unposted.
+   - A post is claimed and counted before it is sent. A slow one still counts, and one still running
+     is not sent again. One retry runs per wallet at a time: it claims the run before it waits for
+     the CTX lock, so a second call returns at once even while the first waits on CTX.
+   - CTX off for the network (Settings) stops the posts. The mainnet request switch does not: a
+     `Payment` kept while it was on still goes.
    - It is posted only for the transaction the engine recorded for the order.
    - After the last post, an order CTX still shows unpaid (or rejected or expired) shows the order id
      and the txid, both copyable, and asks the user to contact CTX.
@@ -156,22 +179,24 @@ environment, until all of these are true:
 
 - **The real purchase above** shows that CTX accepts a `Payment` for a transaction already on the
   network.
-- **Retries keep running while the wallet stays open.** Today the app reads the CTX orders once
-  after unlock. A `Payment` that comes due later is posted only when the order list or the order is
-  read again.
 - **A paid order that CTX reports rejected is still polled** until CTX fulfils or refunds it.
   Today polling stops at "rejected", so a later refund shows only when the order is opened again.
 - **Send refuses a CTX order's own `r=` link** ("Known limits" below). Until then, an order paid
   from its order screen can be paid a second time through Send.
-- **A slow `Payment` POST counts against the retry limit.** The attempt is recorded before the
-  POST. Today it is counted only after the POST returns, and the order list stops waiting after
-  5 s, so a slow CTX could be posted to past the six-post limit.
 - **Reopening checkout fetches the request again.** Today a request cached in the renderer is
   reused for up to 60 s, even after the order read showed that CTX now names another request. That
   request can't be paid (it is refused before signing), but reopening doesn't recover.
 - **The request's expiry reaches the signer.** Today an expired request is refused before
   preparing and at broadcast, but a request that expires during preparation is still signed. The
   signed transaction is then discarded.
+- **A report whose order can't be read still reaches the support card.** Posting now needs a
+  successful CTX order read first (the earlier list path posted without it). While reads fail (CTX's
+  API down, or the order not readable under the account signed in), the report never runs out of
+  posts, so the "contact CTX" card with the order id and txid never appears.
+
+Already true: retries keep running while the wallet stays open, for the selected wallet and network
+with CTX on; a slow `Payment` POST counts against the six-post limit; a refreshed list cannot cut a
+retry's backoff short; and retries post only for the CTX account that made the order (step 5).
 
 ## What an order shows
 
