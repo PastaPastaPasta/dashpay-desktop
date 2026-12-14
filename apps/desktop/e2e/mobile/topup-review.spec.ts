@@ -122,8 +122,15 @@ test("the inline top-up keeps Cancel beside Confirm & pay", async ({ page }) => 
   const cancel = page.getByTestId("topup-back");
   await expect(cancel).toBeVisible();
   await expect(cancel).toHaveText("Cancel");
-  const pay = (await page.getByTestId("topup-pay").boundingBox())!;
-  const back = (await cancel.boundingBox())!;
+  // The sheet slides up: both read once it has stopped, in the same frame.
+  await settle(page);
+  const { pay, back } = await page.evaluate(() => {
+    const rect = (id: string) => {
+      const r = document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    return { pay: rect("topup-pay"), back: rect("topup-back") };
+  });
   // Two buttons, neither over the other.
   expect(back.y + back.height <= pay.y + 0.5 || pay.y + pay.height <= back.y + 0.5 || back.x + back.width <= pay.x + 0.5 || pay.x + pay.width <= back.x + 0.5).toBe(true);
 });
