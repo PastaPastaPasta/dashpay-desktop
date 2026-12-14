@@ -80,7 +80,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page, "pending");
     await expect(body(page)).toHaveAttribute("data-outcome", "shielded");
-    await expect(page.getByTestId("move-mixed-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("move-mixed-outcome-title")).toHaveText(/^Shielded$/);
     await expect(page.getByTestId("move-mixed-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);

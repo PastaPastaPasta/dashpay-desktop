@@ -72,7 +72,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     // Every payment asks for the passphrase here: the wallet can't finish it alone, the sheet's Finish asks.
     await page.getByTestId("breakdown-shielded").click();
     await authorize(page, page.getByTestId("balance-info-sheet").getByTestId("pending-finish"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     await expect(caption("shielded")).not.toHaveText(/pending/);
     // An add whose lock has no proof yet finishes by itself once it has: no Finish.
@@ -97,7 +97,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(page.getByTestId("transfer-attention").getByTestId(`${prefix}-unseen`)).toBeVisible();
       for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
       await page.getByTestId(`${prefix}-unseen-action`).click();
-      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /added to Shielded/i : /added to Platform/i);
+      await expect(page.getByTestId(`${prefix}-outcome-title`)).toHaveText(pool === "shielded" ? /^Shielded$/ : /^Topped Up$/);
     });
   }
 }
@@ -134,7 +134,7 @@ test("An open Shielded passphrase prompt survives a pending amount appearing and
   await input.pressSequentially("mo");
   await input.press("Enter");
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
 });
 
 for (const theme of FUNCTIONAL_THEMES) {

@@ -231,7 +231,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await page.getByTestId("topup-done").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Identity balance top-up" }).first();
+    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Top Up" }).first();
     await expect(row).toBeVisible();
     if (shots) {
       await fontsReady(page);

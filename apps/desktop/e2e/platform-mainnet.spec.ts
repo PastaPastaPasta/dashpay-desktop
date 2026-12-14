@@ -90,7 +90,7 @@ for (const theme of ["light", "dark"] as const) {
       await shot(page, `${theme}-transfer-add-on`);
       await page.getByTestId("transfer-continue").click();
       await authorize(page, page.getByTestId("platform-fund-go"));
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/^Topped Up$/);
       expect(await callsOf(page, "platform_fund")).toBe(1);
       await done(page, errors);
     });

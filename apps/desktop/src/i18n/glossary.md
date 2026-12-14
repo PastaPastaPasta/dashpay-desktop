@@ -20,6 +20,9 @@ same word, and they note that word here under the language's section when the ca
 | username | no | A DashPay name such as @alice, registered on Platform. |
 | identity | no | The Platform record a username and its identity balance belong to. |
 | identity balance | no | The balance held on a DashPay identity that pays Dash Platform fees for usernames, profile changes and contacts. Separate from Platform balance; never called "credits" or "Platform balance" in the UI. |
+| Shield, Unshield | no | The wallet's own moves into Shielded (from Dash or Platform) and out of it (to Dash or Platform). Never "internal transfer". |
+| Top Up | no | The wallet's own move from Dash into Platform or an identity balance. Never "internal transfer". |
+| Withdraw | no | The wallet's own move from Platform to its Dash wallet. |
 | Platform balance | no | Dash held at the wallet's Platform addresses (Home's Platform tile and Send's "From" source). Never used for an identity's balance. |
 | contact | no | Another DashPay user that you and they have both accepted. |
 | recovery phrase | no | The 12 or 24 words that restore a wallet. Never "seed", "mnemonic" or "backup words". |

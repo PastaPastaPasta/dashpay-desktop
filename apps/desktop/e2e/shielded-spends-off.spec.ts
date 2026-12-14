@@ -215,7 +215,7 @@ test.describe("Shielded spends off", () => {
     await page.getByTestId("breakdown-shielded").click();
     await expect(page.getByTestId("pending-finish")).toBeEnabled();
     await authorize(page, page.getByTestId("pending-finish"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     // No sync has found the resumed lock's note yet: no "New balance".
     await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");

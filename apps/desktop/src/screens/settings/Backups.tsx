@@ -295,6 +295,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
 }
 
 function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () => void }) {
+  const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
   const lock = useLockStatus();
@@ -328,8 +329,18 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
               </DetailRow>
             </dl>
           )}
-          <DashButton variant="filledBlue" size="large" fill data-autofocus onClick={onClose}>
-            Done
+          <DashButton
+            variant="filledBlue"
+            size="large"
+            fill
+            data-autofocus
+            data-testid={model.unsure ? "settings-backup-saved-it" : undefined}
+            onClick={() => {
+              if (model.unsure) model.savedIt();
+              onClose();
+            }}
+          >
+            {model.unsure ? t("settings.backups.savedIt") : "Done"}
           </DashButton>
         </>
       ) : encrypted ? (
