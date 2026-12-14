@@ -175,10 +175,12 @@ test("a kept-figures read that never answers hides no held-back line past that w
     const f = window.__dwFixture!;
     const w = f.world.wallets[0]!;
     w.summary.balances = { ...w.summary.balances!, heldUnfinished: 50_000_000, heldUnvalued: 0 };
+    f.hold("home_pools" as never);
     f.emit({ kind: "eventsOverflowed" });
   });
   for (let i = 0; i < 10 && (await page.getByTestId("hero-held").count()) === 0; i++) await page.clock.runFor(16);
   await expect(page.getByTestId("hero-held")).toHaveCount(1);
+  await expect(page.getByTestId("page-home")).toHaveAttribute("data-kept-pending");
   await page.clock.runFor(1_100);
   await expect(page.getByTestId("page-home")).not.toHaveAttribute("data-kept-pending");
   await expect(page.getByTestId("hero-held")).toBeVisible();
