@@ -38,7 +38,7 @@ import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
 import { full } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
-import { expiryText, paymentRequestRefused, requestErrorText, requestLive, type RequestFacts } from "./paymentRequest";
+import { expiryText, paymentRequestRefused, requestErrorText, requestLive, requestUnconfirmed, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
@@ -659,7 +659,7 @@ export function ConfirmSheet({
             {value(total, "pay-confirm-total-fiat")}
           </DetailRow>
         </dl>
-        {request?.merchant.kind === "unverified" && (
+        {request && requestUnconfirmed(request) && (
           <p className="fee-warning" data-testid="pay-confirm-request-unverified">
             {t("pay.request.unverifiedNote", { host: request.requestHost })}
           </p>
@@ -864,6 +864,10 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
             <span className="confirm-label verbatim" data-testid="pay-confirm-request-name">{merchant.name}</span>
             <Chip tone="info">{t("pay.request.verified")}</Chip>
           </span>
+        ) : request.provider !== undefined ? (
+          <span className="request-merchant">
+            <span className="confirm-label verbatim" data-testid="pay-confirm-request-name">{request.provider}</span>
+          </span>
         ) : (
           <span className="request-merchant">
             <span className="confirm-label verbatim">{request.requestHost}</span>
@@ -871,7 +875,7 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
           </span>
         )}
       </DetailRow>
-      {merchant.kind === "verified" && (
+      {!requestUnconfirmed(request) && (
         <DetailRow label={t("pay.request.requestedFrom")} testId="pay-confirm-request-host">
           <span className="verbatim">{request.requestHost}</span>
         </DetailRow>

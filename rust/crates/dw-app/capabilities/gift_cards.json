@@ -39,6 +39,8 @@
     "allow-ctx-gift-card-orders",
     "allow-ctx-gift-card-draft",
     "allow-ctx-gift-card-broadcast",
+    "allow-ctx-gift-card-open-request",
+    "allow-ctx-gift-card-request-broadcast",
     "allow-bitrefill-gift-card-account",
     "allow-bitrefill-gift-card-resume",
     "allow-bitrefill-gift-card-sign-in",

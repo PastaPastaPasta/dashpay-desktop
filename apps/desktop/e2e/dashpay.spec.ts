@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { CARDS, payFromDashWallet, setShielded } from "./dashpay";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-08: the DashPay status card on Home, the identity chip, the Join DashPay page, the voting
 // info and the FAQ on the fixture backend, by parity ID: IOS-065 (the Join DashPay banner states,
@@ -25,7 +25,7 @@ async function openJoin(page: Page, scenario: string, theme: Theme = "light", ex
 const card = (page: Page) => page.getByTestId("dashpay-card");
 const chip = (page: Page) => page.getByTestId("toolbar-chip");
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, title }] of Object.entries(CARDS)) {
     test(`IOS-065 / AND-024 Home card ${state} ${theme}: title, single header control, 0 serious axe issues`, async ({ page }) => {
       const errors = await open(page, scenario, theme, extra);
@@ -306,7 +306,7 @@ test("DP5-03 an invitation link opens its claim screen in place of the Join intr
   await expect(page.getByTestId("join-intro")).toHaveCount(0);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`IOS-129 / IOS-134 Join page, voting info and FAQ ${theme}: 0 serious axe issues`, async ({ page }) => {
     const errors = await openJoin(page, "dashpay-no-identity", theme);
     await expect(page.getByTestId("join-create")).toBeEnabled();

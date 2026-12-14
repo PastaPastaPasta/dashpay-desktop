@@ -1012,10 +1012,11 @@ export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockSta
 
 /**
  * Change PIN: the current PIN (counted as any attempt), then the same
- * secret sealed under `newPin`. The vault does not change.
+ * secret sealed under `newPin`. The vault does not change. `null`: the
+ * new PIN is in force, but the status could not be read after it.
  */
-export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("change_pin", { oldPin, newPin });
 }
 
 /**
@@ -1059,10 +1060,14 @@ export function passphraseToPin(passphrase: string, newPin: string): Promise<Loc
 /**
  * "Set a PIN" on a device-protected wallet: the system prompt releases
  * its secret, which is then sealed under `newPin`; the device slot
- * goes. The vault does not change.
+ * goes. The vault does not change. The PIN slot is written marked, so
+ * one stopped before its seal leaves a device-protected wallet; a commit
+ * that fails keeps the device slot until an unlock with the PIN's secret
+ * clears the mark. Once the seal is written the PIN is in force: `null`
+ * when the status could not be read after it, as `changePin`.
  */
-export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
-  return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
+export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("device_to_pin", { newPin, prompt });
 }
 
 /**
@@ -1814,7 +1819,9 @@ export function coreMnemonicCompatibility(walletId: string): Promise<CoreMnemoni
  * Writes the wallet for dash-qt to `fileName` inside the session's backup
  * directory (bare file name only, mode 0600, never over an existing
  * file). The file holds private keys: needs a `revealSecret` grant for
- * the wallet (`grantId`), redeemed after the checks.
+ * the wallet (`grantId`), redeemed after the checks. A phone writes it
+ * in the share sheet's own directory instead, hands it to the sheet and
+ * keeps no copy (`shared`).
  */
 export function exportForCore(walletId: string, format: CoreExportFormatName, fileName: string, grantId: string): Promise<CoreExportReport> {
   return invoke<CoreExportReport>("export_for_core", { walletId, format, fileName, grantId });
@@ -4714,6 +4721,28 @@ export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<num
 }
 
 /**
+ * Fetches and verifies the payment request (BIP70) a CTX order asks to
+ * be paid through, from CTX's own domain only, after CTX confirms the
+ * order is unpaid at the price shown; refused outside the order's quote
+ * window or once it has a payment. The request's total must be the
+ * order's DASH price. A ready request is drafted with `bip70Draft` and
+ * sent with `ctxGiftCardRequestBroadcast`.
+ */
+export function ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open> {
+  return invoke<Bip70Open>("ctx_gift_card_open_request", { walletId, orderId });
+}
+
+/**
+ * Broadcasts a CTX order's payment request draft (CTX read again first:
+ * unpaid, same price), at most one transaction per order and inside the
+ * order's quote window, then posts the `Payment`; one CTX did not
+ * acknowledge is kept with the order and posted again on later reads.
+ */
+export function ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment> {
+  return invoke<Bip70Payment>("ctx_gift_card_request_broadcast", { orderId, requestId, draft, prepared });
+}
+
+/**
  * Broadcasts a Pay draft bound to a CTX order.
  */
 export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
@@ -5858,6 +5887,8 @@ export type CommandArgs = {
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
+  ctx_gift_card_open_request: { walletId: string; orderId: string };
+  ctx_gift_card_request_broadcast: { orderId: string; requestId: string; draft: number; prepared: number };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   cardsrelay_gift_card_login: { email: string };
   cardsrelay_gift_card_verify: { walletId: string; email: string; code: string };
@@ -6004,11 +6035,11 @@ export type CommandResults = {
   remove_biometric_unlock: DeviceUnlockStatus;
   create_vault_with_pin: LockStatus;
   unlock_with_pin: LockStatus;
-  change_pin: DeviceUnlockStatus;
+  change_pin: DeviceUnlockStatus | null;
   reset_pin_with_biometric: DeviceUnlockStatus;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
-  device_to_pin: DeviceUnlockStatus;
+  device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
@@ -6466,6 +6497,8 @@ export type CommandResults = {
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
+  ctx_gift_card_open_request: Bip70Open;
+  ctx_gift_card_request_broadcast: Bip70Payment;
   ctx_gift_card_broadcast: BroadcastOutcome;
   cardsrelay_gift_card_login: null;
   cardsrelay_gift_card_verify: CardsRelayAccount;
@@ -7076,6 +7109,8 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
+  ctx_gift_card_open_request: "gift_cards",
+  ctx_gift_card_request_broadcast: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
   cardsrelay_gift_card_login: "gift_cards",
   cardsrelay_gift_card_verify: "gift_cards",

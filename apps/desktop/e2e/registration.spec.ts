@@ -5,7 +5,7 @@ import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../src/fixture/scenarios"
 import { checkUsername } from "../src/fixture/registration";
 import { seriousAxeViolations } from "./axe";
 import { payFrom, payFromDashWallet, platformRunFails, setShielded, shieldedRunFails } from "./dashpay";
-import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-09: the username registration wizard on the fixture backend, by parity ID: IOS-066 (choose
 // a username: the checklist, availability, the contested explanation), IOS-067 (the cost and
@@ -820,7 +820,7 @@ const SCREENS: { name: string; scenario: string; reach: (page: Page) => Promise<
   { name: "quote-changed", scenario: "dashpay-no-identity", reach: (page) => platformRunFails(page, LABEL, "replanRefused") },
 ];
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   for (const s of SCREENS)
     test(`DP1-09 ${s.name} ${theme}: 0 serious axe issues`, async ({ page }) => {
       const errors = await open(page, s.scenario, theme);

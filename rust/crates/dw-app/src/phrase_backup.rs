@@ -136,21 +136,9 @@ fn update(dir: &Path, change: impl FnOnce(&mut Facts)) -> Result<Facts, String> 
         migrated: facts.migrated,
     })
     .map_err(|e| format!("{FILE}: {e}"))?;
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    write_private(&tmp, &bytes).map_err(|e| format!("{FILE}: {e}"))?;
-    std::fs::rename(&tmp, path(dir)).map_err(|e| format!("{FILE}: {e}"))?;
+    crate::device_unlock::replace_file(dir, FILE, &bytes, |_| Ok(()))
+        .map_err(|e| format!("{FILE}: {e}"))?;
     Ok(facts)
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 /// Records `state` for `wallet`.
@@ -438,6 +426,29 @@ mod tests {
 
     fn dir() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    /// The file is replaced as the credential indexes are: a fresh owner-only file, never a
+    /// stale temporary one with its mode, then renamed and the directory synced.
+    #[cfg(unix)]
+    #[test]
+    fn the_file_is_written_owner_only_over_a_stale_temporary_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = dir();
+        let stale = dir.path().join(format!("{FILE}.tmp"));
+        std::fs::write(&stale, b"stale").unwrap();
+        std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o644)).unwrap();
+        record(dir.path(), "w1", PhraseBackup::Verified).unwrap();
+        let mode = std::fs::metadata(dir.path().join(FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(!stale.exists());
+        assert_eq!(
+            read(dir.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
     }
 
     #[test]

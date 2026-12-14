@@ -5,6 +5,9 @@ desktop binary, the Android app's `libdw_app.so` and the iOS app's static
 library. The renderer (`apps/desktop`) and the engine (`dw-engine`, linked
 in-process) are the same on all of them.
 
+Release candidates also publish a signed APK and an unsigned IPA for testers:
+[`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md).
+
 ## Android
 
 ### Build
@@ -96,6 +99,11 @@ The script needs macOS and:
 | rustup | toolchain 1.98.1 from `rust/rust-toolchain.toml` | the script adds `aarch64-apple-ios-sim` or `aarch64-apple-ios` |
 | node and pnpm | node 26.9, pnpm 12.26 | |
 | xcodegen | 2.47 | only to regenerate the project after editing `project.yml` |
+
+CI's release builds of the candidate IPA (`release.yml` `ios`, `macos-26`) cannot use Xcode 27 yet: the hosted image
+has Xcode 26.0 to 26.6 (December 2026). They build with its default, Xcode 26.6 and the iOS 26.5 SDK, which works
+(release run 49166982185), and warn. The job's `Xcode` step switches to the newest `/Applications/Xcode_27*.app`
+by itself once the image has one ([`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md)).
 
 It installs the renderer's packages and runs `tauri ios build`, which builds
 the renderer, then the Xcode project, whose "Build Rust Code" phase builds
@@ -435,6 +443,39 @@ the chooser's result only then, and reports a choice it heard of late as a
 cancel; iOS's sheet ends in front); ten minutes after the share as a backstop
 while the app stays away (a frozen background process runs it on return); and
 at every start.
+
+A Dash Core export (plaintext private keys) is written straight into that
+`share/` directory, never into the wallet's backups: the engine stages and
+publishes it there (its staging file is recorded and deleted at the next start
+if left), dw-app reads it into memory and deletes it, and the plugin writes the
+sheet's copy into the same directory, which goes as above. Its report and a
+backup's carry what the sheet can tell (`shared`): on iOS whether an activity
+completed (`true`/`false`); on Android nothing certain (`null`: the chooser
+reports only a picked target, may hear of one late, and never whether the
+target kept the file); `false` on both when the sheet could not be shown. An
+export the sheet surely did not send goes back to its choice and leaves no
+copy; one it may have sent shows the line to keep any copy safe. Only a backup
+surely sent (`true`) completes the backup reminder on a phone (the file stays
+in the app's backups either way); on Android, where the sheet can't tell, the
+backup's done screen asks "I saved it", which completes the reminder, and its ×
+leaves the reminder open.
+
+A plaintext key export is shared without copy actions where the platform
+allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal
+Clipboard), Print, Assign to Contact, Add to Reading List, Save Image, Markup
+and Books; AirDrop, Mail, Messages and Save to Files stay. Android's chooser
+has no public switch for its own Copy action (`EXTRA_EXCLUDE_COMPONENTS`
+excludes apps, not it): the file goes as `application/octet-stream`, so the
+chooser has no text to preview or copy, in a clip marked sensitive
+(`android.content.extra.IS_SENSITIVE`), which keeps a copy out of clipboard
+previews and keyboard clipboard history. The sheet's file is written in an
+owner-only `share/` (0700) as an owner-only file (0600), and the bytes are
+cleared in dw-app and the plugin once written. To check on a device (the
+device lanes): on iOS a Core export's sheet shows no Copy, Print or Assign to
+Contact and still offers Save to Files and AirDrop, while a backup's sheet keeps
+Copy; on Android 13 and 14 a Core export's chooser offers no text preview, and
+if it offers Copy, the pasted clip shows no preview and stays out of Gboard's
+clipboard history, while a backup's chooser is unchanged.
 
 ### Deep links and shortcuts
 

@@ -3,9 +3,9 @@ import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { layout, radius } from "../src/styles/tokens.generated";
 import { seriousAxeViolations } from "./axe";
 import { seedExplainerDismissed } from "./coinjoin";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const scenario of ["protocol-unknown", "protocol-equal"] as const) {
     test(`${scenario} (${theme}): shows no advisory banner`, async ({ page }) => {
       const errors = trackPageErrors(page);
