@@ -2589,14 +2589,15 @@ mod tests {
         let (demo, wallet, key) = request_wallet(ctx, &pki);
         let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
         let (draft, prepared, txid) = prepare(&demo, wallet, &id);
-        let state = demo.state();
-        dw_engine::test_support::hang_broadcasts(&state.sends.draft(draft).unwrap(), before_mark);
-        let stopped = tauri::async_runtime::block_on(async {
-            let send = ctx_request_broadcast(&state, ORDER.into(), id, draft, prepared);
-            tokio::time::timeout(std::time::Duration::from_secs(3), send).await
-        });
+        let stopped = {
+            let state = demo.state();
+            dw_engine::test_support::hang_broadcasts(&state.sends.draft(draft).unwrap(), before_mark);
+            tauri::async_runtime::block_on(async {
+                let send = ctx_request_broadcast(&state, ORDER.into(), id, draft, prepared);
+                tokio::time::timeout(std::time::Duration::from_secs(3), send).await
+            })
+        };
         assert!(stopped.is_err(), "still broadcasting when the app stops");
-        drop(state);
         (demo, wallet, key, txid, posted)
     }
 
