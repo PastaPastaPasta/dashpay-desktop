@@ -30,6 +30,13 @@ async function heroAtDash(page: Page) {
 async function seedLastPools(page: Page, last: { shielded?: number; platform?: number }, legacy = false) {
   await openPhone(page, "funded");
   await settle(page);
+  // The app keeps this page's own figures as soon as it has read them; the seed goes in after that
+  // write, never under it.
+  await page.waitForFunction(() => {
+    const f = window.__dwFixture!;
+    const kept = JSON.parse(localStorage.getItem(`dw-fixture.home-pools:${f.world.launch.network.dirName}:${f.world.wallets[0].summary.walletId}`) ?? "null");
+    return typeof kept?.shielded === "number" && typeof kept?.platform === "number";
+  });
   await page.evaluate(
     ({ last, legacy }) => {
       const f = window.__dwFixture!;
