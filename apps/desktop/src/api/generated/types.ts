@@ -1473,6 +1473,10 @@ pasteButton?: boolean,
  */
 appSettings?: boolean,
 /**
+ * `device_open_location_settings` opens the system's location switch.
+ */
+locationSettings?: boolean,
+/**
  * `device_set_screen_bright` turns the screen to full and keeps it on.
  */
 screenBright?: boolean,

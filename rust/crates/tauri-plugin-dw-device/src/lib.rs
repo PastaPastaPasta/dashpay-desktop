@@ -445,6 +445,16 @@ impl<R: Runtime> DwDevice<R> {
         self.call::<Reply>("openAppSettings", ()).map(|r| r.opened)
     }
 
+    /// Opens the system's location switch (Android). `true` when it opened.
+    pub fn open_location_settings(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            opened: bool,
+        }
+        self.call::<Reply>("openLocationSettings", ())
+            .map(|r| r.opened)
+    }
+
     /// Full screen brightness and no screen auto-lock while `on`; the
     /// user's brightness returns with `off` and whenever the app leaves.
     pub fn set_screen_bright(&self, on: bool) -> Result<()> {

@@ -8,6 +8,16 @@ export async function openPhone(page: Page, scenario = "funded", theme: Theme = 
   await page.locator('[data-testid="compact-topbar"], [data-testid="onboarding"], [data-testid="lock-screen"]').first().waitFor();
 }
 
+/** The user leaves the app and comes back, as the phone shell says (`presence`). After Lock wallet the
+ * lock screen waits for a tap; once the user has been away it asks the phone by itself again, as after
+ * an automatic lock (docs/design/MOBILE-UNLOCK.md, "Lock screen"). */
+export async function leaveAndReturn(page: Page) {
+  await page.evaluate(() => {
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "away" });
+    window.__dwFixture!.shellEvent({ kind: "presence", state: "front" });
+  });
+}
+
 /** Taps a tab in the bottom tab bar. */
 export async function tab(page: Page, name: "home" | "activity" | "contacts" | "more") {
   await page.getByTestId(`tab-${name}`).tap();
