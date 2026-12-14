@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { HERO_FIRST_READ_MS } from "../src/format/homeBalance";
-import { authorize, fixtureUrl, openTransfer } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, pauseSoon } from "./helpers";
 import { run } from "./transfer";
 
 // Home's total while money moves between the wallet's own balances, on the fixture: a lock's coins
@@ -68,18 +68,6 @@ for (const [route, to] of [["platformToCore", "core"], ["platformToShielded", "s
   });
 }
 
-/** Pauses the page's clock 100 ms past its own time. A loaded page can take longer than that to take the call, its
- * clock already past the point ("Cannot fast-forward to the past"): then 100 ms past its time again. */
-async function pauseSoon(page: Page) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
-    } catch (e) {
-      if (attempt >= 5 || !String(e).includes("fast-forward to the past")) throw e;
-    }
-  }
-}
-
 test("the total waits a second at most for its first reading of what is on its way, so a quick one never jumps", async ({ page }) => {
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
@@ -108,6 +96,23 @@ test("while the Dash balance itself is read, the total holds its place, never sa
   await expect(amount).toHaveAttribute("data-first", "");
   const shown = (await amount.boundingBox())!;
   expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
+});
+
+test("a window narrowed to the phone layout holds the total's place while the Dash balance is read, as a phone does", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("hero").waitFor();
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(amount).not.toHaveClass(/hero-unknown/);
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  const held = (await amount.boundingBox())!;
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await expect(amount).toContainText("32.04");
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  const shown = (await amount.boundingBox())!;
+  expect([shown.y, shown.height]).toEqual([held.y, held.height]);
 });
 
 test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, not loading for ever; the late answer still shows", async ({ page }) => {

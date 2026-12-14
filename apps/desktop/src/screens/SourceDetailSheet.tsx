@@ -20,9 +20,8 @@ import { addressSendsOff } from "../platform/mainnetOff";
 import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "../platform/move";
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
-import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
+import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowFigure, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
 import { useT } from "../i18n";
-import { isolated } from "../format/amount";
 
 function Address({ value }: { value: string }) {
   const t = useT();
@@ -212,7 +211,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={row.belowDuff ? isolated(`< ${display.exact(1, false)}`) : display.exact(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">

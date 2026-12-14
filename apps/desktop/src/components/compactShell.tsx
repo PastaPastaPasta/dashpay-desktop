@@ -77,7 +77,7 @@ export function CompactTopBar({
   const pushed = stack.length > 1 || sub !== null;
   const bellLabel = unread ? t("shell.toolbar.notificationsUnread", { count: unread }) : t("shell.toolbar.notifications");
   const discreetLabel = discreet ? t("shell.toolbar.showBalance") : t("shell.toolbar.hideBalance");
-  const homeTop = useHomeTop();
+  const homeTop = useHomeTop(wallet?.walletId);
   const mini = top === "home" && !pushed && homeTop.mini && homeTop.text !== "";
   return (
     <header className="compact-topbar" data-testid="compact-topbar" data-hero={top === "home" || undefined} data-pushed={pushed || undefined} data-mini={mini || undefined}>

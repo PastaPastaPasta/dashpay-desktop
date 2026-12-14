@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { FUNCTIONAL_THEMES, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function activity(page: Page, scenario = "funded", theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -91,9 +91,9 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
-      await expect(page.getByTestId("overview-group-0")).toContainText("October 4");
+      await expect(page.getByTestId("overview-group-0").locator(".tx-group-day")).toHaveText("October 4");
       await expect(page.getByTestId("overview-group-0").locator(".tx-row-title").filter({ hasText: /^Shield$/ })).not.toHaveCount(0);
-      await expect(page.getByTestId("overview-group-1")).toContainText("September 26");
+      await expect(page.getByTestId("overview-group-1").locator(".tx-group-day")).toHaveText("September 26");
       const unknown = page.getByTestId("overview-group-2");
       await expect(unknown).toHaveAccessibleName("Date unknown");
       await expect(unknown).toContainText("Sent from Shielded");
@@ -248,3 +248,17 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.getByTestId("source-detail-gone")).toHaveText("This activity is no longer listed.");
   });
 });
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a receipt worth less than a duff never reads as zero: the list says "< 0.00000001", and the table, Core's columns, does not list it (${theme})`, async ({ page }) => {
+    const errors = await activity(page, "fiat-testnet-home-rows", theme);
+    const listed = page.locator('.tx-row[data-txid$=":pa-dust-2"]');
+    await expect(listed.locator(".tx-row-amount")).toHaveText(/^\u2066< 0\.00000001\u2069/);
+    await expect(listed.locator(".tx-row-fiat")).toHaveText("\u2066< $0.01\u2069");
+    await page.getByTestId("tx-mode-table").click();
+    const table = page.getByTestId("tx-table");
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    await expect(table.locator('[data-txid$=":pa-dust-2"]')).toHaveCount(0);
+    await expect(table.locator("td.num", { hasText: /^[+−-]?0\.00000000$/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });

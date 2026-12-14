@@ -199,6 +199,8 @@ describe("onboarding view model: create", () => {
       // H-5: a new wallet lets the engine start at its tip.
       { mnemonic: PHRASE, bip39Passphrase: null, options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
     ]);
+    // A wallet made here holds nothing in Shielded or Platform: Home counts them as zero at once.
+    expect(world.homePools).toEqual([{ walletId: NEXT_WALLET, pools: { shielded: 0, platform: 0 } }]);
   });
 
   it("createAddsTheOptionalBIP39PassphraseThroughRestoresImport", async () => {
@@ -702,6 +704,8 @@ describe("onboarding view model: restore", () => {
     expect(world.creates).toEqual(["vault pass"]);
     expect(world.imports[0].mnemonic).toBe(PHRASE);
     expect(model.step).toBe("done");
+    // A restored wallet may hold Shielded or Platform money: Home reads them, nothing is kept for it.
+    expect(world.homePools).toEqual([]);
   });
 
   it("QT105_birthDateBecomesAConservativeHeight", async () => {

@@ -11,6 +11,8 @@ export const TAP_FLASH_MS = 110;
 export const PRESS_SLOP_PX = 8;
 
 const PRESSABLE = 'button, a[href], [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], label, summary';
+/** Where Space and Enter type or edit rather than press: a key there never presses the label around it. */
+const TYPING = 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 function pressable(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;
@@ -70,6 +72,7 @@ export function watchPresses(root: Document | HTMLElement = document): () => voi
   let keyed: HTMLElement | null = null;
   const keyDown = (e: KeyboardEvent) => {
     if (e.key !== " " && e.key !== "Enter") return;
+    if (e.target instanceof Element && e.target.matches(TYPING)) return;
     const el = pressable(e.target);
     if (!el || keyed === el) return;
     keyed = el;
@@ -79,27 +82,37 @@ export function watchPresses(root: Document | HTMLElement = document): () => voi
     keyed?.removeAttribute("data-pressed");
     keyed = null;
   };
+  // Focus that leaves the pressed control, or the window, ends a key's press: its keyup never comes.
+  const focusOut = (e: FocusEvent) => {
+    if (keyed && e.target instanceof Node && keyed.contains(e.target)) keyUp();
+  };
+  const blur = () => {
+    cancel();
+    keyUp();
+  };
   const opts = { capture: true, passive: true } as const;
   root.addEventListener("keydown", keyDown as EventListener, opts);
   root.addEventListener("keyup", keyUp, opts);
+  root.addEventListener("focusout", focusOut as EventListener, opts);
   root.addEventListener("pointerdown", down as EventListener, opts);
   root.addEventListener("pointermove", move as EventListener, opts);
   root.addEventListener("pointerup", up as EventListener, opts);
   root.addEventListener("pointercancel", cancel, opts);
   root.addEventListener("scroll", cancel, opts);
-  window.addEventListener("blur", cancel);
+  window.addEventListener("blur", blur);
   return () => {
     cancel();
     clearFlash();
     keyUp();
     root.removeEventListener("keydown", keyDown as EventListener, opts);
     root.removeEventListener("keyup", keyUp, opts);
+    root.removeEventListener("focusout", focusOut as EventListener, opts);
     root.removeEventListener("pointerdown", down as EventListener, opts);
     root.removeEventListener("pointermove", move as EventListener, opts);
     root.removeEventListener("pointerup", up as EventListener, opts);
     root.removeEventListener("pointercancel", cancel, opts);
     root.removeEventListener("scroll", cancel, opts);
-    window.removeEventListener("blur", cancel);
+    window.removeEventListener("blur", blur);
   };
 }
 

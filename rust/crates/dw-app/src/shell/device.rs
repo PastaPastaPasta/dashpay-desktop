@@ -408,12 +408,35 @@ pub trait NativeDevice: Send + Sync {
     }
 }
 
-/// The desktop: its facts, no native calls.
+/// The desktop: its facts, and a secret's copy.
 pub struct Desktop;
 
 impl NativeDevice for Desktop {
     fn info(&self) -> DeviceInfo {
         DeviceInfo::desktop()
+    }
+
+    /// Windows and macOS: kept out of clipboard history, the cloud
+    /// clipboard and other devices ([`dw_desktop::clipboard`]), and taken
+    /// back off at the next lock or quit while the clipboard still holds it
+    /// ([`clear_secret`]). Elsewhere unsupported: the renderer writes it.
+    fn copy_secret(&self, text: &str) -> DeviceResult<()> {
+        dw_desktop::clipboard::SECRETS
+            .copy(text)
+            .map_err(|e| match e {
+                dw_desktop::DesktopError::Unsupported(_) => DeviceError::Unsupported,
+                e => DeviceError::Failed(e.to_string()),
+            })
+    }
+}
+
+/// Empties the clipboard if it still holds the last secret the desktop
+/// copied (the vault locked, the app quits). Blocks briefly while another
+/// app holds the clipboard.
+#[cfg_attr(mobile, allow(dead_code))]
+pub(crate) fn clear_secret() {
+    if let Err(e) = dw_desktop::clipboard::SECRETS.clear() {
+        tracing::warn!(error = %e, "could not take a copied secret off the clipboard");
     }
 }
 
