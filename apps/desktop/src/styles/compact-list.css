@@ -162,11 +162,12 @@
   height: var(--ph-row-icon);
 }
 
-/* The title takes the room and never narrower than its longest word, so a value beside it is cut
-   rather than printed over it; a note under it is one footnote line. */
+/* The title takes the room the value leaves (a zero basis): it wraps down to its longest word before a
+   value beside it loses a letter, and is never narrower than that word, so a value is cut rather than
+   printed over it; a note under it is one footnote line. */
 [data-layout="compact"] :is(.ph-group, .more-group) .ph-item-title,
 [data-layout="compact"] .page-settings .settings-card .ph-item-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: min-content;
   font-size: var(--dw-type-body-size);
   font-weight: var(--dw-type-body-weight);
@@ -180,7 +181,8 @@
   line-height: var(--dw-type-footnote-line);
 }
 
-/* The value now: body size, secondary, at the end, cut rather than wrapped. */
+/* The value now: body size, secondary, at the end, on one line, at most 55% of the row. It is cut
+   only once its title has wrapped as narrow as it goes. */
 [data-layout="compact"] :is(.ph-group, .more-group) .ph-item-value,
 [data-layout="compact"] .page-settings .settings-card .ph-item-value {
   flex: 0 1 auto;
