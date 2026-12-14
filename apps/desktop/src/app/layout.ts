@@ -145,10 +145,21 @@ export function installKeyboardInset(win: Window = window) {
   });
   // Scrolled with no keyboard up (focusing scrolls the field into view; the user scrolls): that is
   // where things go back to.
+  // Remembering walks every scroller above the field: on the first scroll of a frame, then once as the
+  // frame ends for any that followed.
+  let scrollFrame = 0;
+  let scrolledSince = false;
   win.addEventListener(
     "scroll",
     () => {
-      if (phone()) remember(win.document.activeElement);
+      if (!phone()) return;
+      if (scrollFrame) return void (scrolledSince = true);
+      remember(win.document.activeElement);
+      scrollFrame = win.requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (scrolledSince && phone()) remember(win.document.activeElement);
+        scrolledSince = false;
+      });
     },
     { capture: true, passive: true },
   );
