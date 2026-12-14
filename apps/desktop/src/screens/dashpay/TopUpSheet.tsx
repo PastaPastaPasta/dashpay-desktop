@@ -3,18 +3,20 @@
 // refusal routed to Tools ▸ Repair when the funding's outcome is unknown. The flow is
 // dashpay/topup.ts; the sheet can close while the call runs and reopen to its result (D14).
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
 import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
-import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
+import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useShieldedStatus, useUtxos } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
 import { useCoreGapText } from "../../payments/coreGap";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { useDebounced } from "../../app/useDebounced";
+import { useCompact } from "../../app/layout";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { takenDuffs } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useCostTable, usePendingTopUps, useTopUpQuote } from "../../dashpay/profileQueries";
@@ -125,6 +127,10 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const b = useBackend();
   const id = useId();
   const shown = useDisplay(network);
+  // A phone lays the custom amount's field out from the first frame (held, hidden until Other is chosen), so
+  // choosing it moves nothing (B-14).
+  const compact = useCompact();
+  const otherField = useRef<HTMLInputElement>(null);
   const { choice } = flow;
   const text = choice.kind === "other" ? choice.text.trim() : "";
   const checked = useDebounced(text, 300);
@@ -175,9 +181,21 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           </label>
         ))}
         <label className="topup-choice" data-testid="topup-other">
-          <input type="radio" name={`${id}-amount`} checked={choice.kind === "other"} onChange={() => flow.choose({ kind: "other", text: "" })} />
+          <input
+            type="radio"
+            name={`${id}-amount`}
+            checked={choice.kind === "other"}
+            onChange={() => {
+              flow.choose({ kind: "other", text: "" });
+              if (compact) requestAnimationFrame(() => otherField.current?.focus());
+            }}
+          />
           <span className="topup-choice-amount">{TOPUP_COPY.amount.other}</span>
-          {otherDuffs !== null && problem === null && buys(otherDuffs) && <span className="topup-choice-buys">{buys(otherDuffs)}</span>}
+          {otherDuffs !== null && problem === null && buys(otherDuffs) ? (
+            <span className="topup-choice-buys">{buys(otherDuffs)}</span>
+          ) : (
+            compact && <span className="topup-choice-buys" aria-hidden="true">{"\u00a0"}</span>
+          )}
         </label>
         {flow.source === "platform" && (
           <label className="topup-choice" data-testid="topup-max">
@@ -186,26 +204,27 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           </label>
         )}
       </fieldset>
-      {choice.kind === "other" && (
-        <label className="form-field">
+      {(choice.kind === "other" || compact) && (
+        <label className="form-field topup-other-slot" data-held={choice.kind !== "other" || undefined} inert={choice.kind !== "other" || undefined}>
           {TOPUP_COPY.amount.fieldUnit(shown.name)}
           <input
+            ref={otherField}
             data-testid="topup-other-field"
             inputMode="decimal"
-            autoFocus
+            autoFocus={choice.kind === "other"}
             placeholder={shown.placeholder}
-            value={choice.text}
+            value={choice.kind === "other" ? choice.text : ""}
             aria-invalid={problem !== null}
             aria-describedby={`${id}-problem`}
             onChange={(e) => flow.choose({ kind: "other", text: e.target.value })}
           />
         </label>
       )}
-      <p className="form-problem" id={`${id}-problem`} role="alert" data-testid="topup-amount-problem">
+      <p className="form-problem ph-slot" id={`${id}-problem`} role="alert" data-testid="topup-amount-problem">
         {problem}
       </p>
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" type="button" data-testid="topup-cancel" onClick={() => flow.close()}>
+        <DashButton variant="tintedGray" size="large" type="button" data-dismiss data-testid="topup-cancel" onClick={() => flow.close()}>
           {TOPUP_COPY.amount.cancel}
         </DashButton>
         <DashButton variant="filledBlue" size="large" type="submit" data-testid="topup-next" disabled={!payable || (duffs === null && !max)} why={payable && problem === null ? TOPUP_COPY.amount.first : null}>
@@ -235,26 +254,29 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
         </p>
       ) : (
         <>
-          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
-            <div className="detail-row">
-              <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{amount(flow.duffs ?? 0)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row">
-              <dt className="detail-label">{TOPUP_COPY.confirm.fee}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{amount(q.feeDuffs)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row topup-total">
-              <dt className="detail-label">{TOPUP_COPY.confirm.total}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{amount(q.totalDuffs)}</bdi>
-              </dd>
-            </div>
-          </dl>
+          <div className="review-summary">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+              <div className="detail-row">
+                <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{amount(flow.duffs ?? 0)}</bdi>
+                </dd>
+              </div>
+              <div className="detail-row">
+                <dt className="detail-label">{TOPUP_COPY.confirm.fee}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{amount(q.feeDuffs)}</bdi>
+                </dd>
+              </div>
+              {/* What the grant binds (its maxDuffs): the figure a confirmation repeats. */}
+              <div className="detail-row topup-total review-summary-total">
+                <dt className="detail-label">{TOPUP_COPY.confirm.total}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{amount(q.totalDuffs)}</bdi>
+                </dd>
+              </div>
+            </dl>
+          </div>
           {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))), estimateText(q.credits, costs))}</p>}
         </>
       )}
@@ -278,7 +300,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
 
 /** T2 from Platform: the quote, the D-C3 confirm copy, Confirm & pay under the quote's grant. */
 function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string; discreet: boolean; masked: string }) {
-  useT();
+  const t = useT();
   const b = useBackend();
   const asked = platformAmount(flow.duffs);
   const quote = useQuery<TopUpFromPlatformQuote>({
@@ -309,26 +331,29 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
           <p className="sheet-text topup-platform-message" data-testid="topup-platform-message">
             {FROM_PLATFORM_COPY.confirm(name, credits(q.credits), credits(String(BigInt(q.credits) + BigInt(q.feeCredits))), credits(q.feeCredits), q.inputs[0]?.address ?? "")}
           </p>
-          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
-            <div className="detail-row">
-              <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{credits(q.credits)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row">
-              <dt className="detail-label">{FROM_PLATFORM_COPY.fee}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row topup-total">
-              <dt className="detail-label">{TOPUP_COPY.confirm.total}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{credits(String(BigInt(q.credits) + BigInt(q.feeCredits)))}</bdi>
-              </dd>
-            </div>
-          </dl>
+          <div className="review-summary">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+              <div className="detail-row">
+                <dt className="detail-label">{TOPUP_COPY.confirm.amount}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{credits(q.credits)}</bdi>
+                </dd>
+              </div>
+              <div className="detail-row">
+                <dt className="detail-label">{FROM_PLATFORM_COPY.fee}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
+                </dd>
+              </div>
+              {/* An estimate: the grant covers all the fee's address keeps, and Platform meters its fee from it. */}
+              <div className="detail-row topup-total review-summary-sum">
+                <dt className="detail-label">{t("transfer.review.rows.totalAbout")}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{credits(String(BigInt(q.credits) + BigInt(q.feeCredits)))}</bdi>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </>
       )}
       <div className="sheet-actions">
@@ -344,10 +369,12 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
 }
 
 /** Shielded top-up step 1: quote the unshield to Platform, show the quote, Confirm & pay. */
-function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
+export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
   useT();
   const b = useBackend();
   const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
+  const status = useShieldedStatus(walletId).data;
+  const balance = status?.active && status.ready ? BigInt(status.balance) : undefined;
   const quote = useQuery<ShieldedSpendQuote>({
     queryKey: ["dashpay", "unshieldToPlatformQuote", walletId, credits],
     queryFn: () => b.unshieldToPlatformQuote(walletId, credits, null),
@@ -358,6 +385,10 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
   });
   const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
   const creditsAmount = (c: string) => amount(creditsToDuffs(c));
+  // The rows add up as shown: the Total rounds up to the duff (never below what the grant binds, nor above the
+  // Shielded balance it is taken from), the amount rounds down, and the fee is their difference.
+  const totalDuffs = q ? Number(takenDuffs(BigInt(q.totalCredits), balance)) : 0;
+  const feeDuffs = q ? totalDuffs - creditsToDuffs(q.credits) : 0;
   return (
     <>
       {quote.isError ? (
@@ -371,28 +402,31 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
       ) : (
         <>
           <p className="sheet-text topup-platform-message" data-testid="topup-shielded-message">
-            {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, creditsAmount(q.feeCredits))}
+            {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, amount(feeDuffs))}
           </p>
-          <dl className="detail-list card-l1 topup-quote" data-testid="topup-quote">
-            <div className="detail-row">
-              <dt className="detail-label">{FROM_SHIELDED_COPY.amount}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{creditsAmount(q.credits)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row">
-              <dt className="detail-label">{FROM_SHIELDED_COPY.fee}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{creditsAmount(q.feeCredits)}</bdi>
-              </dd>
-            </div>
-            <div className="detail-row topup-total">
-              <dt className="detail-label">{FROM_SHIELDED_COPY.total}</dt>
-              <dd className="detail-value">
-                <bdi dir="ltr">{creditsAmount(q.totalCredits)}</bdi>
-              </dd>
-            </div>
-          </dl>
+          <div className="review-summary">
+            <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
+              <div className="detail-row">
+                <dt className="detail-label">{FROM_SHIELDED_COPY.amount}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{creditsAmount(q.credits)}</bdi>
+                </dd>
+              </div>
+              <div className="detail-row">
+                <dt className="detail-label">{FROM_SHIELDED_COPY.fee}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{amount(feeDuffs)}</bdi>
+                </dd>
+              </div>
+              {/* What the grant binds (its maxCredits), rounded up to the duff: never below it. */}
+              <div className="detail-row topup-total review-summary-total">
+                <dt className="detail-label">{FROM_SHIELDED_COPY.total}</dt>
+                <dd className="detail-value">
+                  <bdi dir="ltr">{amount(totalDuffs)}</bdi>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </>
       )}
       <div className="sheet-actions">

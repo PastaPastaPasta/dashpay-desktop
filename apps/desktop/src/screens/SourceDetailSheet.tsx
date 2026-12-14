@@ -189,7 +189,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
-        ? t("activity.sourceDetail.refusal.held", { amount: display.withUnit(Math.abs(shown.duffs)) })
+        ? t("activity.sourceDetail.refusal.held", { amount: display.briefLine(Math.abs(shown.duffs)) })
         : t("activity.sourceDetail.refusal.heldNoAmount")
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")
@@ -211,7 +211,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.full).text} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={rowFigure(row, display.exact).text} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
@@ -269,7 +269,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
           )}
           {fee !== null && (
             <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
-              <AmountText text={display.full(creditsToDuffs(fee))} unitName={unit} glyph={false} />
+              <AmountText text={display.exact(creditsToDuffs(fee))} unitName={unit} glyph={false} />
             </DetailRow>
           )}
           {row.blockHeight !== null && (

@@ -344,7 +344,7 @@ export function CreateProposalSheet({
   const firstSb = sb.find((s) => s.height === first);
   const lastSb = sb[sb.findIndex((s) => s.height === first) + count - 1];
   const total = amount.duffs ? amount.duffs * count : null;
-  const notice = budgetNotice(info.data, (d) => `${shown.compact(d)} ${shown.name}`);
+  const notice = budgetNotice(info.data, (d) => shown.briefWithUnit(d));
   const strong = (children: ReactNode) => <strong>{children}</strong>;
   const paidTo = draft && (
     <span className="mono" title={draft.paymentAddress}>
@@ -492,11 +492,11 @@ export function CreateProposalSheet({
                       ? "masternodes.governance.createSheet.reviewPaymentsTo"
                       : "masternodes.governance.createSheet.reviewPayments",
                   {
-                    amount: <AmountText text={shown.compact(draft.paymentAmount)} unitName={shown.name} />,
+                    amount: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount) : shown.compact(draft.paymentAmount)} unitName={shown.name} />,
                     count: String(draft.paymentCount),
                     first: firstSb ? shortDate(firstSb.estimatedTime) : "",
                     last: lastSb ? shortDate(lastSb.estimatedTime) : "",
-                    total: <AmountText text={shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
+                    total: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount * draft.paymentCount) : shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
                   },
                 )}
               </DetailRow>
@@ -505,12 +505,12 @@ export function CreateProposalSheet({
               </DetailRow>
               <DetailRow label={t("masternodes.governance.createSheet.fee")} testId="create-review-fee">
                 {t.rich("masternodes.governance.createSheet.feeValue", {
-                  fee: <AmountText text={shown.full(figures.fee)} unitName={shown.name} />,
-                  networkFee: <AmountText text={shown.full(figures.networkFee)} unitName={shown.name} />,
+                  fee: <AmountText text={shown.exact(figures.fee)} unitName={shown.name} />,
+                  networkFee: <AmountText text={shown.exact(figures.networkFee)} unitName={shown.name} />,
                 })}
               </DetailRow>
               <DetailRow label={t("masternodes.governance.createSheet.youPay")} testId="create-review-total">
-                <AmountText text={shown.full(feeTotal(figures))} unitName={shown.name} />
+                <AmountText text={shown.exact(feeTotal(figures))} unitName={shown.name} />
               </DetailRow>
             </dl>
             {firstMoved && firstSb && (

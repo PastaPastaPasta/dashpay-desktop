@@ -480,6 +480,19 @@ function SearchTab({
             onCode(got);
           }}
         />
+        {/* A phone's clear: the one mark every search field has (the engine's own is hidden). */}
+        {compact && text !== "" && (
+          <button
+            type="button"
+            className="search-clear"
+            data-testid="add-contact-search-clear"
+            aria-label={t("contacts.clearSearch")}
+            onClick={() => {
+              onText("");
+              input.current?.focus();
+            }}
+          />
+        )}
       </label>
       {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>

@@ -16,17 +16,17 @@ import { isDead, isSettled, useSettled } from "../../payments/settled";
 
 /** "Confirming 0.01 DASH": a payment seen, not yet locked or confirmed; discreet mode does not say how much. */
 export function seenText(duffs: number, shown: Display, discreet: boolean): string {
-  return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: `${shown.compact(duffs)} ${shown.name}` });
+  return discreet ? t("receive.moment.seenDiscreet") : t("receive.moment.seen", { amount: shown.briefWithUnit(duffs) });
 }
 
 /** "0.01 DASH not received": a payment that can no longer land (double-spent, abandoned). */
 export function deadText(duffs: number, shown: Display, discreet: boolean): string {
-  return discreet ? t("receive.moment.deadDiscreet") : t("receive.moment.dead", { amount: `${shown.compact(duffs)} ${shown.name}` });
+  return discreet ? t("receive.moment.deadDiscreet") : t("receive.moment.dead", { amount: shown.briefWithUnit(duffs) });
 }
 
 /** "Received 0.01 DASH"; discreet mode does not say how much. */
 export function receivedText(duffs: number, shown: Display, discreet: boolean): string {
-  return discreet ? t("notifications.received.discreet") : t("notifications.received.amount", { amount: `${shown.compact(duffs)} ${shown.name}` });
+  return discreet ? t("notifications.received.discreet") : t("notifications.received.amount", { amount: shown.briefWithUnit(duffs) });
 }
 
 /** A batch's toast (a batch is one wallet's, `recordReceived`): its total, naming the wallet when it
@@ -37,7 +37,7 @@ export function receivedToast(batch: readonly ReceivedPayment[], current: string
   const walletId = batch[0]?.walletId;
   const wallet = walletId === current ? undefined : walletId && names.get(walletId);
   if (!wallet) return { text: receivedText(total, shown, false), discreet: receivedText(total, shown, true) };
-  return { text: t("notifications.received.amountIn", { amount: `${shown.compact(total)} ${shown.name}`, wallet }), discreet: t("notifications.received.discreetIn", { wallet }) };
+  return { text: t("notifications.received.amountIn", { amount: shown.briefWithUnit(total), wallet }), discreet: t("notifications.received.discreetIn", { wallet }) };
 }
 
 /** The toast for every payment that arrives, wherever the window is (one per batch, its total). It holds both texts, so Discreet mode masks it while it is up; locking takes it down (App),

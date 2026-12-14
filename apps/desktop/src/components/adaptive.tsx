@@ -15,6 +15,7 @@ import { useCompact } from "../app/layout";
 import { useT } from "../i18n";
 import { DashButton } from "./button";
 import { VectorIcon, type VectorName } from "./icons/vector";
+import { SearchField } from "./SearchField";
 import { Sheet } from "./sheet";
 
 export function CompactOnly({ children }: { children: ReactNode }) {
@@ -70,10 +71,12 @@ export function SwitchRow({
 }) {
   const name = useId();
   return (
-    <label className="checkbox-row" data-testid={rowTestId}>
+    <label className="checkbox-row ph-item ph-row" data-testid={rowTestId}>
       <SwitchInput aria-labelledby={input["aria-label"] ? undefined : name} {...input} />
       {icon && <PhoneRowIcon name={icon} tone={tone} />}
-      <span id={name}>{children}</span>
+      <span id={name} className="ph-item-title">
+        {children}
+      </span>
     </label>
   );
 }
@@ -93,6 +96,7 @@ export function ActionOnPhone({
   label,
   value,
   chevron = true,
+  link = false,
   ...button
 }: Omit<ComponentProps<typeof DashButton>, "value"> & {
   icon?: VectorName;
@@ -101,16 +105,18 @@ export function ActionOnPhone({
   value?: ReactNode;
   /** False for a row whose action is done in place. */
   chevron?: boolean;
+  /** A phone's row that acts in place with no glyph: its name in the link colour, so it reads as an action. */
+  link?: boolean;
 }) {
   if (!useCompact()) return <DashButton {...button} />;
   const { variant, size: _size, fill: _fill, why: _why, whyId: _whyId, className: _className, children, ...rest } = button;
   const destructive = variant === "plainRed";
   return (
-    <button type="button" {...rest} className={destructive ? "settings-row choice-row settings-action is-destructive" : "settings-row choice-row settings-action"}>
+    <button type="button" {...rest} className={`settings-row choice-row settings-action ph-item ph-row${destructive ? " is-destructive" : link ? " is-link" : ""}`}>
       {icon && !destructive && <RowIcon name={icon} tone={tone} />}
-      <span className="choice-row-title">{label ?? children}</span>
-      {value !== undefined && value !== null && <span className="choice-row-value">{value}</span>}
-      {chevron && !destructive && <Chevron className="choice-row-chevron" />}
+      <span className="choice-row-title ph-item-title">{label ?? children}</span>
+      {value !== undefined && value !== null && <span className="choice-row-value ph-item-value">{value}</span>}
+      {chevron && !destructive && <Chevron className="choice-row-chevron ph-item-chevron" />}
     </button>
   );
 }
@@ -172,7 +178,7 @@ export function ChoiceOnPhone<T>({
     <>
       <button
         type="button"
-        className="settings-row choice-row"
+        className="settings-row choice-row ph-item ph-row"
         data-testid={testId}
         aria-haspopup="dialog"
         disabled={disabled}
@@ -182,9 +188,9 @@ export function ChoiceOnPhone<T>({
         }}
       >
         {icon && <RowIcon name={icon} tone={tone} />}
-        <span className="choice-row-title">{title}</span>
-        <span className="choice-row-value">{value ?? chosen?.label}</span>
-        <Chevron className="choice-row-chevron" />
+        <span className="choice-row-title ph-item-title">{title}</span>
+        <span className="choice-row-value ph-item-value">{value ?? chosen?.label}</span>
+        <Chevron className="choice-row-chevron ph-item-chevron" />
       </button>
       {open && <ChoiceSheet title={title} choices={choices} current={current} onPick={onPick} note={note} searchable={searchable} testId={`${testId}-sheet`} onClose={() => setOpen(false)} />}
     </>
@@ -270,21 +276,7 @@ export function SheetSearch({ value, onChange, testId }: { value: string; onChan
   const t = useT();
   return (
     <div className="sheet-search">
-      <VectorIcon name="search" size={18} className="sheet-search-icon" />
-      <input
-        type="search"
-        className="sheet-search-field"
-        data-testid={testId}
-        placeholder={t("components.choices.search")}
-        aria-label={t("components.choices.search")}
-        enterKeyHint="search"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      <SearchField testId={testId} label={t("components.choices.search")} value={value} onChange={onChange} />
     </div>
   );
 }
@@ -323,10 +315,10 @@ export function StepperOnPhone({
     onChange(Math.min(max, Math.max(min, shown + by)));
   };
   return (
-    <div className="settings-row stepper-row" data-testid={testId} role="group" aria-label={title}>
-      <span className="stepper-row-text">
+    <div className="settings-row stepper-row ph-item ph-row" data-testid={testId} role="group" aria-label={title}>
+      <span className="stepper-row-text ph-item-title ph-stack">
         <span className="stepper-row-title">{title}</span>
-        {note && <span className="stepper-row-note">{note}</span>}
+        {note && <span className="stepper-row-note ph-item-note">{note}</span>}
       </span>
       <span className="stepper">
         <button type="button" className="stepper-button" data-testid={`${testId}-less`} aria-label={t("components.stepper.less", { name: title })} disabled={disabled || shown <= min} onClick={() => move(-1)}>
@@ -379,7 +371,7 @@ export function FoldOnPhone({
     <>
       <button
         type="button"
-        className="fold-row"
+        className="fold-row ph-item ph-row"
         data-testid={testId}
         aria-haspopup="dialog"
         disabled={disabled}
@@ -389,12 +381,12 @@ export function FoldOnPhone({
         }}
       >
         {icon && <RowIcon name={icon} tone={tone} />}
-        <span className="fold-row-text">
+        <span className="fold-row-text ph-item-title ph-stack">
           <span className="fold-row-title">{title}</span>
-          {note && <span className="fold-row-note">{note}</span>}
+          {note && <span className="fold-row-note ph-item-note">{note}</span>}
         </span>
-        {value && <span className="fold-row-value">{value}</span>}
-        <Chevron className="fold-row-chevron" />
+        {value && <span className="fold-row-value ph-item-value">{value}</span>}
+        <Chevron className="fold-row-chevron ph-item-chevron" />
       </button>
       {open && (
         <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={close}>

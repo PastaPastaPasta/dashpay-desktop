@@ -47,7 +47,7 @@ function read(html: string, id: string): Shown {
   expect(section, id).toBeDefined();
   const row = (cls: string) => section!.match(new RegExp(`class="detail-row ${cls}"[^>]*><dt class="detail-label">(.*?)</dt><dd class="detail-value">(.*?)</dd>`));
   const fees = row("review-summary-fees");
-  const total = row("review-summary-total");
+  const total = row("review-summary-total") ?? row("review-summary-sum");
   expect(fees, id).not.toBeNull();
   expect(total, id).not.toBeNull();
   return {

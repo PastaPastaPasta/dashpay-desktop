@@ -966,7 +966,7 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     // Finish opens its transfer: the pad is that sheet's step, not a sheet of its own.
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "Transfer" }).getByTestId("grant-sheet")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Shield" }).getByTestId("grant-sheet")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
     await enterPin(page, "grant-sheet-pin", "000000");
     await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);

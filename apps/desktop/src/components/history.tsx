@@ -32,6 +32,7 @@ import {
   tableTypeTitle,
   timeOfDay,
   trailingStatus,
+  phoneChip,
   txChip,
   txIcon,
   txNoteLine,
@@ -100,11 +101,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const compact = useCompact();
   const title = decor?.title ?? txTitle(row, compact);
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
-  const chip = decor?.note ?? txChip(row.status);
+  const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const type = figureType(row);
-  const figure = rowFigure(row, ctx.display.brief);
+  const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
@@ -163,7 +164,8 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
   const [expanded, setExpanded] = useState(false);
   const membersId = useId();
   const first = group.rows[0];
-  const chip = groupChip(group.rows);
+  const compact = useCompact();
+  const chip = compact ? phoneChip(groupChip(group.rows)) : groupChip(group.rows);
   const amount = groupAmount(group.rows);
   const shown = amount === null ? null : shownAmount(amount, "coinJoinMixing");
   const testId = `tx-mixing-group-${first.txid.slice(0, 10)}-${first.recordIndex}`;
@@ -345,7 +347,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const figure = rowFigure(row, ctx.display.full);
+            const figure = rowFigure(row, ctx.display.exact);
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>

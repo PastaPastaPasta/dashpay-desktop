@@ -11,6 +11,7 @@ import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
+import { isolated } from "../format/amount";
 import { contactName, figureType, isProblem, shownAmount, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
@@ -32,9 +33,10 @@ export type ActivityRow = TxRow & {
 };
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
- * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero. */
-export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string): { text: string; duffs: number; below: boolean } {
-  if ((row as ActivityRow).belowDuff) return { text: `< ${fmt(1, false)}`, duffs: 1, below: true };
+ * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero; a phone's
+ * short form writes that bound itself. */
+export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string, phone = false): { text: string; duffs: number; below: boolean } {
+  if ((row as ActivityRow).belowDuff) return { text: phone ? fmt(1, false) : isolated(`< ${fmt(1, false)}`), duffs: 1, below: true };
   const shown = shownAmount(row.amount, figureType(row));
   return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
 }

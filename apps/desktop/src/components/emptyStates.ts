@@ -20,7 +20,8 @@ export interface EmptyCopy {
   action: EmptyAction | null;
 }
 
-type EmptyText = Exclude<keyof typeof en.components.empty, "action">;
+/** Every empty-state text but the search one, whose title names the query (Transactions.tsx). */
+type EmptyText = Exclude<keyof typeof en.components.empty, "action" | "activitySearch">;
 type WithMessage = { [K in EmptyText]: (typeof en.components.empty)[K] extends { message: string } ? K : never }[EmptyText];
 
 interface Step {

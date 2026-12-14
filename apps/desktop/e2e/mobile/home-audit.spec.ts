@@ -316,7 +316,7 @@ for (const [size, extra] of [
     await settle(page);
     const m = await page.evaluate(() => {
       const row = document.querySelector(".page-activity .tx-filter-row")!;
-      const search = row.querySelector(".search-field")!.getBoundingClientRect();
+      const search = row.querySelector(".ph-search, .search-field")!.getBoundingClientRect();
       const filter = row.querySelector(".filter-button")!.getBoundingClientRect();
       return { search: search.top + search.height / 2, filter: filter.top + filter.height / 2, after: filter.left - search.right };
     });

@@ -195,7 +195,7 @@ export function formatExternalAvailable(
   pricing: ExternalPricing,
   locale?: string,
 ): string {
-  const dashPart = `${shown.full(availableDuffs)} ${shown.name}`;
+  const dashPart = shown.withUnit(availableDuffs);
   if (unit === "dash" || availableDuffs <= 0) return dashPart;
   if (unit === "fiat" && pricing.fiatPrice) {
     const minor = duffsToFiatFloorMinor(availableDuffs, pricing.fiatPrice, pricing.fiatCurrency);
@@ -230,7 +230,7 @@ export function formatExternalSecondary(
   if (typeof duffs !== "number" || !Number.isSafeInteger(duffs) || duffs <= 0) return null;
   const parts: string[] = [];
   if (unit !== "dash") {
-    parts.push(`≈ ${shown.full(duffs)} ${shown.name}`);
+    parts.push(`≈ ${shown.withUnit(duffs)}`);
   }
   if (unit !== "fiat" && pricing.fiatPrice) {
     const ft = fiatText(duffs, pricing.fiatPrice, pricing.fiatCurrency, locale);

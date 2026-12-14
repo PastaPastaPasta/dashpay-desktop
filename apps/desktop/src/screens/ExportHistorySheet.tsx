@@ -64,7 +64,7 @@ export function ExportHistorySheet({
         <DashButton variant="filledBlue" data-testid="tx-export-run" onClick={() => onExport(format)}>
           {t("activity.export.export")}
         </DashButton>
-        <DashButton variant="tintedGray" data-testid="tx-export-cancel" onClick={onClose}>
+        <DashButton variant="tintedGray" data-testid="tx-export-cancel" data-dismiss onClick={onClose}>
           {t("common.cancel")}
         </DashButton>
       </div>

@@ -494,7 +494,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
       )}
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
       {infoPool && info && (
-        <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
+        <Sheet title={home && shown.phone ? tr("home.poolInfo.balances") : info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
           {home && shown.phone && <ExactBalances {...exactBalances(infoPool)} />}
           {home && !shown.phone && (
             <p className="field-hint" data-testid="balance-info-exact">
@@ -1173,6 +1173,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
               {gaps.length > 0 && (
                 <EmptyState
                   testId="history-error"
+                  art={compact ? "error" : undefined}
                   title={tr("home.history.failed")}
                   message={errorMessage(gaps[0].error)}
                   action={
