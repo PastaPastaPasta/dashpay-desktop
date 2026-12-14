@@ -4,11 +4,12 @@
 import type { NetworkInfo } from "../../api/generated/types";
 import { ui, useUi, type SettingsTab } from "../../app/ui";
 import { useT } from "../../i18n";
+import { CompactOnly } from "../../components/adaptive";
 import { Page, Tabs, type Tab } from "../Routes";
 import { AboutTab } from "./About";
 import { BackupsTab, CoreExportCard } from "./Backups";
 import { CoinJoinTab } from "./CoinJoin";
-import { GeneralTab } from "./General";
+import { GeneralAdvanced, GeneralTab, PhoneResetCard } from "./General";
 import { AdvancedTab } from "./Identities";
 import { SecurityTab } from "./Security";
 import { WalletsTab } from "./Wallets";
@@ -21,16 +22,23 @@ export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo
   const tabs: Tab<SettingsTab>[] = SETTINGS_TABS.map((id) => ({ id, title: t(`settings.tabs.${id}`) }));
   return (
     <Page route="settings">
-      <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs">
+      <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs" pushedOnPhone>
         {tab === "general" && <GeneralTab network={network} />}
-        {tab === "security" && <SecurityTab />}
+        {tab === "security" && <SecurityTab walletId={activeWalletId} />}
         {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
         {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}
         {tab === "advanced" && (
           <>
+            {/* A phone's General keeps how amounts look: its other settings head Advanced. */}
+            <CompactOnly>
+              <GeneralAdvanced network={network} />
+            </CompactOnly>
             <AdvancedTab network={network} />
             <CoreExportCard activeWalletId={activeWalletId} />
+            <CompactOnly>
+              <PhoneResetCard />
+            </CompactOnly>
           </>
         )}
         {tab === "about" && <AboutTab />}

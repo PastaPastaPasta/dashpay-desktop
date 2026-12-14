@@ -16,7 +16,7 @@ import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
 import { engineSpendQuote, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNotes";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -93,6 +93,7 @@ function flows() {
     coinjoinLimits: vi.fn(),
     coinjoinStatus: vi.fn(),
     setMixingTarget: vi.fn(),
+    setCoinjoinSettings: vi.fn(),
     startMixing: vi.fn(),
     listWallets: vi.fn(),
   };
@@ -321,14 +322,14 @@ describe("routes", () => {
     const empty = mainnetOff("0", 0, fmt);
     expect(platformToCoreOff(on(empty))).toBe("This version can move and send from Platform addresses on test networks only.");
     expect(platformToCoreOff(on(mainnetOff("999", 0, fmt)))).toBe(empty.text);
-    expect(platformToCoreOff(on(mainnetOff("40000000000", 0, fmt)))).toBe("0.4 DASH is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.");
+    expect(platformToCoreOff(on(mainnetOff("40000000000", 0, fmt)))).toBe("0.4 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect([platformChip(on(empty), "from", "platform"), platformChip(on(empty), "to", "core")]).toEqual([true, true]);
     // One held record: Move stays offered as its exit, and the line names no amount.
     const one = mainnetOff("40000000000", 1, fmt);
     expect(one).toEqual({
       held: true,
       credits: "40000000000",
-      text: "A payment or move you made earlier from your Platform balance hasn't finished, and DashPay Desktop can't tell yet whether it will go through. You can move what's on those Platform addresses to your Dash wallet instead. Only one of the two can go through, never both. If the earlier one goes through first, its recipient is paid and this move fails. If this move goes through, the earlier one doesn't, so whatever it paid for stays unpaid.",
+      text: "An earlier payment or move from Platform hasn't finished. You can move these funds to your Dash wallet instead. Only one of the two can go through: if the move does, the earlier one doesn't.",
     });
     expect(one.text).not.toMatch(/\d/);
     expect(platformToCoreOff(on(one))).toBeNull();
@@ -344,9 +345,9 @@ describe("routes", () => {
     // Rest: the credits outside what the exit's quote takes, only when there are some.
     expect(heldExitRest(one, "40000000000", fmt)).toBeNull();
     expect(heldExitRest(one, "39999999500", fmt)).toBeNull();
-    expect(heldExitRest(mainnetOff("50000000000", 1, fmt), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. This version can move it on test networks only.");
+    expect(heldExitRest(mainnetOff("50000000000", 1, fmt), "40000000000", fmt)).toBe("The rest of your Platform balance, 0.1 DASH, is still yours. This version can only move it on test networks.");
     // Once the hold settles, the line falls back by the balance, with no other notice.
-    expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.");
+    expect(mainnetOff("10000000000", 0, fmt).text).toBe("0.1 DASH is on Platform. It's still yours, but this version can only move it on test networks.");
     expect(mainnetOff("0", 0, fmt).text).toBe(empty.text);
   });
 
@@ -354,6 +355,12 @@ describe("routes", () => {
     expect(listedPools(POOLS)).toEqual(["core", "shielded", "platform"]);
     expect(listedPools({ ...POOLS, shielded: null })).toEqual(["core", "platform"]);
     expect(listedPools({ ...POOLS, shielded: null, platform: null })).toEqual(["core"]);
+    // A phone lists Mixed only while it has something to move, or is the choice; a window always.
+    const mixed = { duffs: 10_000_000, movable: 0, held: 10_000_000, mixing: false };
+    expect(listedPools({ ...POOLS, mixed }, "from", "core", true)).not.toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed }, "from", "mixed", true)).toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed: { ...mixed, movable: 5 } }, "from", "core", true)).toContain("mixed");
+    expect(listedPools({ ...POOLS, mixed }, "from", "core")).toContain("mixed");
   });
 
   it("hold the moves out of Shielded with one reason, and into it with another, where this build cannot spend from it", () => {
@@ -1052,6 +1059,8 @@ describe("test gaps (review r1 §8)", () => {
     const quoted = <Q,>(quote: Q) => ({ kind: "quoted" as const, amount: 1, quote });
     // Dash wallet → Shielded: the lock's fee plus the pool's, in credits; you receive the credits.
     expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt)).toBe("Fee about 1500 duffs · You receive about 99500 duffs");
+    // A phone: the fee as a phone says fees (a stand-in here), with no second "about".
+    expect(feeText("coreToShielded", quoted({ duffs: 100_000, feeDuffs: 1_000, totalDuffs: 101_000, poolFeeCredits: "500000", credits: "99500000" } as ShieldQuote), fmt, (d) => `< ${d} cents`)).toBe("Fee < 1500 cents · You receive about 99500 duffs");
     // Dash wallet → Platform: the lock's fee plus Platform's.
     expect(feeText("coreToPlatform", quoted({ duffs: 50_000, feeDuffs: 1_000, totalDuffs: 51_000, feeCredits: "2000000", credits: "48000000" } as PlatformFundQuote), fmt)).toBe("Fee about 3000 duffs · You receive about 48000 duffs");
     // Shielded → Dash wallet: the pool's fee and the payout's Core fee; what arrives in the Dash wallet.
@@ -1084,5 +1093,29 @@ describe("Platform → Shielded's Max", () => {
     platformShield.setText("1");
     t.edited("platformToShielded");
     expect(t.platformAmount(100_000_000)).toEqual({ kind: "credits", credits: "100000000000" });
+  });
+});
+
+describe("offeredAsSource", () => {
+  const platform = { duffs: 0, dust: false, dustText: "", block: null, waitingText: "" };
+
+  it("does not offer an empty pool", () => {
+    expect(offeredAsSource("shielded", { ...POOLS, shielded: { active: true, syncing: false, duffs: 0 } })).toBe(false);
+    expect(offeredAsSource("platform", { ...POOLS, platform })).toBe(false);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 0 })).toBe(false);
+    expect(offeredAsSource("mixed", { ...POOLS, mixed: { duffs: 0, movable: 0, held: 0, mixing: false } })).toBe(false);
+  });
+
+  it("offers a pool the sheet has something to say about", () => {
+    expect(offeredAsSource("platform", { ...POOLS, platform: { ...platform, dust: true } })).toBe(true);
+    expect(offeredAsSource("platform", { ...POOLS, platform: { ...platform, block: "pending" } })).toBe(true);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 50_000 })).toBe(true);
+    expect(offeredAsSource("core", { ...POOLS, core: 0, coreBalance: 0, rescanHold: true })).toBe(true);
+    expect(offeredAsSource("mixed", { ...POOLS, mixed: { duffs: 0, movable: 1, held: 0, mixing: false } })).toBe(true);
+  });
+
+  it("offers a pool not read yet", () => {
+    expect(offeredAsSource("shielded", { ...POOLS, shielded: { active: true, syncing: true, duffs: null } })).toBe(true);
+    expect(offeredAsSource("platform", { ...POOLS, platform: undefined })).toBe(true);
   });
 });

@@ -74,7 +74,8 @@ export interface Feed {
 }
 
 export function feedOf(pages: DashPayEventPage[], unreadAtOpen: ReadonlySet<number>): Feed {
-  const events = pages.flatMap((p) => [...p.new, ...p.earlier]).sort((a, b) => b.id - a.id);
+  // Newest first by when each happened: a restore journals old events late, in no time order.
+  const events = pages.flatMap((p) => [...p.new, ...p.earlier]).sort((a, b) => b.at - a.at || b.id - a.id);
   return {
     pending: pages[0]?.pending ?? [],
     fresh: events.filter((e) => e.readAt === null || unreadAtOpen.has(e.id)),
@@ -82,6 +83,15 @@ export function feedOf(pages: DashPayEventPage[], unreadAtOpen: ReadonlySet<numb
   };
 }
 
+/** The feed without the "sent you a contact request" events of requests still waiting: a phone
+ * lists each such person once, under Contact requests with its Accept and Ignore. */
+export function withoutWaitingRequests(feed: Feed): Feed {
+  const waiting = new Set(feed.pending.map((c) => c.contact));
+  const listed = (e: DashPayEventInfo) => e.kind === "requestReceived" && e.contact !== null && waiting.has(e.contact);
+  return { pending: feed.pending, fresh: feed.fresh.filter((e) => !listed(e)), earlier: feed.earlier.filter((e) => !listed(e)) };
+}
+
+/** The desktop's inbox: each waiting request paired with its latest inbound event, the rest apart. */
 export function inbox(feed: Feed) {
   const pending = new Set(feed.pending.map((contact) => contact.contact));
   const requests = new Map<string, { event: DashPayEventInfo; fresh: boolean }>();

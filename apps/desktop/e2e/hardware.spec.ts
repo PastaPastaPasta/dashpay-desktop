@@ -52,7 +52,7 @@ for (const theme of THEMES) {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("watch-only", theme));
     await page.getByTestId("sidebar-receive").click();
-    const address = await page.getByTestId("receive-address").innerText();
+    const address = (await page.getByTestId("receive-address").textContent())!.trim();
     await page.getByTestId("receive-verify").click();
     await expect(page.getByTestId("receive-verify")).toHaveText("Address verified on Trezor");
     await page.getByTestId("receive-new-address").click();

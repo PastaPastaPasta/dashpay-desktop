@@ -13,7 +13,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { CaptureUnavailableNotice, noCopy, ProtectionPending } from "../../components/phrase";
+import { noCopy, ProtectionPending } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -63,7 +63,7 @@ export function MasternodeKeysSheet({
     setOpen(null);
   };
   const rows = keys.keys.map((k) => ({ key: k, matches: keyMatches(k, details, (d) => rowName(d.row)) }));
-  const matched = rows.filter((r) => r.matches.length > 0).length;
+  const opened = open === null ? undefined : keys.keys.find((k) => k.index === open);
   return (
     <Sheet title={t(`${P}.title`)} width="large" testId="mn-keys" onClose={onClose}>
       {keys.watchOnly ? (
@@ -72,9 +72,6 @@ export function MasternodeKeysSheet({
         </p>
       ) : (
         <>
-          <p className="sheet-text" data-testid="mn-keys-intro">
-            {t(`${P}.intro`)} {known.state === "done" && matched > 0 && t(`${P}.matchedCount`, { count: matched })}
-          </p>
           {noSeed && (
             <p className="sheet-warning" role="note" data-testid="mn-keys-no-seed">
               {t(`${P}.noSeed`)}
@@ -128,24 +125,21 @@ export function MasternodeKeysSheet({
                       <span>{t(`${P}.keypair`, { n: key.index + 1 })}</span>
                       {" · "}
                       <span className="mono">{shortKey(key)}</span>
-                      {" · "}
-                      <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
-                        {known.state === "done"
-                          ? matchText(t, matches)
-                          : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
-                      </span>
+                      {(known.state !== "done" || matches.length > 0) && (
+                        <>
+                          {" · "}
+                          <span className="mg-muted" data-testid={`mn-key-${key.index}-match`}>
+                            {known.state === "done"
+                              ? matchText(t, matches)
+                              : t(known.state === "checking" ? `${P}.checking` : `${P}.checkFailed`)}
+                          </span>
+                        </>
+                      )}
                     </span>
-                    <DashButton
-                      variant="tintedBlue"
-                      size="small"
-                      aria-expanded={open === key.index}
-                      data-testid={`mn-key-${key.index}-show`}
-                      onClick={() => setOpen(open === key.index ? null : key.index)}
-                    >
-                      {open === key.index ? t(`${P}.hide`) : t(`${P}.show`)}
+                    <DashButton variant="tintedBlue" size="small" aria-haspopup="dialog" data-testid={`mn-key-${key.index}-show`} onClick={() => setOpen(key.index)}>
+                      {t(`${P}.show`)}
                     </DashButton>
                   </div>
-                  {open === key.index && <KeyPanel key={`${walletId}-${key.role}-${key.index}`} walletId={walletId} k={key} noSeed={noSeed} />}
                 </li>
               ))}
             </ul>
@@ -157,6 +151,11 @@ export function MasternodeKeysSheet({
           )}
         </>
       )}
+      {opened && (
+        <Sheet title={t(`${P}.keypair`, { n: opened.index + 1 })} width="large" testId="mn-key-sheet" onClose={() => setOpen(null)}>
+          <KeyPanel key={`${walletId}-${opened.role}-${opened.index}`} walletId={walletId} k={opened} noSeed={noSeed} />
+        </Sheet>
+      )}
     </Sheet>
   );
 }
@@ -164,7 +163,6 @@ export function MasternodeKeysSheet({
 type Translate = ReturnType<typeof useT>;
 
 function matchText(t: Translate, matches: KeyMatch[]): string {
-  if (matches.length === 0) return t(`${P}.notMatched`);
   const m = matches[0];
   const name = matches.map((x) => x.name).join(t("common.listSeparator"));
   return matches.length === 1 && m.service ? t(`${P}.matchedToService`, { name, service: m.service }) : t(`${P}.matchedTo`, { name });
@@ -243,22 +241,22 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
       </DetailRow>
       {k.address && (
         <DetailRow label={t(`${P}.address`)} testId={`mn-key-${k.index}-address`}>
-          <CopyValue value={k.address} label={t(`${P}.address`)} mono truncate />
+          <CopyValue value={k.address} label={t(`${P}.address`)} mono truncate line />
         </DetailRow>
       )}
       {k.platformNodeId && (
         <DetailRow label={t(`${P}.nodeId`)} testId={`mn-key-${k.index}-node-id`}>
-          <CopyValue value={k.platformNodeId} label={t(`${P}.nodeId`)} mono truncate />
+          <CopyValue value={k.platformNodeId} label={t(`${P}.nodeId`)} mono truncate line />
         </DetailRow>
       )}
       {!k.address && (
         <DetailRow label={t(`${P}.publicKey`)} testId={`mn-key-${k.index}-public-key`}>
-          <CopyValue value={k.publicKeyHex} label={t(`${P}.publicKey`)} mono truncate />
+          <CopyValue value={k.publicKeyHex} label={t(`${P}.publicKey`)} mono truncate line />
         </DetailRow>
       )}
       {k.legacyPublicKeyHex && (
         <DetailRow label={t(`${P}.legacyPublicKey`)} testId={`mn-key-${k.index}-legacy-key`}>
-          <CopyValue value={k.legacyPublicKeyHex} label={t(`${P}.legacyPublicKey`)} mono truncate />
+          <CopyValue value={k.legacyPublicKeyHex} label={t(`${P}.legacyPublicKey`)} mono truncate line />
         </DetailRow>
       )}
       <DetailRow label={t(`${P}.privateKey`)} testId={`mn-key-${k.index}-secret`}>
@@ -270,7 +268,6 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
           <ProtectionPending protection={protection} />
         ) : (
           <>
-            {protection === "unavailable" && <CaptureUnavailableNotice />}
             <Reveal walletId={walletId} k={k} />
           </>
         )}
@@ -349,6 +346,7 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
       ) : model.encrypted ? (
         <PassphrasePrompt
           testId={`mn-key-${k.index}-passphrase`}
+          pinOnly
           error={model.lock.message}
           busy={model.lock.working || model.step === "working"}
           disabled={model.lock.blocked}
@@ -376,7 +374,7 @@ function SecretLine({ label, value, testId, role }: { label: string; value: stri
     <div className="mg-key-secret-line" data-testid={`mn-key-secret-${testId}`}>
       <span className="mg-small mg-muted">{label}</span>
       {canCopySecret(role) ? (
-        <CopyValue value={value} label={label} mono />
+        <CopyValue value={value} label={label} mono secret />
       ) : (
         <span className="mono mg-key-no-copy" translate="no" onCopy={noCopy} onCut={noCopy}>
           {value}

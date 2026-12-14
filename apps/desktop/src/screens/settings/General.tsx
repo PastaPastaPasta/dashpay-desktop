@@ -4,12 +4,12 @@
 // Options (D8).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
-import { DEFAULT_PREFS, useUi } from "../../app/ui";
-import { useTurnOnGovernance } from "../../governance/queries";
+import { DEFAULT_PREFS } from "../../app/ui";
+import { governanceTurnedOff, useGovernanceSwitch, useTurnOnGovernance } from "../../governance/queries";
 import { DashButton } from "../../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker";
 import { networkName } from "../../network/choice";
@@ -20,12 +20,15 @@ import { unitDecimals } from "../../format/amount";
 import { DECIMAL_PLACES, decimalPlaces, UNIT_OF } from "../../format/display";
 import { failureText } from "../../onboarding/model";
 import { DEFAULT_DUST, dustThreshold, OptionsText, UNIT_CHOICES } from "../../settings/options";
-import { savePrefs, settledPending } from "../../settings/prefs";
+import { useSavePrefs } from "./savePrefs";
 import { SettingsDashPayCard } from "../dashpay/MyProfile";
-import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./parts";
+import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
 import { walletConnectPlatformSupported } from "../../walletconnect/model";
+import { device } from "../../app/device";
+import { ActionOnPhone, ChoiceOnPhone, RegularOnly, SwitchRow, type Choice } from "../../components/adaptive";
+import { useCompact } from "../../app/layout";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
@@ -34,33 +37,6 @@ const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "
   { theme: "dark", label: "themeDark", id: "dark" },
 ];
 
-/** The display settings as the controls show them, and their save; the problem says when dw-app
- * could not write them. A change shows at once, while its save is out (D36). */
-export function useSavePrefs() {
-  const backend = useBackend();
-  const launch = useLaunch();
-  const saved = useUi((s) => s.prefs);
-  const [pending, setPending] = useState<Partial<UiSettings>>({});
-  const [problem, setProblem] = useState<string | null>(null);
-  /** Resolves to whether dw-app wrote the change; a failure shows `problem`. */
-  const save = (patch: Partial<UiSettings>) => {
-    setPending((p) => ({ ...p, ...patch }));
-    return savePrefs(backend, launch, patch)
-      .then(
-        () => {
-          setProblem(null);
-          return true;
-        },
-        () => {
-          setProblem(OptionsText.settingsNotSaved);
-          return false;
-        },
-      )
-      .finally(() => setPending((p) => settledPending(p, patch)));
-  };
-  const prefs = useMemo(() => ({ ...saved, ...pending }), [saved, pending]);
-  return { prefs, save, problem };
-}
 
 export function GeneralTab({ network }: { network: NetworkInfo }) {
   const t = useT();
@@ -69,13 +45,20 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   // Decimal places count in the chosen unit, at most its own decimals; a unit with one choice or
   // none (μDASH, duffs) has no row.
   const places = DECIMAL_PLACES.filter((n) => n <= unitDecimals(UNIT_OF[prefs.unit]));
-  const [resetting, setResetting] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
   const id = useId();
   return (
     <>
       <SettingsCard title={t("settings.general.display")} testId="settings-display">
         <Problem text={problem} testId="settings-not-saved" />
+        <ChoiceOnPhone
+          title={t("settings.general.appearance")}
+          choices={THEMES.map((theme) => ({ value: theme.theme, label: t(`settings.general.${theme.label}`), testId: `settings-theme-${theme.id}` }))}
+          current={prefs.theme}
+          onPick={(theme) => void save({ theme })}
+          icon="appearance"
+          tone="gray"
+          testId="settings-theme-row"
+        >
         <div className="settings-row">
           <span className="settings-row-title" id={`${id}-theme`}>
             {t("settings.general.appearance")}
@@ -95,9 +78,20 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             ))}
           </div>
         </div>
+        </ChoiceOnPhone>
         {launch.theme !== null && (
-          <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
+          <RegularOnly>
+            <Hint>{t(launch.theme === "dark" ? "settings.general.themeForced.dark" : "settings.general.themeForced.light")}</Hint>
+          </RegularOnly>
         )}
+        <ChoiceOnPhone
+          title={t("settings.general.unit")}
+          choices={UNIT_CHOICES.map((u) => ({ value: u.unit, label: u.label, testId: `settings-unit-${u.unit}` }))}
+          current={prefs.unit}
+          onPick={(unit) => void save({ unit })}
+          icon="coins"
+          testId="settings-unit-row"
+        >
         <div className="settings-row">
           <span className="settings-row-title" id={`${id}-unit`}>
             {t("settings.general.unit")}
@@ -117,13 +111,22 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             ))}
           </div>
         </div>
+        </ChoiceOnPhone>
         {places.length > 1 && (
-          <>
+          <ChoiceOnPhone
+            title={t("settings.general.decimals")}
+            choices={places.map((n) => ({ value: n, label: String(n), testId: `settings-decimals-${n}` }))}
+            current={Math.min(decimalPlaces(prefs.decimalDigits), places[places.length - 1])}
+            onPick={(decimalDigits) => void save({ decimalDigits })}
+            icon="decimals"
+            tone="gray"
+            testId="settings-decimals-row"
+          >
             <div className="settings-row">
               <span className="settings-row-title" id={`${id}-decimals`}>
                 {t("settings.general.decimals")}
               </span>
-              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`} aria-describedby={`${id}-decimals-hint`}>
+              <div className="segmented" role="group" aria-labelledby={`${id}-decimals`}>
                 {places.map((n) => (
                   <button
                     key={n}
@@ -138,119 +141,177 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
                 ))}
               </div>
             </div>
-            <Hint id={`${id}-decimals-hint`}>{t("settings.general.decimalsHint")}</Hint>
-          </>
+          </ChoiceOnPhone>
         )}
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-subtract-fee"
-            checked={prefs.subtractFeeByDefault}
-            onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
-          />
-          {t("settings.general.subtractFee")}
-        </label>
+        {/* A phone's General keeps how amounts look; the rest is in Settings ▸ Advanced. */}
+        <RegularOnly>
+          <SubtractFeeRow prefs={prefs} save={save} />
+        </RegularOnly>
         <LanguageRow choice={prefs.language} save={save} />
-        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} />
+        <RegularOnly>
+          <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
+        </RegularOnly>
       </SettingsCard>
       <LocalCurrencyCard />
+      <RegularOnly>
+        <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
+      </RegularOnly>
+    </>
+  );
+}
+
+function SubtractFeeRow({ prefs, save }: { prefs: UiSettings; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+  const t = useT();
+  return (
+    <SwitchRow
+      icon="send"
+      tone="blue"
+      data-testid="settings-subtract-fee"
+      checked={prefs.subtractFeeByDefault}
+      onChange={(e) => void save({ subtractFeeByDefault: e.target.checked })}
+    >
+      {t("settings.general.subtractFee")}
+    </SwitchRow>
+  );
+}
+
+/** A phone's Settings ▸ Advanced: General's wallet behaviour, gift-card sellers, network and reset,
+ * kept out of the phone's General. */
+export function GeneralAdvanced({ network }: { network: NetworkInfo }) {
+  const { prefs, save, problem } = useSavePrefs();
+  return (
+    <>
+      <WalletCard>
+        <Problem text={problem} testId="settings-not-saved" />
+        <SubtractFeeRow prefs={prefs} save={save} />
+        <ShowMasternodesRow choice={prefs.masternodesItem} save={save} network={network.dirName} />
+      </WalletCard>
+      <GeneralMore network={network} prefs={prefs} save={save} problem={problem} />
+    </>
+  );
+}
+
+/** General's cards after Local currency: in a window under it, on a phone in Advanced. */
+function GeneralMore({ network, prefs, save, problem }: { network: NetworkInfo } & ReturnType<typeof useSavePrefs>) {
+  const t = useT();
+  return (
+    <>
       <SettingsCard title={t("giftCards.title")} testId="settings-gift-cards">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-piggycards"
-            checked={prefs.giftCardsNetworks.includes(network.dirName)}
-            aria-describedby={`${id}-gift-cards-hint`}
-            onChange={(e) => void save({
-              giftCardsNetworks: e.target.checked
-                ? [...prefs.giftCardsNetworks, network.dirName]
-                : prefs.giftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
+        {network.kind === "mainnet" && (
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-piggycards"
+          checked={prefs.giftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            giftCardsNetworks: e.target.checked
+              ? [...prefs.giftCardsNetworks, network.dirName]
+              : prefs.giftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.enable")}
-        </label>
-        <Hint id={`${id}-gift-cards-hint`}>{t("giftCards.settingHint")}</Hint>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-ctx"
-            checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
-            onChange={(e) => void save({
-              ctxGiftCardsNetworks: e.target.checked
-                ? [...prefs.ctxGiftCardsNetworks, network.dirName]
-                : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
+        </SwitchRow>
+        )}
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-ctx"
+          checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            ctxGiftCardsNetworks: e.target.checked
+              ? [...prefs.ctxGiftCardsNetworks, network.dirName]
+              : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.ctxEnable")}
-        </label>
-        <Hint>{t("giftCards.ctxSettingHint")}</Hint>
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-gift-cards-bitrefill"
-            checked={prefs.bitrefillGiftCardsNetworks.includes(network.dirName)}
-            onChange={(e) => void save({
-              bitrefillGiftCardsNetworks: e.target.checked
-                ? [...prefs.bitrefillGiftCardsNetworks, network.dirName]
-                : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
-            })}
-          />
+        </SwitchRow>
+        {network.kind === "mainnet" && (
+        <SwitchRow
+          icon="giftCard"
+          tone="orange"
+          data-testid="settings-gift-cards-bitrefill"
+          checked={prefs.bitrefillGiftCardsNetworks.includes(network.dirName)}
+          onChange={(e) => void save({
+            bitrefillGiftCardsNetworks: e.target.checked
+              ? [...prefs.bitrefillGiftCardsNetworks, network.dirName]
+              : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
+          })}
+        >
           {t("giftCards.bitrefillEnable")}
-        </label>
-        <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
+        </SwitchRow>
+        )}
         {CARDSRELAY_NETWORKS.includes(network.kind) && (
-          <>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                data-testid="settings-gift-cards-cardsrelay"
-                checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
-                onChange={(e) => void save({
-                  cardsrelayGiftCardsNetworks: e.target.checked
-                    ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
-                    : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
-                })}
-              />
-              {t("giftCards.cardsrelayEnable")}
-            </label>
-            <Hint>{t("giftCards.cardsrelaySettingHint")}</Hint>
-          </>
+          <SwitchRow
+            icon="giftCard"
+            tone="orange"
+            data-testid="settings-gift-cards-cardsrelay"
+            checked={prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)}
+            onChange={(e) => void save({
+              cardsrelayGiftCardsNetworks: e.target.checked
+                ? [...prefs.cardsrelayGiftCardsNetworks, network.dirName]
+                : prefs.cardsrelayGiftCardsNetworks.filter((name) => name !== network.dirName),
+            })}
+          >
+            {t("giftCards.cardsrelayEnable")}
+          </SwitchRow>
         )}
       </SettingsCard>
-      <WalletCard />
+      <RegularOnly>
+        <WalletCard />
+      </RegularOnly>
       {walletConnectPlatformSupported() && network.kind === "testnet" && (
         <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid="settings-walletconnect-toggle"
-              checked={prefs.walletConnectNetworks.includes("testnet")}
-              aria-describedby={`${id}-walletconnect-hint`}
-              onChange={(e) => void save({
-                walletConnectNetworks: e.target.checked
-                  ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                  : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
-              })}
-            />
+          <SwitchRow
+            icon="walletConnect"
+            tone="blue"
+            data-testid="settings-walletconnect-toggle"
+            checked={prefs.walletConnectNetworks.includes("testnet")}
+            onChange={(e) => void save({
+              walletConnectNetworks: e.target.checked
+                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
+                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
+            })}
+          >
             {t("walletconnect.enable")}
-          </label>
-          <Hint id={`${id}-walletconnect-hint`}>{t("walletconnect.settingHint")}</Hint>
+          </SwitchRow>
         </SettingsCard>
       )}
       <DustCard />
       <PrivacyCard />
       <NetworkCard />
-      <SettingsDashPayCard />
-      <SettingsCard title={t("settings.general.comingSoon")} testId="settings-not-yet">
-        <NotYetRow testId="settings-notifications" title={t("settings.general.notifications")} why={t("settings.general.notificationsWhy")} />
-        <NotYetRow testId="settings-start-on-login" title={t("settings.general.startOnLogin")} why={t("settings.general.startOnLoginWhy")} />
-        <NotYetRow testId="settings-proxy" title={t("settings.general.proxy")} why={t("settings.general.proxyWhy")} />
-      </SettingsCard>
+      {/* A phone has the profile at the top of More. */}
+      <RegularOnly>
+        <SettingsDashPayCard />
+      </RegularOnly>
+      {/* A phone's Reset closes Settings ▸ Advanced, under its identities. */}
+      <RegularOnly>
+        <ResetCard save={save} problem={problem} />
+      </RegularOnly>
+    </>
+  );
+}
+
+/** Reset Options (QT-141, D8): every display setting back to its default. In a window it asks
+ * first; nothing is lost by it, so a phone does it at once (screen-level phone branch). */
+function ResetCard({ save, problem }: Pick<ReturnType<typeof useSavePrefs>, "save" | "problem">) {
+  const t = useT();
+  const [resetting, setResetting] = useState(false);
+  const [resetDone, setResetDone] = useState(false);
+  // A failed save keeps the sheet open with the problem.
+  const reset = () =>
+    void save(DEFAULT_PREFS).then((saved) => {
+      if (!saved) return;
+      setResetting(false);
+      setResetDone(true);
+    });
+  return (
+    <>
       <SettingsCard title={t("settings.general.resetCard")} testId="settings-reset-card">
         <Done text={resetDone ? OptionsText.resetDone : null} testId="settings-reset-done" />
-        <DashButton variant="plainRed" data-testid="settings-reset" onClick={() => setResetting(true)}>
+        <Problem text={device.info.mobile ? problem : null} testId="settings-reset-error" />
+        <ActionOnPhone variant="plainRed" data-testid="settings-reset" onClick={() => (device.info.mobile ? reset() : setResetting(true))}>
           {t("settings.general.resetOptions")}
-        </DashButton>
+        </ActionOnPhone>
       </SettingsCard>
       {resetting && (
         <Sheet title={OptionsText.resetTitle} width="small" testId="settings-reset-sheet" onClose={() => setResetting(false)}>
@@ -260,19 +321,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
             <DashButton variant="tintedGray" data-autofocus onClick={() => setResetting(false)}>
               {t("common.cancel")}
             </DashButton>
-            <DashButton
-              variant="filledBlue"
-              data-testid="settings-reset-confirm"
-              // Reset Options (QT-141, D8): every display setting back to its default.
-              onClick={() =>
-                // A failed save keeps the sheet open with the problem.
-                void save(DEFAULT_PREFS).then((saved) => {
-                  if (!saved) return;
-                  setResetting(false);
-                  setResetDone(true);
-                })
-              }
-            >
+            <DashButton variant="filledBlue" data-testid="settings-reset-confirm" onClick={reset}>
               {t("settings.general.reset")}
             </DashButton>
           </div>
@@ -282,42 +331,54 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
   );
 }
 
-/** Spend unconfirmed change (QT-065): on by default, matching Dash Core. */
-function WalletCard() {
+/** A phone's Reset options, the last card of Settings ▸ Advanced. */
+export function PhoneResetCard() {
+  const { save, problem } = useSavePrefs();
+  return <ResetCard save={save} problem={problem} />;
+}
+
+/** Spend unconfirmed funds (QT-065, owner ruling 2026-12-12): on by default, a normal payment may
+ * spend Dash that is still confirming once the confirmed Dash falls short; off, only confirmed or
+ * InstantSend-locked Dash. A phone's card holds General's other wallet rows too (`children`). */
+function WalletCard({ children }: { children?: ReactNode }) {
   const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
-  const id = useId();
   const setting = useSpendUnconfirmedChange();
   const [turning, setTurning] = useState<boolean | null>(null);
   if (setting.isPending) return null;
   const on = turning ?? (setting.data !== false);
   return (
     <SettingsCard title={t("settings.general.wallet")} testId="settings-wallet">
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-spend-unconfirmed"
-          checked={on}
-          disabled={turning !== null}
-          onChange={(e) => {
-            const want = e.target.checked;
-            setTurning(want);
-            void backend
-              .setSpendUnconfirmedChange(want)
-              .then(() => client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }))
-              .catch(() => undefined)
-              .finally(() => setTurning(null));
-          }}
-        />
+      {children}
+      <SwitchRow
+        icon="coins"
+        tone="green"
+        data-testid="settings-spend-unconfirmed"
+        checked={on}
+        disabled={turning !== null}
+        onChange={(e) => {
+          const want = e.target.checked;
+          setTurning(want);
+          void backend
+            .setSpendUnconfirmedChange(want)
+            // Available and Max (`maxSpendable`, under the coin keys) count what the setting allows.
+            .then(() => Promise.all([client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }), client.invalidateQueries({ queryKey: ["coins"] })]))
+            .catch(() => undefined)
+            .finally(() => setTurning(null));
+        }}
+      >
         {t("settings.general.spendUnconfirmedChange")}
-      </label>
-      <Hint id={`${id}-spend-hint`}>{t("settings.general.spendUnconfirmedChangeHint")}</Hint>
+      </SwitchRow>
     </SettingsCard>
   );
 }
 
-/** Dust attack protection (QT-075): the engine's, saved with its own button. */
+/** A phone's dust thresholds: round steps, and the one saved when it is none of them. */
+const DUST_STEPS = [DEFAULT_DUST, 10_000, 100_000, 1_000_000];
+const dustChoices = (saved: number) => (DUST_STEPS.includes(saved) ? DUST_STEPS : [...DUST_STEPS, saved].sort((a, b) => a - b));
+
+/** Dust attack protection (QT-075): the engine's, saved with its own button (a phone picks a step). */
 function DustCard() {
   const t = useT();
   const backend = useBackend();
@@ -345,22 +406,35 @@ function DustCard() {
   return (
     <SettingsCard title={t("settings.general.dust")} testId="settings-dust">
       {dust.isError && <Problem text={failureText(dust.error)} testId="settings-dust-error" />}
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-dust-on"
-          checked={on}
-          // One save at a time: a second click's answer could arrive first (D36).
-          disabled={turning !== null}
-          onChange={(e) => {
-            const want = e.target.checked;
-            const t = dustThreshold(shown);
-            setTurning(want);
-            void apply(want ? (typeof t === "number" ? t : DEFAULT_DUST) : null).finally(() => setTurning(null));
-          }}
-        />
+      <SwitchRow
+        icon="eyeOff"
+        tone="gray"
+        data-testid="settings-dust-on"
+        checked={on}
+        // One save at a time: a second click's answer could arrive first (D36).
+        disabled={turning !== null}
+        onChange={(e) => {
+          const want = e.target.checked;
+          const t = dustThreshold(shown);
+          setTurning(want);
+          void apply(want ? (typeof t === "number" ? t : DEFAULT_DUST) : null).finally(() => setTurning(null));
+        }}
+      >
         {t("settings.general.dustOn")}
-      </label>
+      </SwitchRow>
+      <ChoiceOnPhone
+        title={t("settings.general.dustThreshold")}
+        choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString() }), testId: `settings-dust-${n}` }))}
+        current={current ?? DEFAULT_DUST}
+        onPick={(n) => {
+          setTurning(true);
+          void apply(n).finally(() => setTurning(null));
+        }}
+        disabled={!on || turning !== null}
+        icon="sliders"
+        tone="gray"
+        testId="settings-dust-row"
+      >
       <form
         className="settings-inline-form"
         onSubmit={(e) => {
@@ -390,6 +464,7 @@ function DustCard() {
           {t("common.save")}
         </DashButton>
       </form>
+      </ChoiceOnPhone>
       <Problem text={problem} testId="settings-dust-problem" />
     </SettingsCard>
   );
@@ -404,28 +479,36 @@ function NetworkCard() {
   const picker = useNetworkPicker();
   const { prefs, save, problem } = useSavePrefs();
   const hint = useId();
+  const compact = useCompact();
   return (
     <SettingsCard title={t("settings.general.network")} testId="settings-network">
+      {/* A phone has the picker alone: it names the network it runs. */}
+      <RegularOnly>
       <dl className="detail-list settings-details">
         <DetailRow label={t("settings.general.network")} testId="settings-network-name">
           {network.kind === "devnet" ? network.dirName : networkName(network.kind)}
         </DetailRow>
-        <DetailRow label={t("settings.general.dataDirectory")} testId="settings-data-dir">
-          {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.general.dataDirectoryCopy")} mono ltr /> : pendingText(node)}
-        </DetailRow>
+        {device.info.capabilities.fileManager && (
+          <DetailRow label={t("settings.general.dataDirectory")} testId="settings-data-dir">
+            {node.data ? <CopyValue value={node.data.dataDir} action={t("settings.general.dataDirectoryCopy")} mono ltr /> : pendingText(node)}
+          </DetailRow>
+        )}
       </dl>
-      <NetworkPicker state={picker} testId="settings-network-choice" />
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          data-testid="settings-retain-filters"
-          checked={prefs.retainBlockFilters}
-          aria-describedby={hint}
-          onChange={(e) => void save({ retainBlockFilters: e.target.checked })}
-        />
+      </RegularOnly>
+      <NetworkPicker state={picker} testId="settings-network-choice" row />
+      <SwitchRow
+        icon="sync"
+        tone="gray"
+        data-testid="settings-retain-filters"
+        checked={prefs.retainBlockFilters}
+        aria-describedby={compact ? undefined : hint}
+        onChange={(e) => void save({ retainBlockFilters: e.target.checked })}
+      >
         {t("settings.general.retainFilters")}
-      </label>
-      <Hint id={hint}>{t("settings.general.retainFiltersHint")}</Hint>
+      </SwitchRow>
+      <RegularOnly>
+        <Hint id={hint}>{t("settings.general.retainFiltersHint")}</Hint>
+      </RegularOnly>
       <Problem text={problem} testId="settings-retain-filters-error" />
     </SettingsCard>
   );
@@ -443,8 +526,23 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
   // of its own, so it shows and choosing System default clears it.
   const shipped = choice === null ? undefined : byTag(choice);
   const value = choice === null ? "" : (shipped?.tag ?? choice);
+  const choices: Choice<string>[] = [
+    { value: "", label: t("settings.general.languageSystem", { language: system.name }), testId: "settings-language-system" },
+    ...(choice !== null && !shipped ? [{ value: choice, label: t("settings.general.languageUnavailable", { tag: choice }) }] : []),
+    ...LANGUAGES.map((l) => ({ value: l.tag, label: l.name, testId: `settings-language-${l.tag}`, lang: l.tag, dir: l.dir })),
+  ];
   return (
-    <>
+    <ChoiceOnPhone
+      title={t("settings.general.language")}
+      choices={choices}
+      current={value}
+      onPick={(language) => void save({ language: language || null })}
+      value={choice === null ? t("settings.general.languageSystemShort", { language: system.name }) : undefined}
+      searchable
+      icon="globe"
+      tone="green"
+      testId="settings-language-row"
+    >
       <div className="settings-row">
         <label className="settings-row-title" htmlFor={`${id}-language`}>
           {t("settings.general.language")}
@@ -453,7 +551,6 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
           id={`${id}-language`}
           className="settings-select"
           data-testid="settings-language"
-          aria-describedby={`${id}-language-hint`}
           value={value}
           onChange={(e) => void save({ language: e.target.value || null })}
         >
@@ -466,8 +563,7 @@ function LanguageRow({ choice, save }: { choice: string | null; save: (patch: Pa
           ))}
         </select>
       </div>
-      <Hint id={`${id}-language-hint`}>{t("settings.general.languageHint")}</Hint>
-    </>
+    </ChoiceOnPhone>
   );
 }
 
@@ -477,23 +573,38 @@ const MASTERNODES_ITEM: { item: MasternodesItem; label: "masternodesAuto" | "mas
   { item: "off", label: "masternodesOff" },
 ];
 
-function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (patch: Partial<UiSettings>) => Promise<boolean> }) {
+function ShowMasternodesRow({ choice, save, network }: { choice: MasternodesItem; save: (patch: Partial<UiSettings>) => Promise<boolean>; network: string }) {
   const t = useT();
   const id = useId();
   const backend = useBackend();
   const { turnOn } = useTurnOnGovernance();
+  const governance = useGovernanceSwitch(network);
+  const phone = device.info.mobile;
   const [ask, setAsk] = useState(false);
+  // On a phone On is on: governance data loads with it, unless it was turned off here (do it, let people turn
+  // it off). A desktop asks first.
   const change = async (item: MasternodesItem) => {
-    if (!(await save({ masternodesItem: item })) || item !== "on") return;
-    if (!(await backend.governanceSyncEnabled().catch(() => true))) setAsk(true);
+    if (!(await save({ masternodesItem: item })) || item !== "on" || (phone && governanceTurnedOff(network))) return;
+    if (await backend.governanceSyncEnabled().catch(() => true)) return;
+    if (phone) turnOn();
+    else setAsk(true);
   };
   return (
     <>
+      <ChoiceOnPhone
+        title={t("settings.general.showMasternodes")}
+        choices={MASTERNODES_ITEM.map((c) => ({ value: c.item, label: t(`settings.general.${c.label}`), testId: `settings-show-masternodes-${c.item}` }))}
+        current={choice}
+        onPick={(item) => void change(item)}
+        icon="masternodes"
+        tone="gray"
+        testId="settings-show-masternodes-row"
+      >
       <div className="settings-row">
         <span className="settings-row-title" id={`${id}-masternodes`}>
           {t("settings.general.showMasternodes")}
         </span>
-        <div className="segmented" role="group" aria-labelledby={`${id}-masternodes`} aria-describedby={`${id}-masternodes-hint`}>
+        <div className="segmented" role="group" aria-labelledby={`${id}-masternodes`}>
           {MASTERNODES_ITEM.map((c) => (
             <button
               key={c.item}
@@ -508,7 +619,7 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
           ))}
         </div>
       </div>
-      <Hint id={`${id}-masternodes-hint`}>{t("settings.general.showMasternodesHint")}</Hint>
+      </ChoiceOnPhone>
       {ask && (
         <QuestionSheet
           title={t("settings.general.governanceAskTitle")}
@@ -519,6 +630,12 @@ function ShowMasternodesRow({ choice, save }: { choice: MasternodesItem; save: (
           onConfirm={turnOn}
           onClose={() => setAsk(false)}
         />
+      )}
+      {/* A phone's, shown once it is on, or turned off here; never-on is not a choice anyone made (it turns on with Masternodes). */}
+      {phone && choice !== "off" && governance.on !== undefined && (governance.on || governance.busy || governanceTurnedOff(network)) && (
+        <SwitchRow icon="masternodes" tone="gray" data-testid="settings-governance-data" checked={governance.on} disabled={governance.busy} onChange={(e) => governance.set(e.target.checked)}>
+          {t("settings.general.governanceData")}
+        </SwitchRow>
       )}
     </>
   );

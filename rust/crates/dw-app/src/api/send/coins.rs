@@ -45,6 +45,10 @@ pub struct Utxo {
     /// spends it is unproven: not offered or counted as spendable until it
     /// is mined, dropped or abandoned (`coins.pendingUnproven`).
     pub pending_unproven: bool,
+    /// Someone else sent it (or it descends from such a payment) and it is
+    /// neither InstantSend-locked nor confirmed: a normal payment does not
+    /// spend it, coin control can, and Pay counts it as still confirming.
+    pub received_unconfirmed: bool,
 }
 
 /// Why a coin is kept out of spending and every balance.
@@ -91,6 +95,7 @@ impl From<CoinInfo> for Utxo {
             asset_lock_spendable,
             excluded,
             pending_unproven,
+            received_unconfirmed,
         } = c;
         Utxo {
             outpoint: outpoint.into(),
@@ -112,6 +117,7 @@ impl From<CoinInfo> for Utxo {
             asset_lock_spendable,
             excluded: excluded.map(Into::into),
             pending_unproven,
+            received_unconfirmed,
         }
     }
 }

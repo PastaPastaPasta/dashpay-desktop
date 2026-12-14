@@ -189,10 +189,9 @@ const STATES: Record<string, State> = {
     },
   },
   "sheet-voting-info": {
-    scenario: "dashpay-no-identity",
+    scenario: "dashpay-contest-pending",
     go: async (page) => {
-      await navigate("joinDashPay")(page);
-      await page.getByTestId("join-voting-info").click();
+      await page.getByTestId("dashpay-card-action").click();
       await page.getByTestId("voting-info").waitFor();
     },
   },
@@ -287,7 +286,7 @@ const STATES: Record<string, State> = {
     go: async (page) => {
       await masternodes("mn-facts")(page);
       await page.getByTestId("mn-page-more").click();
-      await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+      await page.getByRole("menuitem", { name: "Masternode keys" }).click();
       await page.getByTestId("mn-keys").waitFor();
     },
   },

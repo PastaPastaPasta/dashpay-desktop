@@ -10,6 +10,7 @@ import type { CostTable, NetworkInfo, ShieldedSpendQuote, TopUpFromPlatformQuote
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
+import { useCoreGapText } from "../../payments/coreGap";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
@@ -51,7 +52,7 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
 }
 
 /** The sources as the picker shows them, from the balances and the Platform hold. */
-function useSources(walletId: string, amount: (duffs: number) => string, discreet: boolean) {
+function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
   const coins = useUtxos(walletId, true);
   const coreHeld = heldForRescan(coins.error);
   const platform = usePlatformAddresses(walletId);
@@ -60,8 +61,10 @@ function useSources(walletId: string, amount: (duffs: number) => string, discree
   const shielded = pools.shielded;
   const shieldedDuffs = typeof shielded === "number" ? shielded : shielded === "absent" ? null : undefined;
   const hold = platformHold(activity.data);
-  const rows = topUpSources({
-    coreDuffs: assetLockBalance(coins.isError ? undefined : coins.data),
+  const coreDuffs = assetLockBalance(coins.isError ? undefined : coins.data);
+  const coreGap = useCoreGapText(walletId, network, coreHeld ? null : coreDuffs);
+  const listed = topUpSources({
+    coreDuffs,
     coreHeld,
     // Holds come from Activity: unread, nothing is known about them yet.
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
@@ -70,6 +73,7 @@ function useSources(walletId: string, amount: (duffs: number) => string, discree
     amount,
     discreet,
   });
+  const rows = listed.map((r) => (r.source === "core" && coreGap ? { ...r, detail: coreGap } : r));
   return { rows, hold, coreHeld };
 }
 
@@ -98,6 +102,11 @@ function PayWith({ flow, walletId, rows, hold, coreHeld }: { flow: TopUpFlow; wa
             </span>
           )}
           {r.reason !== null && <span className="topup-choice-buys topup-source-reason">{r.reason}</span>}
+          {r.detail && (
+            <span className="topup-choice-buys topup-source-detail" data-testid={`topup-source-${r.source}-detail`}>
+              {r.detail}
+            </span>
+          )}
         </label>
       ))}
       {coreHeld && <RescanHoldAction before={() => flow.close()} />}
@@ -120,7 +129,8 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const text = choice.kind === "other" ? choice.text.trim() : "";
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
-  const sources = useSources(walletId, amount, discreet);
+  // A source's balance reads as a list's balance does (a phone's two decimals).
+  const sources = useSources(walletId, network, (duffs) => `${shown.brief(duffs)} ${shown.name}`, discreet);
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
   // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.
@@ -152,7 +162,6 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
         if (payable && (duffs !== null || max)) flow.next(max ? null : duffs);
       }}
     >
-      <p className="sheet-text">{TOPUP_COPY.amount.intro}</p>
       <PayWith flow={flow} walletId={walletId} rows={sources.rows} hold={sources.hold} coreHeld={sources.coreHeld} />
       <fieldset className="topup-choices" aria-label={TOPUP_COPY.amount.field}>
         <legend className="detail-label">{TOPUP_COPY.amount.field}</legend>
@@ -258,7 +267,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet, inline }: { flow
             {needsDash ? t("dashpay.topUp.shortfall.receive") : t("dashpay.topUp.shortfall.refresh")}
           </DashButton>
         ) : (
-          <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.pay(q.grant)}>
+          <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.pay(q.grant)}>
             {TOPUP_COPY.confirm.pay}
           </DashButton>
         )}
@@ -326,7 +335,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.payFromPlatform(q)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromPlatform(q)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>
@@ -390,7 +399,7 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
         <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
           {TOPUP_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" arm disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
           {TOPUP_COPY.confirm.pay}
         </DashButton>
       </div>
@@ -434,6 +443,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
         title={TOPUP_COPY.title}
         width="small"
         testId="topup-sheet"
+        grants={flow.grants}
         closable={!inline || (!flow.running && flow.rowRunning === null)}
         focusKey={inline ? `${step}:${outcome?.state.kind ?? ""}` : undefined}
         onClose={() => close(applied)}
@@ -473,7 +483,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                   </DashButton>
                 )}
                 {row && (
-                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
+                  <DashButton variant="filledBlue" size="large" data-testid="topup-finish" arm disabled={flow.rowRunning !== null} onClick={() => void flow.finish(row)}>
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}

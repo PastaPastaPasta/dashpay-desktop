@@ -47,6 +47,7 @@ pub mod fuzzing;
 mod identity;
 mod identity_reads;
 mod identity_writes;
+mod incoming;
 mod input0;
 mod invitation_check;
 mod invitations;
@@ -97,6 +98,8 @@ mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
+#[cfg(test)]
+mod own_unlock_tests;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -189,6 +192,7 @@ pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
     KeyPurpose, KeyType, NamesCheck, SecurityLevel,
 };
+pub use incoming::{IncomingTransfer, Pool};
 pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };

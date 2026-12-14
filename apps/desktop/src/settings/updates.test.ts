@@ -8,7 +8,7 @@ import { IpcBackend } from "../api/tauri";
 import { DEFAULT_PREFS } from "../app/ui";
 import { installFixture, type FixtureHandle } from "../fixture";
 import { compareVersions, isOffered, isOfferedOn, runningVersion } from "../fixture/updates";
-import { automaticCheck, channelLocked, channelText, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
+import { automaticCheck, channelLocked, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -58,7 +58,7 @@ describe("unavailable", () => {
     const model = new UpdatesModel(b);
     await model.load();
     expect(model.view).toEqual({ kind: "unavailable", reason: "notInThisBuild" });
-    expect(unavailableText("notInThisBuild")).toMatch(/does not update itself/);
+    expect(unavailableText("notInThisBuild")).toMatch(/doesn't update itself/);
     expect(await automaticCheck(model, ON)).toBeNull();
     expect(feedReads()).toBe(0);
     await expect(b.checkForUpdate()).rejects.toMatchObject({ code: "app.updates_unavailable" });
@@ -155,7 +155,7 @@ describe("available", () => {
     await model.check();
     fixture.world.updates.fault = "offline";
     expect(await model.check()).toBeNull();
-    expect(model.problem).toMatch(/could not reach the update server/);
+    expect(model.problem).toMatch(/Couldn't reach the update server/);
     expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
   });
 
@@ -198,7 +198,7 @@ describe("available", () => {
     updates.phase = offer;
     release();
     expect(await pending).toBeNull();
-    expect(model.problem).toMatch(/could not reach the update server/);
+    expect(model.problem).toMatch(/Couldn't reach the update server/);
     expect(model.view).toEqual(offer);
     expect(feedReads()).toBe(2);
   });
@@ -369,7 +369,6 @@ describe("the release-candidate track", () => {
       await model.check();
       expect(model.status).toMatchObject({ availability: "available", channel: "candidate" });
       expect(model.view).toEqual(view);
-      expect(channelText(model.status!.channel)).toMatch(/release candidates/);
     }
   });
 

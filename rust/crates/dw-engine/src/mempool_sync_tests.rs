@@ -21,6 +21,8 @@ use crate::{DashNetwork, Engine, WalletBalances, WalletId};
 
 #[path = "asset_unlock_status_tests.rs"]
 mod asset_unlock_status_tests;
+#[path = "coldstart_total_tests.rs"]
+mod coldstart_total_tests;
 #[path = "crash_send_tests.rs"]
 pub(crate) mod crash_send_tests;
 #[path = "dismissed_spend_disk_tests.rs"]
@@ -52,6 +54,8 @@ mod removed_payment_way_out_tests;
 mod restore_holds_tests;
 #[path = "signed_coin_pin_tests.rs"]
 mod signed_coin_pin_tests;
+#[path = "spend_unconfirmed_tests.rs"]
+mod spend_unconfirmed_tests;
 #[path = "status_recheck_tests.rs"]
 mod status_recheck_tests;
 #[path = "store_repair_legacy_tests.rs"]
