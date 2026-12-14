@@ -67,17 +67,19 @@ export function balanceText(row: TokenBalance, discreet: boolean, masked: string
 export function addProblem(text: string, rows: readonly TokenBalance[]): string | null {
   const id = text.trim();
   if (id === "") return null;
-  if (!isTokenId(id)) return t("tokens.addSheet.invalid");
-  if (rows.some((r) => r.tokenId === id)) return t("tokens.addSheet.already");
-  if (rows.filter((r) => r.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS });
+  if (!isTokenId(id)) return t("tokens.addSheet.problems.invalid");
+  if (rows.some((r) => r.tokenId === id)) return t("tokens.addSheet.problems.already");
+  if (rows.filter((r) => r.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.problems.tooMany", { count: MAX_ADDED_TOKENS });
   return null;
 }
 
 /** What a failed add says: the engine refuses an unknown token, and one past the cap (a list read
- * before another window added tokens), with `invalid_argument`. */
+ * before another window added tokens), with `invalid_argument`; a check with no answer within the
+ * engine's bound (bounded_read.rs `READ_BUDGET`) is `platform.timeout`. */
 export function addErrorText(e: unknown): string {
-  if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.failed");
-  return e.message.includes("at most") ? t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.notFound");
+  if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.problems.failed");
+  return e.message.includes("at most") ? t("tokens.addSheet.problems.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.problems.notFound");
 }
 
 export const tokenKeys = {
@@ -105,13 +107,32 @@ export function useTokenHistory(walletId: string, identity: string, token: strin
   });
 }
 
+/** One add of a token: `addId` is its own id, which leaving it names (`useLeaveAdd`). */
+export interface TokenAddRequest {
+  token: string;
+  addId: string;
+}
+
 export function useAddToken(walletId: string) {
   const b = useBackend();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (token: string) => b.tokenAdd(walletId, token.trim()),
+    mutationFn: ({ token, addId }: TokenAddRequest) => b.tokenAdd(walletId, token.trim(), addId),
     onSuccess: () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
   });
+}
+
+/** Leaves one add still checking: the engine drops that add before it writes (tokens.rs
+ * `cancel_add_token`), so an answer after the sheet closed adds nothing, a token listed before stays,
+ * and another add of the same token goes on. */
+export function useLeaveAdd(walletId: string) {
+  const b = useBackend();
+  const client = useQueryClient();
+  return ({ token, addId }: TokenAddRequest) =>
+    void b.tokenAddCancel(walletId, token.trim(), addId).then(
+      () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
+      () => undefined,
+    );
 }
 
 export function useRemoveToken(walletId: string) {

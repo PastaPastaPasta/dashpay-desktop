@@ -79,6 +79,16 @@ macro_rules! v0_2_0_history_page {
 /// Why v0.2.0's first two history rows trade places.
 const V0_2_0_SWAP: &str = "#1814 lists a spend after a same-time wallet transaction it spends: Savings a349d09c spends Opening deposit f2f9e1c3:1, both at 1795156530 in block 102, so the deposit comes first; the release broke the tie by txid";
 
+/// v0.1.0 through v0.3.0's current receive address for wallet 0ff35f24.
+macro_rules! current_receive_address_call {
+    () => {
+        "calls[15] {\"walletId\":\"0ff35f248c69653efce8336ce14b78e29cd3bbaf4162c42246259850af2c2add\"}"
+    };
+}
+
+const RECEIVE_RESERVED_ROTATION: &str =
+    "#2255 prevents a payment-request address from being shown as the current receive address";
+
 /// Release answers that a later build deliberately corrected: (tag, command,
 /// difference, why, naming the fix). Only a difference that is the fix
 /// working belongs here, where the release's answer was the old defect; a
@@ -86,6 +96,114 @@ const V0_2_0_SWAP: &str = "#1814 lists a spend after a same-time wallet transact
 /// each entry must still occur. Each is a whole difference line, both values
 /// included, so it excuses only that field with exactly the corrected value.
 const CORRECTED: &[(&str, &str, &str, &str)] = &[
+    (
+        "v0.1.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".index: release 1, this build 2"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.1.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".label: release \"Invoice 7\", this build null"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.1.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".address: release \"yfd64jEpzzTLrHnR1wq3iiYXh68AiU8mcw\", this build \"yTGFWr27HBYsb8tkLbGdxLxuKbspamdbnG\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.1.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".derivationPath: release \"m/44'/1'/0'/0/1\", this build \"m/44'/1'/0'/0/2\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.2.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".index: release 1, this build 2"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.2.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".label: release \"Invoice 7\", this build null"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.2.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".address: release \"yfd64jEpzzTLrHnR1wq3iiYXh68AiU8mcw\", this build \"yTGFWr27HBYsb8tkLbGdxLxuKbspamdbnG\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.2.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".derivationPath: release \"m/44'/1'/0'/0/1\", this build \"m/44'/1'/0'/0/2\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.3.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".index: release 1, this build 2"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.3.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".label: release \"Invoice 7\", this build null"
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.3.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".address: release \"yfd64jEpzzTLrHnR1wq3iiYXh68AiU8mcw\", this build \"yTGFWr27HBYsb8tkLbGdxLxuKbspamdbnG\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
+    (
+        "v0.3.0",
+        "current_receive_address",
+        concat!(
+            current_receive_address_call!(),
+            ".derivationPath: release \"m/44'/1'/0'/0/1\", this build \"m/44'/1'/0'/0/2\""
+        ),
+        RECEIVE_RESERVED_ROTATION,
+    ),
     (
         "v0.2.0",
         "history_page",
@@ -1681,6 +1799,10 @@ fn v0_2_0_page_with(rows: &[&Value]) -> (Vec<String>, Vec<(String, String)>) {
     let expected = v0_2_0_snapshot();
     let mut answers = expected.clone();
     answers["calls"][1]["result"]["masternodesItem"] = json!("on");
+    answers["calls"][15]["result"]["index"] = json!(2);
+    answers["calls"][15]["result"]["label"] = Value::Null;
+    answers["calls"][15]["result"]["address"] = json!("yTGFWr27HBYsb8tkLbGdxLxuKbspamdbnG");
+    answers["calls"][15]["result"]["derivationPath"] = json!("m/44'/1'/0'/0/2");
     answers["calls"][24]["result"]["rows"] = json!(rows);
     let mut found = Vec::new();
     compare_with_release(&expected, &answers, &mut found);

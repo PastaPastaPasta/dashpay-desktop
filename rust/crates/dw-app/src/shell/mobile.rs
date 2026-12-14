@@ -903,13 +903,16 @@ impl NativeDevice for Phone {
         self.app.dw_device().set_screen_bright(on).map_err(failed)
     }
 
-    fn locate(&self) -> DeviceResult<Located> {
+    fn locate(&self, fresh: bool) -> DeviceResult<Located> {
         use tauri_plugin_dw_device::Located as Native;
-        Ok(match self.app.dw_device().locate().map_err(failed)? {
-            Native::Found { lat, lon } => Located::Found {
+        Ok(match self.app.dw_device().locate(fresh).map_err(failed)? {
+            Native::Found { lat, lon, recent } => Located::Found {
                 at: GeoPoint { lat, lon },
+                recent,
             },
             Native::Denied => Located::Denied,
+            Native::Dismissed => Located::Dismissed,
+            Native::Off => Located::Off,
             Native::Unavailable => Located::Unavailable,
         })
     }

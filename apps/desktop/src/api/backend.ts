@@ -518,7 +518,9 @@ export interface Backend {
   /** `identity`'s transfers of `token`, newest first. */
   tokenHistory(walletId: string, identity: string, token: string): Promise<TokenHistory>;
   /** Adds a token by id once Platform proves it exists. */
-  tokenAdd(walletId: string, token: string): Promise<TokenInfo>;
+  tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo>;
+  /** Drops an add of a token still checking: it adds nothing. */
+  tokenAddCancel(walletId: string, token: string, addId: string): Promise<null>;
   /** Removes a token the user added. */
   tokenRemove(walletId: string, token: string): Promise<null>;
   // The contact pane and the bell (DP2-09).

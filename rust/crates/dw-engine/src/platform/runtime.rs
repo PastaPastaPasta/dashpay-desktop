@@ -211,6 +211,14 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The token adds checking now (`tokens.rs`).
+    pub(crate) token_adds: super::tokens::TokenAdds,
+    /// Tests: `bounded_read::READ_BUDGET` while `None`.
+    #[cfg(test)]
+    pub(crate) read_budget: Mutex<Option<Duration>>,
+    /// Tests: holds the next `tip_balance`'s read in the pool's task.
+    #[cfg(test)]
+    pub(crate) hold_tip_balance: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -621,7 +629,7 @@ pub(crate) fn prompt_free(state: LockState) -> bool {
     )
 }
 
-pub(super) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -662,6 +670,11 @@ impl PlatformRuntime {
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
+            token_adds: Default::default(),
+            #[cfg(test)]
+            read_budget: Mutex::new(None),
+            #[cfg(test)]
+            hold_tip_balance: Mutex::new(None),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]

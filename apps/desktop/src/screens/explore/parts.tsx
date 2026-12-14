@@ -188,31 +188,48 @@ export function LocationBar({ current, place = true, count, onChange, testId }: 
   );
 }
 
-/** Where to measure from: the device's location (asked for only on this tap), or a city or ZIP
- * code found in the directory's own addresses. */
+/** Where to measure from: the device's location (asked of the OS on each tap, never at open), or a
+ * city or ZIP code found in the directory's own addresses. Refused where the OS no longer asks, the
+ * same button opens the app's settings instead (where the shell can), then asks again. */
 export function PlaceSheet({ net, onClose }: { net: string; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [locating, setLocating] = useState(false);
+  const [mode, setMode] = useState<"locate" | "locating" | "settings">("locate");
   const [problem, setProblem] = useState<string | null>(null);
   const places = usePlaces(net, text, true);
   const list = text.trim().length >= 2 ? (places.data ?? []) : [];
-  const locate = async () => {
-    setLocating(true);
+  const press = async () => {
+    if (mode === "settings") {
+      setMode("locate");
+      await device.openAppSettings();
+      return;
+    }
+    setMode("locating");
     setProblem(null);
     const found = await device.locate();
-    setLocating(false);
     if (found.kind === "found") {
-      setExploreSpot({ at: found.at, label: null });
+      const here = { at: found.at, label: null };
+      setExploreSpot(here);
       onClose();
-    } else setProblem(t(found.kind === "denied" ? "explore.location.denied" : "explore.location.unavailable"));
+      // The OS's recent fix shows at once; a newer one replaces it unless another place was chosen.
+      if (found.recent)
+        void device.locate(true).then((newer) => {
+          if (newer.kind === "found" && spot === here) setExploreSpot({ at: newer.at, label: null });
+        });
+      return;
+    }
+    if (found.kind === "denied" && device.info.capabilities.appSettings) return setMode("settings");
+    setMode("locate");
+    // No this time: the next press asks again, nothing to say.
+    if (found.kind === "dismissed") return;
+    setProblem(t(found.kind === "denied" ? "explore.location.denied" : found.kind === "off" ? "explore.location.off" : "explore.location.unavailable"));
   };
   return (
     <Sheet title={t("explore.location.title")} onClose={onClose} width="small" testId="explore-place-sheet">
       <div className="explore-place">
-        <DashButton variant="tintedBlue" fill onClick={() => void locate()} disabled={locating} data-testid="explore-locate">
+        <DashButton variant="tintedBlue" fill onClick={() => void press()} disabled={mode === "locating"} data-testid="explore-locate" data-mode={mode}>
           <Glyph20>{EXPLORE_ICONS.locate}</Glyph20>
-          {locating ? t("explore.location.locating") : t("explore.location.useMine")}
+          {t(mode === "locating" ? "explore.location.locating" : mode === "settings" ? "explore.location.settings" : "explore.location.useMine")}
         </DashButton>
         <p className="explore-place-problem" role="status" data-testid="explore-locate-problem">
           {problem}

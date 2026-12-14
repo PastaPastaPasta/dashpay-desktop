@@ -29,7 +29,8 @@ import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
 import { RouteSheet, useRouteHistory } from "./RoutePending";
 import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
-import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withPayoutNames, withShieldedLegs } from "../history/sourceRows";
+import { usePayoutNames } from "../history/payoutNames";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -96,11 +97,13 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
+  const payouts = usePayoutNames(walletId);
   const coreRows = useMemo(() => {
-    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
+    const legs = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
+    const all = withPayoutNames(legs, payouts.data ?? new Map());
     const routed = routeFilter ? all.filter(keepRow(routeFilter)) : all;
     return tax === "all" ? routed : routed.filter((r) => keepTax(r));
-  }, [history.data, routeFilter, shielded.data, shieldedStatus.data, tax, notes.data]);
+  }, [history.data, routeFilter, shielded.data, shieldedStatus.data, payouts.data, tax, notes.data]);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(

@@ -2482,9 +2482,18 @@ export function tokenHistory(walletId: string, identity: string, token: string):
 
 /**
  * Adds a token to the wallet's list once Platform proves it exists.
+ * `add_id` is this add's own id, which a cancel names.
  */
-export function tokenAdd(walletId: string, token: string): Promise<TokenInfo> {
-  return invoke<TokenInfo>("token_add", { walletId, token });
+export function tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo> {
+  return invoke<TokenInfo>("token_add", { walletId, token, addId });
+}
+
+/**
+ * Drops the add `add_id` of a token still checking: its add sheet was
+ * left or its ID edited. Other adds go on.
+ */
+export function tokenAddCancel(walletId: string, token: string, addId: string): Promise<null> {
+  return invoke<null>("token_add_cancel", { walletId, token, addId });
 }
 
 /**
@@ -3766,12 +3775,15 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
 }
 
 /**
- * Where the device is, once, behind the OS's when-in-use permission
- * (asked the first time). `denied` leads to Settings, `unavailable` to
+ * Where the device is, asked of the OS on every call, its permission
+ * prompt included. Not `fresh`: the OS's last fix at once when it is a
+ * few minutes old at most (`recent`); `fresh`: only a newer one.
+ * `denied` leads to Settings, `dismissed` to nothing (the next call asks
+ * again), `off` (location off for the whole phone) and `unavailable` to
  * the manual place entry.
  */
-export function deviceLocate(): Promise<Located> {
-  return invoke<Located>("device_locate");
+export function deviceLocate(fresh: boolean): Promise<Located> {
+  return invoke<Located>("device_locate", { fresh });
 }
 
 /**
@@ -5606,7 +5618,8 @@ export type CommandArgs = {
   marketplace_name_history: { walletId: string; name: string };
   token_balances: { walletId: string; identity: string };
   token_history: { walletId: string; identity: string; token: string };
-  token_add: { walletId: string; token: string };
+  token_add: { walletId: string; token: string; addId: string };
+  token_add_cancel: { walletId: string; token: string; addId: string };
   token_remove: { walletId: string; token: string };
   marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
@@ -5766,7 +5779,7 @@ export type CommandArgs = {
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
   device_set_screen_bright: { on: boolean };
-  device_locate: {  };
+  device_locate: { fresh: boolean };
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
@@ -6217,6 +6230,7 @@ export type CommandResults = {
   token_balances: Array<TokenBalance>;
   token_history: TokenHistory;
   token_add: TokenInfo;
+  token_add_cancel: null;
   token_remove: null;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
@@ -6829,6 +6843,7 @@ export const COMMANDS: Record<CommandName, string> = {
   token_balances: "identity",
   token_history: "identity",
   token_add: "identity",
+  token_add_cancel: "identity",
   token_remove: "identity",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",

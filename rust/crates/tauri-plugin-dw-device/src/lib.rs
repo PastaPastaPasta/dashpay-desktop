@@ -124,7 +124,7 @@ fn write_shared(
 }
 
 /// A file for the share sheet.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ShareFile {
     /// The name the target app sees; only its last component is used.
     pub name: String,
@@ -135,6 +135,18 @@ pub struct ShareFile {
     /// file (iOS leaves out copy, print, contact and the like; Android shares
     /// it as an opaque file in a clip marked sensitive).
     pub holds_keys: bool,
+}
+
+/// Its bytes may be a plaintext key export: never in a log.
+impl std::fmt::Debug for ShareFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareFile")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field("data", &format_args!("<{} bytes>", self.data.len()))
+            .field("holds_keys", &self.holds_keys)
+            .finish()
+    }
 }
 
 /// What [`DwDevice::share`] hands the share sheet.
@@ -213,9 +225,20 @@ pub enum Located {
     Found {
         lat: f64,
         lon: f64,
+        /// The OS's last fix, a few minutes old at most, answered at once
+        /// (not `fresh`): a call with `fresh` brings a newer one.
+        #[serde(default)]
+        recent: bool,
     },
-    /// The user or a restriction refused the permission.
+    /// The user or a restriction refused the permission, and the OS asks no
+    /// more: only Settings can change it.
     Denied,
+    /// The user said no this time; the OS asks again on the next call
+    /// (Android before "Don't ask again").
+    Dismissed,
+    /// Location is off for the whole phone (iOS Location Services, Android's
+    /// Location): the app's own Settings page cannot turn it on.
+    Off,
     /// No fix (location services off, no signal, timed out).
     Unavailable,
 }
@@ -429,9 +452,11 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// One location fix behind the when-in-use permission (asked once).
-    pub fn locate(&self) -> Result<Located> {
-        self.call("locate", ())
+    /// Where the device is, asked of the OS on every call (its permission
+    /// prompt included). `fresh`: only a fix newer than the call, else the
+    /// OS's last one at once when it is recent.
+    pub fn locate(&self, fresh: bool) -> Result<Located> {
+        self.call("locate", serde_json::json!({ "fresh": fresh }))
     }
 
     /// Opens `url` (https) in the OS's in-app browser over the app.
@@ -560,6 +585,20 @@ fn native<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn a_share_file_s_debug_leaves_its_bytes_out() {
+        let file = super::ShareFile {
+            name: "keys.txt".into(),
+            mime_type: "text/plain".into(),
+            data: b"not a key".to_vec(),
+            holds_keys: true,
+        };
+        assert_eq!(
+            format!("{file:?}"),
+            r#"ShareFile { name: "keys.txt", mime_type: "text/plain", data: <9 bytes>, holds_keys: true }"#
+        );
+    }
 
     #[test]
     fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {
