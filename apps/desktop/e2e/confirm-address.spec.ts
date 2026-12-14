@@ -62,13 +62,16 @@ for (const [size, viewport] of [["default", SHELL_WIDTHS.default], ["minimum", S
     });
 
     test("a payment from Shielded: the route's review shows the whole address", async ({ page }) => {
-      await page.goto(fixtureUrl("funded", "light"));
+      // A slow engine, as on a busy machine: the route's quote is still being read after Shielded is picked.
+      await page.goto(fixtureUrl("funded", "light", "&delay=300"));
       await page.getByTestId("hero-amount").waitFor();
       await page.getByTestId("sidebar-pay").click();
       await page.getByTestId("pay-amount").fill("0.1");
       await page.getByTestId("pay-address").fill(CORE_TO);
       await expect(page.getByText("Checking recipient…")).toHaveCount(0);
       await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+      // Review stays off, saying why, until the quote is in; Enter before then submits nothing.
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
       await page.getByTestId("pay-amount").press("Enter");
       await page.getByTestId("pay-route-sheet").waitFor();
       await whole(page.getByTestId("pay-route-confirm-to"), CORE_TO);

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fillSearch, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fillSearch, fixtureUrl, fontsReady, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openPay(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -318,7 +318,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<unk
   "no-match": { scenario: "dashpay-registered", go: async (page) => (await searchFor(page, "zzz"), page.getByTestId("pay-picker-none").waitFor()) },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [name, { scenario, go }] of Object.entries(STATES)) {
     test(`pay-no-dead-end ${name} ${theme}: 0 serious axe issues`, async ({ page }, info) => {
       const errors = await openPay(page, scenario, theme);

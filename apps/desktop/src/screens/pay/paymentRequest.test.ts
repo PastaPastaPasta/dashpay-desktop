@@ -67,6 +67,7 @@ describe("payment request copy", () => {
       { kind: "wrongNetwork", requested: "main" },
       { kind: "unsupportedOutput" },
       { kind: "invalidAmount" },
+      { kind: "noPaymentUrl" },
     ];
     const texts = reasons.map(failureText);
     expect(new Set(texts).size).toBe(texts.length);
@@ -229,6 +230,23 @@ describe("payment request confirm sheet", () => {
       expect(html).toContain(`<span class="address-full">${B}</span>`);
       expect(html).not.toContain('data-testid="pay-confirm-unsigned"');
       expect(html).not.toContain('data-testid="pay-confirm-request-expired"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows an unsigned request a provider's order named as that provider's, with no warning", () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const r = request({ merchant: { kind: "unverified" }, requestHost: "pay.ctx.com" });
+      const html = confirm({ merchant: r.merchant, requestHost: r.requestHost, memo: r.memo, expiresAt: r.expiresAt, provider: "CTX" }, r);
+      const t = text(html);
+      expect(html).toContain('data-testid="pay-confirm-request-name"');
+      expect(t).toContain("CTX");
+      expect(html).toContain('data-testid="pay-confirm-request-host"');
+      expect(t).toContain("pay.ctx.com");
+      expect(t).not.toContain("Not verified");
+      expect(html).not.toContain('data-testid="pay-confirm-request-unverified"');
     } finally {
       vi.useRealTimers();
     }

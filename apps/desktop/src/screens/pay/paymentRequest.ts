@@ -14,7 +14,13 @@ export interface RequestFacts {
   memo: string | null;
   /** UNIX seconds; `null`: it does not expire. */
   expiresAt: number | null;
+  /** The provider whose order named the request (CTX): shown as who asks when the request is not
+   * signed, with no warning; dw-app fetched it only from that provider's own domains. */
+  provider?: string;
 }
+
+/** Whether the request's sender goes unconfirmed: not signed, and no provider's order named it. */
+export const requestUnconfirmed = (request: RequestFacts) => request.merchant.kind !== "verified" && request.provider === undefined;
 
 export function failureText(reason: Bip70Failure): string {
   switch (reason.kind) {
