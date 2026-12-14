@@ -753,8 +753,13 @@ fn a_record_naming_an_address_not_the_wallets_is_never_paid() {
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     let other_platform = PlatformAddress::P2pkh([0x77; 20]);
     let mainnet_own = own_platform(0).to_bech32m_string(Network::Mainnet);
+    let mainnet_core = Address::new(
+        Network::Mainnet,
+        Payload::PubkeyHash(PubkeyHash::from_byte_array([9; 20])),
+    );
     for (to, address) in [
-        (To::Core, core_address(3).to_string()),
+        (To::Core, mainnet_core.to_string()),
+        (To::Core, "not an address".to_owned()),
         (To::Platform, platform_text(other_platform)),
         (To::Platform, mainnet_own),
     ] {
@@ -774,8 +779,42 @@ fn a_record_naming_an_address_not_the_wallets_is_never_paid() {
     }
 }
 
-/// The address is checked at every transition: one that stops being the
-/// wallet's between transitions is not paid.
+/// A Core address of the network the wallet's keys do not derive now (one a
+/// reload has not resolved yet) is never paid, and the move waits rather
+/// than stops: no Finish is offered, and once the keys derive it again the
+/// move finishes as reviewed.
+#[test]
+fn a_core_address_not_resolved_yet_waits_and_finishes_once_it_does() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let address = core_address(3).to_string();
+    record.address = address.clone();
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Unfinished, false)
+    );
+    let grant = fx.grant(10 * DASH);
+    let e = finish(&fx, &lib, "feed", &grant).unwrap_err();
+    assert_eq!(e.code(), "shielded.invalid_address");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent().is_empty());
+    assert!(!records(&fx)[0].dismissed, "it waits, not stopped");
+    // The keys derive it again (a full sync re-warmed the account).
+    lib.own_core.lock().unwrap().insert(address);
+    assert!(views(&fx, &lib)[0].can_finish);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(lib.spent().len(), 1);
+}
+
+/// The address is checked at every transition: one that stops resolving
+/// between transitions is not paid, and the move waits for it.
 #[test]
 fn the_address_is_the_wallets_at_every_transition() {
     let fx = Fixture::new(0);
@@ -793,9 +832,10 @@ fn the_address_is_the_wallets_at_every_transition() {
     record.address = other;
     put(&fx, &record);
     let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
-    assert_eq!(got.view.state, State::Stopped);
+    assert_eq!(got.view.state, State::Unfinished);
     assert_eq!(got.stopped.as_deref(), Some("shielded.invalid_address"));
     assert_eq!(lib.spent().len(), 1);
+    assert!(!records(&fx)[0].dismissed);
 }
 
 /// A record of another version is shown, never acted on, and left when the
@@ -1207,11 +1247,187 @@ fn a_locked_vaults_move_plans_at_most_five_transitions() {
     };
     let own = grant();
     assert_eq!(fx.s.vault.grant_holds_key(&own), Some(true));
+    // Reviewed at eight (the vault unlocked), confirmed at five: "move up to
+    // what five take first", not a balance short of it.
     let e = start(&fx, &lib, To::Core, 6 * one, &own).unwrap_err();
-    assert_eq!(e.code(), "shielded.insufficient_funds");
+    assert!(
+        matches!(e, ShieldedError::TooManyNotes { most, .. } if most == capped.whole),
+        "{e:?}"
+    );
     assert!(fx.unused(&own), "refused before anything");
     assert_eq!(lib.spent().len(), 8);
     let got = start(&fx, &lib, To::Core, 5 * one, &grant()).unwrap();
     assert_eq!((got.view.state, got.view.transitions), (State::Done, 5));
     assert_eq!(lib.spent().len(), 13);
+}
+
+// MARK: History's rows
+
+/// A payment received while a transition runs is never taken for the
+/// transition's own row: a transition that added none records none, and
+/// one that added its own records that one.
+#[test]
+fn a_receipt_arriving_meanwhile_is_never_the_moves_row() {
+    for own_rows in [false, true] {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        lib.no_row_on_spend.store(!own_rows, Ordering::SeqCst);
+        *lib.after_spend.lock().unwrap() = Some(Box::new(|n, lib: &FakeShielded| {
+            let mut receipt = entry(Kind::Received, DASH, Status::Confirmed);
+            (receipt.id, receipt.direction) = ([200 + n as u8; 32], Direction::In);
+            lib.rows.lock().unwrap().push(receipt);
+        }));
+        let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+        let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+        assert_eq!(got.view.state, State::Done);
+        let want = if own_rows {
+            vec![hex::encode([150; 32]), hex::encode([151; 32])]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(got.view.activities, want, "own rows: {own_rows}");
+    }
+}
+
+/// A quit during a transition's library call leaves the step handed off
+/// with no activity row noted, though the library wrote one: the next read
+/// gives the step the one row that is its own (outgoing, of the move's
+/// kind, to its address, spending exactly its notes), so History shows the
+/// transition once; a receipt, a row of other notes or one another step
+/// has is never taken.
+#[test]
+fn a_quit_during_a_transitions_call_still_gets_its_row() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Done, StepNote::Sending]);
+    record.steps[0].activity = Some(hex::encode([150; 32]));
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    spend_notes(&lib, &record.steps[1]);
+    let row = |id: u8, step: &MoveStep, credits: u64| {
+        let mut row = spend_row("withdraw", &record.address, credits);
+        row.id = [id; 32];
+        row.spent_nullifiers = (step.notes.iter())
+            .map(|n| <[u8; 32]>::try_from(hex::decode(n).unwrap()).unwrap())
+            .collect();
+        row
+    };
+    let mut receipt = entry(Kind::Received, DASH, Status::Confirmed);
+    (receipt.id, receipt.direction) = ([200; 32], Direction::In);
+    receipt.spent_nullifiers = row(0, &record.steps[1], 0).spent_nullifiers;
+    lib.rows.lock().unwrap().extend([
+        row(150, &record.steps[0], record.steps[0].credits),
+        receipt,
+        row(151, &record.steps[1], record.steps[1].credits),
+    ]);
+    put(&fx, &record);
+    let want = vec![hex::encode([150; 32]), hex::encode([151; 32])];
+    assert_eq!(views(&fx, &lib)[0].activities, want);
+    assert_eq!(
+        records(&fx)[0].steps[1].activity,
+        Some(hex::encode([151; 32]))
+    );
+    assert_eq!(views(&fx, &lib)[0].activities, want);
+}
+
+/// Two rows that could each be the step's: it stays without one, rather
+/// than take another's.
+#[test]
+fn a_step_with_two_candidate_rows_takes_neither() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    for id in [150, 151] {
+        let mut row = spend_row("withdraw", &record.address, record.steps[0].credits);
+        row.id = [id; 32];
+        row.spent_nullifiers = (record.steps[0].notes.iter())
+            .map(|n| <[u8; 32]>::try_from(hex::decode(n).unwrap()).unwrap())
+            .collect();
+        lib.rows.lock().unwrap().push(row);
+    }
+    put(&fx, &record);
+    assert!(views(&fx, &lib)[0].activities.is_empty());
+    assert_eq!(records(&fx)[0].steps[0].activity, None);
+}
+
+// MARK: a late refusal
+
+/// A fee that cannot be read after a transition went: the call says what
+/// moved and what is left, not an error.
+#[test]
+fn a_fee_read_failing_after_a_transition_went_reports_what_moved() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    lib.fee_fails_after_a_spend.store(true, Ordering::SeqCst);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    assert_eq!(got.view.state, State::Unfinished);
+    assert_eq!(got.view.moved_credits, 6 * DASH - wfee(6));
+    assert_eq!(got.view.left_credits, 3 * (DASH / 2));
+    assert!(got.stopped.is_some());
+    assert_eq!(lib.spent().len(), 1);
+}
+
+// MARK: the signing window
+
+/// A move under a grant from the signing window that stops part way gives
+/// back to the window what its lease left unused, so the finish's grant of
+/// the rest is not counted twice against it.
+#[test]
+fn a_window_moves_unused_remainder_is_not_charged_twice() {
+    const PASS: &[u8] = b"window passphrase";
+    let fx = Fixture::new(0);
+    let small: Vec<ShieldedNote> = (10..16)
+        .map(|n| note(n, DASH / 20))
+        .chain((16..19).map(|n| note(n, DASH / 40)))
+        .collect();
+    let lib = wallet_of(small);
+    fx.engine
+        .block_on(fx.s.vault_op(|v| {
+            let change = v.authorize(
+                dw_vault::GrantPurpose::ChangeCredential,
+                None,
+                dw_vault::Credential::None,
+            )?;
+            v.encrypt(PASS, &change.id)?;
+            v.unlock(PASS, dw_vault::UnlockScope::Full)?;
+            v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
+            Ok::<_, dw_vault::VaultError>(())
+        }))
+        .unwrap();
+    let vault = fx.s.vault.clone();
+    let full = vault.signing_window_remaining().unwrap();
+    let total = 6 * (DASH / 20) + 3 * (DASH / 40);
+    let all = total - wfee(6) - wfee(3);
+    let window_grant = |credits: u64| {
+        let purpose = dw_vault::GrantPurpose::PlatformOp {
+            max_duffs: 0,
+            max_credits: credits,
+        };
+        (vault.authorize(purpose, Some(&fx.wallet.0), dw_vault::Credential::None))
+            .unwrap()
+            .id
+    };
+    let duffs = |credits: u64| credits.div_ceil(1000);
+    *lib.fail_at.lock().unwrap() = Some((1, PlatformWalletError::ShieldedBuildError("x".into())));
+    let got = start(&fx, &lib, To::Core, all, &window_grant(total)).unwrap();
+    assert_eq!(got.view.state, State::Unfinished);
+    let rest = got.view.remaining_credits;
+    assert_eq!(
+        vault.signing_window_remaining(),
+        Some(full - duffs(total) + rest / 1000),
+        "the unused rest came back"
+    );
+    let done = finish(&fx, &lib, &got.view.id.unwrap(), &window_grant(rest)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    let charged = full - vault.signing_window_remaining().unwrap();
+    assert!(
+        charged <= duffs(total) + 1,
+        "{charged} against {}",
+        duffs(total)
+    );
 }

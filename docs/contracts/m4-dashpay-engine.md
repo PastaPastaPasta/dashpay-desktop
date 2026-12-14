@@ -6015,16 +6015,28 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     the wallet lock and the held passes, each handed-off transition whose notes read free
     (`shielded_move::settle_for_spend`), so no other spend takes notes a move counts as its own. A transition signs
     only when the record's address is the wallet's own (a Core address its keys derive, its own Platform address of
-    the network; else `shielded.invalid_address` and the move stops, checked at every transition and in a finish
-    before the grant is read), the fee of its notes is still the reviewed fee (else the move stops), and the selection
+    the network; else `shielded.invalid_address`, checked at every transition and in a finish before the grant is
+    read: an address that is never the wallet's, another network's, no address or not its Platform account's, stops
+    the move; a Core address of the network its keys do not derive now, one a reload has not resolved yet (#2275's
+    class), leaves it waiting, `can_finish` false, until they do; a Platform address is checked against the account's
+    own addresses as they are, never by deriving a new one), the fee of its notes is still the reviewed fee (else the
+    move stops), and the selection
     under its hold is exactly its record's notes and amount. A resumed transition so never sends one that left already
     (its notes are not free, or Platform refuses their nullifiers); a note spent elsewhere stops the move before that
     transition is signed, the rest still in Shielded; another selection while all its notes are free (a note received
     since: the library chooses the notes itself) leaves the move unfinished. A finish runs only the record's
     transitions under a grant of at least what is left of the reviewed total. A view's `left_credits` is what of the
     notes of the transitions not done is still free now. A record of another version reads `unreadable` and is never
-    run; dismissing it leaves it as it is. Pay's sends from Shielded, the two-step payment and top-ups stay one
-    transition.
+    run; dismissing it leaves it as it is. Each transition records its own activity row: the library's record of a
+    pending one, else the one row new since its hand-off that is outgoing, of the move's kind, to its address and
+    spending its notes where the row names them, never a row that came meanwhile (a payment received during the pass
+    after the call). A transition handed off or done with no row noted (the app quit during its library call) is given,
+    at the next read, the one row that is outgoing, of the move's kind, to its address and spends exactly its notes,
+    and no other transition's; with none or more than one it stays without. A view whose address cannot be read (an
+    error, not a refusal) keeps its line and Finish, which reads it again. A move under a signing-window grant ends its
+    lease when its call ends and gives back to the window what its transitions not handed off take, fee included, at
+    most the lease's credits (`Vault::return_window_charge`), so a finish's grant of the rest does not count it twice.
+    Pay's sends from Shielded, the two-step payment and top-ups stay one transition.
 
     **The ceiling of transitions.** A move plans at most `MAX_TRANSITIONS` (8) transitions when its lease signs with
     the vault's key (the vault unlocked, or unencrypted), and at most `MAX_TRANSITIONS_OWN_KEY` (5) when the lease
@@ -6035,8 +6047,22 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     arms fall at about 0, 21, 42, 63 and 84 s, and a sixth at about 105 s is too close to 120 s on a slow day. Quotes
     and Max read the ceiling from the vault's state now (`shielded_move::ceiling`); the move itself from its grant (a
     lease's or vault grant's own key, `Vault::grant_holds_key`). Beyond the ceiling Max says "X of Y", and an amount
-    above it is refused before anything (`shielded.insufficient_funds` whose figures give the most). The key-lifetime
-    rule is unchanged.
+    above it is refused before anything (`shielded.insufficient_funds` whose figures give the most). At the move, an
+    amount a vault-key move would take but this one cannot (the vault locked after the review) is
+    `shielded.too_many_notes` whose `most` is what this move can take ("move up to … first, then the rest"). The
+    key-lifetime rule is unchanged.
+
+    **Disclosed limits.**
+    - A finish runs the whole recorded remainder under the grant it is given: a remainder of more than five
+      transitions finished under a lease's own key needs a second Finish once that key lapses. No funds move twice.
+    - Another install of the same recovery phrase that spends the notes of a transition this install handed off and
+      then crashed on, before this install settles it, makes that transition read as moved here: attribution only,
+      the funds are the same wallet's.
+    - A move waiting on a received note (`can_finish` false) keeps its record and Home's line until that note is
+      spent, the move finishes, or the user dismisses it; once its notes are spent elsewhere it reads stopped and is
+      pruned with the others.
+    - A record written by something else can pre-note a step done or sending to show a "moved" figure in History that
+      never moved: display only.
 
     **What a record can still be made to do (residual, recorded 2026-12-14).** A move record is plain JSON in
     `app.sqlite`. With every check above, something that can write that file but cannot open the vault can still have

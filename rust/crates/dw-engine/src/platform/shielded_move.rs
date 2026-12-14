@@ -910,10 +910,13 @@ fn settled(record: &MoveRecord, free: &HashMap<String, u64>) -> Option<MoveRecor
 async fn settle(
     session: &NetworkSession,
     wallet: WalletId,
+    lib: &impl ShieldedLib,
     stored: Stored,
     free: &HashMap<String, u64>,
 ) -> Result<Stored, ShieldedError> {
-    match settled(&stored.record, free) {
+    let settled = settled(&stored.record, free);
+    let record = settled.as_ref().unwrap_or(&stored.record);
+    match attributed(lib, record).await.or(settled) {
         Some(after) => replace(session, wallet, Some(&stored), after).await,
         None => Ok(stored),
     }
@@ -936,7 +939,7 @@ pub(super) async fn settle_for_spend(
     }
     let free = free_notes(lib).await?;
     for stored in all.known {
-        settle(session, wallet, stored, &free).await?;
+        settle(session, wallet, lib, stored, &free).await?;
     }
     Ok(())
 }
@@ -949,21 +952,55 @@ fn not_own() -> ShieldedError {
     }
 }
 
+/// The protocol fee of a transition of `notes` notes now.
+fn fee_of(
+    lib: &impl ShieldedLib,
+    kind: ShieldedFeeKind,
+    notes: usize,
+    version: &PlatformVersion,
+) -> Result<u64, ShieldedError> {
+    #[cfg(test)]
+    if lib.fee_read_fails() {
+        return Err(PlatformError::Internal {
+            detail: "the fee could not be read".into(),
+        }
+        .into());
+    }
+    #[cfg(not(test))]
+    let _ = lib;
+    bound::fee(kind, notes, version)
+}
+
+/// Why a record's address does not pass ([`destination`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotOwn {
+    /// A Core address of the network the wallet's keys do not derive now:
+    /// one a reload has not resolved yet may later (#2275's class), so the
+    /// move waits rather than stops.
+    Unresolved,
+    /// Not the wallet's: another network's, not an address, or not its
+    /// Platform account's.
+    Never,
+}
+
 /// Where `record`'s transitions pay: only the wallet's own address of the
-/// network (`shielded.invalid_address` else), read from the wallet's keys
-/// and Platform account, never from the record alone.
-async fn destination(lib: &impl ShieldedLib, record: &MoveRecord) -> Result<To, ShieldedError> {
+/// network, read from the wallet's keys and Platform account, never from
+/// the record alone; `Ok(Err(_))` when it is not (yet) the wallet's.
+async fn destination(
+    lib: &impl ShieldedLib,
+    record: &MoveRecord,
+) -> Result<Result<To, NotOwn>, ShieldedError> {
     Ok(match record.to {
-        ShieldedMoveTo::Core => {
-            let address = pool::core_address(lib.network(), &record.address)?;
-            if !lib.owns_core_address(&address).await? {
-                return Err(not_own());
-            }
-            To::Core(address)
-        }
-        ShieldedMoveTo::Platform => {
-            To::Platform(pool::own_platform_address(lib, Some(&record.address)).await?)
-        }
+        ShieldedMoveTo::Core => match pool::core_address(lib.network(), &record.address) {
+            Err(_) => Err(NotOwn::Never),
+            Ok(address) if lib.owns_core_address(&address).await? => Ok(To::Core(address)),
+            Ok(_) => Err(NotOwn::Unresolved),
+        },
+        ShieldedMoveTo::Platform => match pool::platform_address(lib.network(), &record.address) {
+            Err(_) => Err(NotOwn::Never),
+            Ok(address) if lib.owns_platform_address(&address).await? => Ok(To::Platform(address)),
+            Ok(_) => Err(NotOwn::Never),
+        },
     })
 }
 
@@ -1028,21 +1065,101 @@ impl Current {
 }
 
 /// The activity row a transition's call added: the library's record of a
-/// pending one, else the one row new since `before`.
+/// pending one, else the one row new since `before` that is this step's:
+/// an outgoing row of the move's kind to its address, spending the step's
+/// notes where the row names them. Never another row that came meanwhile
+/// (a payment received as the pass after the call ran).
 async fn activity_of(
     lib: &impl ShieldedLib,
+    record: &MoveRecord,
+    step: &MoveStep,
     before: Option<&HashSet<[u8; 32]>>,
     unresolved: Option<&UnresolvedSpend>,
 ) -> Option<String> {
     if let Some(u) = unresolved {
         return Some(u.activity_id.clone());
     }
-    let after = lib.activity_ids().await.ok()?;
-    let mut new = after.difference(before?);
-    match (new.next(), new.next()) {
-        (Some(id), None) => Some(hex32(id)),
+    let before = before?;
+    let rows = lib.activity(0, ACTIVITY_READ).await.ok()?;
+    let rows = moves_rows(record, rows, lib.network());
+    let mut own = (rows.iter())
+        .filter(|(id, _)| !before.contains(id))
+        .filter(|(_, notes)| notes.as_ref().is_none_or(|n| *n == step.notes));
+    match (own.next(), own.next()) {
+        (Some((id, _)), None) => Some(hex32(id)),
         _ => None,
     }
+}
+
+/// The rows among `rows` that can be a transition of `record`: outgoing,
+/// of the move's kind, to its address; each with the notes it spends,
+/// sorted, where it names them.
+fn moves_rows(
+    record: &MoveRecord,
+    rows: Vec<platform_wallet::wallet::shielded::ShieldedActivityEntry>,
+    network: dashcore::Network,
+) -> Vec<([u8; 32], Option<Vec<String>>)> {
+    use super::shielded::{ShieldedActivityKind as Kind, ShieldedDirection as Direction};
+    let kind = match record.to {
+        ShieldedMoveTo::Core => Kind::Withdrawal,
+        ShieldedMoveTo::Platform => Kind::Unshield,
+    };
+    (rows.into_iter())
+        .filter_map(|e| {
+            let id = e.id;
+            let notes =
+                (!e.spent_nullifiers.is_empty()).then(|| sorted_nullifiers(&e.spent_nullifiers));
+            let a = pool::activity(e, network);
+            (a.kind == kind
+                && a.direction != Direction::In
+                && a.counterparty.as_deref() == Some(record.address.as_str()))
+            .then_some((id, notes))
+        })
+        .collect()
+}
+
+/// `record` with each transition handed off or done that has no activity
+/// row given the one row that is its own and names exactly its notes (a
+/// quit during the transition's library call left none noted), none
+/// another transition has; `None` when nothing changes. A transition with
+/// no such row, or more than one, stays without.
+async fn attributed(lib: &impl ShieldedLib, record: &MoveRecord) -> Option<MoveRecord> {
+    let wants = |s: &MoveStep| {
+        s.activity.is_none()
+            && matches!(
+                s.noted,
+                StepNote::Sending | StepNote::Pending | StepNote::Done
+            )
+    };
+    if !record.steps.iter().any(wants) {
+        return None;
+    }
+    let rows = lib.activity(0, ACTIVITY_READ).await.ok()?;
+    let rows = moves_rows(record, rows, lib.network());
+    let mut taken: HashSet<String> = (record.steps.iter())
+        .filter_map(|s| s.activity.clone())
+        .collect();
+    let mut after = record.clone();
+    for step in after.steps.iter_mut().filter(|s| wants(s)) {
+        let mut own = (rows.iter())
+            .map(|(id, notes)| (hex32(id), notes))
+            .filter(|(id, notes)| !taken.contains(id) && notes.as_ref() == Some(&step.notes));
+        if let (Some((id, _)), None) = (own.next(), own.next()) {
+            taken.insert(id.clone());
+            step.activity = Some(id);
+        }
+    }
+    (after != *record).then_some(after)
+}
+
+/// How many of the newest activity rows [`activity_of`] reads: a
+/// transition adds one, a pass meanwhile a few.
+const ACTIVITY_READ: u32 = 64;
+
+fn sorted_nullifiers(nullifiers: &[[u8; 32]]) -> Vec<String> {
+    let mut out: Vec<String> = nullifiers.iter().map(hex32).collect();
+    out.sort_unstable();
+    out
 }
 
 /// Runs `record`'s ready transitions in order under `grant`, from the
@@ -1057,11 +1174,66 @@ async fn run(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    mut current: Current,
+    current: Current,
     grant: String,
 ) -> Result<Ran, ShieldedError> {
-    let mut grant = grant;
     let mut held: Option<Lease> = None;
+    let vault_grant = session.lease_for(&wallet, &grant).is_none();
+    let ran = run_steps(session, wallet, lib, current, grant.clone(), &mut held).await;
+    if let Some(lease) = held {
+        let unsent = ran.as_ref().ok().map(|r| unsent(&r.record));
+        give_back(
+            session,
+            &lease,
+            vault_grant.then_some(grant.as_str()),
+            unsent,
+        );
+    }
+    ran
+}
+
+/// What `record`'s transitions not handed off take, fee included: none of
+/// it was signed.
+fn unsent(record: &MoveRecord) -> u64 {
+    (record.steps.iter())
+        .filter(|s| matches!(s.noted, StepNote::Planned | StepNote::Refused { .. }))
+        .fold(0u64, |t, s| {
+            t.saturating_add(s.credits).saturating_add(s.fee)
+        })
+}
+
+/// Ends the move's lease, which no transition of the move uses again, and
+/// gives what it left unused back to the signing window its vault grant
+/// (`grant`) was charged to, if it was ([`dw_vault::Vault::return_window_charge`]):
+/// a partly run move does not count its remainder against the window
+/// twice when a finish asks for it again. Unused: what its `unsent`
+/// transitions take, at most the lease's credits; without a record, what
+/// the lease never charged (a refused call's charge stays).
+fn give_back(session: &NetworkSession, lease: &Lease, grant: Option<&str>, unsent: Option<u64>) {
+    let unused = (lease.view().into_iter())
+        .flat_map(|v| v.budgets)
+        .find(|b| b.purpose == BudgetPurpose::Credits)
+        .map(|b| match unsent {
+            Some(unsent) => unsent.min(b.ceiling),
+            None => b.ceiling.saturating_sub(b.spent),
+        });
+    lease.end();
+    if let (Some(grant), Some(unused)) = (grant, unused) {
+        session
+            .vault()
+            .return_window_charge(grant, unused / dw_vault::CREDITS_PER_DUFF);
+    }
+}
+
+async fn run_steps(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+    mut current: Current,
+    grant: String,
+    held: &mut Option<Lease>,
+) -> Result<Ran, ShieldedError> {
+    let mut grant = grant;
     let initial = matches!(current, Current::Fresh(_));
     let mut ran = Ran::of(current.record().clone());
     let mut first = true;
@@ -1078,13 +1250,17 @@ async fn run(
             }
         };
         if let Current::Stored(stored) = current {
-            current = Current::Stored(match settle(session, wallet, stored, &notes.free).await {
-                Ok(stored) => stored,
-                Err(e) => {
-                    ran.stopped = Some(e.code().to_owned());
-                    return Ok(ran);
-                }
-            });
+            let record = stored.record.clone();
+            current = Current::Stored(
+                match settle(session, wallet, lib, stored, &notes.free).await {
+                    Ok(stored) => stored,
+                    Err(e) => {
+                        ran.record = record;
+                        ran.stopped = Some(e.code().to_owned());
+                        return Ok(ran);
+                    }
+                },
+            );
         }
         let record = current.record().clone();
         let states = states(&record, &notes);
@@ -1109,22 +1285,36 @@ async fn run(
         };
         let kind = record.to.kind();
         let to = match destination(lib, &record).await {
-            Ok(to) => to,
-            Err(e) => {
-                if matches!(e, ShieldedError::InvalidAddress { .. })
+            Ok(Ok(to)) => to,
+            Ok(Err(why)) => {
+                // Stopped for good only for an address that is never the
+                // wallet's; an unresolved one waits, nothing signed.
+                if why == NotOwn::Never
                     && let Current::Stored(stored) = &current
                 {
                     current = Current::Stored(stop(session, wallet, stored.clone()).await);
                 }
                 if first {
-                    ran.record = current.record().clone();
-                    return Err(e);
+                    return Err(not_own());
                 }
+                ran.stopped = Some(not_own().code().to_owned());
+                break;
+            }
+            Err(e) if first => return Err(e),
+            Err(e) => {
                 ran.stopped = Some(e.code().to_owned());
                 break;
             }
         };
-        if bound::fee(kind, step.notes.len(), version)? != step.fee {
+        let fee_now = match fee_of(lib, kind, step.notes.len(), version) {
+            Ok(fee) => fee,
+            Err(e) if first && fresh => return Err(e),
+            Err(e) => {
+                ran.stopped = Some(e.code().to_owned());
+                break;
+            }
+        };
+        if fee_now != step.fee {
             // The fee of its notes is not the reviewed fee (the protocol
             // changed): never signed.
             if let Current::Stored(stored) = &current {
@@ -1167,7 +1357,7 @@ async fn run(
             }
         };
         if held.is_none() {
-            held = Some(armed.lease.clone());
+            *held = Some(armed.lease.clone());
             grant = armed.lease.id_string();
         }
         let sending = noted(&record, i, StepNote::Sending, None);
@@ -1207,9 +1397,10 @@ async fn run(
         let activity = match (&note, &sent) {
             (StepNote::Refused { .. }, _) => None,
             (_, Ok(spent)) => {
-                activity_of(lib, ids_before.as_ref(), spent.unresolved.as_ref()).await
+                let unresolved = spent.unresolved.as_ref();
+                activity_of(lib, &record, &step, ids_before.as_ref(), unresolved).await
             }
-            _ => activity_of(lib, ids_before.as_ref(), None).await,
+            _ => activity_of(lib, &record, &step, ids_before.as_ref(), None).await,
         };
         let mut after = noted(&stored.record, i, note, activity);
         // The first transition refused with nothing sent: the move never
@@ -1237,7 +1428,6 @@ async fn run(
             break;
         }
     }
-    drop(held);
     ran.record = current.record().clone();
     Ok(ran)
 }
@@ -1354,6 +1544,35 @@ fn from_unshield(quote: &ShieldedSpendQuote, o: UnshieldToPlatformOutcome) -> Sh
     }
 }
 
+/// [`move_plan`] under the move's own `ceiling`. An amount above what that
+/// ceiling moves that a vault-key move of [`MAX_TRANSITIONS`] would take
+/// (the vault locked after the review) is `shielded.too_many_notes` whose
+/// `most` is what this move can take: "move up to … first, then the rest",
+/// not a balance short of it.
+async fn capped_plan(
+    lib: &impl ShieldedLib,
+    to: ShieldedMoveTo,
+    credits: u64,
+    ceiling: usize,
+) -> Result<(ShieldedSpendQuote, Vec<MoveStep>), ShieldedError> {
+    match move_plan(lib, to, credits, ceiling).await {
+        Err(ShieldedError::InsufficientFunds { needed, available })
+            if ceiling < MAX_TRANSITIONS =>
+        {
+            let Ok((_, steps)) = move_plan(lib, to, credits, MAX_TRANSITIONS).await else {
+                return Err(ShieldedError::InsufficientFunds { needed, available });
+            };
+            let version = pool::priced_gate(lib).await?;
+            Err(ShieldedError::TooManyNotes {
+                notes: steps.iter().map(|s| s.notes.len() as u64).sum(),
+                max: (ceiling * bound::max_notes(to.kind(), version)?) as u64,
+                most: available.saturating_sub(needed.saturating_sub(credits)),
+            })
+        }
+        planned => planned,
+    }
+}
+
 /// A move of `credits` to `to` under `grant` ([module doc](self)). A plan
 /// of one transition is the ordinary spend ([`pool::unshield`],
 /// [`pool::unshield_to_platform`]), unchanged. A larger one is refused
@@ -1371,7 +1590,7 @@ pub(crate) async fn start(
 ) -> Result<ShieldedMoveOutcome, ShieldedError> {
     pool::unhooked(lib).await?;
     let ceiling = grant_ceiling(session, wallet, grant).await;
-    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
+    let (quote, steps) = capped_plan(lib, to, credits, ceiling).await?;
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
@@ -1391,7 +1610,7 @@ pub(crate) async fn start(
     let lock = pool::wallet_lock(session, wallet);
     let _moving = lock.lock().await;
     pool::confirm_unrecorded(session, wallet, confirmed).await?;
-    let (quote, steps) = move_plan(lib, to, credits, ceiling).await?;
+    let (quote, steps) = capped_plan(lib, to, credits, ceiling).await?;
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if quote.total_credits > remaining {
         return Err(PlatformError::GrantExceeded {
@@ -1453,17 +1672,20 @@ pub(crate) async fn finish(
         .await?
         .map_err(|_| unreadable())?;
     let notes = notes_now(lib).await?;
-    let stored = settle(session, wallet, stored, &notes.free).await?;
+    let stored = settle(session, wallet, lib, stored, &notes.free).await?;
     let states = states(&stored.record, &notes);
     let view = view_of(&stored.record, &states, None, None);
     if view.state != ShieldedMoveState::Unfinished {
         return outcome(lib, Ran::of(stored.record)).await;
     }
-    if let Err(e) = destination(lib, &stored.record).await {
-        if matches!(e, ShieldedError::InvalidAddress { .. }) {
-            stop(session, wallet, stored).await;
+    match destination(lib, &stored.record).await? {
+        Ok(_) => {}
+        Err(why) => {
+            if why == NotOwn::Never {
+                stop(session, wallet, stored).await;
+            }
+            return Err(not_own());
         }
-        return Err(e);
     }
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
     if view.remaining_credits > remaining {
@@ -1572,10 +1794,14 @@ pub(crate) async fn views(
     let mut known = Vec::with_capacity(all.known.len());
     for stored in all.known {
         if !settles {
-            known.push(stored.record);
+            known.push(
+                attributed(lib, &stored.record)
+                    .await
+                    .unwrap_or(stored.record),
+            );
             continue;
         }
-        match settle(session, wallet, stored.clone(), &notes.free).await {
+        match settle(session, wallet, lib, stored.clone(), &notes.free).await {
             Ok(settled) => known.push(settled.record),
             Err(e) => {
                 tracing::warn!(error = %e, "a shielded move record was not settled");
@@ -1591,14 +1817,26 @@ pub(crate) async fn views(
     let mut out = Vec::with_capacity(known.len() + all.other.len());
     for mut r in known {
         let states = states(&r, &notes);
-        // An unfinished one whose address is not the wallet's reads
-        // stopped: nothing asks for a grant to finish it.
         let unfinished = move_state(&r, &states) == ShieldedMoveState::Unfinished;
-        if unfinished && destination(lib, &r).await.is_err() {
-            r.dismissed = true;
-        }
+        // An unfinished one whose address is never the wallet's reads
+        // stopped; one not resolved yet waits, and offers no Finish; one
+        // whose address could not be read keeps its Finish, which reads it
+        // again.
+        let own = if unfinished {
+            match destination(lib, &r).await {
+                Ok(Ok(_)) | Err(_) => true,
+                Ok(Err(NotOwn::Never)) => {
+                    r.dismissed = true;
+                    false
+                }
+                Ok(Err(NotOwn::Unresolved)) => false,
+            }
+        } else {
+            false
+        };
         let mut view = view_of(&r, &states, Some(&notes.free), version);
         view.can_finish = view.state == ShieldedMoveState::Unfinished
+            && own
             && version.is_some_and(|v| picks_its_own(&r, &states, &notes.unspent, v));
         out.push(view);
     }

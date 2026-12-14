@@ -1921,6 +1921,9 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 "core" => (ShieldedMoveTo::Core, ShieldedSpendKind::Core),
                 _ => (ShieldedMoveTo::Platform, ShieldedSpendKind::Platform),
             };
+            if locked {
+                ctx.session.lock_vault_sync()?;
+            }
             let credits = match (credits, max) {
                 (Some(credits), _) => credits,
                 (None, true) => ctx.block_on(dp.shielded_most(kind))?.whole,
@@ -1931,9 +1934,6 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
             let quote = ctx.block_on(dp.shielded_move_quote(to, credits))?;
             if quote_only {
                 return Ok(json!({"quote": quote}));
-            }
-            if locked {
-                ctx.session.lock_vault_sync()?;
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
             let started = std::time::Instant::now();

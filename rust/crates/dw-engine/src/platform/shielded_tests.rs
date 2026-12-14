@@ -632,6 +632,10 @@ pub(crate) struct FakeShielded {
     pub(super) own_core: Mutex<HashSet<String>>,
     /// The notes stop reading once a spend returns.
     pub(super) unreadable_after_spend: AtomicBool,
+    /// A spend that succeeds adds no activity row of its own.
+    pub(super) no_row_on_spend: AtomicBool,
+    /// Once a spend went, a move's read of a fee fails.
+    pub(super) fee_fails_after_a_spend: AtomicBool,
 }
 
 /// A funding that fails after its signatures, as platform-wallet ends one
@@ -816,6 +820,8 @@ impl Default for FakeShielded {
             fail_at: Mutex::new(None),
             own_core: Mutex::default(),
             unreadable_after_spend: AtomicBool::new(false),
+            no_row_on_spend: AtomicBool::new(false),
+            fee_fails_after_a_spend: AtomicBool::new(false),
         }
     }
 }
@@ -1035,7 +1041,7 @@ impl FakeShielded {
         }
         self.spent.lock().unwrap().push(Spent {
             operation,
-            to,
+            to: to.clone(),
             credits,
             memo: memo.to_vec(),
             fvk: keys.viewing_keys().to_fvk_bytes(),
@@ -1080,10 +1086,13 @@ impl FakeShielded {
             }
             None => {
                 if self.consumes.load(Ordering::SeqCst) {
-                    self.consume(operation, credits, true);
-                    let mut row = entry(Kind::Sent, credits, Status::Confirmed);
-                    row.id = [n.wrapping_add(150); 32];
-                    self.rows.lock().unwrap().push(row);
+                    let spent = self.consume(operation, credits, true);
+                    if !self.no_row_on_spend.load(Ordering::SeqCst) {
+                        let mut row = spend_row(operation, &to, credits);
+                        row.id = [n.wrapping_add(150); 32];
+                        row.spent_nullifiers = spent;
+                        self.rows.lock().unwrap().push(row);
+                    }
                 }
                 if let Some(after) = self.after_spend.lock().unwrap().as_mut() {
                     after(usize::from(n), self);
@@ -1095,7 +1104,7 @@ impl FakeShielded {
 
     /// Takes the notes the library's selection takes for `credits` out of
     /// the free ones: spent (`spent`), or held for a spend it finishes.
-    fn consume(&self, operation: &str, credits: u64, spent: bool) {
+    fn consume(&self, operation: &str, credits: u64, spent: bool) -> Vec<[u8; 32]> {
         let kind = match operation {
             "withdraw" => ShieldedFeeKind::Withdrawal,
             "unshield" => ShieldedFeeKind::Unshield,
@@ -1110,7 +1119,7 @@ impl FakeShielded {
             kind,
             version(self.version),
         ) else {
-            return;
+            return Vec::new();
         };
         let taken: HashSet<[u8; 32]> = selected.iter().map(|n| n.nullifier).collect();
         let mut all = self.all_notes.lock().unwrap();
@@ -1132,6 +1141,32 @@ impl FakeShielded {
                 .filter(|n| !taken.contains(&n.nullifier))
                 .collect(),
         );
+        taken.into_iter().collect()
+    }
+}
+
+/// The library's row of an own spend of `credits` by `operation` to `to`.
+pub(super) fn spend_row(operation: &str, to: &str, credits: u64) -> ShieldedActivityEntry {
+    let (kind, counterparty) = match operation {
+        "withdraw" => (
+            Kind::Withdrawal,
+            Some(
+                (to.parse::<Address<dashcore::address::NetworkUnchecked>>())
+                    .unwrap()
+                    .assume_checked()
+                    .script_pubkey()
+                    .to_bytes(),
+            ),
+        ),
+        "unshield" => (
+            Kind::Unshield,
+            Some(PlatformAddress::from_bech32m_string(to).unwrap().to_bytes()),
+        ),
+        _ => (Kind::Sent, None),
+    };
+    ShieldedActivityEntry {
+        counterparty,
+        ..entry(kind, credits, Status::Confirmed)
     }
 }
 
@@ -1279,6 +1314,22 @@ impl ShieldedLib for FakeShielded {
     async fn owns_core_address(&self, address: &Address) -> Result<bool, PlatformError> {
         let address = address.to_string();
         Ok(address == self.receive || self.own_core.lock().unwrap().contains(&address))
+    }
+
+    fn fee_read_fails(&self) -> bool {
+        self.fee_fails_after_a_spend.load(Ordering::SeqCst)
+            && !self.spent.lock().unwrap().is_empty()
+    }
+
+    async fn owns_platform_address(
+        &self,
+        address: &PlatformAddress,
+    ) -> Result<bool, PlatformError> {
+        let pool = self.platform.lock().unwrap().clone();
+        let pool = pool.ok_or(PlatformError::Storage {
+            detail: "the payment account could not be read".into(),
+        })?;
+        Ok(pool.addresses.contains(address))
     }
 
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {

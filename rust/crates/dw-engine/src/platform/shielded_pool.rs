@@ -411,6 +411,18 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// The ids of the account's activity rows.
     fn activity_ids(&self)
     -> impl Future<Output = Result<HashSet<[u8; 32]>, PlatformError>> + Send;
+    /// Whether `address` is one the wallet's Platform payment account
+    /// derives: a pure read, unlike [`Self::platform_pool`], which hands its
+    /// receive address out.
+    fn owns_platform_address(
+        &self,
+        address: &PlatformAddress,
+    ) -> impl Future<Output = Result<bool, PlatformError>> + Send;
+    /// Tests: a move's read of a transition's fee fails.
+    #[cfg(test)]
+    fn fee_read_fails(&self) -> bool {
+        false
+    }
     /// Shielded → Platform: the library's keyset unshield
     /// (`shielded_unshield_to_with_keyset`) to the Platform address `to`,
     /// never its seed path.
@@ -1451,7 +1463,10 @@ pub(super) enum To {
 }
 
 /// `to` as a Platform address of `network`.
-fn platform_address(network: Network, to: &str) -> Result<PlatformAddress, ShieldedError> {
+pub(super) fn platform_address(
+    network: Network,
+    to: &str,
+) -> Result<PlatformAddress, ShieldedError> {
     let to = to.trim();
     let invalid = |detail: &str| ShieldedError::InvalidAddress {
         detail: detail.into(),
@@ -5326,6 +5341,15 @@ impl ShieldedLib for PwShielded {
             &state.core_wallet,
             address,
         ))
+    }
+
+    async fn owns_platform_address(
+        &self,
+        address: &PlatformAddress,
+    ) -> Result<bool, PlatformError> {
+        Ok(super::platform_moves::pool(&self.pw.wallet)
+            .await?
+            .contains_key(address))
     }
 
     async fn activity_ids(&self) -> Result<HashSet<[u8; 32]>, PlatformError> {
