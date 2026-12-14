@@ -2,7 +2,7 @@
 import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount } from "../api/generated/types";
 import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Handlers } from "./handlers";
-import { isProviderRequest, openProviderRequest, paymentRequestHandlers } from "./paymentRequests";
+import { isProviderRequest, openProviderRequest, paymentRequestHandlers, providerOrderOfDraft } from "./paymentRequests";
 import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
@@ -492,6 +492,11 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         order.unacknowledged = true;
       }
       return payment;
+    },
+    draft_prepare: (args, ctx) => {
+      const refusal = ctx.world.ctxPrepareRefusal;
+      if (refusal && providerOrderOfDraft(ctx.world, args.draft)?.startsWith("ctx:")) throw fail(refusal);
+      return send.draft_prepare!(args, ctx);
     },
     ctx_gift_card_post_due: ({ walletId }, { world }) => {
       world.ctxRetryCalls = (world.ctxRetryCalls ?? 0) + 1;

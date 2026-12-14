@@ -130,6 +130,13 @@ export function openProviderRequest(world: World, order: string, shownHost: stri
   return requestOf(o, state.paid.get(order) ?? null);
 }
 
+/** The provider order whose request the draft `draft` pays; none for any other draft. */
+export function providerOrderOfDraft(world: World, draft: number): string | null {
+  const state = stateOf(world);
+  const id = state.drafts.get(draft);
+  return id === undefined ? null : (state.open.get(id)?.host ?? null);
+}
+
 /** Whether the open request `requestId` is the provider order `order`'s. */
 export function isProviderRequest(world: World, requestId: string, order: string): boolean {
   return stateOf(world).open.get(requestId)?.host === order;

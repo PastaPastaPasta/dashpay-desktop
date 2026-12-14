@@ -711,6 +711,25 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent, never as
   await expect(page.getByTestId("gift-order-delete")).toHaveCount(0);
 });
 
+test("a CTX sign-in gone before signing reads as a sign-in, not as CTX out of reach, and nothing is paid", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    world.ctxPrepareRefusal = "Sign in to CTX first.";
+    world.ctxGiftCards!.account = { kind: "signedOut" };
+  });
+  await send(page);
+  // The account is read again: signed out, the order closes and CTX's sign-in is what is offered.
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByText("Can't reach CTX")).toHaveCount(0);
+  await openAccounts(page);
+  await expect(page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true })).toBeVisible();
+  const order = await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0]);
+  expect([order.status, order.txid]).toEqual(["unpaid", null]);
+});
+
 test("a sent CTX order CTX was not told of yet moves on when My gift cards is read: the retry, not the list, tells CTX", async ({ page }) => {
   await page.clock.install();
   await ctxRequestOrder(page, "notYetAcknowledged");
