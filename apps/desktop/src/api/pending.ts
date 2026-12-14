@@ -82,6 +82,7 @@ export const SHIELDED_CODES = {
   coinsChanged: "shielded.coins_changed",
   unrecordedSpend: "shielded.unrecorded_spend",
   tipPending: "shielded.tip_pending",
+  spendPending: "shielded.spend_pending",
   spendRefused: "shielded.spend_refused",
   storeClosed: "shielded.store_closed",
 } as const satisfies Record<string, ShieldedCode>;

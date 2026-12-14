@@ -2285,12 +2285,30 @@ async fn token_plan(
 }
 
 pub(super) async fn token_quote(
+    session: &NetworkSession,
+    wallet: WalletId,
     lib: &impl ShieldedLib,
     payment: &TokenPayment,
     to: &str,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
     shielded_address(lib.network(), to)?;
+    token_settled(session, wallet, lib).await?;
     token_plan(lib, payment).await
+}
+
+/// `shielded.spend_pending` while an earlier Shielded spend of the wallet
+/// has not settled: every token transfer the library accepts stays pending
+/// until a pass proves it, and one of unknown result may still go through,
+/// so a second would spend other notes. A read that fails refuses too.
+async fn token_settled(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+) -> Result<(), ShieldedError> {
+    if spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+        return Err(ShieldedError::SpendPending);
+    }
+    Ok(())
 }
 
 pub(super) async fn send_token(
@@ -2305,6 +2323,7 @@ pub(super) async fn send_token(
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, false).await?;
+    token_settled(session, wallet, lib).await?;
     spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }
