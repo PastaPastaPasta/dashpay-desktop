@@ -1,0 +1,30 @@
+# Money figures and the one review layout (phone)
+
+What every phone screen that shows or confirms money follows. The acceptance helpers are
+`apps/desktop/e2e/mobile/moneyGeometry.ts` (the amount row) and `apps/desktop/e2e/mobile/reviewGeometry.ts`
+(the review).
+
+## Figures
+
+- **Two forms.** A list, a balance, a caption or a label uses the short form (`brief`): 2 decimals at 1 coin
+  or more, up to 4 below, and a non-zero amount under that reads as a bound ("<0.0001"). A row of a review or
+  confirm the user confirms uses the exact form (`exact`): every duff, trailing zeros trimmed. A review never
+  shows the short form.
+- **Signs.** A debit's minus is U+2212. A bound ("<0.0001", "< $0.01") is isolated so right-to-left text
+  cannot mirror it.
+- **A window keeps its figures.** Only the minus and the isolated bound reach it.
+
+## The review
+
+- **One layout.** A headline (what arrives), then a card of rows that each read as a label at the start and a
+  value at the end of one line. Who is paid keeps its label on the first line, and the address wraps under
+  itself, never elided. A long figure keeps its digits and takes its unit to the next line.
+- **One Total.** Every review where money leaves has one Total row.
+  - It is marked `.review-summary-total` only when its figure is what the authorisation binds: "Total" when
+    the grant is exact, "Total, up to" with the cap when the grant is a cap.
+  - Where Platform may take more than the cap (its metered fee has none, as on Platform to Shielded and Top
+    Up from Platform), the Total is the estimate ("Total, about"), unmarked (`.review-summary-sum`).
+- **Rounding.** What leaves rounds up to the duff, so a Total never reads below what is signed. What arrives
+  rounds down, and the fees take the difference, so the rows add up.
+- **Headlines.** A headline never hedges an exact figure, and always hedges an estimate ("about") or a
+  bound ("at least").

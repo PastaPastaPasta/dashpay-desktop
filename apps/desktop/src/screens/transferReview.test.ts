@@ -321,4 +321,7 @@ it("rounds the review's figures so what arrives and the fees add up to what leav
   expect(reviewDuffs(100_000_001n, [1_000_001n], 99_000_000n)).toEqual({ taken: 100_001n, fees: [1_001n], feesTotal: 1_001n, received: 99_000n });
   expect(reviewDuffs(100_000_000n, [1_000_000n], 99_000_000n)).toEqual({ taken: 100_000n, fees: [1_000n], feesTotal: 1_000n, received: 99_000n });
   expect(reviewDuffs(100_000_999n, [999n, 1_000_000n], 99_000_000n)).toEqual({ taken: 100_001n, fees: [1n, 1_000n], feesTotal: 1_001n, received: 99_000n });
+  // Whole-duff fees while what leaves and arrives share a part-duff: the last fee takes the duff over, so the
+  // breakdown adds up to the fees line.
+  expect(reviewDuffs(100_000_500n, [1_000_000n], 99_000_500n)).toEqual({ taken: 100_001n, fees: [1_001n], feesTotal: 1_001n, received: 99_000n });
 });

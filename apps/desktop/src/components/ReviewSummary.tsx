@@ -74,12 +74,11 @@ type Bound = "exact" | "about" | "atLeast";
 const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
 
 /** The review's figures in whole duffs, so what is shown adds up: what leaves less the fees is what
- * arrives, to the duff. What leaves and what arrives are rounded down, and the fees are their
- * difference. Each fee of the breakdown is rounded down; when the fees make up the difference
- * exactly in credits, the last fee with part of a duff takes the rounding, so the breakdown adds up to
- * the fees. Fees that do not make up the difference are shown as they are, never bent to fit. What
- * leaves is rounded up, so the Total never reads below what the authorisation binds (a cap, or an exact
- * debit with part of a duff); what arrives is rounded down. */
+ * arrives, to the duff. What leaves rounds up, so the Total never reads below what the authorisation
+ * binds (a cap, or an exact debit with part of a duff); what arrives rounds down; the fees are their
+ * difference. Each fee of the breakdown rounds down; when the fees make up the difference exactly in
+ * credits, the last fee with part of a duff (else the last fee) takes the rounding, so the breakdown adds
+ * up to the fees line. Fees that do not make up the difference are shown as they are, never bent to fit. */
 export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint): { taken: bigint; fees: bigint[]; feesTotal: bigint; received: bigint } {
   const d = { taken: (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF, fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
   d.feesTotal = d.taken - d.received;
@@ -88,9 +87,10 @@ export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bi
   fees.forEach((f, i) => {
     if (f % CREDITS_PER_DUFF !== 0n) part = i;
   });
-  if (exact && part >= 0) {
-    const fee = d.feesTotal - d.fees.reduce((a, f, i) => (i === part ? a : a + f), 0n);
-    if (fee >= 0n) d.fees[part] = fee;
+  const at = part >= 0 ? part : d.fees.length - 1;
+  if (exact && at >= 0) {
+    const fee = d.feesTotal - d.fees.reduce((a, f, i) => (i === at ? a : a + f), 0n);
+    if (fee >= 0n) d.fees[at] = fee;
   }
   return d;
 }
