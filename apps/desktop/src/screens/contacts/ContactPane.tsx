@@ -242,7 +242,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
       </div>
       <div className="contact-pane-action-slot">
         {buttons}
-        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} network={pane.network} />}
+        {c.relation === "contact" && <TipButton walletId={pane.walletId} identity={c.contact} username={c.username} />}
       </div>
     </div>
   );
@@ -404,7 +404,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
           </span>
         </span>
         <span className="tx-row-trailing">
-          <AmountText className="tx-row-amount" text={ctx.display.compact(row.signed, true)} unitName={ctx.display.name} />
+          <AmountText className="tx-row-amount" text={ctx.display.brief(row.signed, true)} unitName={ctx.display.name} />
           {byDay && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
         </span>
       </button>

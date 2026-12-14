@@ -286,6 +286,20 @@ export const GLYPHS = {
       <path d="M5.5 7v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V7M5.5 12v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
     </>
   ),
+  /** The generic currency sign (¤): Settings ▸ Currency. */
+  currency: (
+    <>
+      <circle cx="12" cy="12" r="5" />
+      <path d="M5.5 5.5l2.9 2.9m7.2 7.2 2.9 2.9M18.5 5.5l-2.9 2.9m-7.2 7.2-2.9 2.9" />
+    </>
+  ),
+  /** An adhesive bandage: Tools ▸ Repair, apart from Tools' wrench. */
+  bandage: (
+    <>
+      <path d="M3.9 15.3 15.3 3.9a3.3 3.3 0 0 1 4.8 4.8L8.7 20.1a3.3 3.3 0 0 1-4.8-4.8Z" />
+      <path d="M10.5 12h.01M12 10.5h.01M13.5 12h.01M12 13.5h.01" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type VectorName = keyof typeof GLYPHS;

@@ -46,7 +46,7 @@ use self::send_route::{SendRouteQuote, SendRouteSource, SendRouteView};
 use self::shielded::{
     FundAmount, MixedShieldQuote, ShieldOutcome, ShieldQuote, ShieldedActivity, ShieldedAddress,
     ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, StuckShieldFunding,
-    TipBalance, UnshieldToPlatformOutcome,
+    UnshieldToPlatformOutcome,
 };
 use self::startup::{
     DashPayStatus, DashPaySyncStatus, ProtocolCompatibility, QuorumSource, SyncPassReport,
@@ -1271,19 +1271,6 @@ commands! {
     fn resume_shield(state, wallet_id: String, txid: String, grant: String) -> ShieldOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.resume_shield(txid, grant).await?.into())
-    }
-
-    /// The dedicated address, spendable tip balance and collection quote.
-    #[facade("DashPay::tip_balance")]
-    fn dashpay_tip_balance(state, wallet_id: String, identity: String) -> TipBalance {
-        Ok(state.dashpay(&wallet_id).await?.tip_balance(identity).await?.into())
-    }
-
-    /// Transfer received shielded tips to the wallet's main shielded account.
-    #[facade("DashPay::collect_tips")]
-    fn dashpay_collect_tips(state, wallet_id: String, identity: String, credits: String, grant: String, confirm_unrecorded: bool) -> ShieldedSpendOutcome {
-        let credits = shielded::parse_credits(&credits)?;
-        Ok(state.dashpay(&wallet_id).await?.collect_tips(identity, credits, grant, confirm_unrecorded).await?.into())
     }
 
     /// What sending `credits` (a decimal string) to the shielded address

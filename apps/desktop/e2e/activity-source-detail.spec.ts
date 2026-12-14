@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { FUNCTIONAL_THEMES, fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function activity(page: Page, scenario = "funded", theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -66,7 +66,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await activity(page);
     await page.locator('button[data-txid="shielded:sent:sh-2"]').click();
     await expect(page.getByTestId("source-detail-title")).toHaveText("Sent from Shielded");
-    await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.1");
     await expect(page.getByTestId("source-detail-counterparty")).toContainText("To");
     await expect(page.getByTestId("source-detail-counterparty")).toContainText("tdash1zxyz");
     await expect(page.getByTestId("source-detail-counterparty").getByRole("button", { name: "Copy address" })).toBeVisible();
@@ -81,7 +81,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.locator('button[data-txid="shielded:withdrawal:sh-paid-out"]')).toContainText("Sent from Shielded");
     await row.click();
     await expect(page.getByTestId("source-detail-title")).toHaveText("Sent to yourself");
-    await expect(page.getByTestId("source-detail-amount")).toContainText("-0.0011414");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.0011414");
     await expect(page.getByTestId("source-detail-memo")).toContainText("Rent");
     await expect(page.getByTestId("source-detail-fee")).toContainText("0.0011414");
   });
@@ -91,9 +91,9 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
-      await expect(page.getByTestId("overview-group-0")).toContainText("October 4");
+      await expect(page.getByTestId("overview-group-0").locator(".tx-group-day")).toHaveText("October 4");
       await expect(page.getByTestId("overview-group-0").locator(".tx-row-title").filter({ hasText: /^Shield$/ })).not.toHaveCount(0);
-      await expect(page.getByTestId("overview-group-1")).toContainText("September 26");
+      await expect(page.getByTestId("overview-group-1").locator(".tx-group-day")).toHaveText("September 26");
       const unknown = page.getByTestId("overview-group-2");
       await expect(unknown).toHaveAccessibleName("Date unknown");
       await expect(unknown).toContainText("Sent from Shielded");
@@ -211,12 +211,12 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const held = page.locator('button[data-txid="shielded:sent:sh-2:mayland"]');
       await expect(held).toContainText("May still go through");
       await expect(held).not.toContainText("Not accepted");
-      await expect(held).toContainText("-0.1");
+      await expect(held).toContainText("\u22120.1");
       await held.click();
       const sheet = page.getByTestId("source-detail");
       await expect(page.getByTestId("source-detail-status")).toHaveText("May still go through");
       await expect(page.getByTestId("source-detail-status")).not.toHaveClass(/is-problem/);
-      await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
+      await expect(page.getByTestId("source-detail-amount")).toContainText("\u22120.1");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("but still may");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("Don't send it again");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("(0.10020000 tDASH)");
@@ -248,3 +248,17 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.getByTestId("source-detail-gone")).toHaveText("This activity is no longer listed.");
   });
 });
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a receipt worth less than a duff never reads as zero: the list says "< 0.00000001", and the table, Core's columns, does not list it (${theme})`, async ({ page }) => {
+    const errors = await activity(page, "fiat-testnet-home-rows", theme);
+    const listed = page.locator('.tx-row[data-txid$=":pa-dust-2"]');
+    await expect(listed.locator(".tx-row-amount")).toHaveText(/^\u2066< 0\.00000001\u2069/);
+    await expect(listed.locator(".tx-row-fiat")).toHaveText("\u2066< $0.01\u2069");
+    await page.getByTestId("tx-mode-table").click();
+    const table = page.getByTestId("tx-table");
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    await expect(table.locator('[data-txid$=":pa-dust-2"]')).toHaveCount(0);
+    await expect(table.locator("td.num", { hasText: /^[+−-]?0\.00000000$/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });

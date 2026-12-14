@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { authorize, fixtureUrl, openTransfer } from "./helpers";
+import { HERO_FIRST_READ_MS } from "../src/format/homeBalance";
+import { authorize, fixtureUrl, openTransfer, pauseSoon } from "./helpers";
 import { run } from "./transfer";
 
 // Home's total while money moves between the wallet's own balances, on the fixture: a lock's coins
@@ -71,7 +72,7 @@ test("the total waits a second at most for its first reading of what is on its w
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(Date.now() + 100);
+  await pauseSoon(page);
   // Settling, as while a balance is read: no figure, and never "unavailable".
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await expect(page.getByTestId("hero")).not.toContainText("unavailable");
@@ -81,11 +82,80 @@ test("the total waits a second at most for its first reading of what is on its w
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
 });
 
+test("while the Dash balance itself is read, the total holds its place, never says unavailable, and the same mark then shows it", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  const held = (await amount.boundingBox())!;
+  await amount.evaluate((el) => el.setAttribute("data-first", ""));
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await expect(amount).toHaveAccessibleName(FUNDED);
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(amount).toHaveAttribute("data-first", "");
+  const shown = (await amount.boundingBox())!;
+  expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
+});
+
+test("a window narrowed to the phone layout holds the total's place while the Dash balance is read, as a phone does", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("hero").waitFor();
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(amount).not.toHaveClass(/hero-unknown/);
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  const held = (await amount.boundingBox())!;
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await expect(amount).toContainText("32.04");
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  const shown = (await amount.boundingBox())!;
+  expect([shown.y, shown.height]).toEqual([held.y, held.height]);
+});
+
+test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, not loading for ever; the late answer still shows", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  await pauseSoon(page);
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await page.clock.runFor(2_000);
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  await page.clock.runFor(HERO_FIRST_READ_MS);
+  await expect(amount).toHaveClass(/hero-unknown/);
+  await expect(amount).toContainText("Balance unavailable");
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero").getByRole("img", { name: "Loading" })).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await page.clock.resume();
+  await expect(amount).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+});
+
+test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows unavailable", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  await pauseSoon(page);
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  for (let step = 0; step < 40; step++) {
+    await expect(page.getByTestId("hero-amount")).not.toHaveClass(/hero-unknown/, { timeout: 1_000 });
+    await page.clock.runFor(100);
+  }
+  await page.clock.resume();
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
+});
+
 test("a slow reading of what is on its way holds the total one second, no more", async ({ page }) => {
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=incoming_transfers"));
   await page.getByTestId("hero").waitFor();
-  await page.clock.pauseAt(Date.now() + 100);
+  await pauseSoon(page);
   await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-settling", "");

@@ -185,8 +185,8 @@ fn the_engine_takes_a_key_set_only_for_one_library_call() {
                 calls.push(method.to_owned());
                 assert_eq!(
                     line,
-                    if method == "transfer" {
-                        "let keys = permit.shielded_account_keys(self.account)?;"
+                    if matches!(method, "transfer" | "withdraw" | "unshield") {
+                        "let keys = permit.shielded_account_keys(account)?;"
                     } else {
                         "let keys = permit.shielded_keys()?;"
                     },

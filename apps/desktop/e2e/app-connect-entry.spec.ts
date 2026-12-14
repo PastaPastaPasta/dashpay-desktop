@@ -129,9 +129,13 @@ test("Escape still closes the sheet after a delayed invalid link response", asyn
   await input.press("Enter");
   await expect(input).toBeDisabled();
   await input.evaluate((field) => field.blur());
+  // A frame passes before the refusal: the sheet has parked focus on itself (keepFocusIn).
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(sheet).toBeFocused();
   await release.evaluate((finish) => finish());
 
   await expect(sheet.getByTestId("connect-app-error")).toContainText("dashpay://connect");
+  // The field takes focus back from its sheet.
   await expect(input).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);

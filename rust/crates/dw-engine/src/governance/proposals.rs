@@ -25,7 +25,6 @@ use dw_governance::params::PROPOSAL_FEE_CONFIRMATIONS;
 use dw_governance::proposal::{self, ChainPoint, Draft};
 use dw_governance::sync::Phase;
 use dw_governance::validate::check_object;
-use futures_util::future::AbortHandle;
 
 use super::reads::now;
 use super::records::{
@@ -35,7 +34,7 @@ use super::records::{
 use super::sync::Flight;
 use super::voting::parse_outpoint;
 use super::{Governance, GovernanceError};
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
 use crate::events::unix_now;
 use crate::history::depth_of;
 use crate::platform::lease::{Outcome, lease_string};
@@ -392,8 +391,8 @@ impl Governance {
         wallet: WalletId,
         draft: ProposalDraft,
     ) -> Result<ProposalPreview, GovernanceError> {
-        let (abort, registration) = AbortHandle::new_pair();
-        let read = abortable(registration, async {
+        let (cancel, start) = read_handles();
+        let read = abortable(start, async {
             let (object, coins) = self.build(&draft, now())?;
             let estimate = self.fee_draft(wallet, &object, coins)?.estimate().await?;
             let data = proposal::parse_proposal(&object.data).unwrap_or_default();
@@ -407,7 +406,7 @@ impl Governance {
                 network_fee: estimate.fee,
             })
         });
-        bounded(read_budget(&self.session), &abort, read).await
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// Creates `draft`: pays its fee from `wallet` under a "Proposal" lease

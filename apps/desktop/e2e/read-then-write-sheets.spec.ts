@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { common } from "../src/i18n/catalog/common";
-import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
+import { armed, authorize, fixtureUrl, pressAsItShows, trackPageErrors } from "./helpers";
 
 // Four sheets that read before they write: while the read runs the sheet closes and Cancel or Back
 // works, a read left behind starts nothing, and a read the engine ended without an answer says so in
@@ -102,25 +102,25 @@ test.describe("tip addresses", () => {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
     await page.getByTestId("profile-tips").click();
-    await expect(page.getByTestId("tip-balance")).toContainText("available to move");
+    await expect(page.getByTestId("tip-platform")).toBeVisible();
     return errors;
   }
   const publish = (page: Page) => page.getByTestId("tip-platform").getByRole("button", { name: "Publish" });
 
   test("the address read (read): closable, a left read asks for no grant; no answer is one line", async ({ page }) => {
     const errors = await open(page);
-    await hold(page, "platform_receive_address");
+    await hold(page, "dashpay_preview_tip_address");
     await publish(page).click();
     await expect(close(page, "tip-sheet")).toBeEnabled();
     await close(page, "tip-sheet").click();
     await expect(page.getByTestId("tip-sheet")).toHaveCount(0);
     const before = await asked(page, "grant_request");
-    await release(page, "platform_receive_address");
+    await release(page, "dashpay_preview_tip_address");
     await page.waitForTimeout(300);
     expect(await asked(page, "grant_request")).toBe(before);
 
     await page.getByTestId("profile-tips").click();
-    await timesOut(page, "platform_receive_address");
+    await timesOut(page, "dashpay_preview_tip_address");
     await publish(page).click();
     await expect(page.getByTestId("tip-sheet").getByRole("alert")).toHaveText(common.tookTooLong);
     await expect(publish(page)).toBeEnabled();
@@ -187,6 +187,34 @@ test.describe("register a masternode", () => {
     expect([after?.x, after?.width]).toEqual([box?.x, box?.width]);
     expect(await asked(page, "authorize")).toBe(0);
     expect(await asked(page, "mn_register")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Try again's second press, landing as the figures arrive, does not register", async ({ page }) => {
+    const errors = await openMasternodes(page, "reg");
+    await page.getByTestId("mn-set-up").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-continue").click();
+    await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-owner")).toBeVisible();
+    await timesOut(page, "mn_preview_registration");
+    await page.getByTestId("reg-continue").click();
+    await expect(page.getByTestId("reg-general")).toHaveText(common.tookTooLong);
+    await page.getByTestId("reg-passphrase").fill("demo");
+    const primary = page.getByTestId("reg-register");
+    await expect(primary).toHaveText("Try again");
+    const before = await asked(page, "mn_preview_registration");
+    const after = await pressAsItShows(page, "reg-review", () => primary.click(), () => primary.click({ force: true }));
+    expect(after).toBeLessThan(600);
+    await expect(primary).toHaveText("Register");
+    await armed(primary);
+    expect(await asked(page, "mn_preview_registration")).toBe(before + 1);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "mn_register")).toBe(0);
+    await primary.click();
+    await expect.poll(() => asked(page, "mn_register")).toBe(1);
     expect(errors).toEqual([]);
   });
 
@@ -309,6 +337,29 @@ test.describe("create a proposal", () => {
     expect([after?.x, after?.width]).toEqual([normal?.x, normal?.width]);
     expect(await asked(page, "authorize")).toBe(0);
     expect(await asked(page, "governance_create_proposal")).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Try again's second press, landing as the figures arrive, does not pay", async ({ page }) => {
+    // The passphrase typed at a first review stays; a changed amount's figures then take too long.
+    const errors = await toReview(page);
+    await page.getByTestId("create-back").click();
+    await page.getByTestId("create-amount").fill("11");
+    await timesOut(page, "governance_preview_proposal");
+    await page.getByTestId("create-continue").click();
+    await expect(page.getByTestId("create-sheet").getByText(common.tookTooLong)).toBeVisible();
+    const pay = page.getByTestId("create-pay");
+    await expect(pay).toHaveText("Try again");
+    const before = await asked(page, "governance_preview_proposal");
+    const after = await pressAsItShows(page, "create-review", () => pay.click(), () => pay.click({ force: true }));
+    expect(after).toBeLessThan(600);
+    await expect(pay).toHaveText(/^Pay /);
+    await armed(pay);
+    expect(await asked(page, "governance_preview_proposal")).toBe(before + 1);
+    expect(await asked(page, "authorize")).toBe(0);
+    expect(await asked(page, "governance_create_proposal")).toBe(0);
+    await pay.click();
+    await expect.poll(() => asked(page, "governance_create_proposal")).toBe(1);
     expect(errors).toEqual([]);
   });
 

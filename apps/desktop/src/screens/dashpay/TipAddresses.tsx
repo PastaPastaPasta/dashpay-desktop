@@ -1,27 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
-import type { GrantRequest, NetworkInfo, ShieldedSpendQuote, TipBalance, TipChange, TipKindName } from "../../api/generated/types";
-import { keys, useBackend, useShieldedStatus } from "../../api/queries";
-import { SHIELDED_CODES } from "../../api/pending";
-import { SHIELDED_COPY } from "../../shielded/flow";
+import type { GrantRequest, TipChange, TipKindName } from "../../api/generated/types";
+import { keys, useBackend, usePlatformAddresses } from "../../api/queries";
 import { openPayForm } from "../../app/ui";
 import { useCompact } from "../../app/layout";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
+import { PoolIcon } from "../../components/PoolIcon";
 import { Sheet } from "../../components/sheet";
 import { saveErrorText } from "../../dashpay/editProfile";
-import { feeWarning, feeWarningText } from "../../format/feeWarning";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { onMoveSettledNotify } from "../../platform/move";
 import { GrantModel } from "../../tools/grant";
-import { useFormats } from "../ShieldedSheet";
 import { GrantSheet } from "../tools/common";
 
-type Props = { walletId: string; identity: string; network: NetworkInfo; username?: string | null };
-type Review = { action: "profile"; change: TipChange; grant: GrantRequest; previous: string | null } | { action: "collect"; quote: ShieldedSpendQuote; warning: boolean };
+type Props = { walletId: string; identity: string; username?: string | null };
+type Review = { change: TipChange; grant: GrantRequest; previous: string | null };
 const kinds: TipKindName[] = ["core", "platform", "shielded"];
 
 /** A phone's profile row for the wallet's own tip addresses (the profile's list of rows). */
@@ -30,11 +26,11 @@ export function TipRow(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="fold-row" data-testid="profile-tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span className="fold-row-text">
+      <button type="button" className="fold-row ph-item ph-row" data-testid="profile-tips" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className="fold-row-text ph-item-title ph-stack">
           <span className="fold-row-title">{t("dashpay.tips.title")}</span>
         </span>
-        <svg className="fold-row-chevron" viewBox="0 0 20 20" aria-hidden="true">
+        <svg className="fold-row-chevron ph-item-chevron" viewBox="0 0 20 20" aria-hidden="true">
           <path d="m7.5 4 6 6-6 6" />
         </svg>
       </button>
@@ -51,69 +47,62 @@ export function TipButton(props: Props) {
     <>
       <DashButton variant="tintedBlue" size="small" data-testid={own ? "profile-tips" : "send-tip"} onClick={() => setOpen(true)}>
         {t(own ? "dashpay.tips.title" : "dashpay.tips.send")}
+        {own && <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C4 9 4 3 7.5 3 10 3 12 6 12 9Zm0 0c8 0 8-6 4.5-6C14 3 12 6 12 9Z" /></svg>}
       </DashButton>
       {open && <TipSheet key={props.walletId + props.identity} {...props} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function TipSheet({ walletId, identity, username, network, onClose }: Props & { onClose: () => void }) {
+function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: () => void }) {
   const b = useBackend();
   const t = useT();
-  const fmt = useFormats(network);
-  // A phone: one-line addresses, no explanations, the credential step in the sheet.
-  const compact = useCompact();
   const own = username === undefined;
+  const compact = useCompact();
   const [model] = useState(() => new GrantModel(b));
   const grants = useModel(model);
   useEffect(() => () => grants.cancel(), [grants]);
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
-  // The address read before the grant is asked for: the sheet may be left, and what it reads is dropped.
   const [reading, setReading] = useState(false);
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
-    return () => {
-      open.current = false;
-    };
+    return () => { open.current = false; };
   }, []);
   const [problem, setProblem] = useState("");
-  const [result, setResult] = useState("");
-  const status = useShieldedStatus(walletId, false, own);
+  const [saved, setSaved] = useState(false);
   const read = useQuery({
     queryKey: keys.tipAddresses(walletId, identity, username),
     queryFn: () => b.dashpayTipAddresses(walletId, identity, username ?? null),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
-  const client = useQueryClient();
-  const balance = useQuery({
-    queryKey: keys.tipBalance(walletId, identity),
-    queryFn: () => b.dashpayTipBalance(walletId, identity),
+  const shielded = useQuery({
+    queryKey: keys.shieldedTipAddress(walletId, identity),
+    queryFn: () => b.dashpayPreviewTipAddress(walletId, identity, "shielded"),
     enabled: own, retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
+  const platform = usePlatformAddresses(walletId);
   const refresh = () => {
     void read.refetch();
-    if (own) void balance.refetch();
+    if (own) {
+      void shielded.refetch();
+      void platform.refetch();
+    }
   };
   const preview = async (kind: TipKindName, remove: boolean) => {
     if (!read.data || busy) return;
     setBusy(true);
     setReading(true);
     setProblem("");
-    setResult("");
+    setSaved(false);
     try {
-      const address = remove ? null : kind === "core" ? (await b.currentReceiveAddress(walletId)).address
-        : kind === "platform" ? (await b.platformReceiveAddress(walletId)).address
-        : (await b.dashpayTipBalance(walletId, identity)).address;
+      const address = remove ? null : kind === "shielded" && shielded.data
+        ? shielded.data : await b.dashpayPreviewTipAddress(walletId, identity, kind);
       if (!open.current) return;
       setReading(false);
-      if (address === read.data[kind]) {
-        setResult(t("dashpay.tips.current"));
-        return;
-      }
       const grant = await b.grantRequest(walletId, identity, { kind: "updateProfile" });
-      setReview({ action: "profile", grant, previous: read.data[kind], change: { revision: read.data.revision, kind, address } });
+      setReview({ grant, previous: read.data[kind], change: { revision: read.data.revision, kind, address } });
     } catch (e) {
       setProblem(hasCode(e, "platform.timeout") ? t("common.tookTooLong") : saveErrorText(e));
     } finally {
@@ -124,33 +113,15 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
   const confirm = async () => {
     if (!review || busy) return;
     setBusy(true);
-    setProblem("");
-    const grant = review.action === "collect" ? review.quote.grant : review.grant;
     try {
-      const got = await grants.withGrant({ kind: "platformOp", ...grant }, walletId, async (g) => {
-        if (review.action === "collect") {
-          const outcome = await b.dashpayCollectTips(walletId, identity, review.quote.credits, g.id, review.warning);
-          onMoveSettledNotify();
-          if (outcome.state === "done") return t("dashpay.tips.collected");
-          client.setQueryData<TipBalance>(keys.tipBalance(walletId, identity), current => current && { ...current, pending: true });
-          return "";
-        }
-        try {
-          await b.dashpayUpdateTipAddress(walletId, identity, review.change, g.id);
-          return t("dashpay.tips.saved");
-        } finally {
-          grants.revoke(g);
-        }
+      const got = await grants.withGrant({ kind: "platformOp", ...review.grant }, walletId, async (g) => {
+        await b.dashpayUpdateTipAddress(walletId, identity, review.change, g.id);
+        grants.revoke(g);
       });
       if (!got) return;
-      setResult(got.value);
+      setSaved(true);
     } catch (e) {
-      if (review.action === "collect" && hasCode(e, SHIELDED_CODES.unrecordedSpend)) {
-        setReview({ ...review, warning: true });
-        return;
-      }
-      setProblem(review.action === "collect" ? t("dashpay.tips.collectError") :
-        review.change.address && hasCode(e, "invalid_argument") ? t("dashpay.tips.checkReceive") :
+      setProblem(review.change.address && hasCode(e, "invalid_argument") ? t("dashpay.tips.checkReceive") :
         hasCode(e, "profile.conflict") ? t("dashpay.tips.conflict") :
         hasCode(e, "profile.empty") ? t("dashpay.tips.emptyProfile") : saveErrorText(e));
     } finally {
@@ -167,78 +138,60 @@ function TipSheet({ walletId, identity, username, network, onClose }: Props & { 
     } });
   };
   const list = read.isError ? null : read.data;
-  const fee = review?.action === "collect" ? feeWarning(BigInt(review.quote.feeCredits), BigInt(review.quote.credits)) : null;
-  const funds = balance.isError ? null : balance.data;
-  const title = own ? t("dashpay.tips.title") : t("dashpay.tips.to", { name: username ? "@" + username : middleTruncate(identity) });
+  const empty = list && !kinds.some(k => list[k]);
+  const title = review
+    ? t(review.change.address ? "dashpay.tips.publishTitle" : "dashpay.tips.removeTitle", { kind: t(`dashpay.tips.${review.change.kind}`) })
+    : own ? t("dashpay.tips.title") : t("dashpay.tips.to", { name: username ? "@" + username : middleTruncate(identity) });
   return (
     <>
       <Sheet title={title} width="small" testId="tip-sheet" grants={grants} onClose={onClose} closable={!busy || reading}>
         <div className="form-stack">
           {review ? (
             <>
-              {review.action === "profile" ? (
-                <>
-                  <h3>{t(review.change.address ? "dashpay.tips.publishTitle" : "dashpay.tips.removeTitle", { kind: t(`dashpay.tips.${review.change.kind}`) })}</h3>
-                  {compact ? (
-                    <AddressLine address={review.change.address ?? review.previous ?? ""} mono />
-                  ) : (
-                    <div className="withdraw-to" dir="ltr">{review.change.address ?? review.previous}</div>
-                  )}
-                  <p className="sheet-text">{t(review.change.address ? "dashpay.tips.public" : "dashpay.tips.removal")}</p>
-                  <p className="sheet-text">{t("dashpay.tips.cost", { amount: fmt.credits(review.grant.maxCredits) })}</p>
-                </>
-              ) : (
-                <>
-                  <h3>{t("dashpay.tips.collectTitle")}</h3>
-                  <p className="sheet-text">{t("dashpay.tips.move", { amount: fmt.credits(review.quote.credits), fee: fmt.credits(review.quote.feeCredits) })}</p>
-                  {fee && <p role="alert" className="fee-warning" data-testid="tip-fee-warning">{feeWarningText(fee)}</p>}
-                  {review.warning && <p role="alert" className="form-problem" data-testid="tip-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
-                </>
-              )}
+              {compact ? <AddressLine address={review.change.address ?? review.previous ?? ""} mono /> : <div className="withdraw-to tip-preview" dir="ltr">{review.change.address ?? review.previous}</div>}
+              <p className="sheet-text">{t(!review.change.address ? "dashpay.tips.removal" : review.change.kind === "shielded" ? "dashpay.tips.public" : "dashpay.tips.reuse")}</p>
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" disabled={busy} onClick={() => setReview(null)}>{t("dashpay.tips.back")}</DashButton>
-                <DashButton variant="filledBlue" disabled={busy} data-testid="tip-confirm" arm onClick={() => void confirm()}>
-                  {review.action === "collect"
-                    ? review.warning ? SHIELDED_COPY.unrecorded.go.out : t("dashpay.tips.collect")
-                    : t(review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
+                <DashButton variant={review.change.address ? "filledBlue" : "plainRed"} disabled={busy} data-testid="tip-confirm" arm onClick={() => void confirm()}>
+                  {t(review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
                 </DashButton>
               </div>
             </>
           ) : (
             <>
-              {result && <p role="status" className="sheet-text">{result}</p>}
+              {saved && <p role="status" className="sheet-text">{t("dashpay.tips.saved")}</p>}
               {problem && <p role="alert" className="form-problem">{problem}</p>}
               {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
-              {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : "dashpay.tips.failed")}</p>}
+{read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && own && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
               {list && !own && (!compact || !kinds.some(k => list[k])) && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
-              {list && kinds.map(kind => {
+              {list && <div className="tip-list">{kinds.map(kind => {
                 const address = list[kind];
                 if (!own && !address) return null;
+                const label = t(`dashpay.tips.${kind}`);
+                  const waiting = kind === "shielded" ? !shielded.isSuccess : kind === "platform" && !platform.isSuccess;
                 return (
-                  <section key={kind} className="tip-address" data-testid={`tip-${kind}`}>
-                    <h3>{t(`dashpay.tips.${kind}`)}</h3>
-                    {address && <CopyValue value={address} label={t(`dashpay.tips.${kind}`)} mono ltr line={compact} />}
-                    <div className="sheet-actions sheet-actions-fit">
+                  <section key={kind} className="tip-address" data-testid={`tip-${kind}`} aria-label={label}>
+                    <span className="tip-icon"><PoolIcon pool={kind === "core" ? "dash" : kind} /></span>
+                    <div className="tip-kind">
+                      <h3>{label}</h3>
+                      {address && <CopyValue value={address} label={label} mono truncate={own} ltr line={compact} />}
+                      {own && waiting && (kind === "shielded" ? shielded.isError : platform.isError) && <p className="sheet-text">{t("dashpay.tips.wait")}</p>}
+                    </div>
+                    <div className="tip-actions">
                       {own && address && <DashButton size="small" variant="tintedGray" disabled={busy || read.isFetching} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
-                      {own && (kind !== "shielded" || address !== funds?.address) && <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || (kind === "shielded" && !funds)} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>}
-                      {!own && address && <DashButton size="small" variant="tintedBlue" onClick={() => choose(kind, address)}>{t("dashpay.tips.pay", { kind: t(`dashpay.tips.${kind}`) })}</DashButton>}
+                      {own && (kind !== "shielded" || !address || (shielded.isSuccess && address !== shielded.data)) && kind !== "platform" && (
+                        <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
+                      )}
+                      {own && kind === "platform" && (
+                        <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
+                      )}
+                      {!own && address && <DashButton size="small" variant="tintedBlue" onClick={() => choose(kind, address)}>{t("dashpay.tips.pay", { kind: label })}</DashButton>}
                     </div>
                   </section>
                 );
-              })}
-              {own && (
-                <section className="tip-address" data-testid="tip-balance">
-                  <h3>{t("dashpay.tips.received")}</h3>
-                  <p className="sheet-text">{funds ? t("dashpay.tips.available", { amount: fmt.credits(funds.spendable) }) : t(balance.isError ? "dashpay.tips.wait" : "dashpay.tips.loading")}</p>
-                  {balance.data?.pending && <p role="status" className="sheet-text">{t("dashpay.tips.pending")}</p>}
-                  {funds && !funds.pending && !funds.quote && funds.spendable !== "0" && <p className="sheet-text">{t("dashpay.tips.dust")}</p>}
-                  {funds?.quote && !funds.pending && <DashButton variant="tintedBlue" size="small" disabled={busy || balance.isFetching} onClick={() => {
-                    setResult(""); setProblem(""); setReview({ action: "collect", quote: funds.quote!, warning: !!status.data?.unrecordedSpends.length });
-                  }}>{t("dashpay.tips.collect")}</DashButton>}
-                </section>
-              )}
-              <DashButton variant="tintedGray" size="small" disabled={busy || read.isFetching || balance.isFetching} onClick={() => { setResult(""); setProblem(""); refresh(); }}>{t("dashpay.tips.refresh")}</DashButton>
+              })}</div>}
+              {(read.isError || shielded.isError || (own && platform.isError) || (!own && empty)) && <DashButton variant="tintedGray" size="small" disabled={busy || read.isFetching || shielded.isFetching || platform.isFetching} onClick={refresh}>{t("dashpay.tips.refresh")}</DashButton>}
             </>
           )}
         </div>

@@ -26,7 +26,7 @@ use self::payments::{
 };
 use self::profile::{
     AvatarCandidateInfo, AvatarSizeName, AvatarSourceArgs, AvatarThumbnail, DashPayProfile,
-    DashPayProfileLimits, ProfileEditArgs, TipAddresses, TipChange,
+    DashPayProfileLimits, ProfileEditArgs, TipAddresses, TipChange, TipKindName,
 };
 use crate::dto::platform::EligibilityName;
 use crate::ipc::commands;
@@ -354,6 +354,12 @@ commands! {
     #[facade("DashPay::tip_addresses")]
     fn dashpay_tip_addresses(state, wallet_id: String, identity: String, username: Option<String>) -> TipAddresses {
         Ok(state.dashpay(&wallet_id).await?.tip_addresses(identity, username).await?.into())
+    }
+
+    /// Preview a dedicated tip address without reserving it.
+    #[facade("DashPay::preview_tip_address")]
+    fn dashpay_preview_tip_address(state, wallet_id: String, identity: String, kind: TipKindName) -> String {
+        Ok(state.dashpay(&wallet_id).await?.preview_tip_address(identity, kind.into()).await?)
     }
 
     /// Set or remove one address at the revision the user confirmed.

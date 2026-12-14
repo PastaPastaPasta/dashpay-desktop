@@ -7967,6 +7967,10 @@ fn trezor_preflight_preserves_grants_and_classifies_unsigned_payments() {
         .unwrap();
 }
 
+/// The highest fee the check before signing takes for one input and one
+/// output (a 189-byte transaction at the shortest signature it counts,
+/// #2225), discarded after signing when the device's scriptSig is shorter
+/// still.
 #[test]
 fn trezor_signing_discards_an_over_limit_signed_payment() {
     let mut fixture = fixture_on(DashNetwork::Testnet, false);
@@ -7974,12 +7978,13 @@ fn trezor_signing_discards_an_over_limit_signed_payment() {
     let device = fixture.import_watch_only(&fixture.first_xpub()).unwrap();
     fixture.wallet = device;
     let prev = fixture.credit_with_prev(110, COIN);
-    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_920_000)]);
+    let payment = psbt_spending(&prev, &[(FOREIGN, COIN - 1_890_000)]);
     fixture.wallet = software;
     let mut signed = fixture
         .sign_psbt(&payment, fixture.spend_grant(COIN))
         .unwrap();
     assert!(dw_psbt::finalize(&mut signed));
+    signed.inputs[0].final_script_sig = Some(dashcore::ScriptBuf::from(vec![1; 100]));
     fixture.wallet = device;
     let result = fixture.engine.block_on(fixture.session.sign_device_payment(
         device,
@@ -7994,6 +7999,62 @@ fn trezor_signing_discards_an_over_limit_signed_payment() {
         psbt_failure(result),
         PsbtFailure::FeeRateTooHigh { .. }
     ));
+}
+
+/// #2225 (4): a payment signed on the device holds its coin, as a software
+/// send's signature does. Another payment over the same coin is refused
+/// before the device is asked; the same payment may be signed again and
+/// broadcast, and the coin is listed held meanwhile.
+#[test]
+fn trezor_signature_holds_its_coin_from_another_payment() {
+    let mut fixture = fixture_on(DashNetwork::Testnet, false);
+    let software = fixture.wallet;
+    let device = fixture.import_watch_only(&fixture.first_xpub()).unwrap();
+    fixture.wallet = device;
+    let prev = fixture.credit_with_prev(110, COIN);
+    let coin = OutPoint::new(prev.txid(), 0);
+    let first = psbt_spending(&prev, &[(FOREIGN, COIN - 1_000)]);
+    let second = psbt_spending(&prev, &[(&other_foreign(), COIN - 1_000)]);
+    fixture.wallet = software;
+    let mut signed = fixture
+        .sign_psbt(&first, fixture.spend_grant(COIN))
+        .unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    fixture.wallet = device;
+    let sign_on_device = |psbt, returned: Option<dw_psbt::PartiallySignedTransaction>| {
+        fixture.engine.block_on(fixture.session.sign_device_payment(
+            device,
+            psbt,
+            fixture.spend_grant(COIN),
+            move |_, _, _, _, _| Ok(returned.expect("the device is not asked")),
+        ))
+    };
+    sign_on_device(first.clone(), Some(signed.clone())).unwrap();
+    match psbt_failure(sign_on_device(second, None)) {
+        PsbtFailure::Invalid(why) => assert!(
+            why.contains(&coin.to_string()) && why.contains("hardware wallet"),
+            "{why}"
+        ),
+        other => panic!("expected the coin held, got {other:?}"),
+    }
+    sign_on_device(first, Some(signed.clone())).unwrap();
+    let listed = fixture
+        .engine
+        .block_on(fixture.session.utxos(device, CoinFilter::default()))
+        .unwrap();
+    assert!(
+        listed.iter().any(|c| c.outpoint == coin && c.reserved),
+        "listed held"
+    );
+    assert_eq!(
+        psbt_failure(
+            fixture
+                .engine
+                .block_on(fixture.session.broadcast_psbt(signed))
+        ),
+        PsbtFailure::NoPeers,
+        "the payment's own claim does not hold it back"
+    );
 }
 
 #[test]

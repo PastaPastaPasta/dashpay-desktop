@@ -67,7 +67,7 @@ export function ProposalPane({
         <dl className="mg-facts">
           <dt>{t("masternodes.governance.pane.asksFor")}</dt>
           <dd>
-            {t.rich("masternodes.governance.ask", { amount: <AmountText text={shown.compact(row.paymentAmount)} unitName={shown.name} />, payments: askSpan(row) })}
+            {t.rich("masternodes.governance.ask", { amount: <AmountText text={shown.brief(row.paymentAmount)} unitName={shown.name} />, payments: askSpan(row) })}
           </dd>
           <dt>{t("masternodes.governance.pane.paidTo")}</dt>
           <dd className="copy-value">

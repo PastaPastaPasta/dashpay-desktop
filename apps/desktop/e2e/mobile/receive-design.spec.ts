@@ -142,18 +142,18 @@ test("New address shows another address at once", async ({ page }) => {
   await expect.poll(() => address(page)).not.toBe(before);
 });
 
-test("a request is a row that opens its code, Share and Remove", async ({ page }) => {
+test("a request is a row that opens its code, Share and Remove; both state its amount to the duff", async ({ page }) => {
   await openReceive(page);
   await page.getByTestId("request-fold").tap();
   await page.getByTestId("request-amount").tap();
-  for (const k of "1.5") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  for (const k of "0.12345678") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
   await page.getByTestId("request-create").tap();
-  await expect(page.getByTestId("request-ask")).toContainText("1.50");
+  await expect(page.getByTestId("request-ask")).toContainText("0.12345678");
   await expect(page.getByTestId("request-share")).toBeVisible();
   await page.goBack();
   const row = page.locator('[data-testid^="request-show-"]');
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("1.50");
+  await expect(row).toContainText("0.12345678");
   await row.tap();
   const remove = page.locator('[data-testid^="request-remove-"]');
   await remove.tap();

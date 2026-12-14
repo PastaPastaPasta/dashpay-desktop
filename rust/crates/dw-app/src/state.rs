@@ -692,6 +692,22 @@ impl AppState {
                 Arc::clone(&sink_memory),
                 Some(Arc::new(move |event| {
                     wc.observe_engine_event(event);
+                    // A secret copied on the desktop leaves the clipboard
+                    // with the lock, a wipe or the session's close (a phone
+                    // clears its own after a minute).
+                    #[cfg(desktop)]
+                    if matches!(
+                        event,
+                        crate::bridge::AppEvent::VaultLockState {
+                            state: crate::dto::LockStateName::Locked
+                                | crate::dto::LockStateName::UnlockedMixingOnly
+                                | crate::dto::LockStateName::NoVault
+                                | crate::dto::LockStateName::NoKeys,
+                            ..
+                        } | crate::bridge::AppEvent::SessionClosed { .. }
+                    ) {
+                        tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
+                    }
                     // A payment while a phone app is in the background: an OS notification.
                     #[cfg(mobile)]
                     crate::shell::notices::observe(

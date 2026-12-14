@@ -299,9 +299,9 @@ import type {
   TaxCategoryName,
   TimedHistoryRows,
   TipAddresses,
-  TipBalance,
   TipBinding,
   TipChange,
+  TipKindName,
   TokenBalance,
   TokenHistory,
   TokenInfo,
@@ -3061,20 +3061,6 @@ export function resumeShield(walletId: string, txid: string, grant: string): Pro
 }
 
 /**
- * The dedicated address, spendable tip balance and collection quote.
- */
-export function dashpayTipBalance(walletId: string, identity: string): Promise<TipBalance> {
-  return invoke<TipBalance>("dashpay_tip_balance", { walletId, identity });
-}
-
-/**
- * Transfer received shielded tips to the wallet's main shielded account.
- */
-export function dashpayCollectTips(walletId: string, identity: string, credits: string, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("dashpay_collect_tips", { walletId, identity, credits, grant, confirmUnrecorded });
-}
-
-/**
  * What sending `credits` (a decimal string) to the shielded address
  * `to` costs.
  */
@@ -3339,6 +3325,13 @@ export function dashpayProfile(walletId: string, identity: string): Promise<Dash
  */
 export function dashpayTipAddresses(walletId: string, identity: string, username: string | null): Promise<TipAddresses> {
   return invoke<TipAddresses>("dashpay_tip_addresses", { walletId, identity, username });
+}
+
+/**
+ * Preview a dedicated tip address without reserving it.
+ */
+export function dashpayPreviewTipAddress(walletId: string, identity: string, kind: TipKindName): Promise<string> {
+  return invoke<string>("dashpay_preview_tip_address", { walletId, identity, kind });
 }
 
 /**
@@ -3761,11 +3754,13 @@ export function devicePasteButton(place: PastePlace | null): Promise<boolean> {
 }
 
 /**
- * Copies a secret (an operator or Platform node key) to the clipboard on
- * a phone, marked sensitive so the system's clipboard preview and the
- * keyboard's suggestions leave it out (Android 13+), and clears it after
- * a minute if the clipboard still holds it (at the app's next focus when
- * it is away then). Elsewhere unsupported: the
+ * Copies a secret (a key, the recovery words) to the clipboard. On a
+ * phone it is marked sensitive so the system's clipboard preview and the
+ * keyboard's suggestions leave it out (Android 13+), and cleared after a
+ * minute if the clipboard still holds it (at the app's next focus when it
+ * is away then). On Windows and macOS it is kept out of clipboard history,
+ * the cloud clipboard and other devices, and cleared at the next lock or
+ * quit if the clipboard still holds it. Elsewhere unsupported: the
  * renderer writes through the web clipboard.
  */
 export function deviceCopySecret(text: string): Promise<null> {
@@ -5730,8 +5725,6 @@ export type CommandArgs = {
   stuck_shield_fundings: { walletId: string };
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
-  dashpay_tip_balance: { walletId: string; identity: string };
-  dashpay_collect_tips: { walletId: string; identity: string; credits: string; grant: string; confirmUnrecorded: boolean };
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };
@@ -5766,6 +5759,7 @@ export type CommandArgs = {
   dashpay_unread_count: { walletId: string; identity: string };
   dashpay_profile: { walletId: string; identity: string };
   dashpay_tip_addresses: { walletId: string; identity: string; username: string | null };
+  dashpay_preview_tip_address: { walletId: string; identity: string; kind: TipKindName };
   dashpay_update_tip_address: { walletId: string; identity: string; change: TipChange; grant: string };
   dashpay_profile_limits: { walletId: string };
   dashpay_update_profile: { walletId: string; identity: string; edit: ProfileEditArgs; grant: string };
@@ -6345,8 +6339,6 @@ export type CommandResults = {
   stuck_shield_fundings: Array<StuckShieldFunding>;
   shield_mixed_coins: ShieldOutcome;
   resume_shield: ShieldOutcome;
-  dashpay_tip_balance: TipBalance;
-  dashpay_collect_tips: ShieldedSpendOutcome;
   shielded_send_quote: ShieldedSpendQuote;
   shielded_send: ShieldedSpendOutcome;
   unshield_quote: ShieldedSpendQuote;
@@ -6381,6 +6373,7 @@ export type CommandResults = {
   dashpay_unread_count: number;
   dashpay_profile: DashPayProfile | null;
   dashpay_tip_addresses: TipAddresses;
+  dashpay_preview_tip_address: string;
   dashpay_update_tip_address: null;
   dashpay_profile_limits: DashPayProfileLimits;
   dashpay_update_profile: null;
@@ -6962,8 +6955,6 @@ export const COMMANDS: Record<CommandName, string> = {
   stuck_shield_fundings: "identity",
   shield_mixed_coins: "identity",
   resume_shield: "identity",
-  dashpay_tip_balance: "identity",
-  dashpay_collect_tips: "identity",
   shielded_send_quote: "identity",
   shielded_send: "identity",
   unshield_quote: "identity",
@@ -6998,6 +6989,7 @@ export const COMMANDS: Record<CommandName, string> = {
   dashpay_unread_count: "social",
   dashpay_profile: "social",
   dashpay_tip_addresses: "social",
+  dashpay_preview_tip_address: "social",
   dashpay_update_tip_address: "social",
   dashpay_profile_limits: "social",
   dashpay_update_profile: "social",
@@ -7587,6 +7579,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.too_many_notes",
   "shielded.unrecorded_spend",
   "shielded.tip_pending",
+  "shielded.spend_pending",
   "shielded.spend_refused",
   "shielded.mixing_active",
   "shielded.nothing_to_move",

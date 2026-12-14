@@ -20,7 +20,9 @@
    hands secrets to a reusable workflow (`secrets:`, `inherit` included); such a job
    uses no action but checkout and the artifact actions, and runs no build or package tool (cargo, rustup, pnpm, npm,
    node, gradle, tauri, xcodebuild, make, pip, apt-get, brew, …); and only the `publish` job may grant a write
-   permission.
+   permission. The one exception is `preempt`, which may grant `actions: write` and no other write, to cancel scheduled
+   builds a release tag's run would wait behind; it is in no environment and, like a job in one, uses no action but
+   checkout and the artifact actions and runs no build or package tool.
 
 The files are parsed as YAML (PyYAML, part of the hosted Ubuntu runner's Python), so flow style, quoting
 and anchors read as GitHub reads them. Exits 1 and prints every break.
@@ -291,14 +293,22 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
             return perms.strip() == "write-all"
         return isinstance(perms, dict) and any(str(v).strip() == "write" for v in perms.values())
 
+    def writes_only_actions(perms) -> bool:
+        return isinstance(perms, dict) and [k for k, v in perms.items() if str(v).strip() == "write"] == ["actions"]
+
     if writes(doc.get("permissions")):
         errors.append(f"{rel}: permissions: the workflow grants a write permission; only the publish job may")
     for name, job in (doc.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue
-        if writes(job.get("permissions")) and name != "publish":
-            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may")
+        perms = job.get("permissions")
+        if writes(perms) and name != "publish" and not (name == "preempt" and writes_only_actions(perms)):
+            errors.append(f"{rel}: jobs.{name}: grants a write permission; only the publish job may "
+                          "(and preempt only actions: write)")
         keyed = "environment" in job
+        restricted = keyed or name == "preempt"
+        if name == "preempt" and keyed:
+            errors.append(f"{rel}: jobs.preempt: holds actions: write, so it runs in no environment")
         if "secrets" in job:  # a reusable-workflow call: `secrets: inherit` or a mapping hands the callee secrets
             errors.append(f"{rel}: jobs.{name}.secrets: hands secrets to a reusable workflow; only a step's env in a "
                           "job in an environment may name one")
@@ -312,14 +322,16 @@ def key_job_breaks(rel: pathlib.PurePath, doc) -> list[str]:
             for key, val in step.items():
                 if SECRETS.search(yaml.safe_dump(val)) and (key != "env" or not keyed):
                     errors.append(f"{where}: names a secret " + ("outside its env" if keyed else "in a job outside the release-signing environment"))
-            if not keyed:
+            if not restricted:
                 continue
             if "uses" in step:
                 action = str(step["uses"]).split("@", 1)[0].rstrip("/").lower()
                 if action not in KEY_JOB_ACTIONS:
-                    errors.append(f"{where}: {step['uses']}: a job in an environment uses only checkout and the artifact actions")
+                    errors.append(f"{where}: {step['uses']}: a job in an environment, or preempt, uses only checkout and "
+                                  "the artifact actions")
             if "run" in step and BUILD_TOOLS.search(str(step["run"]).replace("\\\n", " ")):
-                errors.append(f"{where}: a job in an environment builds nothing: {BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
+                errors.append(f"{where}: a job in an environment, or preempt, builds nothing: "
+                              f"{BUILD_TOOLS.search(str(step['run'])).group(0).strip()}")
     return errors
 
 

@@ -194,5 +194,14 @@ expect fail "a build job that writes" "$rel" "    permissions:" "      contents:
 expect pass "the publish job writes" "$rel" "  publish:" "    permissions:" "      contents: write" "    steps:" \
   "      - uses: actions/checkout@$sha"
 expect fail "the workflow writes" "$rel" "permissions: write-all"
+pre=("  preempt:" "    permissions:" "      actions: write" "      contents: read" "    steps:" "      - uses: actions/checkout@$sha")
+expect pass "preempt cancels runs with actions: write" "$rel" "${pre[@]}" "      - run: ci/github/release-preempt.sh cancel"
+expect fail "preempt writes contents too" "$rel" "  preempt:" "    permissions:" "      actions: write" "      contents: write"
+expect fail "preempt with write-all" "$rel" "  preempt:" "    permissions: write-all"
+expect fail "another job with actions: write" "$rel" "  other:" "    permissions:" "      actions: write"
+expect fail "preempt runs cargo" "$rel" "${pre[@]}" "      - run: cargo build --release"
+expect fail "preempt with another action" "$rel" "${pre[@]}" "      - uses: actions/setup-node@$sha"
+expect fail "preempt in an environment" "$rel" "  preempt:" "    environment: release-signing" "    permissions:" "      actions: write"
+expect fail "a secret in preempt" "$rel" "${pre[@]}" "      - run: x" "        env:" "          K: \${{ secrets.K }}"
 
 exit "$fail"
