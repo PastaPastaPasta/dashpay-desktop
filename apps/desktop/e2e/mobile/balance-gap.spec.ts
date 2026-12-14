@@ -141,6 +141,25 @@ test(`at text size 1.6 on a 360-wide Android with the keypad up, the amount and 
   // Continue: the whole amount row (its value line too) and the fee line under it are scrolled above it; From
   // is a swipe up.
   expect(seen).toEqual({ amount: true, fee: true, go: true });
+  // Nothing is cut off where no scroll reaches it: every part lies across the body's width and inside what the
+  // body scrolls through; and From comes back with a swipe up, whole.
+  const reach = await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('[data-testid="transfer-sheet"] .sheet-body')!;
+    const b = body.getBoundingClientRect();
+    const parts = ["transfer-from", "transfer-to", "transfer-amount", "transfer-fee", "transfer-continue"].map((id) => [id, document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()] as const);
+    const unreachable = parts
+      .filter(([, r]) => r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top - b.top + body.scrollTop < -0.5 || r.bottom - b.top + body.scrollTop > body.scrollHeight + 0.5)
+      .map(([id]) => id);
+    return { unreachable, scrolls: /(auto|scroll)/.test(getComputedStyle(body).overflowY) };
+  });
+  expect(reach).toEqual({ unreachable: [], scrolls: true });
+  await page.locator('[data-testid="transfer-sheet"] .sheet-body').evaluate((el) => el.scrollTo({ top: 0 }));
+  const fromWhole = await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="transfer-sheet"] .sheet-body')!.getBoundingClientRect();
+    const r = document.querySelector('[data-testid="transfer-from"]')!.getBoundingClientRect();
+    return r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+  });
+  expect(fromWhole, "From whole once scrolled back").toBe(true);
   // The caption has its own line in From's row, which holds it at any text size: never tucked away.
   await expect(page.getByTestId("transfer-from-gap")).toHaveText("0.20 confirming");
   await expect(page.getByTestId("transfer-from-gap")).toBeVisible();
