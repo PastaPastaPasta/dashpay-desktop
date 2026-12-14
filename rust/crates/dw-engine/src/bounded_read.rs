@@ -4,15 +4,21 @@
 //! the read, from outside it, so a read whose proof blocks its worker while
 //! SPV verifies the quorum (`platform/trust.rs` `wait_for_verified`, up to
 //! 120 s a quorum) still ends on time. Writes are never bounded here.
+//!
+//! Inside the read, its quorum waits are bounded too ([`WaitBound`]): they
+//! end at [`INTERACTIVE_QUORUM_WAIT`] (`platform.timeout`), and at once when
+//! the read is left or runs out of its budget, so the read gives back its
+//! worker and its session slot instead of holding them through the wait.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 
 use crate::NetworkSession;
 use crate::platform::PlatformError;
+use crate::platform::trust::{Cut, INTERACTIVE_QUORUM_WAIT, WaitBound};
 
 /// One round of reads a sheet waits on: a check of two or three proved
 /// Platform reads in turn, each well under a second on a good connection and
@@ -33,11 +39,48 @@ pub(crate) fn read_budget(session: &NetworkSession) -> Duration {
     READ_BUDGET
 }
 
-/// `read`, or `platform.timeout` once `budget` passes, `abort` then aborting
-/// the read's body ([`abortable`]).
+/// Leaves one read: aborts its body and ends its quorum waits.
+#[derive(Clone)]
+pub(crate) struct ReadCancel {
+    abort: AbortHandle,
+    waits: Arc<WaitBound>,
+}
+
+impl ReadCancel {
+    pub(crate) fn cancel(&self) {
+        self.waits.cancel();
+        self.abort.abort();
+    }
+}
+
+/// What [`abortable`] runs a read's body under.
+pub(crate) struct ReadStart {
+    registration: AbortRegistration,
+    waits: Arc<WaitBound>,
+}
+
+/// A read's cancel and start, its quorum waits bounded by
+/// [`INTERACTIVE_QUORUM_WAIT`] from now.
+pub(crate) fn read_handles() -> (ReadCancel, ReadStart) {
+    let (abort, registration) = AbortHandle::new_pair();
+    let waits = WaitBound::new(INTERACTIVE_QUORUM_WAIT);
+    (
+        ReadCancel {
+            abort,
+            waits: Arc::clone(&waits),
+        },
+        ReadStart {
+            registration,
+            waits,
+        },
+    )
+}
+
+/// `read`, or `platform.timeout` once `budget` passes, `cancel` then leaving
+/// it ([`abortable`]).
 pub(crate) async fn bounded<T, E, Fut>(
     budget: Duration,
-    abort: &AbortHandle,
+    cancel: &ReadCancel,
     read: Fut,
 ) -> Result<T, E>
 where
@@ -47,23 +90,45 @@ where
     tokio::time::timeout(budget, read)
         .await
         .unwrap_or_else(|_| {
-            abort.abort();
+            cancel.cancel();
             Err(PlatformError::Timeout.into())
         })
 }
 
-/// `body`, ended `platform.cancelled` at its next await once its
-/// [`AbortHandle`] aborts.
+/// `body` under its read's quorum-wait bound, on the task that polls it:
+/// `platform.timeout` once a wait ended at the deadline, `platform.cancelled`
+/// once the read was left, each as soon as the body next yields.
 pub(crate) fn abortable<T, E, Fut>(
-    registration: AbortRegistration,
+    start: ReadStart,
     body: Fut,
 ) -> impl Future<Output = Result<T, E>> + Send
 where
+    T: Send,
     Fut: Future<Output = Result<T, E>> + Send,
-    E: From<PlatformError>,
+    E: From<PlatformError> + Send,
 {
-    Abortable::new(body, registration)
-        .map(|ended| ended.unwrap_or_else(|_| Err(PlatformError::Cancelled.into())))
+    let ReadStart {
+        registration,
+        waits,
+    } = start;
+    let watch = Arc::clone(&waits);
+    async move {
+        let run = WaitBound::scope(waits, Abortable::new(body, registration));
+        let refused = |cut: Option<Cut>, otherwise: E| match cut {
+            Some(Cut::Deadline) => PlatformError::Timeout.into(),
+            Some(Cut::Cancel) => PlatformError::Cancelled.into(),
+            None => otherwise,
+        };
+        tokio::select! {
+            biased;
+            ended = run => match ended {
+                Ok(Ok(answer)) => Ok(answer),
+                Ok(Err(e)) => Err(refused(watch.cut(), e)),
+                Err(_) => Err(refused(watch.cut(), PlatformError::Cancelled.into())),
+            },
+            cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -84,10 +149,10 @@ mod tests {
     #[test]
     fn a_read_that_blocks_its_worker_ends_at_the_budget() {
         let rt = runtime();
-        let (abort, registration) = AbortHandle::new_pair();
+        let (cancel, start) = read_handles();
         let after = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = std::sync::Arc::clone(&after);
-        let task = rt.spawn(abortable(registration, async move {
+        let task = rt.spawn(abortable(start, async move {
             std::thread::sleep(Duration::from_millis(1500));
             tokio::task::yield_now().await;
             seen.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -95,7 +160,7 @@ mod tests {
         }));
         let started = std::time::Instant::now();
         let read = async { task.await.unwrap() };
-        let ended = rt.block_on(bounded(Duration::from_millis(200), &abort, read));
+        let ended = rt.block_on(bounded(Duration::from_millis(200), &cancel, read));
         assert_eq!(ended, Err(PlatformError::Timeout));
         assert!(
             started.elapsed() < Duration::from_millis(1200),
@@ -112,14 +177,14 @@ mod tests {
     #[test]
     fn a_read_within_the_budget_is_its_answer() {
         let rt = runtime();
-        let (abort, registration) = AbortHandle::new_pair();
-        let read = abortable(registration, async { Ok::<_, PlatformError>(7) });
-        assert_eq!(rt.block_on(bounded(READ_BUDGET, &abort, read)), Ok(7));
-        let (abort, registration) = AbortHandle::new_pair();
-        abort.abort();
-        let read = abortable(registration, async { Ok::<_, PlatformError>(7) });
+        let (cancel, start) = read_handles();
+        let read = abortable(start, async { Ok::<_, PlatformError>(7) });
+        assert_eq!(rt.block_on(bounded(READ_BUDGET, &cancel, read)), Ok(7));
+        let (cancel, start) = read_handles();
+        cancel.cancel();
+        let read = abortable(start, async { Ok::<_, PlatformError>(7) });
         assert_eq!(
-            rt.block_on(bounded(READ_BUDGET, &abort, read)),
+            rt.block_on(bounded(READ_BUDGET, &cancel, read)),
             Err(PlatformError::Cancelled)
         );
     }

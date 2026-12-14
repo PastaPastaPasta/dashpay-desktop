@@ -27,7 +27,6 @@ use super::tokens::{
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 use crate::{Engine, NetworkSession, WalletId};
-use futures_util::future::AbortHandle;
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -663,10 +662,10 @@ fn a_cancelled_add_of_a_listed_token_keeps_it() {
 fn a_cancel_deletes_only_what_an_add_had_begun_to_write() {
     let adds = super::tokens::TokenAdds::default();
     let (wallet, token) = (WalletId([1; 32]), id(9));
-    let checking = adds.begin(wallet, token, AbortHandle::new_pair().0);
+    let checking = adds.begin(wallet, token, crate::bounded_read::read_handles().0);
     assert!(!adds.cancel(wallet, token), "nothing written yet");
     assert!(!adds.claim_write(checking.ticket));
-    let writing = adds.begin(wallet, token, AbortHandle::new_pair().0);
+    let writing = adds.begin(wallet, token, crate::bounded_read::read_handles().0);
     assert!(adds.claim_write(writing.ticket));
     assert!(!adds.cancel(wallet, id(8)));
     assert!(

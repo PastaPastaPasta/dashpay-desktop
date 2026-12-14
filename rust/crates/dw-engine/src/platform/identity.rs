@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use futures_util::future::AbortHandle;
-
 use serde::{Deserialize, Serialize};
 
 use super::credits::CreditLevel;
@@ -12,7 +10,7 @@ use super::errors::PlatformError;
 use super::profile::Profile;
 use super::registration_flow::parse_identity;
 use super::topup;
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentitySummary {
@@ -216,15 +214,15 @@ impl DashPay {
         query: String,
     ) -> Result<Option<FoundIdentity>, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        let (abort, registration) = AbortHandle::new_pair();
+        let (cancel, start) = read_handles();
         let read = async {
             self.session
                 .on_runtime(async move {
-                    Ok(abortable(registration, session.find_identity_of(id, query)).await)
+                    Ok(abortable(start, session.find_identity_of(id, query)).await)
                 })
                 .await?
         };
-        bounded(read_budget(&self.session), &abort, read).await
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// Platform's balance of one of the wallet's identities (DP1-06):

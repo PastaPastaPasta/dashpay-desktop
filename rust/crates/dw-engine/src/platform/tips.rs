@@ -5,7 +5,6 @@ use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV
 use dpp::identity::identity_public_key::methods::hash::IdentityPublicKeyHashMethodsV0;
 use dpp::identity::{Identity, KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::Value;
-use futures_util::future::AbortHandle;
 use platform_wallet::{
     PlatformWallet, ProfilePaymentAddressKind as Kind, profile_payment_address_from_string,
     profile_payment_address_to_string,
@@ -20,7 +19,7 @@ use super::requests::{RequestNet, SdkRequests};
 use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
-use crate::bounded_read::{bounded, read_budget};
+use crate::bounded_read::{bounded, read_budget, read_handles};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,7 +261,7 @@ impl DashPay {
                 })
             },
         );
-        bounded(read_budget(&self.session), &AbortHandle::new_pair().0, read).await
+        bounded(read_budget(&self.session), &read_handles().0, read).await
     }
 
     /// Sweep to account zero only. The destination never comes from the renderer.

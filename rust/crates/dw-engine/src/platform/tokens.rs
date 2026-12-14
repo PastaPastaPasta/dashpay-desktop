@@ -26,7 +26,6 @@ use dpp::dashcore::Network;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
-use futures_util::future::{AbortHandle, AbortRegistration};
 use futures_util::stream::{self, StreamExt};
 use platform_wallet::PlatformWallet;
 
@@ -35,7 +34,7 @@ use super::errors::{IdentityError, PlatformError};
 use super::registration_flow::{b58, parse_identity};
 use super::runtime::guard;
 use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet};
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{ReadCancel, ReadStart, abortable, bounded, read_budget, read_handles};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -156,7 +155,7 @@ struct Checking {
 struct Checked {
     wallet: WalletId,
     token: Identifier,
-    abort: AbortHandle,
+    cancel: ReadCancel,
     /// Its check passed and it holds the wallet lifecycle to write.
     writing: bool,
 }
@@ -166,7 +165,7 @@ impl TokenAdds {
         &self,
         wallet: WalletId,
         token: Identifier,
-        abort: AbortHandle,
+        cancel: ReadCancel,
     ) -> Adding<'_> {
         let mut checking = guard(&self.checking);
         checking.last_ticket += 1;
@@ -176,7 +175,7 @@ impl TokenAdds {
             Checked {
                 wallet,
                 token,
-                abort,
+                cancel,
                 writing: false,
             },
         );
@@ -198,7 +197,7 @@ impl TokenAdds {
         guard(&self.checking).adds.retain(|_, add| {
             let keep = (add.wallet, add.token) != (wallet, token);
             if !keep {
-                add.abort.abort();
+                add.cancel.cancel();
                 writing |= add.writing;
             }
             keep
@@ -500,20 +499,16 @@ impl DashPay {
     pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError> {
         let token = parse_token(&token)?;
         let wallet_id = self.wallet_id;
-        let (abort, registration) = AbortHandle::new_pair();
-        let adding = (self.session.platform.token_adds).begin(wallet_id, token, abort.clone());
+        let (cancel, start) = read_handles();
+        let adding = (self.session.platform.token_adds).begin(wallet_id, token, cancel.clone());
         let (info, listed) = self
-            .abortable_read(
-                1,
-                (abort, registration),
-                move |session, manager, _| async move {
-                    #[cfg(test)]
-                    if let Some(net) = test_net(&session) {
-                        return check_add(&session, wallet_id, &*net, token).await;
-                    }
-                    check_add(&session, wallet_id, &SdkTokens(manager.sdk_arc()), token).await
-                },
-            )
+            .abortable_read(1, (cancel, start), move |session, manager, _| async move {
+                #[cfg(test)]
+                if let Some(net) = test_net(&session) {
+                    return check_add(&session, wallet_id, &*net, token).await;
+                }
+                check_add(&session, wallet_id, &SdkTokens(manager.sdk_arc()), token).await
+            })
             .await?;
         if listed.is_some() {
             return Ok(info);
@@ -564,8 +559,7 @@ impl DashPay {
         F: FnOnce(Arc<NetworkSession>, Arc<Manager>, Arc<PlatformWallet>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
-        self.abortable_read(rounds, AbortHandle::new_pair(), body)
-            .await
+        self.abortable_read(rounds, read_handles(), body).await
     }
 
     /// [`Self::on_wallet`] within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET) for each of `rounds`
@@ -573,7 +567,7 @@ impl DashPay {
     async fn abortable_read<T, F, Fut>(
         &self,
         rounds: usize,
-        (abort, registration): (AbortHandle, AbortRegistration),
+        (cancel, start): (ReadCancel, ReadStart),
         body: F,
     ) -> Result<T, PlatformError>
     where
@@ -582,9 +576,9 @@ impl DashPay {
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
         let read = self.on_wallet(move |session, manager, wallet| {
-            abortable(registration, body(session, manager, wallet))
+            abortable(start, body(session, manager, wallet))
         });
-        bounded(read_budget(&self.session) * rounds as u32, &abort, read).await
+        bounded(read_budget(&self.session) * rounds as u32, &cancel, read).await
     }
 
     /// Writes (`Some`) or deletes one user-added row of this wallet on
