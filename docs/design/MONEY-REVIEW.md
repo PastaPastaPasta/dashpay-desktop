@@ -28,5 +28,13 @@ What every phone screen that shows or confirms money follows. The acceptance hel
     Platform, rides along with the payment's.
 - **Rounding.** What leaves rounds up to the duff, so a Total never reads below what is signed. What arrives
   rounds down, and the fees take the difference, so the rows add up.
+- **The one exception.** A Total never reads above the balance it is taken from, as that balance is shown
+  (rounded down). So a Total within a duff of a balance with part of a duff (a Max, or a typed amount that
+  comes to the same) reads as the balance itself, up to 999 credits below what it binds; the two rules
+  cannot both hold there. The row keeps its mark: its figure is the whole balance as shown, and what it
+  binds is never more than that balance. Example: a Max over a balance of
+  124,999,999,200 credits reads 1.24999999, the balance as shown, not 1.25000000. When the balance itself
+  is whole duffs (the fixture's 1.25 tDASH, whose Max leaves 800 credits under a duff), the rounded-up Total
+  and the balance read the same, and both rules hold.
 - **Headlines.** A headline never hedges an exact figure, and always hedges an estimate ("about") or a
   bound ("at least").

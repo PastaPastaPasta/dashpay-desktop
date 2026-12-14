@@ -324,4 +324,25 @@ it("rounds the review's figures so what arrives and the fees add up to what leav
   // Whole-duff fees while what leaves and arrives share a part-duff: the last fee takes the duff over, so the
   // breakdown adds up to the fees line.
   expect(reviewDuffs(100_000_500n, [1_000_000n], 99_000_500n)).toEqual({ taken: 100_001n, fees: [1_001n], feesTotal: 1_001n, received: 99_000n });
+  // A Max of a balance with part of a duff: the Total reads as the balance shown (rounded down), never above it.
+  expect(reviewDuffs(124_999_999_200n, [194_276_800n], 124_805_722_400n, 124_999_999_200n)).toEqual({ taken: 124_999_999n, fees: [194_277n], feesTotal: 194_277n, received: 124_805_722n });
+  // Below the balance's last duff the Total still rounds up.
+  expect(reviewDuffs(100_000_001n, [1_000_001n], 99_000_000n, 200_000_000n).taken).toBe(100_001n);
+});
+
+it("never reads a Total above the balance it is taken from, and otherwise rounds it up", () => {
+  const total = (taken: bigint, balance: bigint) => reviewDuffs(taken, [], taken, balance).taken;
+  // A balance of 1,000,000 duffs and 0, 1 or 999 credits more: the balance shown is 1,000,000 duffs.
+  for (const part of [0n, 1n, 999n]) {
+    const balance = 1_000_000_000n + part;
+    // Max takes the whole balance: its Total reads the balance shown, never the duff above it.
+    expect(total(balance, balance), `Max, +${part}`).toBe(1_000_000n);
+    // One duff below Max: rounded up, which is the balance shown once the balance holds part of a duff.
+    expect(total(balance - 1_000n, balance), `one duff below Max, +${part}`).toBe(part === 0n ? 999_999n : 1_000_000n);
+  }
+  // A Max that leaves part of a duff of a whole-duff balance (the fixture's 1.25): rounded up, the balance.
+  expect(total(124_999_999_200n, 125_000_000_000n)).toBe(125_000_000n);
+  // Without a balance, or below the balance's last duff, the Total rounds up.
+  expect(reviewDuffs(1_000_000_001n, [], 1_000_000_001n).taken).toBe(1_000_001n);
+  expect(total(999_999_001n, 2_000_000_000n)).toBe(1_000_000n);
 });
