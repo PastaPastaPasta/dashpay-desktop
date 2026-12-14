@@ -83,6 +83,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         [...mnKeys.detailAll, event.walletId],
         // A two-step payment's step 2 sent on its own (dw-engine `route_auto_finish`) sends no event of its own.
         keys.sendRoutes(event.walletId),
+        keys.payoutUnlocks(event.walletId),
       ];
     // A registration parks for an unlock or an authorization without writing its row, so
     // without a Platform signal (DP1-08 D19).
@@ -290,7 +291,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       // history in the engine, and during sync events arrive up to 4 times a second (contacts
       // events in bursts, one per identity and landing name).
       client.setQueriesData<InfiniteData<HistoryRows, string | null>>({ queryKey: keys.historyAll(event.walletId) }, (d) =>
-        d?.pages && d.pages.length > 1 ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : d,
+        d && d.pages.length > 1 ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : d,
       );
     }
     // A wallet that comes (a restore, a re-import) or goes keeps none of its receive reads: the

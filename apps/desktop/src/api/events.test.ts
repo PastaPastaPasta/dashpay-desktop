@@ -62,6 +62,7 @@ describe("event bridge", () => {
       ["masternodes", "list", "w"],
       ["masternodes", "detail", "w"],
       ["dashpay", "sendRoutes", "w"],
+      ["payoutUnlocks", "w"],
     ]);
     expect(invalidationsFor({ kind: "walletRemoved", network: "testnet", walletId: "w" })).toEqual([keys.wallets, keys.dashpayStatus("w"), keys.restoreStatus]);
     expect(invalidationsFor({ kind: "balances", network: "testnet", walletId: "w", balances: null })).toEqual([
