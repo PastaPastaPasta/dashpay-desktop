@@ -2542,6 +2542,18 @@ const SCENARIOS = {
     w.tokens!.unverified = [TOKEN.forged];
     return w;
   },
+  /** Platform never answers an add's check: it ends at the engine's bound. */
+  "dashpay-tokens-no-answer": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = null;
+    return w;
+  },
+  /** Platform answers an add's check after 10 s. */
+  "dashpay-tokens-slow": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = 10_000;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));

@@ -2482,9 +2482,18 @@ export function tokenHistory(walletId: string, identity: string, token: string):
 
 /**
  * Adds a token to the wallet's list once Platform proves it exists.
+ * `add_id` is this add's own id, which a cancel names.
  */
-export function tokenAdd(walletId: string, token: string): Promise<TokenInfo> {
-  return invoke<TokenInfo>("token_add", { walletId, token });
+export function tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo> {
+  return invoke<TokenInfo>("token_add", { walletId, token, addId });
+}
+
+/**
+ * Drops the add `add_id` of a token still checking: its add sheet was
+ * left or its ID edited. Other adds go on.
+ */
+export function tokenAddCancel(walletId: string, token: string, addId: string): Promise<null> {
+  return invoke<null>("token_add_cancel", { walletId, token, addId });
 }
 
 /**
@@ -5608,7 +5617,8 @@ export type CommandArgs = {
   marketplace_name_history: { walletId: string; name: string };
   token_balances: { walletId: string; identity: string };
   token_history: { walletId: string; identity: string; token: string };
-  token_add: { walletId: string; token: string };
+  token_add: { walletId: string; token: string; addId: string };
+  token_add_cancel: { walletId: string; token: string; addId: string };
   token_remove: { walletId: string; token: string };
   marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
@@ -6219,6 +6229,7 @@ export type CommandResults = {
   token_balances: Array<TokenBalance>;
   token_history: TokenHistory;
   token_add: TokenInfo;
+  token_add_cancel: null;
   token_remove: null;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
@@ -6831,6 +6842,7 @@ export const COMMANDS: Record<CommandName, string> = {
   token_balances: "identity",
   token_history: "identity",
   token_add: "identity",
+  token_add_cancel: "identity",
   token_remove: "identity",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",
