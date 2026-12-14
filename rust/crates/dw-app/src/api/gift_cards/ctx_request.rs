@@ -298,7 +298,10 @@ pub(in super::super) async fn ctx_open_request(state: &AppState, wallet_id: &str
     if !pays_the_order(&request, &quoted, &link) {
         return failed(Bip70Failure::InvalidAmount);
     }
-    if (request.payment_url.as_ref()).is_some_and(|u| !r.transport.allows(u)) {
+    let Some(payment_url) = request.payment_url.as_ref() else {
+        return failed(Bip70Failure::NoPaymentUrl);
+    };
+    if !r.transport.allows(payment_url) {
         return failed(Bip70Failure::InsecureUrl);
     }
     let paid_through_send = session.invoice_payment(request.order_key(link.url.as_str())).await?;
@@ -336,7 +339,7 @@ pub(in super::super) async fn check_fresh(state: &AppState, wallet: WalletId, op
     let data = context.order_status(&stored.view.id).await.map_err(|_| unreachable())?;
     let answered_at = tokio::time::Instant::now();
     let link = current_link(&data, &r, &quoted)?;
-    if open.provider_link() != Some(link.url.as_str()) {
+    if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
         return Err(changed_request());
     }
     state.bip70.answered(open.id(), answered_at);
@@ -389,7 +392,7 @@ pub(in super::super) async fn ctx_request_broadcast(
         if previous.is_none() {
             let data = context.order_status(&order_id).await?;
             let link = current_link(&data, &requests(state, context.session.network().core_network()), &quoted)?;
-            if open.provider_link() != Some(link.url.as_str()) {
+            if open.provider_link() != Some(link.url.as_str()) || !pays_the_order(open.request(), &quoted, &link) {
                 return Err(changed_request());
             }
         }

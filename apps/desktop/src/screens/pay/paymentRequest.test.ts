@@ -67,6 +67,7 @@ describe("payment request copy", () => {
       { kind: "wrongNetwork", requested: "main" },
       { kind: "unsupportedOutput" },
       { kind: "invalidAmount" },
+      { kind: "noPaymentUrl" },
     ];
     const texts = reasons.map(failureText);
     expect(new Set(texts).size).toBe(texts.length);

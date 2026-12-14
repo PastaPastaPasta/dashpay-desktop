@@ -348,7 +348,7 @@ export type Bip70Ack = { "kind": "acknowledged", memo: string | null, } | { "kin
 /**
  * Why a payment request could not be opened.
  */
-export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" };
+export type Bip70Failure = { "kind": "invalidLink" } | { "kind": "insecureUrl" } | { "kind": "fetchFailed" } | { "kind": "tooLarge" } | { "kind": "malformed" } | { "kind": "unsupportedSignature" } | { "kind": "badSignature" } | { "kind": "untrustedCertificate", expired: boolean, } | { "kind": "expired" } | { "kind": "wrongNetwork", requested: string, } | { "kind": "unsupportedOutput" } | { "kind": "invalidAmount" } | { "kind": "noPaymentUrl" };
 
 /**
  * Who sent the request.

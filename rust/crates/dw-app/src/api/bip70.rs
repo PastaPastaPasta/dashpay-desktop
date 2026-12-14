@@ -130,6 +130,10 @@ pub enum Bip70Failure {
     WrongNetwork { requested: String },
     UnsupportedOutput,
     InvalidAmount,
+    /// The request names no payment URL, so the merchant could never be
+    /// told of the payment (refused for a provider's order; plain Send pays
+    /// such a request).
+    NoPaymentUrl,
 }
 
 /// The answer of `bip70_open`.
@@ -207,6 +211,10 @@ impl OpenRequest {
         &self.id
     }
 
+    pub(crate) fn request(&self) -> &VerifiedRequest {
+        &self.request
+    }
+
     /// The provider answered within `PROVIDER_FRESH`.
     pub(crate) fn answered_recently(&self) -> bool {
         self.answered_at.elapsed() <= PROVIDER_FRESH
@@ -224,8 +232,8 @@ impl OpenRequest {
             .collect()
     }
 
-    fn expired(&self) -> bool {
-        self.request.expired_at(now_secs())
+    fn expired(&self, now: u64) -> bool {
+        self.request.expired_at(now)
     }
 }
 
@@ -239,6 +247,9 @@ pub(crate) struct Bip70State {
     /// Test roots in place of Mozilla's, with http to loopback allowed
     /// (tests' local stub servers only).
     test_roots: Mutex<Option<Vec<Vec<u8>>>>,
+    /// Tests: seconds the clock that expiry is checked against runs ahead.
+    #[cfg(test)]
+    clock_ahead: std::sync::atomic::AtomicU64,
 }
 
 impl Bip70State {
@@ -367,6 +378,21 @@ impl Bip70State {
         }
     }
 
+    /// UNIX seconds that a request's expiry is checked against.
+    pub(crate) fn now(&self) -> u64 {
+        #[cfg(test)]
+        let ahead = self.clock_ahead.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        let ahead = 0;
+        now_secs() + ahead
+    }
+
+    /// Tests: the clock expiry is checked against runs `secs` ahead.
+    #[cfg(test)]
+    pub(crate) fn clock_ahead_for_tests(&self, secs: u64) {
+        self.clock_ahead.store(secs, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// Tests: the provider last answered for `id` `ago`.
     #[cfg(test)]
     pub(crate) fn answered_for_tests(&self, id: &str, ago: Duration) {
@@ -478,7 +504,7 @@ pub(crate) async fn check_before_prepare(
     draft: u64,
     open: OpenRequest,
 ) -> Result<(), AppError> {
-    if open.expired() {
+    if open.expired(state.bip70.now()) {
         return Err(expired());
     }
     let d = state.sends.for_payment(draft, Some(open.key))?;
@@ -744,7 +770,7 @@ crate::ipc::commands! {
     fn bip70_draft(state, wallet_id: String, request_id: String) -> u64 {
         let id = parse_wallet_id(&wallet_id)?;
         let open = state.bip70.get(&request_id)?;
-        if open.expired() {
+        if open.expired(state.bip70.now()) {
             return Err(expired());
         }
         let (session, epoch) = state.session_and_epoch().await?;

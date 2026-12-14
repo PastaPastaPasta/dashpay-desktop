@@ -123,9 +123,11 @@ export function CtxRequestCheckout({
     ? errorMessage(opened.error)
     : failed?.kind === "invalidAmount"
       ? t("giftCards.ctx.invoiceChanged")
-      : failed
-        ? requestFailureText(failed)
-        : null;
+      : failed?.kind === "noPaymentUrl"
+        ? t("giftCards.ctx.invoiceUnreadable")
+        : failed
+          ? requestFailureText(failed)
+          : null;
   const exit = exitOf(failed, opened.isError);
 
   return (

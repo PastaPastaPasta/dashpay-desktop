@@ -113,10 +113,12 @@ hand-off. That mark is what keeps a restart from paying the same order twice and
 same coins again. Posting first would hand the signed transaction to CTX before that mark exists,
 or would need a mark that does not dispatch, which the engine does not have.
 
-Telling CTX first helps in one case only: CTX can't be reached when the user pays. Then nothing is
-paid. Here that case is covered before signing instead (step 3). Every other outcome is the same
-either way: an answer without an ACK is ambiguous in both official wallets' own reading, and the
-transaction reaches the chain.
+Telling CTX first helps when CTX can't be reached as the user pays: then nothing is paid. Here
+the check before signing (step 3) covers CTX being out of reach at that moment, but not CTX
+dropping out between that read and the `Payment` POST. Then this wallet has already broadcast and
+CTX is told by the later posts, where telling CTX first would have sent nothing. An answer without
+an ACK is ambiguous in both official wallets' own reading, and there the transaction reaches the
+chain either way. Which of the two CTX copes with is what the real purchase below settles.
 
 ## The four engine gaps that telling CTX first would need
 

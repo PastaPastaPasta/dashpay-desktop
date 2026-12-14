@@ -734,7 +734,7 @@ pub(super) async fn ctx_order_details(
         if !matches!(status, CtxOrderStatus::Unknown) {
             updated.view.status = status.clone();
         }
-        if view.txid.is_none() || matches!(status, CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled) {
+        if view.txid.is_none() || ctx_settled(&data.status) || matches!(status, CtxOrderStatus::Paid | CtxOrderStatus::Fulfilled) {
             updated.pending_payment = None;
             pending = None;
         }
@@ -1858,33 +1858,43 @@ mod tests {
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
 
     fn serve(answers: Vec<Answer>) -> (String, Seen) {
-        serve_on("127.0.0.1", answers)
+        serve_on("127.0.0.1", answers).unwrap()
     }
 
-    fn serve_on(ip: &str, answers: Vec<Answer>) -> (String, Seen) {
-        let listener = TcpListener::bind(format!("{ip}:0")).unwrap();
+    /// A server on `ip`, when it can be bound there: `answers` in order,
+    /// then 503 to any further request, every request kept.
+    fn serve_on(ip: &str, answers: Vec<Answer>) -> Option<(String, Seen)> {
+        let listener = TcpListener::bind(format!("{ip}:0")).ok()?;
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = std::sync::Arc::clone(&seen);
         thread::spawn(move || {
-            for answer in answers {
+            let mut answers = answers.into_iter();
+            loop {
                 let Ok((mut stream, _)) = listener.accept() else { return };
+                let answer = answers.next().unwrap_or(Answer {
+                    content_type: "text/plain",
+                    body: b"no answer".to_vec(),
+                    status: 503,
+                    location: None,
+                });
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
                 let mut length = 0;
                 loop {
                     let mut header = String::new();
-                    reader.read_line(&mut header).unwrap();
-                    if header.trim().is_empty() {
+                    if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
                         break;
                     }
                     if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = v.trim().parse().unwrap();
+                        length = v.trim().parse().unwrap_or(0);
                     }
                 }
                 let mut body = vec![0; length];
-                reader.read_exact(&mut body).unwrap();
+                let _ = reader.read_exact(&mut body);
                 log.lock().unwrap().push((line.trim_end().to_owned(), body));
                 let mut head = format!(
                     "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n",
@@ -1896,14 +1906,16 @@ mod tests {
                     head.push_str(&format!("location: {location}\r\n"));
                 }
                 head.push_str("\r\n");
-                stream.write_all(head.as_bytes()).unwrap();
-                stream.write_all(&answer.body).unwrap();
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&answer.body);
             }
         });
-        (base, seen)
+        Some((base, seen))
     }
 
     const PRICE: u64 = 150_000;
+    /// A payment URL nothing listens on (a request must name one).
+    const NOWHERE: &str = "http://127.0.0.1:9/ack";
 
     fn request_order_json(status: &str, link: &str, price: &str) -> &'static str {
         json!({
@@ -2029,7 +2041,7 @@ mod tests {
     #[test]
     fn a_ctx_request_for_another_amount_is_refused() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE + 1)], Some(super::super::now() + 600), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE + 1)], Some(super::super::now() + 600), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
         let (ctx, _server) = mock_ctx(vec![order]);
@@ -2042,7 +2054,7 @@ mod tests {
     #[test]
     fn a_ctx_request_to_another_address_than_its_link_is_refused() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[("yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", PRICE)], Some(super::super::now() + 600), None);
+        let raw = signed(&pki, &[("yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let order = request_order_json("unpaid", &format!("dash:{REGTEST_ADDR}?amount=0.0015&r={pr_base}/pr/1"), "0.0015");
         let (ctx, _server) = mock_ctx(vec![order]);
@@ -2068,7 +2080,7 @@ mod tests {
     #[test]
     fn an_expired_ctx_request_is_refused() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() - 60), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() - 60), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
         let (ctx, _server) = mock_ctx(vec![order]);
@@ -2125,12 +2137,16 @@ mod tests {
     }
 
     /// A redirect off CTX's domains is not followed, even to a server that
-    /// would answer with a valid request.
+    /// would answer with a valid request (on 127.0.0.2 where it can be
+    /// bound, as on Linux; elsewhere an unbound port there, still refused).
     #[test]
     fn a_ctx_request_redirected_off_ctxs_domains_is_not_followed() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
-        let (elsewhere, reached) = serve_on("127.0.0.2", vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
+        let target = serve_on("127.0.0.2", vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        #[cfg(target_os = "linux")]
+        assert!(target.is_some(), "127.0.0.2 must be bindable on Linux");
+        let elsewhere = target.as_ref().map_or_else(|| "http://127.0.0.2:9".to_owned(), |(base, _)| base.clone());
         let (pr_base, _) = serve(vec![Answer {
             content_type: "text/plain",
             body: Vec::new(),
@@ -2143,7 +2159,9 @@ mod tests {
         let opened = open_request(&demo, wallet).unwrap();
         assert_eq!(opened["kind"], "failed", "{opened}");
         assert_eq!(opened["fallback"], serde_json::Value::Null);
-        assert!(reached.lock().unwrap().is_empty(), "the redirect target is never contacted");
+        if let Some((_, reached)) = &target {
+            assert!(reached.lock().unwrap().is_empty(), "the redirect target is never contacted");
+        }
     }
 
     /// The public-address rule, against IANA's IPv4 and IPv6
@@ -2361,7 +2379,7 @@ mod tests {
     /// prepares its payment, with `then_read` as CTX's answer at broadcast.
     fn opened_then(then_read: &'static str, link_path: &str) -> (Demo, WalletId, [u8; 32], String, u64, u64) {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let open_read = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
         let then_read = then_read.replace("{PR}", &format!("{pr_base}{link_path}")).leak();
@@ -2374,13 +2392,15 @@ mod tests {
     }
 
     /// Between the open and the broadcast CTX repriced the order, saw it
-    /// paid, or named another request: nothing is sent.
+    /// paid, named another request, or gave its link another address:
+    /// nothing is sent.
     #[test]
     fn a_ctx_order_changed_after_its_request_was_opened_is_not_paid() {
         for (read, path, refusal) in [
             (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.002","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "price"),
             (r#"{"id":"order-1","status":"paid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "no longer awaiting payment"),
             (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/2", "payment request"),
+            (r#"{"id":"order-1","status":"unpaid","paymentUrls":{"DASH.DASH":"dash:yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A?r={PR}"},"paymentCryptoAmount":"0.0015","paymentCryptoCurrency":"DASH"}"#, "/pr/1", "payment request"),
         ] {
             let (demo, _, key, id, draft, prepared) = opened_then(read, path);
             let refused = broadcast(&demo, &id, draft, prepared).unwrap_err();
@@ -2497,17 +2517,18 @@ mod tests {
     #[test]
     fn a_ctx_order_is_read_again_before_signing_once_ctx_answered_long_ago() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
         for (case, then, refusal) in [
             ("CTX out of reach", None, Some("Can't reach CTX. Nothing was paid.")),
-            ("another request", Some(("/pr/2", "0.0015")), Some("payment request")),
-            ("repriced", Some(("/pr/1", "0.002")), Some("price")),
-            ("the same order", Some(("/pr/1", "0.0015")), None),
+            ("another request", Some(("", "/pr/2", "0.0015")), Some("payment request")),
+            ("another address", Some(("yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A", "/pr/1", "0.0015")), Some("payment request")),
+            ("repriced", Some(("", "/pr/1", "0.002")), Some("price")),
+            ("the same order", Some(("", "/pr/1", "0.0015")), None),
         ] {
             let (pr_base, fetched) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw.clone())]);
             let mut reads = vec![request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015")];
-            if let Some((path, price)) = then {
-                reads.push(request_order_json("unpaid", &format!("dash:?r={pr_base}{path}"), price));
+            if let Some((address, path, price)) = then {
+                reads.push(request_order_json("unpaid", &format!("dash:{address}?r={pr_base}{path}"), price));
             }
             let (ctx, _server) = mock_ctx(reads);
             let (demo, wallet, _) = request_wallet(ctx, &pki);
@@ -2527,15 +2548,15 @@ mod tests {
     #[test]
     fn a_ctx_request_past_its_expiry_is_not_signed() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 2), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
         let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
         let (ctx, _server) = mock_ctx(vec![order]);
         let (demo, wallet, key) = request_wallet(ctx, &pki);
         let id = open_request(&demo, wallet).unwrap()["request"]["id"].as_str().unwrap().to_owned();
         let draft = demo.ok("bip70_draft", json!({ "walletId": wallet.to_string(), "requestId": id })).as_u64().unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(3));
         let state = demo.state();
+        state.bip70.clock_ahead_for_tests(601);
         let refused = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft)).unwrap_err();
         assert_eq!(refused.code_str(), "uri.payment_request_expired", "{}", refused.message);
         assert_eq!(bound(&demo, key), None);
@@ -2699,7 +2720,7 @@ mod tests {
     #[test]
     fn a_request_paid_through_send_is_not_opened_for_its_order() {
         let pki = TestPki::new("CTX");
-        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), Some(NOWHERE));
         let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw.clone())]);
         let url = format!("{pr_base}/pr/1");
         let order = request_order_json("unpaid", &format!("dash:?r={url}"), "0.0015");
@@ -2781,6 +2802,48 @@ mod tests {
         list();
         assert_eq!(posted.lock().unwrap().len(), 2);
         assert!(stored_order(&demo, wallet).pending_payment.is_none(), "acknowledged");
+    }
+
+    /// A CTX request that names no payment URL is not opened: once paid,
+    /// CTX could never be told. It reads as one this wallet can't pay.
+    #[test]
+    fn a_ctx_request_with_nowhere_to_tell_ctx_is_not_opened() {
+        let pki = TestPki::new("CTX");
+        let raw = signed(&pki, &[(REGTEST_ADDR, PRICE)], Some(super::super::now() + 600), None);
+        let (pr_base, _) = serve(vec![Answer::ok(dw_bip70::REQUEST_MEDIA_TYPE, raw)]);
+        let order = request_order_json("unpaid", &format!("dash:?r={pr_base}/pr/1"), "0.0015");
+        let (ctx, _server) = mock_ctx(vec![order]);
+        let (demo, wallet, _) = request_wallet(ctx, &pki);
+        let opened = open_request(&demo, wallet).unwrap();
+        assert_eq!(opened, json!({ "kind": "failed", "reason": { "kind": "noPaymentUrl" }, "fallback": null }));
+    }
+
+    /// CTX shows a paid order refunded: its kept `Payment` is forgotten and
+    /// never posted again.
+    #[test]
+    fn a_refunded_ctx_order_forgets_its_payment() {
+        let (ack_base, posted) = serve(vec![]);
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (ctx, _server) = mock_ctx(vec![order_json("refunded", &uri).leak()]);
+        let (demo, wallet, key) = ctx_wallet(ctx);
+        record_payment(&demo, key);
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let mut stored = context.read_ctx_orders().await.unwrap().remove(0);
+            stored.pending_payment = Some(request::PendingPayment {
+                url: format!("{ack_base}/ack"),
+                body: "00".into(),
+                txid: PAID_TXID.into(),
+                posts: 1,
+                next_at: 0,
+            });
+            context.save_ctx_order(&stored).await.unwrap();
+        });
+        details_json(&demo, wallet).unwrap();
+        assert!(stored_order(&demo, wallet).pending_payment.is_none(), "forgotten once refunded");
+        tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(posted.lock().unwrap().is_empty());
     }
 
     /// A DASH amount reads exactly, or not at all.

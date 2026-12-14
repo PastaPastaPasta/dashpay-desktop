@@ -742,6 +742,7 @@ const REQUEST_EXITS: [Bip70Failure, string, string][] = [
   [{ kind: "invalidAmount" }, "ctx-new-price", "Get a new price"],
   [{ kind: "badSignature" }, "gift-other-store", "Choose another store"],
   [{ kind: "insecureUrl" }, "gift-other-store", "Choose another store"],
+  [{ kind: "noPaymentUrl" }, "gift-other-store", "Choose another store"],
 ];
 
 for (const [reason, exit, label] of REQUEST_EXITS) {
