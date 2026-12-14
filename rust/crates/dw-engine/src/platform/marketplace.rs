@@ -6,6 +6,7 @@
 
 use dpp::fee::Credits;
 use dpp::prelude::Identifier;
+use futures_util::future::AbortHandle;
 use platform_wallet::PlatformWalletError;
 use platform_wallet::wallet::identity::network::{
     DpnsDomainState, DpnsNameHistoryEvent, DpnsNameHistoryEventKind,
@@ -16,6 +17,7 @@ use super::errors::{IdentityError, PlatformError};
 use super::flows::{BudgetPurpose, DOCUMENT_10K_CREDITS};
 use super::lease::CallQuote;
 use super::registration_flow::parse_identity;
+use crate::bounded_read::{abortable, bounded, read_budget};
 
 type NameError = super::errors::NameError;
 
@@ -196,16 +198,20 @@ impl DashPay {
         .await
     }
 
-    /// Fetch the marketplace state of a single DPNS name.
+    /// Fetch the marketplace state of a single DPNS name, within
+    /// `READ_BUDGET` (`platform.timeout`).
     pub async fn marketplace_name_state(
         &self,
         name: String,
     ) -> Result<Option<MarketplaceName>, NameError> {
-        self.on_wallet(move |_, _, wallet| async move {
-            let state = wallet.identity().dpns_name_state(&name).await.map_err(pw)?;
-            Ok(state.map(MarketplaceName::from))
-        })
-        .await
+        let (abort, registration) = AbortHandle::new_pair();
+        let read = self.on_wallet(move |_, _, wallet| {
+            abortable(registration, async move {
+                let state = wallet.identity().dpns_name_state(&name).await.map_err(pw)?;
+                Ok(state.map(MarketplaceName::from))
+            })
+        });
+        bounded(read_budget(&self.session), &abort, read).await
     }
 
     /// The trade history of a DPNS name: registrations, price changes,

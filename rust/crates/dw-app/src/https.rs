@@ -45,8 +45,12 @@ mod tests {
         "Client::new()",
         "Client::default(",
         "ClientBuilder::new(",
+        "ClientBuilder::default(",
         "reqwest::get(",
         "reqwest::blocking::get(",
+        // An alias hides the builder from the names above.
+        "Client as ",
+        "ClientBuilder as ",
     ];
 
     /// What may make its own client, and why it never verifies through the OS on a phone.
@@ -102,19 +106,57 @@ mod tests {
         let mut found = Vec::new();
         walk(crates, crates, &mut found);
         assert!(found.is_empty(), "a bare HTTP client: {found:?}");
-        // dw-engine's exception holds only while its Android reqwest is rustls with its own roots.
         let engine = std::fs::read_to_string(crates.join("dw-engine/Cargo.toml")).unwrap();
-        let android = engine
-            .split("[target.'cfg(target_os = \"android\")'.dependencies]")
-            .nth(1)
-            .expect("dw-engine's Android dependencies");
-        let reqwest = android
-            .lines()
-            .find(|l| l.starts_with("reqwest"))
-            .expect("its reqwest");
-        assert!(
-            reqwest.contains("\"0.12\"") && reqwest.contains("rustls-tls"),
-            "dw-engine's Android reqwest changed: {reqwest}"
-        );
+        engine_reqwest_is_rustls_on_android(&engine).unwrap();
+    }
+
+    /// dw-engine's exception holds only while the reqwest an Android build gets is 0.12 with
+    /// rustls and its own roots: it is declared under exactly two headers, one for Android and
+    /// one for every other target, never where Android would get it as well.
+    fn engine_reqwest_is_rustls_on_android(manifest: &str) -> Result<(), String> {
+        const ANDROID: &str = "[target.'cfg(target_os = \"android\")'.dependencies]";
+        const ELSEWHERE: &str = "[target.'cfg(not(target_os = \"android\"))'.dependencies]";
+        let mut header = "";
+        let mut android = None;
+        for line in manifest.lines().map(str::trim) {
+            if line.starts_with('[') {
+                header = line;
+                if line.contains("reqwest") {
+                    return Err(format!("reqwest as a table: {line}"));
+                }
+                continue;
+            }
+            if !(line.starts_with("reqwest") || line.contains("package = \"reqwest\"")) {
+                continue;
+            }
+            match header {
+                ANDROID => android = Some(line),
+                ELSEWHERE => {}
+                _ => return Err(format!("reqwest under {header:?} reaches Android: {line}")),
+            }
+        }
+        let android = android.ok_or("no Android reqwest")?;
+        if android.contains("\"0.12\"") && android.contains("rustls-tls") {
+            Ok(())
+        } else {
+            Err(format!("dw-engine's Android reqwest changed: {android}"))
+        }
+    }
+
+    #[test]
+    fn a_reqwest_android_also_gets_is_caught() {
+        let ok = "[dependencies]\nurl = \"2\"\n\n[target.'cfg(not(target_os = \"android\"))'.dependencies]\nreqwest = { version = \"0.12\", features = [\"default-tls\"] }\n[target.'cfg(target_os = \"android\")'.dependencies]\nreqwest = { version = \"0.12\", default-features = false, features = [\"rustls-tls\"] }\n";
+        assert_eq!(engine_reqwest_is_rustls_on_android(ok), Ok(()));
+        for added in [
+            "[dependencies]\nreqwest = \"0.13\"\n",
+            "[target.'cfg(unix)'.dependencies]\nreqwest = \"0.13\"\n",
+            "[dependencies]\nhttp = { package = \"reqwest\", version = \"0.13\" }\n",
+            "[dependencies.reqwest]\nversion = \"0.13\"\n",
+        ] {
+            assert!(
+                engine_reqwest_is_rustls_on_android(&format!("{ok}{added}")).is_err(),
+                "{added}"
+            );
+        }
     }
 }

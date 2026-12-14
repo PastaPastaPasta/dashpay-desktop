@@ -171,7 +171,7 @@ pub struct ShareContent {
 }
 
 /// A file for the share sheet (a CSV, a QR image).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ShareFile {
     /// The name the receiving app sees.
@@ -184,6 +184,21 @@ pub struct ShareFile {
     #[serde(skip)]
     #[ts(skip)]
     pub holds_keys: bool,
+}
+
+/// Its bytes may be a plaintext key export: never in a log.
+impl std::fmt::Debug for ShareFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareFile")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field(
+                "data_base64",
+                &format_args!("<{} chars>", self.data_base64.len()),
+            )
+            .field("holds_keys", &self.holds_keys)
+            .finish()
+    }
 }
 
 /// How the share sheet closed, as far as the OS tells.
@@ -396,6 +411,20 @@ impl NativeDevice for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_share_file_s_debug_leaves_its_bytes_out() {
+        let file = ShareFile {
+            name: "keys.txt".into(),
+            mime_type: "text/plain".into(),
+            data_base64: "bm90IGEga2V5".into(),
+            holds_keys: true,
+        };
+        assert_eq!(
+            format!("{file:?}"),
+            r#"ShareFile { name: "keys.txt", mime_type: "text/plain", data_base64: <12 chars>, holds_keys: true }"#
+        );
+    }
 
     #[test]
     fn the_desktop_reports_its_own_build() {

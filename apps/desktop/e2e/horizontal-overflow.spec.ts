@@ -33,7 +33,7 @@ async function open(page: Page, route: Route) {
     home: () => page.getByTestId("hero").waitFor(),
     pay: () => page.getByTestId("pay-address").waitFor(),
     activity: () => page.locator("[data-txid]").first().waitFor(),
-    coinJoin: () => expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "off"),
+    coinJoin: () => expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", "disabled"),
     contacts: () => page.getByTestId("contact-row").first().waitFor(),
     masternodes: () => page.getByTestId("proposal-list").waitFor(),
     notifications: () => page.getByTestId("notifications-new").getByTestId("bell-event")
