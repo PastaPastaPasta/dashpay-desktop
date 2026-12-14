@@ -122,5 +122,8 @@ describe("one screen, one precision", () => {
     expect(percentText(42, "en-US")).toBe("42.0%");
     // A ratio that is a whole percent in decimal (0.29) does not floor below it in binary.
     expect(percentText(0.29 * 100, "en-US")).toBe("29.0%");
+    // The allowance is added at one scale in both: a figure a hair under 29 reads 29 in each.
+    expect(percentText(28.999999999499998, "en-US")).toBe("29.0%");
+    expect(wholePercentText(28.999999999499998, "en-US")).toBe("29%");
   });
 });
