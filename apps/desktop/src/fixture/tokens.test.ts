@@ -91,12 +91,23 @@ describe("fixture tokens", () => {
     expect(await codeOf(send(await grant("1")))).toBe("platform.grant_exceeded");
     const id = await grant(q.grant.maxCredits);
     expect(await send(id)).toMatchObject({ state: "pending", source: "shielded" });
-    expect(await codeOf(send(id))).toBe("platform.grant_invalid");
+    expect(await codeOf(send(id))).toBe("shielded.spend_pending");
     expect((await cmd.tokenBalances(W, null))[0]).toMatchObject({ balance: null, shieldedBalance: "66525000000", shieldedReserved: "10000000000" });
     expect((await cmd.tokenBalances(W, ME))[0].balance).toBe("1225000000000");
     expect((await cmd.tokenHistory(W, ME, TOKEN.gem)).transfers).toHaveLength(4);
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "66525000001", to))).toBe("invalid_argument");
     expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", IDENTITY.bob))).toBe("shielded.invalid_address");
+  });
+
+  it("holds the notes of a Shielded transfer of unknown result, and refuses the next one meanwhile", async () => {
+    install("dashpay-tokens-send-unknown");
+    const to = "tdash1z" + "q".repeat(76);
+    const q = await cmd.shieldedTokenQuote(W, TOKEN.gem, "10000000000", to);
+    const send = async () => cmd.tokenTransfer(W, null, TOKEN.gem, "10000000000", to, "shielded", null, await grant(q.grant.maxCredits));
+    expect(await codeOf(send())).toBe("platform.broadcast_unknown");
+    expect((await cmd.tokenBalances(W, null))[0]).toMatchObject({ shieldedBalance: "66525000000", shieldedReserved: "10000000000" });
+    expect(await codeOf(send())).toBe("shielded.spend_pending");
+    expect(await codeOf(cmd.shieldedTokenQuote(W, TOKEN.gem, "1", to))).toBe("shielded.spend_pending");
   });
 
   it("takes the Shielded address prefix of the window's network", async () => {

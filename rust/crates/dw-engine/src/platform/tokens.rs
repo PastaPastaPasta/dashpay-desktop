@@ -33,7 +33,6 @@ use dpp::platform_value::btreemap_extensions::BTreeValueMapHelper;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
-use futures_util::future::{AbortHandle, AbortRegistration};
 use futures_util::stream::{self, StreamExt};
 use platform_wallet::PlatformWallet;
 
@@ -48,7 +47,10 @@ use super::requests::{leased, write_permit};
 use super::runtime::guard;
 use super::shielded_pool as pool;
 use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet, transfer_of};
-use crate::bounded_read::{abortable, bounded, bounded_unaborted, read_budget};
+use crate::bounded_read::{
+    ReadCancel, ReadStart, abortable, bounded, bounded_unaborted, read_budget, read_handles,
+    read_handles_for,
+};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -151,8 +153,9 @@ pub struct TokenHistory {
 const RESOLVE_AT_ONCE: usize = 8;
 
 // Each round of token reads has `bounded_read::READ_BUDGET`: an add is one
-// round, a history two (the check, then the transfers), a list one per
-// `RESOLVE_AT_ONCE` tokens and one for the balances.
+// round, a history two (the check, then the transfers), a list's balances
+// one to read the list, then one per `RESOLVE_AT_ONCE` tokens and one for
+// the balances.
 
 /// The token adds checking now, so [`DashPay::cancel_add_token`] drops an
 /// add before it writes.
@@ -162,6 +165,13 @@ pub(crate) struct TokenAdds {
     /// Tests: holds the next add's write once it is claimed.
     #[cfg(test)]
     pub(crate) hold_write: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// Tests: holds the next token removal under the wallet's Shielded lock.
+    #[cfg(test)]
+    pub(crate) hold_remove: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// Tests: holds the next add once its write is noted, the wallet
+    /// lifecycle still held.
+    #[cfg(test)]
+    pub(crate) hold_wrote: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// Tests: the reads' Platform, the network's while `None`.
     #[cfg(test)]
     pub(crate) net: Mutex<Option<Arc<super::tokens_tests::FakeNet>>>,
@@ -181,7 +191,7 @@ struct Checked {
     token: Identifier,
     /// The add's own id, the host's: a cancel names it.
     add: String,
-    abort: AbortHandle,
+    cancel: ReadCancel,
     /// Its check passed and it holds the wallet lifecycle to write.
     writing: bool,
 }
@@ -192,7 +202,7 @@ impl TokenAdds {
         wallet: WalletId,
         token: Identifier,
         add: String,
-        abort: AbortHandle,
+        cancel: ReadCancel,
     ) -> Adding<'_> {
         let mut checking = guard(&self.checking);
         checking.last_ticket += 1;
@@ -203,7 +213,7 @@ impl TokenAdds {
                 wallet,
                 token,
                 add,
-                abort,
+                cancel,
                 writing: false,
             },
         );
@@ -243,7 +253,7 @@ impl TokenAdds {
         guard(&self.checking).adds.retain(|ticket, a| {
             let keep = (a.wallet, a.token, a.add.as_str()) != (wallet, token, add);
             if !keep {
-                a.abort.abort();
+                a.cancel.cancel();
                 writing = writing.or(a.writing.then_some(*ticket));
             }
             keep
@@ -591,6 +601,11 @@ pub(super) fn with_pools(
 
 impl DashPay {
     /// The wallet's watched tokens, including its Shielded account without an identity.
+    /// `identity`, when given, must be one of the wallet's (`identity.not_found`).
+    /// The list is read first, within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET);
+    /// the tokens and balances then within that for each `RESOLVE_AT_ONCE` tokens and
+    /// once more, else `platform.timeout`; each round's quorum waits end at
+    /// [`INTERACTIVE_QUORUM_WAIT`](super::trust::INTERACTIVE_QUORUM_WAIT).
     pub async fn token_balances(
         &self,
         identity: Option<String>,
@@ -682,23 +697,19 @@ impl DashPay {
         let token = parse_token(&token)?;
         let add = parse_add(add)?;
         let wallet_id = self.wallet_id;
-        let (abort, registration) = AbortHandle::new_pair();
+        let (cancel, start) = read_handles();
         let adds = &self.session.platform.token_adds;
-        let adding = adds.begin(wallet_id, token, add, abort.clone());
+        let adding = adds.begin(wallet_id, token, add, cancel.clone());
         let (info, listed) = self
-            .abortable_read(
-                1,
-                (abort, registration),
-                move |session, manager, _| async move {
-                    #[cfg(test)]
-                    if let Some(net) = test_net(&session) {
-                        return check_add(&session, wallet_id, &*net, token).await;
-                    }
-                    check_add(&session, wallet_id, &SdkTokens(manager.sdk_arc()), token).await
-                },
-            )
+            .abortable_read(1, (cancel, start), move |session, manager, _| async move {
+                #[cfg(test)]
+                if let Some(net) = test_net(&session) {
+                    return check_add(&session, wallet_id, &*net, token).await;
+                }
+                check_add(&session, wallet_id, &SdkTokens(manager.sdk_arc()), token).await
+            })
             .await?;
-        if listed.is_none() {
+        if listed != Some(TokenSource::Default) {
             match (self.write_added(token, Some(unix_now().to_string()), Some(adding.ticket)))
                 .await?
             {
@@ -717,7 +728,7 @@ impl DashPay {
     /// Drops the [`Self::add_token`] `add` of `token` if still in flight:
     /// the user left it. It adds nothing (`platform.cancelled`); a row its
     /// write created as this came is deleted once written, unless another
-    /// add wrote it since. Other adds, of this token too, go on. Without
+    /// add wrote it or found it listed since. Other adds, of this token too, go on. Without
     /// such an add, a no-op.
     pub async fn cancel_add_token(&self, token: String, add: String) -> Result<(), PlatformError> {
         let token = parse_token(&token)?;
@@ -743,22 +754,51 @@ impl DashPay {
             });
         }
         let wallet = self.wallet_id;
-        let lock = pool::wallet_lock(&self.session, wallet);
-        let _locked = lock.lock().await;
-        // Only the pool's own refusal (a spend still holds the token's notes)
-        // stops the removal. A Shielded store that cannot open keeps the
-        // token's watch and notes as they are, so nothing is forgotten.
-        let forgot = pool::on_pool(&self.session, wallet, move |_, lib| async move {
-            Ok(lib.forget_token_pool(token).await)
+        let key = format!("{ADDED_PREFIX}{}", b58(&token));
+        // The wallet lifecycle, then the wallet's Shielded lock: the order
+        // Remove Wallet and Close Wallet take them in. Under both the pool
+        // forgets the token and its row goes, so no balance read watches the
+        // pool again in between. A Shielded call of the wallet (a send
+        // proving) is waited for without the lifecycle, which every wallet's
+        // imports, removals and backups need.
+        let removed = pool::on_pool(&self.session, wallet, move |session, lib| async move {
+            let lock = pool::wallet_lock(&session, wallet);
+            let (_lifecycle, _locked) = loop {
+                let lifecycle = session.wallet_lifecycle.hold().await;
+                if let Ok(locked) = lock.try_lock() {
+                    break (lifecycle, locked);
+                }
+                drop(lifecycle);
+                drop(lock.lock().await);
+            };
+            #[cfg(test)]
+            crate::coins::pause_at(&session.platform.token_adds.hold_remove).await;
+            session
+                .require_wallet(&wallet)
+                .map_err(PlatformError::from)?;
+            if let Err(e) = lib.forget_token_pool(token).await {
+                return Ok(Err(e));
+            }
+            let scope = wallet.to_string();
+            session
+                .appdb_op(move |db| db.set_setting_durable(&scope, &key, None))
+                .await
+                .map_err(PlatformError::from)?;
+            Ok(Ok(()))
         })
         .await;
-        if let Ok(Err(e)) = forgot {
-            return Err(match e {
+        match removed {
+            Ok(Ok(())) => Ok(()),
+            // Only the pool's own refusal (a spend still holds the token's
+            // notes) stops the removal.
+            Ok(Err(e)) => Err(match e {
                 ShieldedError::Platform(p) => p,
                 _ => PlatformError::Unavailable,
-            });
+            }),
+            // A Shielded store that cannot open keeps the token's watch and
+            // notes as they are, so nothing is forgotten.
+            Err(_) => self.write_added(token, None, None).await.map(drop),
         }
-        self.write_added(token, None, None).await.map(drop)
     }
 
     /// [`Self::abortable_read`] for a read nothing else aborts.
@@ -772,7 +812,7 @@ impl DashPay {
         F: FnOnce(Arc<NetworkSession>, Arc<Manager>, Arc<PlatformWallet>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
-        self.abortable_read(rounds, AbortHandle::new_pair(), body)
+        self.abortable_read(rounds, read_handles_for(rounds as u32), body)
             .await
     }
 
@@ -781,7 +821,7 @@ impl DashPay {
     async fn abortable_read<T, F, Fut>(
         &self,
         rounds: usize,
-        (abort, registration): (AbortHandle, AbortRegistration),
+        (cancel, start): (ReadCancel, ReadStart),
         body: F,
     ) -> Result<T, PlatformError>
     where
@@ -790,9 +830,9 @@ impl DashPay {
         Fut: Future<Output = Result<T, PlatformError>> + Send + 'static,
     {
         let read = self.on_wallet(move |session, manager, wallet| {
-            abortable(registration, body(session, manager, wallet))
+            abortable(start, body(session, manager, wallet))
         });
-        bounded(read_budget(&self.session) * rounds as u32, &abort, read).await
+        bounded(read_budget(&self.session) * rounds as u32, &cancel, read).await
     }
 
     async fn token_payment(
@@ -829,8 +869,9 @@ impl DashPay {
     ) -> Result<super::ShieldedSpendQuote, ShieldedError> {
         let payment = self.token_payment(&token, amount).await?;
         // Not aborted: the pool call may bind the Shielded accounts first.
-        let quote = pool::on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
-            pool::token_quote(&lib, &payment, &recipient).await
+        let wallet = self.wallet_id;
+        let quote = pool::on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            pool::token_quote(&session, wallet, &lib, &payment, &recipient).await
         });
         bounded_unaborted(read_budget(&self.session), quote).await
     }
@@ -953,6 +994,8 @@ impl DashPay {
     /// (`ticket`) cancelled meanwhile. An add's write is noted with whether
     /// it created the row, before the lifecycle is let go: a cancel after
     /// the claim takes the lifecycle after it ([`Self::delete_created`]).
+    /// An add keeps a row already there, noted as its own but not created,
+    /// so another add's cancel leaves the row this add answers with.
     async fn write_added(
         &self,
         token: Identifier,
@@ -985,6 +1028,9 @@ impl DashPay {
                     .appdb_op(move |db| {
                         let rows = db.settings_with_prefix(&scope, ADDED_PREFIX)?;
                         let there = rows.iter().any(|(k, _)| *k == key);
+                        if ticket.is_some() && there {
+                            return Ok((Write::Done, false));
+                        }
                         if value.is_some() && !there && rows.len() >= MAX_ADDED_TOKENS {
                             return Ok((Write::Full, false));
                         }
@@ -996,6 +1042,14 @@ impl DashPay {
                     && written == Write::Done
                 {
                     adds.wrote(ticket, wallet, token, created);
+                    #[cfg(test)]
+                    {
+                        let held = guard(&adds.hold_wrote).take();
+                        if let Some(pause) = held {
+                            pause.mark_reached();
+                            pause.release.notified().await;
+                        }
+                    }
                 }
                 Ok(written)
             })

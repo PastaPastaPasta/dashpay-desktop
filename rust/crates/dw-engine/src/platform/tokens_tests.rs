@@ -27,7 +27,6 @@ use super::tokens::{
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 use crate::{Engine, NetworkSession, WalletId};
-use futures_util::future::AbortHandle;
 
 fn id(n: u8) -> Identifier {
     Identifier::new([n; 32])
@@ -577,6 +576,13 @@ impl Adds {
         pause
     }
 
+    /// Holds the next add once its write is noted.
+    fn hold_wrote(&self) -> Arc<crate::coins::TestPause> {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *guard(&self.session.platform.token_adds.hold_wrote) = Some(Arc::clone(&pause));
+        pause
+    }
+
     /// Until `n` adds are in flight.
     fn wait_in_flight(&self, n: usize) {
         let t = Instant::now();
@@ -769,11 +775,44 @@ fn a_cancelled_add_of_a_listed_token_keeps_it() {
     assert_eq!(t.stored(), stored);
 }
 
+/// Another window's add finds the token listed, by an add still in flight
+/// that is then cancelled: the cancel's delete leaves the row the other
+/// window was told is there.
+#[test]
+fn a_cancelled_adds_delete_leaves_the_row_another_add_found_listed() {
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let pause = t.hold_wrote();
+    struct Release<'a>(&'a crate::coins::TestPause);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release.notify_one();
+        }
+    }
+    std::thread::scope(|s| {
+        let a = s.spawn(|| t.add_as(token, "a"));
+        let release = Release(&pause);
+        assert!(
+            pause.wait_reached(Duration::from_secs(30)),
+            "the add never wrote"
+        );
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(2);
+        drop(release);
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+        assert!(b.join().unwrap().is_ok(), "the other add answers listed");
+    });
+    assert_eq!(t.stored().len(), 1, "the row it answered with stays");
+}
+
 #[test]
 fn a_cancel_deletes_only_what_its_add_created_and_no_add_wrote_since() {
     let adds = super::tokens::TokenAdds::default();
     let (wallet, token) = (WalletId([1; 32]), id(9));
-    let pair = || AbortHandle::new_pair().0;
+    let pair = || crate::bounded_read::read_handles().0;
     let checking = adds.begin(wallet, token, "a".into(), pair());
     assert_eq!(adds.cancel(wallet, token, "a"), None, "nothing written yet");
     assert!(!adds.claim_write(checking.ticket));
@@ -898,4 +937,123 @@ fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
     t.engine.block_on(t.dp.remove_token(b58(&token))).unwrap();
     open_fails::set(&t.session, LockKindId::Shielded, false);
     assert!(t.stored().is_empty());
+}
+
+/// What runs beside a token removal in [`a_token_removal_and_the_wallet_s_close_both_end`].
+#[derive(Clone, Copy)]
+enum WalletEnd {
+    Remove,
+    Close,
+}
+
+/// A token removal held under the wallet's Shielded lock while Remove Wallet
+/// or Close Wallet of the same wallet waits for its first lock: once let go,
+/// both end. Taking the two locks in opposite orders, they would wait for
+/// each other.
+fn a_token_removal_and_the_wallet_s_close_both_end(end: WalletEnd) {
+    use dw_vault::{Credential, GrantPurpose};
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    t.add(token).unwrap();
+    let s = Arc::clone(&t.session);
+    let wallet = t.wallet;
+    let wipe = (s.vault())
+        .authorize(GrantPurpose::Wipe, Some(&wallet.0), Credential::None)
+        .unwrap()
+        .id;
+    // The import's automatic backup takes the lifecycle too: ended first.
+    super::requests::tests::wait_until("the automatic backup", Duration::from_secs(60), || {
+        s.backups.settled()
+    });
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *guard(&s.platform.token_adds.hold_remove) = Some(Arc::clone(&pause));
+    let removal = s.rt.spawn({
+        let (dp, token) = (Arc::clone(&t.dp), b58(&token));
+        async move { dp.remove_token(token).await }
+    });
+    assert!(
+        pause.wait_reached(Duration::from_secs(30)),
+        "the removal never held the Shielded lock"
+    );
+    let removal_holds_lifecycle = s.wallet_lifecycle.held();
+    assert_eq!(
+        s.wallet_lifecycle.waiting(),
+        0,
+        "nothing else waits for the lifecycle"
+    );
+    let other = s.rt.spawn({
+        let s = Arc::clone(&s);
+        async move {
+            match end {
+                WalletEnd::Remove => s.remove_wallet(wallet, wipe).await,
+                WalletEnd::Close => s.unload_wallet(wallet).await,
+            }
+        }
+    });
+    super::requests::tests::wait_until("the wallet's close", Duration::from_secs(60), || {
+        other.is_finished()
+            || if removal_holds_lifecycle {
+                s.wallet_lifecycle.waiting() == 1
+            } else {
+                s.wallet_lifecycle.held()
+            }
+    });
+    pause.release.notify_one();
+    let ended = t.engine.block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            (removal.await.unwrap(), other.await.unwrap())
+        })
+        .await
+    });
+    let (removed, closed) =
+        ended.expect("the token removal and the wallet's close wait for each other");
+    removed.unwrap();
+    closed.unwrap();
+    if let WalletEnd::Close = end {
+        assert!(t.stored().is_empty(), "the token came off the list");
+    }
+}
+
+#[test]
+fn a_token_removal_and_remove_wallet_both_end() {
+    a_token_removal_and_the_wallet_s_close_both_end(WalletEnd::Remove);
+}
+
+#[test]
+fn a_token_removal_and_close_wallet_both_end() {
+    a_token_removal_and_the_wallet_s_close_both_end(WalletEnd::Close);
+}
+
+/// A read's quorum-wait bound reaches the task each engine hop spawns
+/// (`on_runtime`, `DashPay::on_wallet`, `topup::on_lib`), read as the hop is
+/// first polled: hops made before the bound and awaited under it carry it,
+/// and one awaited outside it carries none.
+#[test]
+fn each_engine_hop_carries_the_read_bound_into_its_task() {
+    use super::trust::WaitBound;
+    type Seen = Option<Arc<WaitBound>>;
+    let (_, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let (session, dp, wallet) = (Arc::clone(&t.session), Arc::clone(&t.dp), t.wallet);
+    let bound = WaitBound::new(Duration::from_secs(60));
+    let under = Arc::clone(&bound);
+    let (runtime, on_wallet, on_lib, outside) = t.engine.block_on(async move {
+        let runtime = session.on_runtime(async { Ok(WaitBound::current()) });
+        let on_wallet =
+            dp.on_wallet(|_, _, _| async { Ok::<Seen, PlatformError>(WaitBound::current()) });
+        let on_lib = super::topup::on_lib(&session, wallet, |_, _| async {
+            Ok::<Seen, PlatformError>(WaitBound::current())
+        });
+        let carried = WaitBound::scope(under, async {
+            (runtime.await, on_wallet.await, on_lib.await)
+        })
+        .await;
+        let outside = session.on_runtime(async { Ok(WaitBound::current()) }).await;
+        (carried.0, carried.1, carried.2, outside)
+    });
+    let is_bound = |seen: Seen| seen.is_some_and(|b| Arc::ptr_eq(&b, &bound));
+    assert!(is_bound(runtime.unwrap()), "on_runtime");
+    assert!(is_bound(on_wallet.unwrap()), "on_wallet");
+    assert!(is_bound(on_lib.unwrap()), "on_lib");
+    assert!(outside.unwrap().is_none(), "no bound outside a read");
 }

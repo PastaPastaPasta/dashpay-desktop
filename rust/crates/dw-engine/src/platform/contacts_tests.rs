@@ -1518,10 +1518,12 @@ fn usernames_land_in_the_background_and_signal_contacts() {
     assert_eq!(asked, [id(BOB), id(CAROL)]);
 
     // Bob's is fresh and Carol's failed a moment ago: nothing to ask.
+    std::thread::sleep(Duration::from_millis(300));
+    let signals = f.contacts_signals();
     f.page();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(guard(&fake.asked).len(), 2);
-    assert_eq!(f.contacts_signals(), 1);
+    assert_eq!(f.contacts_signals(), signals);
 }
 
 /// Session close cancels a name fetch in flight: it never answers or lands,

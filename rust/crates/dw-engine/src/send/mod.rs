@@ -466,13 +466,80 @@ impl SpendOwner {
 pub(crate) struct PendingSpends {
     inner: Mutex<WalletClaims>,
     generation: AtomicU64,
+    /// Per wallet, the dropped payments whose release still runs
+    /// ([`ReleaseClaim::running`]), and the signal that one ended.
+    releasing: Mutex<HashMap<WalletId, usize>>,
+    released: tokio::sync::Notify,
+    /// Tests: the coin reads that found a release running.
+    #[cfg(test)]
+    pub(crate) release_waits: AtomicU64,
+    /// Tests: how long a coin read waits for them, instead of
+    /// [`RELEASE_WAIT`].
+    #[cfg(test)]
+    pub(crate) release_wait: Mutex<Option<std::time::Duration>>,
 }
+
+/// How long a coin read waits for the releases of the wallet's dropped
+/// payments ([`PendingSpends::releases_settled`]): one task hop and a
+/// key-wallet write normally; past it the coins read as still held. Under a
+/// network switch's drain (2 s), and not waited while a switch pauses the
+/// gate ([`NetworkSession::coin_snapshot`]): a release waits for a paused
+/// gate, and the read it holds up must not make the switch refuse as busy.
+const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 type WalletClaims = HashMap<WalletId, HashMap<OutPoint, HashMap<SpendOwner, u64>>>;
 
 impl PendingSpends {
     fn map(&self) -> std::sync::MutexGuard<'_, WalletClaims> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn releasing(&self) -> std::sync::MutexGuard<'_, HashMap<WalletId, usize>> {
+        self.releasing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn release_started(&self, wallet: WalletId) {
+        *self.releasing().entry(wallet).or_default() += 1;
+    }
+
+    fn release_ended(&self, wallet: &WalletId) {
+        {
+            let mut releasing = self.releasing();
+            if let Some(n) = releasing.get_mut(wallet) {
+                *n -= 1;
+                if *n == 0 {
+                    releasing.remove(wallet);
+                }
+            }
+        }
+        self.released.notify_waiters();
+    }
+
+    /// Waits up to [`RELEASE_WAIT`] for the releases of `wallet`'s dropped
+    /// payments that still run (#2329): a dropped payment keeps its coins
+    /// claimed until key-wallet abandons its signed copy on a spawned task,
+    /// so a read in between saw a funded wallet's coins held, and Max or a
+    /// payment prepared right after read a balance of 0.
+    pub(crate) async fn releases_settled(&self, wallet: &WalletId) {
+        #[cfg(test)]
+        let bound =
+            (*self.release_wait.lock().unwrap_or_else(|p| p.into_inner())).unwrap_or(RELEASE_WAIT);
+        #[cfg(not(test))]
+        let bound = RELEASE_WAIT;
+        let settled = async {
+            loop {
+                let notified = self.released.notified();
+                let mut notified = std::pin::pin!(notified);
+                notified.as_mut().enable();
+                if !self.releasing().contains_key(wallet) {
+                    return;
+                }
+                #[cfg(test)]
+                self.release_waits.fetch_add(1, Ordering::SeqCst);
+                notified.await;
+            }
+        };
+        let _ = tokio::time::timeout(bound, settled).await;
     }
 
     /// The coins any owner holds.
@@ -3312,6 +3379,7 @@ impl PreparedTx {
             wallet_id: self.wallet_id,
             owner: self.owner,
             generation: self.generation,
+            running: false,
         }
     }
 
@@ -3334,11 +3402,13 @@ impl Drop for PreparedTx {
         if *self.phase() != Phase::Pending {
             return;
         }
-        let claim = self.release_claim();
+        let mut claim = self.release_claim();
         self.refund_unadmitted();
         let Some(signed) = self.signed().take() else {
             return;
         };
+        self.session.spends.release_started(self.wallet_id);
+        claim.running = true;
         let session = Arc::clone(&self.session);
         self.session.rt.spawn(async move {
             if let Ok(_op) = session.enter().await {
@@ -3353,6 +3423,9 @@ struct ReleaseClaim {
     wallet_id: WalletId,
     owner: SpendOwner,
     generation: u64,
+    /// A dropped payment's release ([`PendingSpends::releases_settled`]):
+    /// counted as running until the claim is gone.
+    running: bool,
 }
 
 impl ReleaseClaim {
@@ -3384,6 +3457,9 @@ impl Drop for ReleaseClaim {
             .release_instance(&self.wallet_id, self.owner, self.generation)
         {
             self.session.hub.pump.mark_balances(self.wallet_id);
+        }
+        if self.running {
+            self.session.spends.release_ended(&self.wallet_id);
         }
     }
 }
