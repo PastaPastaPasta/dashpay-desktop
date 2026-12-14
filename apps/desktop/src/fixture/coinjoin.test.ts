@@ -36,9 +36,12 @@ describe("fixture CoinJoin", () => {
   it("answers dw-coinjoin's limits and defaults", async () => {
     expect(await cmd.coinjoinLimits()).toEqual(COINJOIN_LIMITS);
     expect(await cmd.coinjoinSettings()).toEqual(COINJOIN_LIMITS.defaults);
+    expect(COINJOIN_LIMITS.defaults.enabled).toBe(false);
+    await expect(cmd.startMixing(W)).rejects.toMatchObject({ code: "coinjoin.disabled" });
   });
 
   it("starts and stops a wallet's mixer, with the engine's signal", async () => {
+    await cmd.setCoinjoinSettings({ ...COINJOIN_LIMITS.defaults, enabled: true });
     const seen = await events();
     expect(await cmd.coinjoinStatus(W)).toMatchObject({ state: "idle", stopReason: null, unavailable: null, status: { kind: "idle" } });
     await cmd.startMixing(W);
@@ -53,7 +56,7 @@ describe("fixture CoinJoin", () => {
   });
 
   it("refuses to start with the engine's codes", async () => {
-    install("empty");
+    install("coinjoin-empty");
     await expect(cmd.startMixing(W)).rejects.toMatchObject({
       code: "coinjoin.insufficient_funds",
       data: { kind: "limit", duffs: COINJOIN_LIMITS.minMixingBalance },

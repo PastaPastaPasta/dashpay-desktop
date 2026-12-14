@@ -1931,3 +1931,28 @@ fn a_create_during_the_first_hand_off_is_refused_naming_it() {
     assert!(p.f.engine.block_on(create).unwrap().is_err());
     assert!(p.rows().is_empty(), "a definitely unsent fee takes its row");
 }
+
+/// Pay's re-read of the figures (`preview_proposal`) against a read that
+/// never comes back (the session slot its estimate waits for is held): it
+/// ends `platform.timeout` at the read budget, not when the read would.
+#[test]
+fn the_proposal_preview_ends_at_the_read_budget_against_a_stuck_read() {
+    let p = props(Mode::Accept);
+    *p.f.session.platform.read_budget.lock().unwrap() = Some(Duration::from_millis(300));
+    let holds = Arc::new(crate::coins::GateHolds::default());
+    let stuck = Arc::new(crate::coins::TestPause::default());
+    *holds.entering.lock().unwrap() = Some(Arc::clone(&stuck));
+    let started = Instant::now();
+    let preview =
+        crate::coins::GATE_HOLDS.scope(holds, p.gov.preview_proposal(p.f.wallet, draft()));
+    let ended =
+        p.f.engine
+            .block_on(async { tokio::time::timeout(Duration::from_secs(20), preview).await });
+    let took = started.elapsed();
+    let reached = stuck.reached.load(Ordering::SeqCst);
+    stuck.release.notify_one();
+    let ended = ended.expect("the preview waited for the stuck read");
+    assert_eq!(ended.unwrap_err().code(), "platform.timeout");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(reached, "the read was stuck");
+}

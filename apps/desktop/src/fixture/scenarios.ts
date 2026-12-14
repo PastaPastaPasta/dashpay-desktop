@@ -25,7 +25,7 @@ import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
-import { coinjoinScenarios, newCoinJoinWorld, type CoinJoinWorld } from "./coinjoin";
+import { coinjoinScenarios, newCoinJoinWorld, withCoinJoin, type CoinJoinWorld } from "./coinjoin";
 import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
@@ -2572,6 +2572,18 @@ const SCENARIOS = {
     w.tokens!.unverified = [TOKEN.forged];
     return w;
   },
+  /** Platform never answers an add's check: it ends at the engine's bound. */
+  "dashpay-tokens-no-answer": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = null;
+    return w;
+  },
+  /** Platform answers an add's check after 10 s. */
+  "dashpay-tokens-slow": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.checkMs = 10_000;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));
@@ -2677,6 +2689,8 @@ const SCENARIOS = {
   /** A cut call reported under its label (no id to check): unresolved for good. */
   "lock-report-call": (t) => unnamedCall(base(t)),
   // CoinJoin (U-06): coinjoin.ts.
+  "coinjoin-enabled": (t) => withCoinJoin(base(t, "default", true)),
+  "coinjoin-empty": (t) => withCoinJoin(base(t, "empty")),
   ...coinjoinScenarios(base),
   /** "alice" with her contacts, and coins held on the CoinJoin account after a round. */
   "coinjoin-held-dashpay": (t) => {

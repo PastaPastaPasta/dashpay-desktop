@@ -296,7 +296,7 @@ test("D13: a relaunch on step 1 or 2 starts from the Join card; nothing was paid
 });
 
 test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choices", async ({ page }) => {
-  const errors = await open(page, "dashpay-no-identity");
+  const errors = await open(page, "coinjoin-enabled");
   await toJoin(page);
   await expect(page.getByTestId("join-pay-another")).toHaveCount(0);
   await page.getByTestId("join-create").click();
@@ -339,7 +339,7 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
 });
 
 test("Mix Dash First keeps registration paused until the wallet owner continues", async ({ page }) => {
-  await open(page, "dashpay-no-identity-mainnet");
+  await open(page, "coinjoin-enabled", "light", "&network=mainnet");
   await toJoin(page);
   await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
   await page.getByTestId("join-create").click();

@@ -195,7 +195,8 @@ commands! {
     /// prompt included. Not `fresh`: the OS's last fix at once when it is a
     /// few minutes old at most (`recent`); `fresh`: only a newer one.
     /// `denied` leads to Settings, `dismissed` to nothing (the next call asks
-    /// again), `unavailable` to the manual place entry.
+    /// again), `off` (location off for the whole phone) and `unavailable` to
+    /// the manual place entry.
     #[facade()]
     fn device_locate(state, fresh: bool) -> Located {
         native(state.shell.device(), move |d| d.locate(fresh)).await

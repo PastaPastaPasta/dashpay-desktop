@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use futures_util::future::AbortHandle;
+
 use serde::{Deserialize, Serialize};
 
 use super::credits::CreditLevel;
@@ -10,6 +12,7 @@ use super::errors::PlatformError;
 use super::profile::Profile;
 use super::registration_flow::parse_identity;
 use super::topup;
+use crate::bounded_read::{abortable, bounded, read_budget};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentitySummary {
@@ -206,15 +209,22 @@ impl DashPay {
     /// Any identity by its Base58 id or a DPNS name (`alice` or
     /// `alice.dash`, any case), read-only (DP6-01): `None` if Platform has
     /// no such identity or name; neither form: `invalid_argument`.
-    /// Nothing is added to the wallet.
+    /// Nothing is added to the wallet. Ends within `READ_BUDGET`
+    /// (`platform.timeout`).
     pub async fn find_identity(
         &self,
         query: String,
     ) -> Result<Option<FoundIdentity>, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        self.session
-            .on_runtime(async move { Ok(session.find_identity_of(id, query).await) })
-            .await?
+        let (abort, registration) = AbortHandle::new_pair();
+        let read = async {
+            self.session
+                .on_runtime(async move {
+                    Ok(abortable(registration, session.find_identity_of(id, query)).await)
+                })
+                .await?
+        };
+        bounded(read_budget(&self.session), &abort, read).await
     }
 
     /// Platform's balance of one of the wallet's identities (DP1-06):

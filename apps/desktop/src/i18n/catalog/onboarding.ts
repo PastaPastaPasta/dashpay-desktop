@@ -312,7 +312,8 @@ export const onboarding = {
       device_unlock_key_lost: "Restore this wallet with its recovery phrase to open it again.",
       device_unlock_timeout: "The unlock prompt timed out. Try again.",
       device_unlock_failed: "Couldn't unlock. Try again.",
-      device_unlock_not_protected: "Enter your passphrase instead.",
+      /** Also after a device key the vault refused was set aside: a damaged vault file asks for a passphrase nobody chose. */
+      device_unlock_not_protected: "Enter your passphrase instead. If this wallet never had one, restore it with its recovery phrase.",
       device_protected_backup: "Your recovery phrase is this wallet's backup. To make backup files, add a passphrase in Security.",
       device_unlock_unsupported: "This phone can't protect the wallet with its lock. Choose a passphrase.",
       device_unlock_required: "This wallet unlocks with the phone's lock.",
