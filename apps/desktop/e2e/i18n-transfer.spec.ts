@@ -187,6 +187,7 @@ const STATES: Record<string, State> = {
   "shielded-max-none": { scenario: "transfer-max-none", routeHeader: true, go: async (page) => { await openTransfer(page, "coreToShielded"); await expect(page.getByTestId("transfer-max")).toBeDisabled(); } },
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-refused": { scenario: "transfer-shielded-refused", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent": { scenario: "transfer-shielded-will-be-sent", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-waiting": {
     scenario: "transfer-shield-waiting",
     roots: ["toast"],

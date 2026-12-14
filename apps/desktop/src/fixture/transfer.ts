@@ -183,6 +183,12 @@ export function transferScenarios(base: Base) {
       w.pending.shielded!.next = "refused";
       return w;
     },
+    /** Add to Shielded is refused while an earlier transfer from the Dash wallet is still being sent. */
+    "transfer-shielded-will-be-sent": (t: ThemeName | null) => {
+      const w = base(t);
+      w.pending.shielded!.shieldWillBeSent = true;
+      return w;
+    },
     /** The next add to Platform locks, and Platform does not apply it. */
     "transfer-fund-not-applied": (t: ThemeName | null) => {
       const w = base(t);

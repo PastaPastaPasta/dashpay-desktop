@@ -363,6 +363,12 @@ describe("Move mixed coins to Shielded", () => {
     expect(SHIELDED_COPY.fundingUnknown).toBe("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   });
 
+  it("explains a drain refused for an earlier lock still being sent without pointing to Repair", () => {
+    const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
+    expect([moveErrorText(pending), canRetry(pending)]).toEqual([SHIELDED_COPY.fundingWillBeSent, false]);
+    expect(moveErrorText(pending)).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
+  });
+
   it("reads that refusal in the language in use when it is shown, not the one the app started in", () => {
     const unknown = appError("platform.broadcast_unknown", { kind: "artifact", artifact: "shield/0/funding" });
     try {

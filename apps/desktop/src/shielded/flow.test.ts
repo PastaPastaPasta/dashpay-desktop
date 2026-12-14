@@ -3,6 +3,7 @@
 // their words.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installDeviceBridge, webDeviceInfo } from "../app/device";
 import type { ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
@@ -407,10 +408,19 @@ describe("shielded refusal copy", () => {
   it("says an add to Shielded waits for an earlier transfer still being sent, never the bare code", () => {
     const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
     const text = shieldedErrorText(pending, credits, duffs, "add");
-    expect(text).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, open Tools ▸ Repair.");
+    expect(text).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
     expect(text).toBe(SHIELDED_COPY.fundingWillBeSent);
     expect(text).not.toContain("platform.will_be_sent");
+    expect(text).not.toContain("Repair");
     expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(text);
+    try {
+      installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", "") });
+      expect(shieldedErrorText(pending, credits, duffs, "add")).toBe(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay.",
+      );
+    } finally {
+      installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", "") });
+    }
   });
 
   it("never invites a second move after an unshield to Platform that may be out", async () => {

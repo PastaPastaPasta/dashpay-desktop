@@ -280,7 +280,7 @@ export const SHIELDED_COPY = {
     return t("transfer.shielded.fundingUnknown");
   },
   /** A shield refused while an earlier lock of the wallet is committed and still to be sent
-   * (`platform.will_be_sent`): it clears once that lock lands, or Tools ▸ Repair settles its step. */
+   * (`platform.will_be_sent`): it clears once that lock lands, on a ChainLock, or on restart. */
   get fundingWillBeSent() {
     return t("transfer.shielded.fundingWillBeSent");
   },
