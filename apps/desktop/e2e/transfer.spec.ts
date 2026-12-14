@@ -39,6 +39,10 @@ test("both menus list each balance with its amount", async ({ page }) => {
     await expect(picker.getByTestId(`transfer-picker-${pool}`).locator(".transfer-end-balance")).toContainText(/\d.*tDASH/);
   }
   await expect(picker.getByTestId("transfer-picker-mixing").locator(".transfer-end-balance")).toHaveCount(0);
+  // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
+  const platformOption = picker.getByTestId("transfer-picker-platform");
+  await expect(platformOption).not.toContainText(/top up|identity/i);
+  await expect(platformOption).toHaveText(/^\s*Platform\s*[\d.,]+\s*tDASH\s*$/);
 
   await page.getByTestId("transfer-from").click();
   for (const pool of ["core", "shielded", "platform"]) {
