@@ -2537,7 +2537,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(3));
         let state = demo.state();
         let refused = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft)).unwrap_err();
-        assert_eq!(refused.code, "uri.payment_request_expired", "{}", refused.message);
+        assert_eq!(refused.code_str(), "uri.payment_request_expired", "{}", refused.message);
         assert_eq!(bound(&demo, key), None);
     }
 
