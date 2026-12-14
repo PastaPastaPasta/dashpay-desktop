@@ -830,7 +830,7 @@ impl WaitBound {
         WAIT.scope(bound, fut).await
     }
 
-    fn current() -> Option<Arc<Self>> {
+    pub(crate) fn current() -> Option<Arc<Self>> {
         WAIT.try_with(Arc::clone).ok()
     }
 
@@ -838,6 +838,7 @@ impl WaitBound {
     /// runtime task the engine starts for a read, which would not inherit it.
     pub(crate) fn carry<F: Future>(fut: F) -> impl Future<Output = F::Output> {
         let bound = Self::current();
+        let fut = Box::pin(fut);
         async move {
             match bound {
                 Some(bound) => WAIT.scope(bound, fut).await,

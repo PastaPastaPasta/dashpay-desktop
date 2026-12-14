@@ -1529,9 +1529,11 @@ impl NetworkSession {
             }
             fut
         };
-        (self.rt)
-            .spawn(crate::platform::trust::WaitBound::carry(fut))
-            .await?
+        let task = match crate::platform::trust::WaitBound::current() {
+            Some(bound) => (self.rt).spawn(crate::platform::trust::WaitBound::scope(bound, fut)),
+            None => self.rt.spawn(fut),
+        };
+        task.await?
     }
 
     /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.

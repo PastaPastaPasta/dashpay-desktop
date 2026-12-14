@@ -144,14 +144,20 @@ where
 /// for it, `WaitBound::carry`), and those waits ended at once when the
 /// caller drops it. Its own steps are never aborted: what it writes after
 /// its proof (a balance stored, keys folded) completes or never starts.
-pub(crate) async fn interactive<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
+pub(crate) fn interactive<T, E, Fut>(
+    budget: Duration,
+    read: Fut,
+) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    let (cancel, start) = read_handles();
-    let _left = Left(&cancel);
-    bounded(budget, &cancel, under(start.waits, read)).await
+    let read = Box::pin(read);
+    async move {
+        let (cancel, start) = read_handles();
+        let _left = Left(&cancel);
+        bounded(budget, &cancel, under(start.waits, read)).await
+    }
 }
 
 /// A payment quote's budget: the read budget past rule 5's wait, which its
@@ -169,22 +175,26 @@ impl Drop for Left<'_> {
     }
 }
 
-/// `body` under `waits`, ended as soon as they are.
-async fn under<T, E, Fut>(waits: Arc<WaitBound>, body: Fut) -> Result<T, E>
+/// `body` under `waits`, ended as soon as they are. Boxed, so a read's
+/// future does not hold its body again.
+fn under<T, E, Fut>(waits: Arc<WaitBound>, body: Fut) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    let watch = Arc::clone(&waits);
-    let refused = |cut: Option<Cut>, otherwise: E| match cut {
-        Some(Cut::Deadline) => PlatformError::Timeout.into(),
-        Some(Cut::Cancel) => PlatformError::Cancelled.into(),
-        None => otherwise,
-    };
-    tokio::select! {
-        biased;
-        ended = WaitBound::scope(waits, body) => ended.map_err(|e| refused(watch.cut(), e)),
-        cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
+    let body = Box::pin(body);
+    async move {
+        let watch = Arc::clone(&waits);
+        let refused = |cut: Option<Cut>, otherwise: E| match cut {
+            Some(Cut::Deadline) => PlatformError::Timeout.into(),
+            Some(Cut::Cancel) => PlatformError::Cancelled.into(),
+            None => otherwise,
+        };
+        tokio::select! {
+            biased;
+            ended = WaitBound::scope(waits, body) => ended.map_err(|e| refused(watch.cut(), e)),
+            cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
+        }
     }
 }
 
