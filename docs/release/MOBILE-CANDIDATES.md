@@ -178,6 +178,12 @@ own Apple ID in AltStore or SideStore, Sideloadly, or Xcode (Devices and Simulat
 - **Not yet run on a device.** The project has built and run the app on the iOS simulator only. The candidate IPA has
   not been installed on an iPhone by the project. Expect launch problems on a device, and report them.
 
+**A wallet from a candidate before the #2296 fix.** On those builds, a "Set a PIN" that failed part-way, then "Use a
+passphrase", could leave a wallet that still asks for the PIN and refuses the new passphrase. While more than one PIN
+attempt is left, enter the right PIN once: the wallet then asks for the passphrase, which opens it. Once the last
+attempt is reached it can't be told apart from a destroyed PIN wallet, and later builds do not repair it: restore it
+with its recovery phrase.
+
 ## Signed iOS builds (later: TestFlight)
 
 Not implemented, and off by default. The path, when the owner has an App Store Connect app record, an Apple
