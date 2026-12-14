@@ -958,22 +958,9 @@ fn key_change(hash: &str) -> KeyChangeRequest {
 }
 
 /// Every call is implemented, and each refuses in §2's order on a session
-/// whose SPV never ran. On a thread with the engine's stack (8 MiB,
-/// `ENGINE_THREAD_STACK_SIZE`): a debug build lays every call this one test
-/// awaits out on the stack of the thread that polls it, past a test
-/// thread's 2 MiB.
+/// whose SPV never ran.
 #[test]
 fn calls_refuse_as_the_contract_says_without_a_synced_list() {
-    let run = std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(refuse_without_a_synced_list)
-        .unwrap();
-    if let Err(panic) = run.join() {
-        std::panic::resume_unwind(panic);
-    }
-}
-
-fn refuse_without_a_synced_list() {
     let want: BTreeSet<String> = facade_calls().into_keys().collect();
     let done: BTreeSet<String> = IMPLEMENTED.iter().map(|c| c.to_string()).collect();
     assert_eq!(done, want, "IMPLEMENTED vs the facade's calls");
