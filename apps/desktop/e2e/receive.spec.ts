@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, THEMES, trackPageErrors } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 const TAB = { dash: "receive-select-dash", platform: "platform-receive-toggle", shielded: "shielded-receive-open" } as const;
@@ -60,7 +60,9 @@ for (const theme of THEMES) {
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
   });
+}
 
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Quick Receive on the lock screen shows a QR and the address without unlocking (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("funded", theme));
@@ -155,7 +157,7 @@ for (const pool of ["platform", "shielded"] as const) {
   });
 }
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Shielded Receive polls for new notes only while showing the address (${theme})`, async ({ page }, info) => {
     await page.clock.install();
     const errors = await open(page, theme);

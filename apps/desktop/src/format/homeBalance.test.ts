@@ -23,7 +23,11 @@ import {
   noPeersSince,
   platformBusy,
   POOL_ROWS,
+  poolsAwaitingFigure,
+  poolsUnread,
+  roomRows,
   rowFigures,
+  rowsWithFigures,
   shieldedDetails,
   watchHero,
   type HeroReading,
@@ -542,5 +546,41 @@ describe("Home's rows hold the whole total", () => {
     const unread = { total: 787_110_000 + 1_160_000, pools: { ...pools, shielded: "loading" as const } };
     expect(rowFigures(unread, ["core", "shielded"], { shielded: 1_160_000 })).toEqual({ figures: { core: 788_270_000 }, moving: 1_160_000, movingTo: "core" });
     expect(rowFigures({ ...unread, pools: { ...unread.pools, core: 0 }, total: 1_160_000 + 5 }, ["platform", "shielded"], { platform: 5 })).toEqual({ figures: { platform: 1_160_005 }, moving: 1_160_000, movingTo: "platform" });
+  });
+});
+
+describe("a phone's balance rows while balances are still read", () => {
+  const pools = (shielded: PoolReading, platform: PoolReading) => ({ core: 0, mixing: "absent" as const, mixed: "absent" as const, shielded, platform });
+  const rows = POOL_ROWS.filter(({ pool }) => pool === "core" || pool === "shielded" || pool === "platform");
+
+  it("shows no row for a balance with no figure: not read, nothing kept, or a read that failed", () => {
+    expect(rowsWithFigures(rows, pools("loading", "failed")).map((r) => r.pool)).toEqual(["core"]);
+    expect(rowsWithFigures(rows, pools(125_000_000, "loading")).map((r) => r.pool)).toEqual(["core", "shielded"]);
+    // A kept figure from an earlier session is a figure: its row shows at once.
+    expect(rowsWithFigures(rows, pools(0, 40_000_000)).map((r) => r.pool)).toEqual(["core", "shielded", "platform"]);
+  });
+
+  it("names the balances still awaiting a figure", () => {
+    expect(poolsAwaitingFigure(pools("loading", "failed"))).toEqual(["shielded"]);
+    expect(poolsUnread(pools("loading", "failed"))).toEqual(["platform"]);
+    expect(poolsAwaitingFigure(pools(1, "loading"))).toEqual(["platform"]);
+    expect(poolsAwaitingFigure({ ...pools(1, 2), mixing: "loading" })).toEqual(["mixing"]);
+  });
+
+  it("keeps room for every row still to come, Dash's own with the first, until nothing is awaited", () => {
+    // A fresh restore: only Dash has a figure, no strip; room for Dash, Shielded and Platform.
+    expect(roomRows(0, 2, 0)).toBe(3);
+    // Shielded arrives: the strip holds Dash and Shielded; the room stays three.
+    expect(roomRows(2, 1, 3)).toBe(3);
+    // Platform reads zero and gets no row: the room left for it goes.
+    expect(roomRows(2, 0, 3)).toBe(2);
+    expect(roomRows(2, 0, 0)).toBe(2);
+    // A wallet that turns out to hold one balance: no strip, no room.
+    expect(roomRows(0, 0, 3)).toBe(0);
+    // Nothing to await and no strip: no room.
+    expect(roomRows(0, 0, 0)).toBe(0);
+    // Rows that go with nothing awaited (discreet mode put away, a pool no longer busy) keep no room.
+    expect(roomRows(3, 0, 0)).toBe(3);
+    expect(roomRows(0, 0, 0)).toBe(0);
   });
 });

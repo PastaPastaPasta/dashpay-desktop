@@ -37,6 +37,9 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
   stable key), and the release gets `latest.json` and the app archive too: 10 assets. The rolling
   `dashpay-desktop-rc-feed` prerelease then serves the newest candidate. `gh variable set DW_RC_UPDATER --body 0` turns
   it off. See [`updater.md`](updater.md#the-release-candidate-track).
+- The candidate also carries the phone app: an Android APK signed by the `android-sign` job with CI's candidate Android
+  key (`release-signing` secrets `ANDROID_RC_*`), its Gradle SBOM, and an unsigned iOS IPA. That makes up to 13 assets.
+  Without the Android key it publishes no APK and says so. See [`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md).
 
 The rest of this file is the detached path, which also signs the Windows installer and `SHA256SUMS`.
 

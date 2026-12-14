@@ -2286,8 +2286,14 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
-/* Stale (rates-engine §2): the caution colour and marker; the title gives the price's time. */
-.fiat-line.is-stale,
+/* Stale (rates-engine §2): the caution colour and marker; the title gives the price's time. On a
+   card the warning ink, which reads on it; on the band the caution amber. */
+.fiat-line.is-stale {
+  color: var(--dw-role-warning);
+  opacity: 1;
+}
+
+.hero-band .fiat-line.is-stale,
 .hero-fiat .fiat-line.is-stale,
 .hero-fiat-note.is-caution {
   color: var(--dw-role-caution);
@@ -2986,6 +2992,7 @@ select.verbatim,
 
 .tx-row-party,
 .tx-row-note,
+.tx-row-sep,
 .tx-row-time {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
@@ -5459,8 +5466,10 @@ select.verbatim,
   background: color-mix(in srgb, var(--dw-role-hero-edge) 55%, transparent);
 }
 
-.lock-header .lock-receive.dash-button:hover:not(:disabled) {
-  background: var(--dw-role-hero-edge);
+@media (hover: hover) {
+  .lock-header .lock-receive.dash-button:hover:not(:disabled) {
+    background: var(--dw-role-hero-edge);
+  }
 }
 
 /* main #2227's window lock screen; the phone keeps its own (compact-core.css on top). */
@@ -5604,8 +5613,10 @@ select.verbatim,
   text-underline-offset: var(--dw-space-xxs);
 }
 
-.lock-forgot:hover {
-  text-decoration-thickness: 2px;
+@media (hover: hover) {
+  .lock-forgot:hover {
+    text-decoration-thickness: 2px;
+  }
 }
 
 /* Forgot passphrase and Quick Receive: items of the column in a window (a phone puts them in a row). */

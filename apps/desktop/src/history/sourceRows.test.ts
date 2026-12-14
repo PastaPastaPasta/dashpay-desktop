@@ -254,6 +254,17 @@ describe("pending transfer labels", () => {
 });
 
 describe("platform activity rows", () => {
+  it("marks a receipt of less than one duff, whose amount in duffs is 0 only because duffs cannot hold it", () => {
+    expect(platformRow(act("d-1", { credits: "420" }))).toMatchObject({ amount: 0, belowDuff: true });
+    expect(platformRow(act("d-2", { credits: "1000" }))).not.toHaveProperty("belowDuff");
+    expect(platformRow(act("d-3", { credits: "0" }))).not.toHaveProperty("belowDuff");
+    expect(platformRow(act("d-4", { credits: "420", state: "replaced" }))).not.toHaveProperty("belowDuff");
+    // A move that names what arrives (0) from credits worth duffs reads its 0, not a sub-duff amount.
+    expect(platformRow(act("d-7", { kind: "moveToCore", credits: "5000000", expectedDuffs: 0 }))).not.toHaveProperty("belowDuff");
+    expect(shieldedRow({ ...shield("d-5"), credits: "999" })).toMatchObject({ amount: 0, belowDuff: true });
+    expect(shieldedRow({ ...shield("d-6"), credits: "1000" })).not.toHaveProperty("belowDuff");
+  });
+
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {
     const done = platformRow(act("ps-1", { kind: "toShielded", credits: "10002000000", to: "tdash1shielded" }));
     expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["platform", "Shield", "platform", "platformTransfer", 10_002_000, "tdash1shielded"]);

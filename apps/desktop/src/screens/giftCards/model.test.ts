@@ -254,7 +254,7 @@ describe("automatic best-discount provider selection", () => {
           merchantName: "Coffee",
           cents: null,
           status: "unpaid",
-          invoice: null,
+          invoice: null, request: null,
           txid: "abc123",
           paymentUnknown: false,
           createdAt: 300,
@@ -265,7 +265,7 @@ describe("automatic best-discount provider selection", () => {
           merchantName: "Books",
           cents: 1500,
           status: "unpaid",
-          invoice: null,
+          invoice: null, request: null,
           txid: null,
           paymentUnknown: true,
           createdAt: 200,
@@ -286,6 +286,16 @@ describe("automatic best-discount provider selection", () => {
       paymentUnknown: true,
       hasTxid: false,
     });
+  });
+
+  it("combineOrders never lists a CTX order money left for as cancelled", () => {
+    const ctx = (id: string, txid: string | null, paymentUnknown: boolean) => ({
+      id, merchantName: "Coffee", cents: 2500, status: "rejected" as const, invoice: null, request: null, txid, paymentUnknown, createdAt: 1, expiresAt: 0,
+    });
+    const combined = combineOrders([], [ctx("paid", "abc123", false), ctx("maybe", null, true), ctx("never", null, false)]);
+    expect(combined.find((o) => o.id === "paid")?.statusHint).toBe("paymentSubmitted");
+    expect(combined.find((o) => o.id === "maybe")?.statusHint).toBe("unknown");
+    expect(combined.find((o) => o.id === "never")?.statusHint).toBe("cancelled");
   });
 });
 
@@ -394,7 +404,7 @@ describe("an open gift card order", () => {
     expect(piggy.invoiceVerifiable).toBe(false);
     expect(piggy.order.invoice).toEqual(invoice);
     const ctx = ctxPlaceholder({
-      id: "c1", merchantName: "Fixture", cents: 2500, status: "unpaid", invoice, txid: null,
+      id: "c1", merchantName: "Fixture", cents: 2500, status: "unpaid", invoice, request: null, txid: null,
       paymentUnknown: false, createdAt: 1, expiresAt: 4_000_000_000,
     });
     expect(ctx.invoiceVerifiable).toBe(false);

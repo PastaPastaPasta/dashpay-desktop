@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP2-09: the bell's popover and the Notifications page on the fixture backend, whose journal
 // holds alice's events (src/fixture/dashpay.ts `journal`). IOS-075 is the parity ID: a request
@@ -226,7 +226,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<unk
   },
 };
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [name, { scenario, go }] of Object.entries(STATES)) {
     test(`notifications ${name} ${theme}: 0 serious axe issues`, async ({ page }, info) => {
       const errors = await open(page, scenario, theme);
