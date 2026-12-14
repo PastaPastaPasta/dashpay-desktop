@@ -177,7 +177,7 @@
   color: var(--dw-role-text-link);
 }
 
-[data-layout="compact"] .page-settings :is(.settings-card > .dash-button, .settings-card > .card-actions > .dash-button):active:not(:disabled) {
+[data-layout="compact"] .page-settings :is(.settings-card > .dash-button, .settings-card > .card-actions > .dash-button)[data-pressed]:not(:disabled) {
   background: var(--dw-role-neutral-tint);
 }
 
@@ -726,7 +726,7 @@
   text-align: start;
 }
 
-[data-layout="compact"] .more-profile:active {
+[data-layout="compact"] .more-profile[data-pressed] {
   background: var(--dw-role-neutral-tint);
 }
 

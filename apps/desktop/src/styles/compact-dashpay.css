@@ -261,7 +261,7 @@
   background: transparent;
 }
 
-[data-layout="compact"] .page-contacts .contact-row:active {
+[data-layout="compact"] .page-contacts .contact-row[data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 
@@ -1542,7 +1542,7 @@
   border-radius: 0;
 }
 
-[data-layout="compact"] .notifications button.bell-row-open:active {
+[data-layout="compact"] .notifications button.bell-row-open[data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 

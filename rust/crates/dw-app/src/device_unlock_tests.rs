@@ -202,10 +202,21 @@ fn a_lost_or_damaged_key_is_reported_and_unlocks_nothing() {
             _ => store.then(Outcome::Return(vec![7; 32])),
         }
         let e = unlock_device(&demo).expect_err(damage);
-        assert_eq!(e["code"], "app.device_unlock_key_lost", "{damage}: {e}");
+        // A secret the vault refuses (`wrong`) sets the slot aside, its entry kept; the wallet
+        // asks for its passphrase.
+        let code = if damage == "wrong" {
+            "app.device_unlock_not_protected"
+        } else {
+            "app.device_unlock_key_lost"
+        };
+        assert_eq!(e["code"], code, "{damage}: {e}");
         assert_eq!(lock_state(&demo)["state"], "locked", "{damage}");
         if damage == "wrong" {
-            assert!(index(&demo).is_some(), "{damage}");
+            assert!(index(&demo).is_none(), "{damage}");
+            assert!(
+                data_dir(&demo).join("device-unlock.refused.json").exists(),
+                "{damage}"
+            );
             assert!(!store.entries.lock().unwrap().is_empty(), "{damage}");
         }
         if damage != "corrupt" && damage != "wrong" {
@@ -409,6 +420,9 @@ fn a_device_slot_left_behind_by_add_passphrase_gives_way_to_the_passphrase() {
     );
 }
 
+/// A device secret the vault refuses, with nothing marking that it would stop (a damaged or
+/// replaced vault file): its entry is kept and its index set aside, so the wallet asks for its
+/// passphrase and the passphrase the vault takes unlocks.
 #[test]
 fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
     let store = FakeStore::new();
@@ -427,15 +441,21 @@ fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
     *store.entries.lock().unwrap() = kept_entries.clone();
 
     let e = unlock_device(&demo).expect_err("refused");
-    assert_eq!(e["code"], "app.device_unlock_key_lost", "{e}");
-    let e = demo
-        .call(
-            "add_passphrase",
-            json!({ "newPassphrase": "other", "prompt": prompt() }),
-        )
-        .expect_err("refused");
-    assert_eq!(e["code"], "app.device_unlock_key_lost", "{e}");
-    assert_eq!(std::fs::read(&path).unwrap(), kept_index);
+    assert_eq!(e["code"], "app.device_unlock_not_protected", "{e}");
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read(data_dir(&demo).join("device-unlock.refused.json")).unwrap(),
+        kept_index
+    );
+    assert_eq!(*store.entries.lock().unwrap(), kept_entries);
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["protected"],
+        false
+    );
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "stronger" }))["state"],
+        "unlocked"
+    );
     assert_eq!(*store.entries.lock().unwrap(), kept_entries);
 }
 

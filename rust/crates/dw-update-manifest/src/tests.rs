@@ -228,6 +228,9 @@ fn a_revoked_or_expired_signing_subkey_is_refused() {
 fn every_content_rule_is_enforced() {
     use Rejection as R;
     type Expected = fn(&Rejection) -> bool;
+    // Keep this aligned with the signed size-huge fixture. It remains over the cap
+    // when MAX_PAYLOAD is lowered, so the test checks the actual refused size.
+    const SIZE_HUGE: u64 = 1 << 30 | 1;
     let cases: &[(&str, Expected)] = &[
         ("channel-candidate", |r| {
             *r == R::Channel("candidate".into())
@@ -277,7 +280,9 @@ fn every_content_rule_is_enforced() {
         ("url-http", |r| matches!(r, R::Url(_))),
         ("platform-missing", |r| matches!(r, R::Platform(_))),
         ("size-zero", |r| *r == R::Size(0)),
-        ("size-huge", |r| *r == R::Size(MAX_PAYLOAD + 1)),
+        ("size-huge", |r| {
+            *r == R::Size(SIZE_HUGE) && SIZE_HUGE > MAX_PAYLOAD
+        }),
         ("sha-uppercase", |r| matches!(r, R::Hash(_))),
         ("sha-short", |r| *r == R::Hash("2c26b46b".into())),
     ];

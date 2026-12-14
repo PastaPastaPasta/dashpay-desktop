@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // The restore of the wallet data from before the upgrade: a restore that stopped the open (each state),
 // the foreign lineage's Keep the current files, Restore earlier data through its confirm and a restart,
@@ -31,7 +31,7 @@ const STATES = [
 ];
 
 test.describe("a restore that stopped the open", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const { name, title, buttons } of STATES)
       test(`shows ${name}'s screen, never onboarding (${theme})`, async ({ page }) => {
         const errors = trackPageErrors(page);
@@ -106,7 +106,7 @@ test.describe("a restore that stopped the open", () => {
 });
 
 test.describe("the foreign lineage", () => {
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`Keep the current files keeps them and opens them, restored (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("funded", theme, "&openRestore=foreign:otherLineage"));
@@ -167,7 +167,7 @@ test.describe("Restore earlier data", () => {
     await expectNoWallet(page);
   });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`Restart and restore asks for the restore and restarts; the earlier data opens with the banner (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("funded", theme, "&openRefused=refusedRestore&restoreAvailable=yes"));
@@ -241,7 +241,7 @@ test.describe("what RESTORED waits for", () => {
     { scenario: "restored-waiting-history", wait: "historyLoad", text: "Waiting for a wallet's history to load.", finish: false },
   ];
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     for (const { scenario, wait, text, finish } of WAITS)
       test(`${wait}: its line under the banner, Try again and Report a problem (${theme})`, async ({ page }) => {
         const errors = trackPageErrors(page);
@@ -264,7 +264,7 @@ test.describe("what RESTORED waits for", () => {
     await expect(page.getByTestId("restored-banner")).toBeVisible();
   });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`Finish without Dash Platform reopens without it: the banner goes, Platform and Shielded funds stay held (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("restored-waiting-platform", theme));
@@ -287,7 +287,7 @@ test.describe("what RESTORED waits for", () => {
       expect(errors).toEqual([]);
     });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`an open without Dash Platform that fails opens as usual, and the panel says so (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("restored-finish-rolled-back", theme));
@@ -305,7 +305,7 @@ test.describe("what RESTORED waits for", () => {
       expect(errors).toEqual([]);
     });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`Core funds free, Platform and Shielded funds held: the panel without the banner, and no Finish (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("restored-status-platform-only", theme));
@@ -334,7 +334,7 @@ test.describe("what RESTORED waits for", () => {
     expect(errors).toEqual([]);
   });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`a history that failed to load names the wallet, with Report a problem only (${theme})`, async ({ page }) => {
       await page.goto(fixtureUrl("restored-status-history-failed", theme));
       await expect(page.getByTestId("restored-history-failed")).toHaveText(
@@ -346,7 +346,7 @@ test.describe("what RESTORED waits for", () => {
       await expect.poll(async () => (await world(page)).linksOpened).toEqual(["issues"]);
     });
 
-  for (const theme of THEMES)
+  for (const theme of FUNCTIONAL_THEMES)
     test(`a clear that couldn't be written: Try again writes it and the banner goes (${theme})`, async ({ page }) => {
       await page.goto(fixtureUrl("restored-status-clear-failed", theme));
       await expect(page.getByTestId("restored-clear-failed")).toContainText("couldn't save that the check is done");

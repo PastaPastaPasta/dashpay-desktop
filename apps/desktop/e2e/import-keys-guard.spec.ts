@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ShellCommand } from "../src/api/generated/types";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Settings ▸ Backups ▸ Import keys takes an HD seed or an extended private key: like the
 // recovery-phrase flows (onboarding.spec.ts, D27), the field is not on the page until the shell
@@ -27,7 +27,7 @@ async function axeClean(page: Page) {
 
 const field = (page: Page) => page.getByTestId("settings-keys-text");
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Import keys shows no key field until the window is protected (${theme})`, async ({ page }) => {
     const errors = await backups(page, theme);
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));

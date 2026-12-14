@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { FIXTURE_FILES, FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../src/fixture/settings";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Restore from a file during setup on the fixture backend: Choose File… (or a typed path), the
 // backup's passphrase, then the new vault's, then every wallet of the backup. DW_ROUTE_SHOTS=<dir>
@@ -28,7 +28,7 @@ async function shot(page: Page, name: string, theme: Theme) {
 
 const walletIds = (page: Page) => page.evaluate(() => window.__dwFixture!.world.wallets.map((w) => w.summary.walletId));
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`restore a backup on a new install ${theme}: choose the file, its passphrase, then the vault's`, async ({ page }) => {
     const errors = await open(page, "no-wallet-backup-file", theme);
     await shot(page, "welcome", theme);

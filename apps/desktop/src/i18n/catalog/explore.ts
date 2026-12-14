@@ -55,6 +55,7 @@ export const explore = {
     title: "Where are you?",
     useMine: "Use my location",
     locating: "Finding your location…",
+    settings: "Allow location in Settings",
     denied: "Location is turned off for DashPay. Enter a city or ZIP code instead.",
     unavailable: "Couldn't find your location. Enter a city or ZIP code instead.",
     manual: "City or ZIP code",

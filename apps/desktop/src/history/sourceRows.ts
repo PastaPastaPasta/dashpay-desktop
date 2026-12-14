@@ -27,6 +27,8 @@ export type ActivityRow = TxRow & {
   /** A Shielded spend whose cost is not known: a scan found it moved only change, and its fee is underivable
    * from scan data (the library's `ShieldedSpend`, `fee: None`). Its amount is 0 only for want of one. */
   amountUnknown?: true;
+  /** Credits that came to less than one duff: the row's amount is 0 only because duffs cannot hold it. */
+  belowDuff?: true;
 };
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
@@ -34,16 +36,16 @@ export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shi
 export const SourceRowText = {
   platformIncoming: "Received on Platform",
   platformOutgoing: "Sent from Platform",
-  moveToCore: "Moved to Dash wallet",
+  moveToCore: TxTitle.withdraw,
   platformSend: "Sent to a Platform address",
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: "Identity balance top-up",
+  toIdentity: TxTitle.topUp,
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
-  fromCore: "Moved from Dash wallet",
+  fromCore: TxTitle.topUp,
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
-  fromShielded: "From Shielded",
+  fromShielded: TxTitle.unshield,
   /** A move of the Platform addresses' credits into this wallet's own Shielded balance. */
-  toShielded: "Moved to Shielded",
+  toShielded: TxTitle.shield,
   /** The value left on a transfer to Shielded that Platform refused, recovered to the Platform balance. */
   recovered: "Recovered from an unfinished transfer",
   /** What Platform returned to this wallet's Platform address when it could not create the
@@ -55,16 +57,14 @@ export const SourceRowText = {
   mayLand: "May still go through",
   /** A Shielded spend a scan found whose cost (its fee) it cannot know: never a "0.00". */
   amountUnknown: "Amount not known",
-  shieldedAdd: "Added to Shielded",
-  shieldedToPlatform: "Moved to Platform",
+  shieldedAdd: TxTitle.shield,
+  shieldedToPlatform: TxTitle.unshield,
   shieldedSentToPlatform: "Sent to Platform",
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
   /** What a scan rebuilt of a move's change, with only a time range (the engine's residual). */
   shieldedChange: "Shielded change",
-  /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
-  unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
   contactPayment: "Paid from Platform",
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
@@ -158,6 +158,7 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
     address: internal || a.kind === "send" || a.kind === "contactPayment" ? a.to : a.address,
     ...(a.state === "pending" && !unknown && (move || a.kind === "fromCore" || a.kind === "fromShielded") ? { pendingDispatch: a.pendingDispatch ?? "queued" } : {}),
     ...(a.contact ? { counterparty: a.contact } : {}),
+    ...(amount === 0 && !replaced && !unknown && creditsToDuffs(a.credits) === 0 && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
   };
 }
 
@@ -196,6 +197,7 @@ export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): Ac
     ...(a.notBefore !== undefined ? { notBefore: a.notBefore } : {}),
     ...(a.notAfter !== undefined ? { notAfter: a.notAfter } : {}),
     ...(a.kind === "spend" && a.direction === "out" && BigInt(a.credits) === 0n && a.feeCredits === null ? { amountUnknown: true as const } : {}),
+    ...(amount === 0 && !toSelf && BigInt(a.credits) > 0n ? { belowDuff: true as const } : {}),
   };
 }
 
@@ -242,7 +244,7 @@ export function sourceRowTitle(row: TxRow): string {
     case "unshield":
       return row.category === "platform" ? SourceRowText.shieldedToPlatform : SourceRowText.shieldedSentToPlatform;
     case "withdrawal":
-      return row.category === "platform" ? SourceRowText.moveToCore : SourceRowText.shieldedSent;
+      return row.category === "platform" ? TxTitle.unshield : SourceRowText.shieldedSent;
     case "received":
       return SourceRowText.shieldedReceived;
     case "sent":
@@ -445,18 +447,20 @@ const decorateSource = (row: ActivityRow): RowDecor => {
  * device that made them, whose records a restore or a restart does not carry. `pendingShields`:
  * the locks Shielded status lists as not applied yet (`ShieldedStatus.pendingShields`), which read
  * as the shield from the moment they exist, before the engine marks them settled. */
-export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string }[] = []): TxRow[] {
-  const shields = new Set<string>(pendingShields.map((p) => p.txid));
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined, pendingShields: readonly { txid: string; recipient?: string }[] = []): TxRow[] {
+  const shields = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [] : [p.txid])));
+  const payments = new Set<string>(pendingShields.flatMap((p) => (p.recipient ? [p.txid] : [])));
   const unlocks = new Set<string>();
   for (const a of shielded ?? []) {
     if (!a.coreTxid) continue;
     if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
     else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
   }
-  if (shields.size === 0 && unlocks.size === 0) return rows;
+  if (shields.size === 0 && unlocks.size === 0 && payments.size === 0) return rows;
   return rows.map((r) => {
+    if (r.txType === "assetLock" && !r.purpose && payments.has(r.txid)) return { ...r, purpose: { kind: "shieldPayment", activityId: null } };
     if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
-    if (r.txType === "platformTransfer" && r.amount > 0 && !r.label && unlocks.has(r.txid)) return { ...r, label: SourceRowText.unshield };
+    if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;
   });
 }
@@ -479,21 +483,21 @@ export function decorateActivityRow(
 ): RowDecor {
   // A transfer on its way is a transfer, pending: where it goes, never "Sent".
   if (row.txType === "assetLock" && !isProblem(row.status)) {
-    if (pendingShields.has(row.txid)) return { title: t("transfer.status.toShielded"), note: TxTitle.chipPending };
+    if (pendingShields.has(row.txid)) return { title: row.purpose?.kind === "shieldPayment" ? t("pay.route.sentToShielded") : t("transfer.status.toShielded"), note: TxTitle.chipPending };
     if (pendingFunds.has(row.txid)) return { title: t("transfer.status.toPlatform"), note: TxTitle.chipPending };
   }
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
     return { tag: SOURCE_TAG.shielded };
   }
   if (row.txType === "assetLock" && row.platformFund) {
-    const transfer = { internalTransfer: true, tag: SOURCE_TAG.platform };
+    const transfer = { tag: SOURCE_TAG.platform };
     if (isProblem(row.status) || row.status.dropped) return transfer;
     if (row.platformFund.state === "pending") {
       return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
-  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === TxTitle.unshield)) {
     return { tag: SOURCE_TAG.shielded };
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
