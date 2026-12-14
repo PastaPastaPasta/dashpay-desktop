@@ -101,6 +101,8 @@ pub(crate) use registration_shielded::preserve_consumed_proofs;
 #[cfg(test)]
 mod own_unlock_tests;
 #[cfg(test)]
+mod read_bound_tests;
+#[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
 mod removal_gate_tests;

@@ -46,6 +46,7 @@
     "allow-token-balances",
     "allow-token-history",
     "allow-token-add",
+    "allow-token-add-cancel",
     "allow-token-remove",
     "allow-credits-cost-table",
     "allow-credits-top-up-quote",

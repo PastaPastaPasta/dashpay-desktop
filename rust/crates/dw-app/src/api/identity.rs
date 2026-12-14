@@ -418,9 +418,17 @@ commands! {
     }
 
     /// Adds a token to the wallet's list once Platform proves it exists.
+    /// `add_id` is this add's own id, which a cancel names.
     #[facade("DashPay::add_token")]
-    fn token_add(state, wallet_id: String, token: String) -> TokenInfo {
-        Ok(state.dashpay(&wallet_id).await?.add_token(token).await?.into())
+    fn token_add(state, wallet_id: String, token: String, add_id: String) -> TokenInfo {
+        Ok(state.dashpay(&wallet_id).await?.add_token(token, add_id).await?.into())
+    }
+
+    /// Drops the add `add_id` of a token still checking: its add sheet was
+    /// left or its ID edited. Other adds go on.
+    #[facade("DashPay::cancel_add_token")]
+    fn token_add_cancel(state, wallet_id: String, token: String, add_id: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.cancel_add_token(token, add_id).await?)
     }
 
     /// Removes a token the user added.

@@ -9513,6 +9513,12 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-xs);
 }
 
+/* Its line is held while empty, as a line of text would hold it: the sheet keeps its height when a
+   problem shows. */
+.tokens-add-form .form-problem:empty::before {
+  content: "\200b";
+}
+
 .profile-row-actions,
 .profile-credits-actions,
 .profile-request-actions {

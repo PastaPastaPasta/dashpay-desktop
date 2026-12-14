@@ -17,4 +17,6 @@ export const common = {
   listSeparator: ", ",
   /** An amount field holds text that is no amount; `example` is a number in the unit, as typed. */
   invalidAmount: "Enter an amount in {unit}, for example {example}.",
+  /** A read the engine ended without an answer (`platform.timeout`): the sheet stays open to try again. */
+  tookTooLong: "That took too long. Try again.",
 } as const satisfies Tree;
