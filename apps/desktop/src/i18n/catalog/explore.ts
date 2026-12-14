@@ -58,6 +58,7 @@ export const explore = {
     settings: "Allow location in Settings",
     denied: "Location is turned off for DashPay. Enter a city or ZIP code instead.",
     unavailable: "Couldn't find your location. Enter a city or ZIP code instead.",
+    off: "Location is off on this phone.",
     manual: "City or ZIP code",
     manualPlaceholder: "e.g. Chicago or 60601",
     noPlaces: "No city or ZIP code in the directory matches “{text}”.",

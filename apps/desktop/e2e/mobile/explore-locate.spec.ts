@@ -88,6 +88,21 @@ test("refused: the button opens Settings once the OS asks no more, then asks aga
   await expect(button).toHaveAttribute("data-mode", "settings");
 });
 
+test("Android: a permission dialog closed without a choice is no refusal: the next press asks again", async ({ page }, info) => {
+  test.skip(osOf(info) !== "android", "iOS's location alert cannot be closed without a choice");
+  await openSheet(page, info, "&locate=prompt&locateAnswer=close");
+  const button = page.getByTestId("explore-locate");
+  expect(await press(page)).toBe(false);
+  await expect(button).toHaveAttribute("data-mode", "locate");
+  await expect(page.getByTestId("explore-locate-problem")).toHaveText("");
+  expect(await press(page)).toBe(false);
+  expect(await calls(page)).toEqual([
+    { asked: "permission", kind: "dismissed" },
+    { asked: "permission", kind: "dismissed" },
+  ]);
+  expect(await settingsOpened(page)).toBe(0);
+});
+
 test("a recent place shows at once; a newer fix then replaces it", async ({ page }, info) => {
   await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=1500");
   const tapped = Date.now();
@@ -101,6 +116,40 @@ test("a recent place shows at once; a newer fix then replaces it", async ({ page
   ]);
 });
 
+/** Each store row's distance ("0.5 mi"), in list order. */
+const rowDistances = async (page: Page) =>
+  (await page.getByTestId("explore-merchant-row").allInnerTexts()).map((row) => row.match(/[\d.,]+\s*(?:mi|km)\b/)?.[0] ?? "");
+
+test("the newer fix moves the place: the distances change when it lands", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=2500");
+  await page.getByTestId("explore-locate").tap();
+  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("explore-merchant-row").first()).toBeVisible();
+  const recent = await rowDistances(page);
+  await expect.poll(() => calls(page), { timeout: 8000 }).toEqual([
+    { asked: null, kind: "found", recent: true },
+    { asked: null, kind: "found", fresh: true },
+  ]);
+  await expect.poll(() => rowDistances(page), { timeout: 8000 }).not.toEqual(recent);
+  await expect(page.getByTestId("explore-location")).toContainText("Your location");
+});
+
+test("a city chosen while the newer fix is on its way keeps its place", async ({ page }, info) => {
+  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=4000");
+  await page.getByTestId("explore-locate").tap();
+  await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
+  await reopen(page);
+  await page.getByTestId("explore-place-input").fill("New");
+  await page.getByTestId("explore-place-results").getByRole("button", { name: "New York, New York" }).tap();
+  await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  const chosen = await rowDistances(page);
+  // The late answer lands: it loses to the place the user chose after the press.
+  await page.waitForTimeout(5000);
+  expect((await calls(page)).length).toBe(2);
+  await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
+  expect(await rowDistances(page)).toEqual(chosen);
+});
+
 test("Precise allowed once is not asked for again", async ({ page }, info) => {
   await openSheet(page, info, "&locate=approximate&locateUpgrade=allow");
   expect(await press(page)).toBe(true);
@@ -112,16 +161,27 @@ test("Precise allowed once is not asked for again", async ({ page }, info) => {
   ]);
 });
 
-test("location off: Settings on iPhone; on Android the city or ZIP code", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=off");
+for (const scale of ["", "&textScale=1.3"])
+test(`location off for the whole phone: the line says so, and no Settings button${scale ? " (large text)" : ""}`, async ({ page }, info) => {
+  await openSheet(page, info, `&locate=off${scale}`);
+  await page.waitForTimeout(400);
+  // One line, in the room the sheet keeps for it: nothing moves (the sheet grows from its foot,
+  // so a longer line would lift its top and button).
+  const boxes = () =>
+    Promise.all(["explore-place-sheet", "explore-locate", "explore-place-input"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+  const before = await boxes();
   expect(await press(page)).toBe(false);
+  (await boxes()).forEach((box, i) => {
+    expect(Math.abs(box.y - before[i].y)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.height - before[i].height)).toBeLessThanOrEqual(0.5);
+  });
   const button = page.getByTestId("explore-locate");
-  if (osOf(info) === "ios") {
-    await expect(button).toHaveAttribute("data-mode", "settings");
-  } else {
-    await expect(button).toHaveAttribute("data-mode", "locate");
-    await expect(page.getByTestId("explore-locate-problem")).toHaveText("Couldn't find your location. Enter a city or ZIP code instead.");
-  }
+  // The app's own Settings page cannot turn the phone's location back on.
+  await expect(button).toHaveAttribute("data-mode", "locate");
+  await expect(button).toHaveText("Use my location");
+  await expect(page.getByTestId("explore-locate-problem")).toHaveText("Location is off on this phone.");
+  expect(await calls(page)).toEqual([{ asked: null, kind: "off" }]);
+  expect(await settingsOpened(page)).toBe(0);
 });
 
 for (const scale of ["", "&textScale=1.3"])
