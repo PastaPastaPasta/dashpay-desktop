@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { continueWithoutMixing } from "./dashpay";
-import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`mid-sync pill and status bar open sync progress (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("dashpay-waiting-for-sync", theme));

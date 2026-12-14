@@ -4,7 +4,7 @@ import { CLUB, HOME, OFFICE, OP_UPDATE_SAVED } from "../src/fixture/masternodes"
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 
 // MG-10 S3: Change keys or payout (ProUpRegTx, signed with the owner key) and the operator
 // explanation sheet on the fixture. DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also writes each
@@ -32,7 +32,7 @@ async function shot(page: Page, name: string, theme: string) {
 const sheet = (page: Page) => page.getByTestId("mn-change-keys-sheet");
 const PAYOUT = "yNewPayoutMn7qR2vWx9KfT4Mn7qR2vWx9";
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`change keys ${theme}: the PoSe warning, the recorded payout, then send; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "mn-list", theme);
     await page.getByTestId(`mn-row-${HOME}`).click();
@@ -108,7 +108,7 @@ test("a given operator key and another payout address are signed as reviewed; a 
   expect(terms).toMatchObject({ operatorPublicKey: "ab".repeat(48), payoutAddress: PAYOUT });
 });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`an update that didn't go out ${theme}: send it again, or discard it`, async ({ page }) => {
     const errors = await open(page, "mn-update-not-sent", theme);
     await page.getByTestId(`mn-row-${HOME}`).click();
@@ -181,7 +181,7 @@ test("a saved change that didn't go out: Discard, then a fresh preview, with not
   expect(errors).toEqual([]);
 });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`a change already sent ${theme}: the sheet says how to free the masternode (#438)`, async ({ page }) => {
     const errors = await open(page, "mn-update-sent", theme);
     await page.getByTestId(`mn-row-${HOME}`).click();
@@ -196,7 +196,7 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`a change abandoned in Activity ${theme}: a new one previews, and sending it says how to clear the old one`, async ({ page }) => {
     const errors = await open(page, "mn-update-abandoned", theme);
     await page.getByTestId(`mn-row-${HOME}`).click();
