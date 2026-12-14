@@ -114,7 +114,9 @@ function markedWords(text: string, unknown: ReadonlySet<number>) {
   });
 }
 
-/** Copies the phrase after a warning that clipboard managers keep what is copied. Not on a phone:
+/** Copies the phrase after a warning that clipboard managers keep what is copied; Windows and macOS
+ * keep it out of their clipboard history and other devices, and it leaves the clipboard at the lock
+ * (`device.copySecret`). Not on a phone:
  * its clipboard is shared further (keyboards' history and sync, other devices, apps reading on
  * paste), and nothing marks the words local-only or sensitive there. */
 export function PhraseCopy({ words }: { words: string[] }) {
@@ -135,7 +137,8 @@ function PhraseCopyAction({ words }: { words: string[] }) {
     setState("writing");
     trigger.current?.focus();
     try {
-      await navigator.clipboard.writeText(words.join(" "));
+      // Through the shell: kept out of clipboard history and other devices, cleared at the lock.
+      await device.copySecret(words.join(" "));
       setState("copied");
     } catch {
       setState("failed");

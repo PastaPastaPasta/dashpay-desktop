@@ -252,6 +252,53 @@ fn entry(kind: Kind, amount: u64, status: Status) -> ShieldedActivityEntry {
     }
 }
 
+/// #2225 (2): the rows a Shielded payment of 50 credits to `[9; 43]` may
+/// find added while it applied. Only its own row is labelled Sent: not
+/// another install's shield to this wallet (an own note), nor its payment
+/// to someone else or of another value (outgoing notes), nor a shield of
+/// another amount; and nothing when two rows could be it.
+#[test]
+fn a_shielded_payment_labels_only_its_own_new_row() {
+    use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
+    let to = [9; 43];
+    let row = |cmx: u8, amount| ShieldedActivityEntry {
+        id: [cmx; 32],
+        direction: Direction::In,
+        note_cmxs: vec![[cmx; 32]],
+        ..entry(Kind::ShieldFromAssetLock, amount, Status::Confirmed)
+    };
+    let sent = |cmx: u8, recipient: [u8; 43], value| ShieldedOutgoingNote {
+        cmx: [cmx; 32],
+        recipient: recipient.to_vec(),
+        value,
+        memo: Vec::new(),
+        block_height: 1,
+    };
+    let own = [note(1, 50)];
+    let outgoing = [sent(2, [8; 43], 50), sent(3, to, 40), sent(5, to, 50)];
+    let pick = |added: Vec<ShieldedActivityEntry>| {
+        pool::payment_row(added, &own, &outgoing, &to, 50).map(|r| (r.id, r.kind, r.counterparty))
+    };
+    for unrelated in [row(1, 50), row(2, 50), row(3, 50), row(4, 60)] {
+        assert_eq!(pick(vec![unrelated.clone()]), None, "{:?}", unrelated.id);
+        assert_eq!(
+            pick(vec![unrelated, row(6, 50)]),
+            Some(([6; 32], Kind::Sent, Some(to.to_vec())))
+        );
+    }
+    assert_eq!(
+        pick(vec![row(5, 50)]),
+        Some(([5; 32], Kind::Sent, Some(to.to_vec()))),
+        "a pass recovered the payment's note already"
+    );
+    assert_eq!(pick(vec![row(6, 50), row(7, 50)]), None);
+    let two_notes = ShieldedActivityEntry {
+        note_cmxs: vec![[6; 32], [7; 32]],
+        ..row(6, 50)
+    };
+    assert_eq!(pick(vec![two_notes]), None);
+}
+
 #[test]
 fn only_the_recovered_external_output_marks_a_shield_as_a_payment() {
     use platform_wallet::wallet::shielded::ShieldedOutgoingNote;
