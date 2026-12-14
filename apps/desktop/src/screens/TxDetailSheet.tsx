@@ -7,7 +7,7 @@ import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
-import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
+import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
@@ -677,6 +677,11 @@ function ContactFact({
   );
 }
 
+/** The heading's amount: while the name is held it has no sign, as nothing says yet which way the money went. */
+export function headingAmount(amount: number, type: TxTypeName, held: boolean): { duffs: number; signed: boolean } {
+  return held ? { duffs: Math.abs(amount), signed: false } : shownAmount(amount, type);
+}
+
 /** The longest the details sheet holds a move's name and icon for the reads that may name it. */
 const HOLD_NAME_MS = 1_500;
 
@@ -722,7 +727,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
   // While the name is held the amount shows without a sign: the sign is the name's.
-  const shown = held ? { ...shownAmount(amount, type), signed: false } : shownAmount(amount, type);
+  const shown = headingAmount(amount, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
