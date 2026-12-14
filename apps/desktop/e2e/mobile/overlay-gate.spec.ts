@@ -87,11 +87,12 @@ async function markControls(page: Page, root: string, attr = "gate"): Promise<st
 
 /** What is wrong with an open overlay's place, if anything. A whole-screen cover is judged by what
  * it holds: its headings, text and controls between the insets. */
-async function misplaced(page: Page, o: { key: string; sheet: boolean; whole: boolean; toast: boolean }): Promise<string[]> {
+async function misplaced(page: Page, o: { key: string; label: string; sheet: boolean; whole: boolean; toast: boolean }): Promise<string[]> {
   const el = page.locator(`[data-gate-overlay="${o.key}"]`);
-  // A toast that went by itself since the listing is not waited for: it has no place. Anything else
-  // that vanished is waited for, so the test fails where it went.
-  const GONE = { timeout: o.toast ? 2_000 : undefined };
+  // A toast that went by itself since the listing is not waited for: it has no place. Nor is the lock
+  // screen, which the phone's own prompt (the fixture's, approving) can open on a loaded machine before
+  // this measure. Anything else that vanished is waited for, so the test fails where it went.
+  const GONE = { timeout: o.toast || o.label === "lock-screen" ? 2_000 : undefined };
   if (o.whole) {
     const inner = await el
       .evaluate((root) => {
