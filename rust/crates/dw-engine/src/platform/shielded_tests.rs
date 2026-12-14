@@ -4659,6 +4659,61 @@ fn a_missing_tip_does_not_overwrite_a_different_account_zero_key() {
 }
 
 #[test]
+fn a_tip_account_can_fund_a_payment_without_a_sweep() {
+    use platform_wallet::wallet::shielded::{ShieldedStore, SubwalletId};
+    let f = super::topup_tests::fixture(true);
+    add_identity(&f, f.wallet, 0);
+    let wallet = f.wallet;
+    let tip = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+    assert!(bound_address(&f.engine, &f.session, wallet).0.is_bound());
+    f.engine
+        .block_on(on_pool(&f.session, wallet, move |s, lib| async move {
+            assert!(lib.bind().await?.is_bound());
+            let coordinator = pool::coordinator(&s, &s.manager().unwrap(), None)
+                .await
+                .unwrap();
+            let mut store = coordinator.store().write().await;
+            for (account, n) in [(0, 1), (tip, 2)] {
+                let sub = SubwalletId::new(wallet.0, account);
+                store.save_note(sub, &note(n, n * NOTE)).unwrap();
+                store.set_last_synced_note_index(sub, 3).unwrap();
+            }
+            Ok(())
+        }))
+        .unwrap();
+    assert_eq!(
+        f.engine
+            .block_on(f.session.dashpay(wallet).shielded_status())
+            .unwrap()
+            .balance,
+        3 * NOTE
+    );
+    let quote = f
+        .engine
+        .block_on(
+            f.session.dashpay(wallet).shielded_send_quote(
+                f.engine
+                    .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                    .unwrap()
+                    .address,
+                NOTE,
+            ),
+        )
+        .unwrap();
+    assert!(quote.total_credits > NOTE && quote.total_credits < 2 * NOTE);
+    assert!(matches!(
+        f.engine.block_on(f.session.dashpay(wallet).shielded_send_quote(
+            f.engine
+                .block_on(f.session.dashpay(wallet).shielded_receive_address())
+                .unwrap()
+                .address,
+            2 * NOTE,
+        )),
+        Err(ShieldedError::InsufficientFunds { available, .. }) if available == 2 * NOTE
+    ));
+}
+
+#[test]
 fn tip_receipts_join_wallet_history_and_balance_but_notes_stay_separate() {
     use platform_wallet::wallet::shielded::{
         ShieldedDispatch, ShieldedDispatchKind, ShieldedDispatchPayload, ShieldedStore, SubwalletId,

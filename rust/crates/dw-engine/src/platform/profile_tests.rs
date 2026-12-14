@@ -1244,7 +1244,7 @@ fn profile_edits_never_sign_unverified_tip_fields() {
 #[test]
 fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
     use super::{TipChange, TipKind};
-    let f = fixture();
+    let f = Fixture::with_platform_balance(u64::MAX / 2);
     let network = f.s.vault.network();
     let read = || super::tips::addresses(f.document().as_ref(), network);
     let change = |kind, revision: String, address: Option<String>| {
@@ -1272,6 +1272,10 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
             .block_on(dp.preview_tip_address(b58(&id(ME)), kind))
             .unwrap()
     };
+    assert!(f
+        .engine
+        .block_on(dp.preview_tip_address(b58(&id(DAVE)), TipKind::Shielded))
+        .is_err());
     let address = preview(TipKind::Core);
     let current = f
         .engine
@@ -1303,7 +1307,7 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
         change(
             TipKind::Core,
             initial.revision.clone(),
-            Some("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf".into())
+            Some("not-a-dash-address".into())
         ),
         Err(PlatformError::InvalidArgument { .. })
     ));
