@@ -35,6 +35,7 @@ for (const size of [
     await page.setViewportSize(size);
     await openPhone(page, "funded", "light", "&safeTop=47&safeBottom=34&hold=shielded_status&hold=platform_addresses");
     await page.getByTestId("hero-amount").waitFor();
+    await page.getByTestId("breakdown-platform-pending").waitFor();
     await settle(page);
     const none = await look(page);
     expect(none.rows).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform-pending"]);
