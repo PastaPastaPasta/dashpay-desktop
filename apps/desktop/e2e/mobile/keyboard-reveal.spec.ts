@@ -36,26 +36,28 @@ const bodyOf = (page: Page) =>
     return { top: body.scrollTop, overflows: body.scrollHeight > body.clientHeight };
   });
 
-test("the focused field is above the sheet's pinned Submit in the first frame the keyboard is up", async ({ page }, info) => {
+test("the focused field comes above the sheet's pinned Submit in one step: where the first frame with the keyboard has it", async ({ page }, info) => {
   const s = await focusPassphrase(page, info);
-  // Read where the field and Submit are on the first frame after the resize, after the app's own reveal
-  // (its resize listener came first, so its frame callback runs first).
+  // Where the field is on the first frame the sheet has its keyboard-up size (WebKit can fire the resize a frame
+  // before its fixed sheet takes the new height), after the app's own reveal: its resize listener came first, so
+  // its frame callbacks run first. The field is read, not the pinned Submit: a sticky bar's rect is where it sat
+  // before the window shrank until a frame later.
   await page.evaluate(() => {
-    addEventListener(
-      "resize",
-      () =>
-        requestAnimationFrame(() => {
-          const rect = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
-          (window as { __firstFrame?: object }).__firstFrame = { field: rect("recovery-passphrase-field").bottom, submit: rect("recovery-passphrase-submit").top, end: innerHeight };
-        }),
-      { once: true },
-    );
+    const read = () => {
+      const field = document.querySelector('[data-testid="recovery-passphrase-field"]')!;
+      if (field.closest(".sheet-body")!.getBoundingClientRect().bottom > innerHeight + 0.5) return void requestAnimationFrame(read);
+      (window as { __firstFrame?: number }).__firstFrame = field.getBoundingClientRect().bottom;
+    };
+    addEventListener("resize", () => requestAnimationFrame(read), { once: true });
   });
   await raiseKeyboard(page, s.os, keyboardHeight(s.os, s.height), { width: s.width, height: s.height });
-  const first = await page.evaluate(() => (window as { __firstFrame?: { field: number; submit: number; end: number } }).__firstFrame);
-  expect(first, "no frame after the resize").toBeTruthy();
-  expect(first!.submit).toBeLessThanOrEqual(first!.end);
-  expect(first!.field, `field ends at ${first!.field}, Submit starts at ${first!.submit}`).toBeLessThanOrEqual(first!.submit);
+  await settle(page);
+  const first = await page.evaluate(() => (window as { __firstFrame?: number }).__firstFrame);
+  const field = (await page.getByTestId("recovery-passphrase-field").boundingBox())!;
+  const submit = (await page.getByTestId("recovery-passphrase-submit").boundingBox())!;
+  expect(submit.y + submit.height).toBeLessThanOrEqual(s.height - keyboardHeight(s.os, s.height));
+  expect(field.y + field.height, "the field ends above the Submit").toBeLessThanOrEqual(submit.y);
+  expect(first, "the field moved again after the first frame").toBe(field.y + field.height);
 });
 
 test("a sheet that overflows only after its field took focus goes back to its top when the keyboard goes", async ({ page }, info) => {

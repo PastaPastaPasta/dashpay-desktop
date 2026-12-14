@@ -21,6 +21,13 @@ async function key(page: Page, text: string) {
   for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
 }
 
+/** Empties an amount field on the app's keypad as a person does: its delete key, until nothing is left. */
+async function clearAmount(page: Page, testId: string) {
+  const field = page.getByTestId(testId);
+  for (let left = 40; left > 0 && (await field.inputValue()) !== ""; left--) await page.getByTestId("amount-key-delete").tap();
+  await expect(field).toHaveValue("");
+}
+
 const row = (page: Page) => page.getByTestId("transfer-sheet").locator(".ph-amount-row").first();
 
 for (const scale of ["1", "1.3"])
@@ -32,8 +39,7 @@ for (const scale of ["1", "1.3"])
     // Up to 6 characters the large size (or the second, measured, when six wide digits do not fit the track),
     // up to 10 the second, beyond it the third; 8 digits each side of the point is the longest amount.
     for (const [amount, sizes] of [["123", ["l"]], ["123456", ["l", "s"]], ["0.00000001", ["s"]], ["0.12345678", ["s"]], ["1234567.12345678", ["xs"]], ["12345678.12345678", ["xs"]]] as const) {
-      await page.getByTestId("transfer-amount").fill("");
-      await expect(page.getByTestId("transfer-amount")).toHaveValue("");
+      await clearAmount(page, "transfer-amount");
       await key(page, amount);
       await settle(page);
       const b = await amountRowBoxes(row(page));
@@ -42,8 +48,7 @@ for (const scale of ["1", "1.3"])
       expectAmountWhole(b);
       expectSameAmountFrame(empty, b);
     }
-    await page.getByTestId("transfer-amount").fill("");
-    await expect(page.getByTestId("transfer-amount")).toHaveValue("");
+    await clearAmount(page, "transfer-amount");
     await key(page, "1");
     await settle(page);
     const one = await amountRowBoxes(row(page));
@@ -91,7 +96,7 @@ test("Send's amount takes the same two steps on one box, and the longest amount 
   await settle(page);
   const empty = await measure();
   for (const [amount, size] of [["123456", "l"], ["0.12345678", "s"], ["12345678.12345678", "xs"]] as const) {
-    await page.getByTestId("pay-amount").fill("");
+    await clearAmount(page, "pay-amount");
     await key(page, amount);
     await settle(page);
     const m = await measure();
