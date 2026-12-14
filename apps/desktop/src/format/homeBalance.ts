@@ -318,9 +318,10 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
 }
 
 /** What a slot of Home's band shows: a balance's row; a zero row for a held balance that read zero
- * (drawn only, never counted as a balance); a skeleton row while its first read is out; a row with
- * "—" while that read has failed. */
-export type BandSlotKind = "row" | "zero" | "pending" | "failed";
+ * (drawn only, never counted as a balance); the figure of a balance the rows leave out (Dash alone,
+ * with nothing pending), drawn only, its amount already in the total; a skeleton row while its first
+ * read is out; a row with "—" while that read has failed. */
+export type BandSlotKind = "row" | "zero" | "figure" | "pending" | "failed";
 
 /** A phone's band under the total, slot by slot in `POOL_ROWS` order. While Home is on screen, a
  * balance that has awaited a figure or shown a row (`held`) keeps its own slot, and so does Dash, so a
@@ -336,7 +337,7 @@ export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, p
   const kind = (pool: Pool): BandSlotKind | null => {
     if (rows.has(pool)) return "row";
     const reading = pools[pool];
-    if (known(reading)) return "zero";
+    if (known(reading)) return reading === 0 ? "zero" : "figure";
     if (reading === "loading") return "pending";
     if (reading === "failed") return "failed";
     return null;

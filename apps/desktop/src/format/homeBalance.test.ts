@@ -608,6 +608,19 @@ describe("a phone's balance rows while balances are still read", () => {
     });
   });
 
+  it("a balance the rows leave out keeps its own figure: a positive Dash balance is never drawn as zero", () => {
+    const held = new Set<Pool>(["shielded", "platform"]);
+    // Dash alone with nothing pending has no row of its own, but its slot shows what it holds.
+    const dashAlone = { ...pools(0, 0), core: 3_039_000_000 };
+    expect(bandLayout([], held, dashAlone, true, 0).strip).toEqual([
+      { pool: "core", kind: "figure" },
+      { pool: "shielded", kind: "zero" },
+      { pool: "platform", kind: "zero" },
+    ]);
+    // Only a reading of exactly zero is a zero row.
+    expect(bandLayout([], held, { ...dashAlone, core: 0 }, true, 0).strip[0]).toEqual({ pool: "core", kind: "zero" });
+  });
+
   it("with nothing held, the strip is its rows, and one balance draws none and keeps no room", () => {
     expect(bandLayout(["core", "shielded"], new Set(), pools(125_000_000, 0), false, 0)).toEqual({
       strip: [{ pool: "core", kind: "row" }, { pool: "shielded", kind: "row" }],

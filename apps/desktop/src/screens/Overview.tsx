@@ -349,8 +349,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   // its figure holds and its value in the currency; the one tapped marked.
   const exactBalances = (current: Pool) => {
     const exact = (duffs: number) => shown.exact(duffs);
-    const listed = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
-    const whole = home ? rowFigures(home, listed.map((row) => row.pool), extra) : null;
+    const counted = rows.length > 0 ? rows : POOL_ROWS.filter((row) => row.pool === "core");
+    const whole = home ? rowFigures(home, counted.map((row) => row.pool), extra) : null;
+    // A slot the band draws without counting it (zero, a skeleton, "—", a figure the rows leave out)
+    // is listed too, with what its read says; the total stays the one Home counts.
+    const listed = POOL_ROWS.filter((row) => counted.some((c) => c.pool === row.pool) || slots.some((slot) => slot.pool === row.pool));
     const inCoinJoin = (() => {
       const money = coinJoinMoney(coinjoin, shown.phone);
       return money?.inHomeDash ? money.duffs : 0;
@@ -360,7 +363,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       const lines = [said.subtitle, pool === "core" && balances && !discreet ? coreSubtitle(balances, exact, "", arriving.core) : "", pool === "core" ? "" : said.detail, pool === "core" && inCoinJoin > 0 && !discreet ? inCoinJoinText(exact(inCoinJoin)) : ""];
       const facts = [...new Set(lines.flatMap((line) => line.split(tr("home.core.separator"))).filter(Boolean))];
       const reading = home ? home.pools[pool] : "loading";
-      return { pool, title, duffs: whole?.figures[pool] ?? null, failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };
+      return { pool, title, duffs: whole?.figures[pool] ?? (known(reading) ? reading : null), failed: reading === "failed", facts: discreet ? [] : facts, current: pool === current };
     });
     return { total: home?.total ?? 0, entries, shown, fiat, discreet };
   };
@@ -430,7 +433,9 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
-            if (slot.kind !== "row")
+            if (slot.kind !== "row") {
+              const reading = home.pools[row.pool];
+              const figure = slot.kind === "zero" ? 0 : slot.kind === "figure" && known(reading) ? reading : null;
               return (
                 <Fragment key={slot.pool}>
                   {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
@@ -439,16 +444,17 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
                     description={row.subtitle}
                     subtitle=""
                     detail=""
-                    amount={slot.kind === "zero" ? fmt(0) : slot.kind === "failed" ? null : undefined}
+                    amount={figure !== null ? fmt(figure) : slot.kind === "failed" ? null : undefined}
                     unitName={unit}
                     testId={slot.kind === "pending" ? `breakdown-${row.pool}-pending` : `breakdown-${row.pool}`}
                     icon={POOL_ICON[row.pool]}
                     pending={slot.kind === "pending"}
-                    fiat={slot.kind === "zero" && <FiatLine fiat={fiat} duffs={0} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
+                    fiat={figure !== null && <FiatLine fiat={fiat} duffs={shown.shownDuffs(figure)} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} orZero />}
                     onOpen={() => setInfoPool(row.pool)}
                   />
                 </Fragment>
               );
+            }
             const reading = home.pools[row.pool];
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, fmt);

@@ -2735,6 +2735,14 @@ const SCENARIOS = {
     }
     return w;
   },
+  /** Dash alone with nothing pending (Shielded and Platform at zero, used before): no row under the
+   * total, and a held Shielded or Platform read leaves Dash's slot showing its own figure. */
+  "fiat-testnet-dash-settled": (t): World => {
+    const w = withTestnetPrices(withEmptyPools(base(t)));
+    const main = w.wallets[0];
+    main.summary = { ...main.summary, balances: { ...FUNDED_BALANCES, unconfirmed: 0, total: FUNDED_BALANCES.confirmed } };
+    return w;
+  },
   /** `fiat-testnet-shielded-only` with a DashPay name and today's rows: Dash added to Shielded, and three
    * Platform receipts (0.00006843, a fraction of a duff, 0.0009). */
   "fiat-testnet-home-rows": (t): World => {
