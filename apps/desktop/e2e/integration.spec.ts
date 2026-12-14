@@ -203,7 +203,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await page.getByTestId("transfer-amount").fill("0.001");
     await page.getByTestId("transfer-continue").click();
     await authorize(page, page.getByTestId("shielded-go"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     await expect(row).toBeVisible();
   });
@@ -211,7 +211,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
   test("Check again reads the same lock and clears it once it is proved", async ({ page }) => {
     await open(page, "shielded-checking");
     await authorize(page, page.getByTestId("pending-checking-action"));
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("pending-checking")).toHaveCount(0);
   });
@@ -265,6 +265,6 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("transfer-continue").click();
     await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-unrecorded-dialog")).toHaveCount(0);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^Shielded$/);
   });
 });
