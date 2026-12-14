@@ -1272,10 +1272,11 @@ fn tip_edits_check_ownership_and_the_verified_revision_and_keep_other_fields() {
             .block_on(dp.preview_tip_address(b58(&id(ME)), kind))
             .unwrap()
     };
-    assert!(f
-        .engine
-        .block_on(dp.preview_tip_address(b58(&id(DAVE)), TipKind::Shielded))
-        .is_err());
+    assert!(
+        f.engine
+            .block_on(dp.preview_tip_address(b58(&id(DAVE)), TipKind::Shielded))
+            .is_err()
+    );
     let address = preview(TipKind::Core);
     let current = f
         .engine
