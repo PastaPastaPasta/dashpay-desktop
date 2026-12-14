@@ -60,8 +60,7 @@ test("PAY-6 a username that is no contact finds the user, who gets a contact req
   // The eligibility reads after the send fail, which keeps the last answer: the card says the
   // request went without them.
   await page.evaluate(() => window.__dwFixture!.fail("dashpay_eligibility", "none"));
-  await page.getByTestId("pay-found-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-found-send"));
   // The line says the request went, and takes focus; no second line repeats it.
   await expect(page.getByTestId("pay-found-line")).toHaveText("Contact request sent. You can pay Marta once they accept.");
   await expect(page.getByTestId("pay-found-send")).toHaveCount(0);
@@ -145,8 +144,7 @@ test("PAY-6 a request sent from the card turns into Pay once they accept", async
   await page.getByTestId("pay-contacts").click();
   await searchFor(page, "mar");
   await networkRow(page, "Marta").click();
-  await page.getByTestId("pay-found-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-found-send"));
   await expect(page.getByTestId("pay-found-line")).toHaveText("Contact request sent. You can pay Marta once they accept.");
   await expect(page.getByTestId("pay-found-pay")).toHaveCount(0);
   // Marta accepts on her device.
@@ -168,8 +166,7 @@ test("PAY-6 a refused Enable on the found user's card says why", async ({ page }
   await searchFor(page, "mal");
   await networkRow(page, "Mallory").click();
   await expect(page.getByTestId("pay-found-line")).toHaveText("Enable DashPay to send contact requests.");
-  await page.getByTestId("pay-found-enable").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-found-enable"));
   await expect(page.getByTestId("pay-found-enable-outcome")).toBeVisible();
   await expect(page.getByTestId("pay-found-enable-outcome")).not.toBeEmpty();
   await expect(page.getByTestId("pay-found-enable")).toBeEnabled();
@@ -302,8 +299,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<unk
       await page.getByTestId("pay-contacts").click();
       await searchFor(page, "mar");
       await networkRow(page, "Marta").click();
-      await page.getByTestId("pay-found-send").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("pay-found-send"));
       await expect(page.getByTestId("pay-found-status")).toBeFocused();
     },
   },
@@ -313,8 +309,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<unk
       await page.getByTestId("pay-contacts").click();
       await searchFor(page, "mar");
       await networkRow(page, "Marta").click();
-      await page.getByTestId("pay-found-send").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("pay-found-send"));
       await expect(page.getByTestId("pay-found-send")).toHaveCount(0);
       await page.getByTestId("pay-found-back").click();
       await expect(networkRow(page, "Marta")).toContainText("Request sent");

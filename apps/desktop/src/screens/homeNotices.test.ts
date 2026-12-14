@@ -18,9 +18,8 @@ const CARDS = [
   "ProtocolAdvisoryBanner",
   "HomeInvitationCard",
   "DroppedNoticeBanner",
-  "UnfinishedTransfersCard",
+  "TransferAttention",
   "ExportStagingBanner",
-  "RatesConsentCard",
   "BackupReminder",
   "CoinJoinCard",
 ];

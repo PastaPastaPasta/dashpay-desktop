@@ -1,14 +1,17 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend, usePlainSpendable } from "../../api/queries";
+import { useBackHandler } from "../../app/navigation";
+import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useRateCurrencies, useRates } from "../../fiat/rates";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { FavoriteStar } from "./FavoriteStar";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
@@ -109,6 +112,8 @@ export function PurchasePane({
   cardsrelayAccount,
   onClose,
   onOrderCreated,
+  details,
+  signInOffers = [],
 }: {
   merchant: UnifiedMerchant;
   wallet: WalletSummary;
@@ -121,10 +126,17 @@ export function PurchasePane({
   cardsrelayAccount: CardsRelayAccount | null;
   onClose: () => void;
   onOrderCreated: (created: CreatedOrder) => void;
+  /** Where the merchant is (its places, directions), under the purchase. */
+  details?: ReactNode;
+  /** A seller one sign-in away (PiggyCards before its account, on mainnet), offered beside the live
+   * ones; its price shows once signed in (the directory's figure can be stale). */
+  signInOffers?: readonly { provider: "piggy" }[] | null;
 }) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  // On a phone the merchant covers the list as a page of its own: back returns to the merchants.
+  useBackHandler(true, onClose, { page: true });
   const networkDir = network.dirName;
   const spendable = usePlainSpendable(wallet.walletId);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -246,6 +258,7 @@ export function PurchasePane({
     [ctxOffers, products, effectiveBitrefill, cardsrelayOffers],
   );
   const loading =
+    signInOffers === null ||
     (othersLoading && !cardsrelayHasAmounts) ||
     (comparingCardsrelay && options.fixedValues.length === 0 && options.range === null);
 
@@ -289,6 +302,12 @@ export function PurchasePane({
   const [fixedCents, setFixedCents] = useState<number | null>(null);
   const [customInput, setCustomInput] = useState("");
   const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
+  const [joining, setJoining] = useState(false);
+  const joinPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (joining) joinPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [joining]);
+  const joinable = piggySignedIn || !piggyAccount ? [] : (signInOffers ?? []).filter((o) => o.provider === "piggy");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [quotedShort, setQuotedShort] = useState<Shortfall | null>(null);
@@ -502,6 +521,7 @@ export function PurchasePane({
             </span>
           )}
         </div>
+        <FavoriteStar walletId={wallet.walletId} network={networkDir} merchant={merchant} />
         <button
           type="button"
           className="gift-icon-close gift-close"
@@ -534,6 +554,14 @@ export function PurchasePane({
               onSelect={pickProvider}
             />
           )}
+          {joinable.map((o) => (
+            <button key={o.provider} type="button" className="gift-offer is-join" data-testid={`gift-offer-${o.provider}-join`} aria-expanded={joining} onClick={() => setJoining(true)}>
+              <span className="gift-offer-body">
+                <ProviderIdentity provider={o.provider} />
+                <span className="gift-offer-values">{t("giftCards.joinToBuy")}</span>
+              </span>
+            </button>
+          ))}
           {hasFixed && hasRange && (
             <div className="segmented" role="group" aria-label={t("giftCards.value", { currency })} data-testid="gift-amount-mode">
               <button
@@ -794,6 +822,7 @@ export function PurchasePane({
           {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
+          <ActionBar className="action-bar-inline">
           <DashButton
             type="submit"
             variant="filledBlue"
@@ -803,16 +832,15 @@ export function PurchasePane({
             why={
               blocker === "receipt"
                 ? t("giftCards.bitrefill.receiptEmailRequired")
-                : blocker === "amount"
-                  ? activeMode === "custom" && customInput.trim() !== ""
-                    ? amountWhy ?? t("giftCards.chooseValue")
-                    : t("giftCards.chooseValue")
+                : blocker === "amount" && activeMode === "custom" && customInput.trim() !== ""
+                  ? amountWhy ?? undefined
                   : undefined
             }
             data-testid="gift-quote-submit"
           >
             {busy ? t("giftCards.gettingQuote") : blocker === "comparing" ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
+          </ActionBar>
           {chosen && comparingRates && <p className="field-hint" role="status">{t("giftCards.comparingRates")}</p>}
           {altBitrefillOffer && !busy && (
             <DashButton
@@ -867,15 +895,18 @@ export function PurchasePane({
         />
       )}
 
-      {authNeeded === "piggy" && piggyAccount && !piggySignedIn && (
-        <PiggyAccountPanel
-          walletId={wallet.walletId}
-          status={piggyAccount}
-          stored={piggyStored}
-          compact
-          onSignedIn={() => setAuthNeeded(null)}
-        />
+      {(authNeeded === "piggy" || (joining && joinable.length > 0)) && piggyAccount && !piggySignedIn && (
+        <div ref={joinPanel}>
+          <PiggyAccountPanel
+            walletId={wallet.walletId}
+            status={piggyAccount}
+            stored={piggyStored}
+            compact
+            onSignedIn={() => setAuthNeeded(null)}
+          />
+        </div>
       )}
+      {details}
     </aside>
   );
 }

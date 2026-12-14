@@ -210,13 +210,14 @@ test("AND-069–071 / IOS-134 What is username voting? opens the voting info and
   await expect(sheet).toHaveCount(0);
 });
 
-test("IOS-065 J1: the intro and the cost; Create username opens the wizard's first step, Cancel comes back", async ({ page }) => {
+test("IOS-065 J1: the intro, no fee line and no voting link; Create username opens the wizard's first step, Cancel comes back", async ({ page }) => {
   const errors = await openJoin(page, "dashpay-no-identity");
-  await expect(page.getByTestId("join-intro").locator("h2")).toHaveText("Create username");
+  await expect(page.getByTestId("join-intro").locator("h2")).toHaveText("Pay friends by name");
   await expect(page.getByTestId("join-readiness")).toHaveAttribute("data-kind", "join");
-  await expect(page.getByTestId("join-cost")).toHaveText(
-    "A username costs about 0.031 tDASH. Usernames the network votes on cost more; the exact cost is shown before you pay.",
-  );
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await expect(page.getByTestId("join-cost")).toHaveCount(0);
+  await expect(page.getByTestId("join-voting-info")).toHaveCount(0);
+  await expect(page.getByTestId("page-joinDashPay")).not.toContainText(/vot/i);
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
   const readiness = page.getByTestId("join-shielded-readiness");
   await expect(readiness.locator("summary")).toBeVisible();
@@ -225,7 +226,7 @@ test("IOS-065 J1: the intro and the cost; Create username opens the wizard's fir
   await expect(readiness.getByRole("list")).toBeVisible();
   await page.getByTestId("join-create").click();
   await payFromDashWallet(page);
-  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Choose a username");
+  await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2");
   await page.getByTestId("registration-back").click();
   await expect(page.getByTestId("registration-pay-with")).toBeVisible();
   await page.getByTestId("registration-cancel").click();
@@ -236,7 +237,7 @@ test("IOS-065 J1: the intro and the cost; Create username opens the wizard's fir
 test("IOS-065 J1 a shortfall, J3 watch-only, J2 held until synced, J7 a failed quote", async ({ page }) => {
   await openJoin(page, "empty");
   // C-funding F16: no shortfall while the Shielded balance can pay; one naming both once it cannot.
-  await expect(page.getByTestId("join-cost")).toBeVisible();
+  await expect(page.getByTestId("join-create")).toBeVisible();
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
   await setShielded(page, { balance: "0", notes: undefined });
   await expect(page.getByTestId("join-shortfall")).toHaveText(
@@ -252,8 +253,8 @@ test("IOS-065 J1 a shortfall, J3 watch-only, J2 held until synced, J7 a failed q
   await expect(page.getByTestId("join-waiting")).toHaveText("Available after sync finishes");
 
   await openJoin(page, "dashpay-no-identity", "light", "&fail=registration_quote:none");
-  await expect(page.getByTestId("join-cost")).toHaveText("Usernames the network votes on cost more than others. The exact cost is shown before you pay.");
   await expect(page.getByTestId("join-create")).toBeEnabled();
+  await expect(page.getByTestId("join-cost")).toHaveCount(0);
 });
 
 test("IOS-065 J4–J6: a registration in flight shows its screen on the Join page (DP1-09 D12); a joined wallet says so", async ({ page }) => {
@@ -308,13 +309,8 @@ test("DP5-03 an invitation link opens its claim screen in place of the Join intr
 for (const theme of FUNCTIONAL_THEMES) {
   test(`IOS-129 / IOS-134 Join page, voting info and FAQ ${theme}: 0 serious axe issues`, async ({ page }) => {
     const errors = await openJoin(page, "dashpay-no-identity", theme);
-    await expect(page.getByTestId("join-cost")).toBeVisible();
+    await expect(page.getByTestId("join-create")).toBeEnabled();
     expect(await seriousAxeViolations(page)).toEqual([]);
-
-    await page.getByTestId("join-voting-info").click();
-    await expect(page.getByTestId("voting-info")).toBeVisible();
-    expect(await seriousAxeViolations(page)).toEqual([]);
-    await page.keyboard.press("Escape");
 
     await page.getByTestId("join-faq").click();
     const faq = page.getByTestId("dashpay-faq");

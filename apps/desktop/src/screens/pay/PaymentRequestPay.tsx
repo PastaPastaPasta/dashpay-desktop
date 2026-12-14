@@ -5,6 +5,7 @@
 // writes exactly the request's outputs into it before it signs, sends it at most once per order
 // (`bip70Broadcast`), then tells the merchant and reads the answer.
 
+import { leaveFinishedFlow } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/backend";
@@ -232,7 +233,7 @@ export function RequestPanel({
     <section className="card-l1 request-panel" data-testid="pay-request">
       <h2>{t("pay.request.title")}</h2>
       <div className="confirm-summary">
-        <AmountText className="confirm-amount" text={shown.full(r.total)} unitName={unit} glyphFactor={0.8} />
+        <AmountText className="confirm-amount" text={shown.exact(r.total)} unitName={unit} glyphFactor={0.8} />
         <p className="placeholder-note">{t("pay.request.feeNote")}</p>
       </div>
       <dl className="detail-list" data-testid="pay-request-facts">
@@ -263,12 +264,12 @@ export function RequestPanel({
           <DetailRow key={o.address} label={i === 0 ? (many ? t("pay.request.payToMany", { count: r.outputs.length }) : t("pay.request.payTo")) : ""} testId={`pay-request-output-${i}`}>
             <span className="request-output">
               <span className="address-full">{o.address}</span>
-              <AmountText className="detail-amount" text={shown.full(o.amount)} unitName={unit} glyph={false} />
+              <AmountText className="detail-amount" text={shown.exact(o.amount)} unitName={unit} glyph={false} />
             </span>
           </DetailRow>
         ))}
         <DetailRow label={t("pay.request.total")} testId="pay-request-total">
-          <AmountText text={shown.full(r.total)} unitName={unit} glyph={false} />
+          <AmountText text={shown.exact(r.total)} unitName={unit} glyph={false} />
         </DetailRow>
         <DetailRow label={t("pay.request.expires")} testId="pay-request-expiry">
           {expiryText(r.expiresAt, nowMs)}
@@ -433,6 +434,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
             const { outcome } = phase;
             if (outcome.kind !== "failed") recordPaid(outcome.txid);
             sheets.done(show);
+            if (outcome.kind === "sent" && !show) leaveFinishedFlow();
           }}
         />
       )}

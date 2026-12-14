@@ -10,7 +10,10 @@ import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lo
 import { keys } from "../api/queries";
 import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
+import { installDeviceBridge, webDeviceInfo, device } from "./device";
+import { LOCK_ON_LEAVE_SECS } from "../settings/autoLock";
 import { startVaultLockGuard } from "./vaultLockGuard";
+import { overOwnSurface, ownSurfaceUntilReturn } from "./appPresence";
 import { showShellToast } from "../components/toast";
 import { SecurityText } from "../settings/security";
 
@@ -75,6 +78,23 @@ function fakeTarget() {
   };
 }
 
+/** A page the test hides and shows (`document.visibilityState`). */
+function fakePage() {
+  const target = fakeTarget();
+  let state: DocumentVisibilityState = "visible";
+  return {
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    get visibilityState() {
+      return state;
+    },
+    set(next: DocumentVisibilityState) {
+      state = next;
+      target.emit("visibilitychange");
+    },
+  };
+}
+
 function unlockedStatus(): LockStatus {
   return { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 }
@@ -106,6 +126,8 @@ function setup(
     gateClosed?: boolean;
     followGate?: boolean;
     gcTime?: number;
+    page?: ReturnType<typeof fakePage>;
+    shellKeepsClock?: boolean;
   } = {},
 ) {
   const client = new QueryClient(options.gcTime !== undefined ? { defaultOptions: { queries: { gcTime: options.gcTime } } } : undefined);
@@ -137,7 +159,7 @@ function setup(
   };
   const clock = fakeClock(options.clockStart ?? 0);
   const target = fakeTarget();
-  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true });
+  const guard = startVaultLockGuard(backend, client, { clock, target, bindBrowserShortcut: true, page: options.page ?? null, shellKeepsClock: options.shellKeepsClock });
   const dispose = guard.dispose;
   guard.dispose = () => {
     dispose();
@@ -501,5 +523,164 @@ describe("VaultLockGuard", () => {
     overdue.guard.onRootCrash();
     expect(overdue.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
     overdue.guard.dispose();
+  });
+});
+
+describe("a phone's Immediately", () => {
+  const desktop = device.info;
+  afterEach(() => installDeviceBridge({ info: desktop }));
+
+  it("locks when the page is hidden, never after an idle second in front", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: LOCK_ON_LEAVE_SECS, page });
+    clock.advance(10_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    page.set("hidden");
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("a computer with one second saved keeps its idle timer and ignores hiding", async () => {
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: LOCK_ON_LEAVE_SECS, page });
+    page.set("hidden");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    clock.advance(1_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+});
+
+describe("a phone counts the time away from the app", () => {
+  const desktop = device.info;
+  afterEach(() => installDeviceBridge({ info: desktop }));
+  const phone = () => installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+
+  it("never locks in front, however long without a tap", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 60, page });
+    clock.advance(30 * 60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    expect(guard.armed).toBe(false);
+    guard.dispose();
+  });
+
+  it("a short leave does not lock; a leave as long as the setting does, at its end", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 60, page });
+    page.set("hidden");
+    clock.advance(30_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    clock.advance(10 * 60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    page.set("hidden");
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("a leave whose timer could not run locks on return", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 300, page });
+    page.set("hidden");
+    clock.jumpWithoutFiring(301_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("the share sheet, a scanner or a picker of ours is not leaving", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 60, page });
+    let close!: () => void;
+    const sheet = overOwnSurface(() => new Promise<void>((r) => (close = r)));
+    page.set("hidden");
+    clock.advance(5 * 60_000);
+    page.set("visible");
+    close();
+    await sheet;
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    ownSurfaceUntilReturn();
+    page.set("hidden");
+    clock.advance(5 * 60_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    // Back in front, the next leave counts again.
+    page.set("hidden");
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("where the shell sends presence, it keeps the clock: the renderer's deadline goes and none starts again", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard, emitShell } = setup({ autoLockSecs: 60, page });
+    await flushMicrotasks();
+    page.set("hidden");
+    emitShell({ kind: "presence", state: "away" });
+    clock.advance(5 * 60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    page.set("visible");
+    emitShell({ kind: "presence", state: "front", awayMs: 300_000 });
+    page.set("hidden");
+    clock.advance(5 * 60_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("in a phone app the shell's clock is the only one: a page timer frozen away never locks on wake", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: 60, page, shellKeepsClock: true });
+    // An in-app browser over the app hides the page before any presence arrives; its timers
+    // freeze, then the page wakes far past the setting.
+    page.set("hidden");
+    clock.jumpWithoutFiring(10 * 60_000);
+    page.set("visible");
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    expect(guard.armed).toBe(false);
+    // Nor does a wall clock set back or forward decide anything here.
+    page.set("hidden");
+    clock.advance(24 * 3600_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("Never stays never, in front and away", async () => {
+    phone();
+    const page = fakePage();
+    const { clock, backend, guard } = setup({ autoLockSecs: null, page });
+    page.set("hidden");
+    clock.advance(24 * 3600_000);
+    page.set("visible");
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
   });
 });

@@ -85,7 +85,7 @@ describe("payment request copy", () => {
   it("says the merchant's answer with the sent payment", () => {
     expect(ackNote({ kind: "acknowledged", memo: "Thanks" })).toBe("The merchant confirmed the payment: “Thanks”");
     expect(ackNote({ kind: "acknowledged", memo: null })).toBe("The merchant confirmed the payment.");
-    expect(ackNote({ kind: "notAcknowledged" })).toMatch(/sent, but the merchant may not have been notified/);
+    expect(ackNote({ kind: "notAcknowledged" })).toMatch(/Sent, but the merchant may not have been told/);
     expect(ackNote({ kind: "noPaymentUrl" })).toBeUndefined();
   });
 
@@ -197,7 +197,7 @@ describe("payment request panel", () => {
 describe("payment request confirm sheet", () => {
   const confirm = (facts: RequestFacts, r: Bip70Request) => {
     const spec = requestSpec(r)!;
-    const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000_000, totalSent: r.total, leftOver: 0 };
+    const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000_000, totalSent: r.total, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
     const draft: DraftApi = { paymentRequest: facts, estimate: vi.fn(), prepare: vi.fn(), broadcast: vi.fn(), abandon: vi.fn(), createUnsigned: vi.fn(), close: vi.fn() };
     return render(
       createElement(ConfirmSheet, {

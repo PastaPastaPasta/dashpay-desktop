@@ -9,9 +9,11 @@ import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
 import { useDisplay, type Display } from "../format/display";
 import { useUi } from "../app/ui";
+import { useCompact } from "../app/layout";
 import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAside,
+  TxTitle,
   contactLetters,
   detailDate,
   groupAmount,
@@ -20,6 +22,7 @@ import {
   groupHistoryRows,
   historyBucketKey,
   historyBucketTitle,
+  relativeDay,
   isProblem,
   rowDate,
   rowParty,
@@ -29,6 +32,7 @@ import {
   trailingStatus,
   txChip,
   txIcon,
+  txNoteLine,
   txTitle,
   weekday,
   type HistoryBucket,
@@ -38,6 +42,7 @@ import {
 } from "../format/tx";
 import { t as tNow, useT } from "../i18n";
 import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
+import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
 import type { UsedIcon } from "./icons";
 
@@ -76,6 +81,8 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
 export interface RowDecor {
   internalTransfer?: boolean;
   title?: string;
+  /** Drawn in place of `title`. */
+  titleNode?: ReactNode;
   leading?: ReactNode;
   /** The row's source, as a tag beside the time (Platform rows among the Core ones). */
   tag?: string;
@@ -89,35 +96,50 @@ export interface RowDecor {
 
 function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext; onOpen: (row: TxRow) => void; decorate?: (row: TxRow) => RowDecor }) {
   const decor = decorate?.(row);
-  const title = decor?.title ?? txTitle(row);
+  const compact = useCompact();
+  const title = decor?.title ?? txTitle(row, compact);
+  const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
   const shown = shownAmount(row.amount, type);
-  const amount = ctx.display.compact(shown.duffs, shown.signed);
+  const amount = ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
+  const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
     (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
   const body = (
     <>
-      {leading}
+      <span className="tx-row-lead">
+        {leading}
+        {letters !== null && !decor?.leading && (
+          <span className={`compact-only tx-row-direction is-${sent ? "sent" : "received"}`} aria-hidden="true">
+            <VectorIcon name={sent ? "send" : "receive"} size={10} stroke={3.4} />
+          </span>
+        )}
+      </span>
       <span className="tx-row-text">
-        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{title}</span>
+        <span className={`tx-row-title ${isProblem(row.status) ? "is-problem" : ""}`}>{decor?.titleNode ?? title}</span>
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
+          {noteLine && <span className="tx-row-note">{noteLine}</span>}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
-          {chip && <Chip tone={isProblem(row.status) ? "danger" : "info"}>{chip}</Chip>}
+          {chip && (
+            <Chip tone={isProblem(row.status) ? "danger" : "info"} quiet={chip === TxTitle.chipInstantSend}>
+              {chip}
+            </Chip>
+          )}
         </span>
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
         {!decor?.hideAmount && <AmountText className="tx-row-amount" text={amount} unitName={ctx.display.name} />}
-        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={shown.duffs} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} />}
+        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} />}
       </span>
     </>
   );
@@ -161,8 +183,8 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           </span>
           {shown && (
             <span className="tx-row-trailing">
-              <AmountText className="tx-row-amount" text={ctx.display.compact(shown.duffs, shown.signed)} unitName={ctx.display.name} />
-              <FiatLine fiat={ctx.fiat} duffs={shown.duffs} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} />
+              <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
+              <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} />
             </span>
           )}
         </button>
@@ -234,7 +256,7 @@ function TxGroup({
         <h3 className="tx-group-day" id={titleId}>
           {title}
         </h3>
-        {bucket.kind === "day" && <span className="tx-group-weekday">{weekday(bucket.day, ctx.locale)}</span>}
+        {bucket.kind === "day" && !relativeDay(bucket.day, ctx.now) && <span className="tx-group-weekday">{weekday(bucket.day, ctx.locale)}</span>}
       </header>
       <ul className="tx-group-rows" role="list">
         {grouped.map((item) =>

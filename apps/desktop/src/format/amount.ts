@@ -112,6 +112,41 @@ export function full(amount: number, signed: boolean, unit: Unit = "DASH"): stri
   return format(unit, amount, signed, "standard", false);
 }
 
+/** `amount` cut toward zero to `keep` of the unit's decimals, in duffs: never more than it is. */
+export function floorDuffs(amount: number, unit: Unit, keep: number): number {
+  const step = 10 ** Math.max(0, DECIMALS[unit] - keep);
+  return Math.sign(amount) * Math.floor(Math.abs(amount) / step) * step;
+}
+
+/** The decimals `brief` keeps of `amount`: every one where fewer would cut it to zero. */
+export function briefKeep(amount: number, unit: Unit, places: number | null): number {
+  const decimals = DECIMALS[unit];
+  const keep = Math.min(decimals, places ?? (Math.abs(amount) >= FACTOR[unit] ? 2 : 4));
+  return amount !== 0 && floorDuffs(amount, unit, keep) === 0 ? decimals : keep;
+}
+
+/** `amount` cut toward zero to `keep` decimals, trailing zeros trimmed to two. */
+export function briefAt(amount: number, signed: boolean, unit: Unit, keep: number): string {
+  const s = format(unit, floorDuffs(amount, unit, keep), signed, "standard", false);
+  const dot = s.indexOf(".");
+  if (dot < 0) return s;
+  return trimDecimals(s.slice(0, dot + 1 + keep), Math.min(2, keep));
+}
+
+/** A phone's shortened amount (W4): floored to `places` decimals, or by default 2 for a whole coin
+ * and more, 4 below one, trailing zeros trimmed to two, so a balance never reads more than it is.
+ * An amount that would read as zero shows whole, so a non-zero amount never reads as zero (a
+ * 0.00000226 fee stays 0.00000226). */
+export function brief(amount: number, signed: boolean, unit: Unit = "DASH", places: number | null = null): string {
+  if (DECIMALS[unit] === 0) return format(unit, amount, signed, "standard", false);
+  return briefAt(amount, signed, unit, briefKeep(amount, unit, places));
+}
+
+/** The duffs `brief` shows of `amount`: the digits it drops, dropped. */
+export function briefDuffs(amount: number, unit: Unit = "DASH", places: number | null = null): number {
+  return floorDuffs(amount, unit, briefKeep(amount, unit, places));
+}
+
 /** Discreet mode (QT-039): every digit of the floored zero replaced by `#`. */
 export function masked(digits = 2, unit: Unit = "DASH"): string {
   return floored(0, digits, unit).replace(/0/g, "#");

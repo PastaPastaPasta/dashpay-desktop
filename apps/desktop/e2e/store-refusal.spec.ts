@@ -86,7 +86,7 @@ test.describe("StorageInUse", () => {
     test(`only a restart frees a store held until one, never onboarding (${scenario})`, async ({ page }) => {
       await page.goto(fixtureUrl(scenario, "light", "&storageInUse=restart"));
       await expect(page.getByTestId("storage-in-use-text")).toHaveText(
-        "DashPay Desktop hasn't finished closing the wallet data it had open before, so it can't open it again yet. Your wallets and funds aren't affected. Restart DashPay Desktop to finish.",
+        "DashPay Desktop is still closing your wallet data. Your funds are safe. Restart DashPay Desktop to finish.",
       );
       await expect(page.getByTestId("storage-in-use-retry")).toHaveCount(0);
       await expectNoWallet(page);
@@ -227,7 +227,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     expect(await restoreCalls(page)).toEqual(["recover"]);
     expect(await appExits(page)).toEqual(["restart"]);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "DashPay Desktop couldn't read your earlier wallet data and started with a new folder. Reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+      "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.",
     );
     await expect(page.getByTestId("store-refused")).toHaveCount(0);
 
@@ -242,7 +242,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expect(page.getByTestId("onboarding-welcome").locator("h1")).toHaveText("Add a wallet");
     await expectRestoreOnly(page);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Until the first sync finishes, reconnect your hardware wallet or restore a software wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+      "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
     );
     await restorePhrase(page, SECOND_PHRASE);
     await page.getByTestId("onboarding-open").click();
@@ -258,7 +258,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expect(page.getByTestId("hero")).toBeVisible();
     await command(page, { kind: "addWallet" });
     for (const id of ["onboarding-create", "onboarding-restore", "onboarding-restore-file"]) await expect(page.getByTestId(id)).toBeVisible();
-    await expect(page.getByTestId("onboarding-welcome-text")).toHaveText("Create a new wallet, or restore one with its recovery phrase or a backup file.");
+    await expect(page.getByTestId("onboarding-welcome-text")).toHaveCount(0);
     await page.getByTestId("onboarding-cancel").click();
     await page.evaluate(() => (window.__dwFixture!.world.restored = true));
 

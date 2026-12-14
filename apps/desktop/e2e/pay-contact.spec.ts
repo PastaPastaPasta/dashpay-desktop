@@ -46,10 +46,11 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
     const c = wallet.coins[0];
     const coin = (vout: number, amount: number, extra: object) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount, spendable: true, confirmations: 10, ...extra });
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }), coin(2, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 })];
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 10, denominatedPercent: 10, partiallyMixedPercent: 10, mixedPercent: 10, averageRounds: 4 },
       sessions: [],
       queueSize: 0,
@@ -203,12 +204,12 @@ test("IOS-050 the picker searches the contacts and requests, and Change goes bac
 test("IOS-050 Accept and pay accepts the request and pays it under one passphrase", async ({ page }) => {
   const errors = await openPay(page);
   await pickerRow(page, GRACE).click();
-  await expect(page.getByTestId("pay-banner")).toContainText("Accept and send accepts it and sends the payment in one step.");
+  await expect(page.getByTestId("pay-banner")).toContainText("Accept and pay accepts it and pays in one step.");
   await fillAmount(page, "0.02");
   const sheet = page.getByTestId("pay-confirm");
   await expect(sheet).toContainText(`Accept ${GRACE}'s contact request and send this payment?`);
   await expect(sheet.getByTestId("pay-confirm-accept")).toContainText("Accepted with this payment");
-  await expect(sheet.getByTestId("pay-confirm-send")).toHaveText("Accept and send");
+  await expect(sheet.getByTestId("pay-confirm-send")).toHaveText("Accept and pay");
   await send(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expect(page.getByTestId("pay-result-note")).toHaveText(`You and ${GRACE} are now contacts.`);
@@ -262,8 +263,7 @@ test("an unfunded accept-and-pay offers a top-up and keeps the payment for revie
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("pay-confirm-error")).toHaveText("The passphrase you entered was incorrect.");
   await send(page);
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
   await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
@@ -279,7 +279,7 @@ test("IOS-050 Accept and pay when another device accepted first pays under the s
   await openPay(page);
   await pickerRow(page, GRACE).click();
   await fillAmount(page, "0.02");
-  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Accept and send");
+  await expect(page.getByTestId("pay-confirm-send")).toHaveText("Accept and pay");
   // Accepted elsewhere while the sheet was open: the engine says `contact.already_contact`.
   await world(page, (w) => {
     const grace = w.dashpay.contacts.find((c) => c.summary.username === "grace")!;
@@ -375,11 +375,11 @@ test("IOS-074 the pane's Pay and Accept and pay open the tab on that contact", a
   await row(GRACE).click();
   await page.getByTestId("contact-accept-pay").click();
   await expect(page.getByTestId("pay-payee-name")).toHaveText(GRACE);
-  await expect(page.getByTestId("pay-banner")).toContainText("Accept and send");
+  await expect(page.getByTestId("pay-banner")).toContainText("Accept and pay");
   // dave's lock: the pane says so and Pay leads to the banner.
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
   await row("dave").click();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. The Send screen shows it and checks it again.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("A payment to this contact may have been sent. Send shows it.");
   await page.getByTestId("contact-pay").click();
   await expect(page.getByTestId("pay-banner")).toHaveAttribute("data-kind", "paymentLock");
 });
@@ -463,10 +463,11 @@ test("ROW73 a payment of all the normal funds shows no refusal behind its result
     wallet.coins = [coin(1, 50_000_000, { coinjoinDenominated: false, coinjoinRounds: null }), coin(2, 100_001_000, { coinjoinDenominated: true, coinjoinRounds: 1 })];
     const b = wallet.summary.balances!;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: 150_001_000, total: b.total - b.confirmed + 150_001_000 } };
+    w.coinjoin.settings.targetAmountDash = 0.01;
     w.coinjoin.mixers[wallet.summary.walletId] = {
-      state: "idle",
+      state: "mixing",
       stopReason: null,
-      status: { kind: "idle" },
+      status: { kind: "mixingInProgress" },
       progress: { overallPercent: 20, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 0, averageRounds: 1 },
       sessions: [],
       queueSize: 0,
@@ -513,7 +514,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await openPay(page, "dashpay-private-request", theme);
     await pickerRow(page, GRACE).click();
     await page.getByTestId("pay-amount").fill("0.02");
-    const refusal = page.getByText("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
+    const refusal = page.getByText("They sent you a private contact request, which this version can't pay. You can ignore it in Contacts.");
     await expect(refusal).toBeVisible();
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await refusal.scrollIntoViewIfNeeded();

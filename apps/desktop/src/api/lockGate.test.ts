@@ -25,6 +25,7 @@ import {
   walletNamesForRecovery,
 } from "./lockGate";
 import { keys } from "./queries";
+import { pinCredential } from "../app/deviceUnlock";
 
 const STATUS: LockStatus = { state: "unlocked", encrypted: true, quickUnlockEnrolled: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [] };
 
@@ -34,7 +35,7 @@ afterEach(() => resetWalletGate());
 describe("forgetWalletContent", () => {
   it("keeps the lock screen's reads and the network, and drops everything else", () => {
     const client = new QueryClient();
-    const kept = [keys.network, keys.lockStatus, keys.lastLockReport, [...keys.lockReconcile, { flows: [] }], keys.lockDrain, keys.upgradeNotice, keys.receiveAddress("w")];
+    const kept = [keys.network, keys.lockStatus, keys.lastLockReport, [...keys.lockReconcile, { flows: [] }], keys.lockDrain, keys.upgradeNotice, keys.receiveAddress("w"), [...keys.deviceUnlock, "locked", true, 1]];
     const dropped = [
       keys.wallets,
       keys.balance("w"),
@@ -110,7 +111,7 @@ describe("the lock gate", () => {
     const client = new QueryClient();
     const asked: string[] = [];
     const ask = (name: string) => async () => (asked.push(name), name);
-    const backend = guardWhileLocked({ kind: "fixture", balance: ask("balance"), draftBroadcast: ask("draftBroadcast"), unlock: ask("unlock"), quickUnlockProvider: ask("provider"), unlockWithDevice: ask("device"), lockStatus: ask("lockStatus"), onEvent: ask("onEvent") } as unknown as Backend);
+    const backend = guardWhileLocked({ kind: "fixture", balance: ask("balance"), draftBroadcast: ask("draftBroadcast"), unlock: ask("unlock"), quickUnlockProvider: ask("provider"), quickUnlock: ask("device"), lockStatus: ask("lockStatus"), onEvent: ask("onEvent") } as unknown as Backend);
     expect(await backend.balance("w")).toBe("balance");
     closeWalletGate(client);
     const refused = await backend.draftBroadcast(1, 2).catch((e: unknown) => e);
@@ -119,11 +120,54 @@ describe("the lock gate", () => {
     await expect(backend.balance("w")).rejects.toMatchObject({ code: "vault.locked" });
     expect(await backend.unlock({ kind: "passphrase", passphrase: "p" } as never)).toBe("unlock");
     expect(await backend.quickUnlockProvider()).toBe("provider");
-    expect(await backend.unlockWithDevice()).toBe("device");
+    expect(await backend.quickUnlock()).toBe("device");
     expect(await backend.lockStatus()).toBe("lockStatus");
     expect(backend.kind).toBe("fixture");
     expect(asked).toEqual(["balance", "unlock", "provider", "device", "lockStatus"]);
     expect(refusedWhileLocked({ code: "vault.locked", message: "", data: null })).toBe(false);
+  });
+
+  it("lets a PIN unlock and a restore onto a PIN through while locked, and nothing else a PIN does", async () => {
+    const client = new QueryClient();
+    const asked: string[] = [];
+    const ask = (name: string) => async () => (asked.push(name), name);
+    const backend = guardWhileLocked({
+      kind: "fixture",
+      unlock: ask("unlock"),
+      unlockMixingOnly: ask("unlockMixingOnly"),
+      recoverWithMnemonic: ask("recoverWithMnemonic"),
+      changePassphrase: ask("changePassphrase"),
+      setPinBiometric: ask("setPinBiometric"),
+      onEvent: ask("onEvent"),
+    } as unknown as Backend);
+    closeWalletGate(client);
+    const pin = pinCredential("482916");
+    expect(await backend.unlock(pin)).toBe("unlock");
+    expect(await backend.unlockMixingOnly(pin)).toBe("unlockMixingOnly");
+    expect(await backend.recoverWithMnemonic("w", "phrase", "", pin)).toBe("recoverWithMnemonic");
+    await expect(backend.changePassphrase(pin, pinCredential("000000"))).rejects.toMatchObject({ code: "vault.locked" });
+    await expect(backend.setPinBiometric!(pin, true)).rejects.toMatchObject({ code: "vault.locked" });
+    expect(asked).toEqual(["unlock", "unlockMixingOnly", "recoverWithMnemonic"]);
+  });
+
+  it("lets Scan to pay read a code while locked, and still refuses the send it leads to", async () => {
+    const client = new QueryClient();
+    const asked: string[] = [];
+    const ask = (name: string) => async () => (asked.push(name), name);
+    const backend = guardWhileLocked({
+      kind: "fixture",
+      scanQrImage: ask("scanQrImage"),
+      classifyAddress: ask("classifyAddress"),
+      routeLink: ask("routeLink"),
+      draftBroadcast: ask("draftBroadcast"),
+      onEvent: ask("onEvent"),
+    } as unknown as Backend);
+    closeWalletGate(client);
+    expect(await backend.scanQrImage("frame")).toBe("scanQrImage");
+    expect(await backend.classifyAddress("testnet", "x")).toBe("classifyAddress");
+    expect(await backend.routeLink("testnet", "dash:x")).toBe("routeLink");
+    await expect(backend.draftBroadcast(1, 2)).rejects.toMatchObject({ code: "vault.locked" });
+    expect(asked).toEqual(["scanQrImage", "classifyAddress", "routeLink"]);
   });
 
   it("lets a first run read and make its network choice through a gate that never opened (#1867)", async () => {

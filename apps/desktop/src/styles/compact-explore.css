@@ -1,0 +1,135 @@
+/* Spend & buy on a phone (the compact layout): touch-sized controls, full-width cards, and the merchant
+   sheet's action pinned to the sheet's foot. Every rule is scoped to the compact layout. */
+
+/* Spend & buy's four tabs share the width at 360 pt instead of scrolling out of sight. */
+[data-layout="compact"] .page-explore .page-column > .tabs {
+  width: 100%;
+}
+
+[data-layout="compact"] .page-explore .page-column > .tabs > .tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: var(--dw-space-xs);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .search-field.explore-search,
+[data-layout="compact"] .explore-filter-button {
+  height: var(--dw-layout-touch-target-min);
+}
+
+[data-layout="compact"] .explore-filter-button > span:not(.explore-filter-count) {
+  display: none;
+}
+
+[data-layout="compact"] .explore-filter-button {
+  justify-content: center;
+  min-width: var(--dw-layout-touch-target-min);
+  padding: 0 var(--dw-space-sm);
+}
+
+[data-layout="compact"] .explore-scope .segment,
+[data-layout="compact"] .explore-segmented-fill .segment {
+  min-height: 36px;
+}
+
+[data-layout="compact"] .explore-location {
+  min-height: var(--dw-layout-touch-target-min);
+}
+
+[data-layout="compact"] .explore-row {
+  padding-inline: var(--dw-space-m);
+}
+
+[data-layout="compact"] .explore-list {
+  --explore-divider-inset: 68px;
+}
+
+[data-layout="compact"] .explore-setup,
+[data-layout="compact"] .explore-empty {
+  padding: var(--dw-space-xxl) var(--dw-space-l);
+}
+
+[data-layout="compact"] .explore-buy-hero {
+  padding: var(--dw-space-xl) var(--dw-space-l);
+}
+
+[data-layout="compact"] .explore-buy-card {
+  padding: var(--dw-space-l);
+}
+
+[data-layout="compact"] :is(.explore-buy-hero, .explore-buy-card) > .dash-button {
+  flex: 1 1 100%;
+}
+
+[data-layout="compact"] .explore-footer {
+  justify-content: flex-start;
+}
+
+/* The merchant sheet: the primary action stays at the sheet's foot, not the page's. A sticky box
+   stops at its scroller's padding, so the sheet body gives up its bottom padding to the action (which
+   carries the home indicator's inset itself): nothing scrolls past under it. It wears the sheet's
+   own surface and gutters (no second layer, nothing wider than the sheet). */
+[data-layout="compact"] .sheet-body:has(> .explore-detail > .explore-detail-cta) {
+  padding-bottom: 0;
+}
+
+[data-layout="compact"] .sheet .explore-detail-cta {
+  position: sticky;
+  inset-inline: auto;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--compact-gutter-end)) 0 calc(-1 * var(--compact-gutter-start));
+  padding: var(--dw-space-m) var(--compact-gutter-end) max(var(--dw-space-m), var(--safe-bottom)) var(--compact-gutter-start);
+  background: var(--dw-role-card);
+}
+
+[data-layout="compact"] .explore-row-actions {
+  justify-content: space-around;
+}
+
+[data-layout="compact"] .explore-location-row .explore-row-actions {
+  justify-content: flex-end;
+}
+
+[data-layout="compact"] .gift-cashier-line code {
+  font-size: var(--dw-type-title3-size);
+}
+
+/* Stores and ATMs: the map on top, about 40% of the screen; the list rides over it like a sheet as
+   the page scrolls (native scrolling, no drag code). */
+[data-layout="compact"] .explore-list-pane > .explore-map {
+  position: sticky;
+  top: 0;
+  height: clamp(200px, 40svh, 360px);
+  margin: 0 calc(-1 * var(--compact-gutter-end)) calc(-1 * var(--dw-space-xl)) calc(-1 * var(--compact-gutter-start));
+  border-radius: 0;
+}
+
+[data-layout="compact"] .explore-sheet {
+  position: relative;
+  margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
+  padding: var(--dw-space-xl) var(--compact-gutter-end) 0 var(--compact-gutter-start);
+  border-radius: var(--dw-radius-card) var(--dw-radius-card) 0 0;
+  background: var(--dw-role-canvas);
+  box-shadow: 0 -1px 0 var(--dw-role-separator);
+}
+
+[data-layout="compact"] .explore-sheet::before {
+  content: "";
+  position: absolute;
+  top: var(--dw-space-s);
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  border-radius: var(--dw-radius-grabber);
+  background: var(--dw-role-separator);
+  transform: translateX(-50%);
+}
+
+/* Buying a gift card covers Stores like a page of its own: the top bar's back returns to it. */
+[data-layout="compact"] .page-explore:has(.explore-buying) .page-column > .tabs,
+[data-layout="compact"] .page-explore:has(.explore-buying) .explore-footer,
+[data-layout="compact"] .page-explore .explore-buying .gift-close,
+[data-layout="compact"] .page-explore .explore-my-cards-back {
+  display: none;
+}

@@ -4,7 +4,7 @@ import type { ShellCommand } from "../src/api/generated/types";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// DP3-03b: Settings ▸ General ▸ Privacy, "Include my username in payment requests" (default off),
+// DP3-03b: Settings ▸ General ▸ Privacy, "Username in requests" (default off),
 // and the Receive QR and requests with and without `user=`, on the fixture backend
 // (src/fixture/send.ts). The engine's rules are dw-engine's tests (users_tests, e1_offline).
 
@@ -61,7 +61,7 @@ for (const theme of FUNCTIONAL_THEMES)
 
     await generalSettings(page);
     await expect(box(page)).toBeChecked();
-    await expect(box(page)).toHaveAccessibleDescription(/“Main” show its DashPay username/);
+    await expect(box(page)).toHaveAccessibleName("Username in requests");
     await box(page).uncheck();
     await expect(box(page)).not.toBeChecked();
     await expect(box(page)).toBeEnabled();
@@ -228,7 +228,7 @@ for (const theme of FUNCTIONAL_THEMES)
       await page.getByTestId("request-label").fill("Rent");
       await expect(page.getByTestId("request-include-username")).toBeDisabled();
       await expect(page.getByTestId("request-create")).toBeDisabled();
-      await expect(page.getByTestId("request-create")).toHaveAccessibleDescription("Loading username preference.");
+      await expect(page.getByTestId("request-create")).toHaveAccessibleDescription("Loading…");
       await page.getByTestId("request-form").evaluate((form) => (form as HTMLFormElement).requestSubmit());
       expect(await page.evaluate(() => window.__dwFixture!.calls.includes("create_receive_request"))).toBe(false);
       await release.evaluate((r) => r());

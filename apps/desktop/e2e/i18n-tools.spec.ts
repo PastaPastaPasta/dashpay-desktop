@@ -60,8 +60,7 @@ async function openTreeMode(page: Page, theme: Theme, lang: string) {
 
 /** Repair ▸ Finish transfers, authorized, through to its report. */
 async function finishTransfers(page: Page) {
-  await page.getByTestId("repair-finish-transfers").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("repair-finish-transfers"));
   await expect(page.getByTestId("repair-outcome")).toBeVisible();
 }
 

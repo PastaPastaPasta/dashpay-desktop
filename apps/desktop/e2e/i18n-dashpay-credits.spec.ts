@@ -46,8 +46,7 @@ async function topUpQuote(page: Page) {
 
 async function topUpPaid(page: Page) {
   await topUpQuote(page);
-  await page.getByTestId("topup-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("topup-pay"));
 }
 
 async function withdrawOpen(page: Page) {
@@ -65,8 +64,7 @@ async function withdrawQuote(page: Page) {
 
 async function withdrawSent(page: Page) {
   await withdrawQuote(page);
-  await page.getByTestId("withdraw-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("withdraw-go"));
 }
 
 /** Holds the fixture's `cmd` until the returned function is called. */

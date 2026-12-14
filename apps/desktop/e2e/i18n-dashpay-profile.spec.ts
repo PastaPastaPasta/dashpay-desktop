@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { fileDialogAnswers, WIDE_PNG } from "./editProfile";
-import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
+import { armed, authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, PSEUDO_LONG } from "./pseudo";
 
 // Localization (MP-14): My Profile and Edit Profile under the two pseudo-locales (./pseudo.ts):
@@ -10,6 +10,7 @@ import { checkArea, PSEUDO_LONG } from "./pseudo";
 /** Amounts, usernames, the identity id, the fixture's profile text and dates. */
 const DATA = [
   /^[+-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u,
+  /^\p{Lu}{1,2}$/u,
   /^@?[a-z0-9-]+$/,
   /^[1-9A-HJ-NP-Za-km-z]{40,}$/,
   /^(Alice Liddell|Down the rabbit hole)$/,
@@ -81,15 +82,17 @@ export const STATES: Record<string, State> = {
   R4: page("dashpay-contest-lost", (p) => expect(request(p)).toHaveAttribute("data-state", "lost")),
   R5: page("dashpay-contest-locked", (p) => expect(request(p)).toHaveAttribute("data-state", "locked")),
   R6: page("dashpay-contest-pending", (p) => expect(p.getByTestId("profile-request-failed")).toBeVisible(), "&fail=contest_status:none"),
-  E1: sheet("dashpay-avatar", (p) => expect(p.getByTestId("edit-profile-save")).toBeDisabled()),
+  E1: sheet("dashpay-avatar", async (p) => {
+    await armed(p.getByTestId("edit-profile-save"));
+    await expect(p.getByTestId("edit-profile-save")).toBeDisabled();
+  }),
   E3: sheet("dashpay-avatar", async (p) => {
     await name(p).fill("x".repeat(26));
     await expect(p.getByTestId("edit-profile-name-count")).toHaveAttribute("class", /is-over/);
   }),
   E6: sheet("dashpay-profile-save-error", async (p) => {
     await name(p).fill("Alice");
-    await p.getByTestId("edit-profile-save").click();
-    await authorize(p);
+    await authorize(p, p.getByTestId("edit-profile-save"));
     await expect(p.getByTestId("edit-profile-error")).toBeVisible();
   }),
   E9: sheet("dashpay-pictures-off", (p) => expect(p.getByTestId("edit-profile-pictures-off")).toBeVisible()),

@@ -24,6 +24,10 @@ export function timeText(secs: number, locale: string | undefined): string {
   return new Date(secs * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** The networks whose wallets show prices: Mainnet, and Testnet at Mainnet's price (display only,
+ * the engine's `shows_prices`). */
+export const pricedNetwork = (kind: string) => kind === "mainnet" || kind === "testnet";
+
 /** The price a fiat value may be computed with now, or `null`. */
 export function shownRate(view: RatesView | undefined) {
   if (!view?.rate) return null;
@@ -91,24 +95,23 @@ export const UNAVAILABLE_TEXT: Readonly<Record<UnavailableReason, string>> = mes
   Object.keys(en.rates.reason satisfies Record<UnavailableReason, string>) as UnavailableReason[],
 );
 
-const SOURCE_NAME = { ctx: "rates.ctx.com", bitPayDashCentral: null } as const;
-const sourceText = (source: keyof typeof SOURCE_NAME) => SOURCE_NAME[source] ?? t("rates.sourceFallback");
 
 
-/** The status line: when the shown price is from, or why there is none. */
+/** The status line, only when it matters: how old a stale price is, or why there is none. Prices
+ * update by themselves, so a fresh price and the first one still on its way say nothing. */
 export function ratesStatusText(view: RatesView, locale: string | undefined): string | null {
   const failed = view.lastAttemptFailed && view.lastAttemptAt !== null ? t("rates.lastFailed", { time: timeText(view.lastAttemptAt, locale) }) : null;
   switch (view.state.kind) {
     case "off":
       return view.state.reason === "notMainnet" ? t("rates.testOnly") : null;
     case "unavailable":
-      return UNAVAILABLE_TEXT[view.state.reason];
+      return view.state.reason === "neverFetched" ? null : UNAVAILABLE_TEXT[view.state.reason];
     case "fresh":
+      return null;
     case "stale": {
       const r = view.rate!;
-      const from = t("rates.updated", { time: timeText(r.rateAt, locale), source: sourceText(r.source) });
-      const stale = view.state.kind === "stale" ? t("rates.overHalfHour") : null;
-      return [from, stale, failed].filter(Boolean).join(" ");
+      const from = t("rates.updated", { time: timeText(r.rateAt, locale) });
+      return [from, t("rates.overHalfHour"), failed].filter(Boolean).join(" ");
     }
   }
 }

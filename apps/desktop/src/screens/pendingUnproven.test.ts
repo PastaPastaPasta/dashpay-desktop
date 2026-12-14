@@ -41,9 +41,11 @@ async function coins(): Promise<Utxo[]> {
   return cmd.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null });
 }
 
-/** The coins the engine's selection takes besides the withheld one. */
+/** The coins the engine's selection takes besides the withheld one: with Spend unconfirmed funds on
+ * (owner ruling 2026-12-12) the wallet's own unconfirmed coins too, never someone else's payment
+ * before it is final, never a withheld coin. */
 async function others(): Promise<Utxo[]> {
-  return (await coins()).filter((u) => u.spendable && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
+  return (await coins()).filter((u) => u.spendable && !u.receivedUnconfirmed && !u.reserved && !u.userLocked && u.coinjoinRounds === null);
 }
 
 /** What the wallet can spend besides the withheld coin. */
@@ -67,10 +69,10 @@ describe("a withheld coin is in no balance the app shows (condition (a))", () =>
     expect(home.total).toBeLessThan(b.confirmed + b.unconfirmed + CHANGE);
     expect(b.total).toBe(b.confirmed + b.unconfirmed + b.immature + b.locked);
     const fmt = (duffs: number) => String(duffs);
-    expect(coreSubtitle(b, fmt, "Dash wallet")).toBe(`${b.unconfirmed} pending · ${CHANGE} held`);
+    expect(coreSubtitle(b, fmt, "Dash")).toBe(`${b.unconfirmed} pending · ${CHANGE} held`);
     const none: Balances = { ...b, unconfirmed: 0, withheld: CHANGE };
     expect(homeBalance(none, "absent", "absent").pools.core).toBe(b.confirmed);
-    expect(coreSubtitle(none, fmt, "Dash wallet")).toBe(`${CHANGE} held`);
+    expect(coreSubtitle(none, fmt, "Dash")).toBe(`${CHANGE} held`);
   });
 
   it("Send's available amount leaves it out", async () => {

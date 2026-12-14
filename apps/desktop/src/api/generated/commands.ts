@@ -12,6 +12,8 @@ import type {
   AmountStyle,
   AppError,
   AppEvent,
+  AtmPage,
+  AtmQuery,
   AttachedKeyRoleName,
   AuthGrant,
   AutomaticBackupFailure,
@@ -23,6 +25,7 @@ import type {
   BackupPolicyInfo,
   BackupSummary,
   Balances,
+  BarStyle,
   Bip70Open,
   Bip70Payment,
   BitrefillAccount,
@@ -32,6 +35,7 @@ import type {
   BitrefillOrderDetails,
   BitrefillPurchase,
   BroadcastOutcome,
+  BuyProvider,
   CardsRelayAccount,
   CardsRelayMerchant,
   CardsRelayOrder,
@@ -63,6 +67,7 @@ import type {
   ContactSummaryInfo,
   ContestStatus,
   ContestedNames,
+  Coord,
   CoreExportFormatName,
   CoreExportReport,
   CoreImportReport,
@@ -83,6 +88,9 @@ import type {
   DashPayStartupInfo,
   DashPayStatus,
   DashPaySyncStatus,
+  DeviceInfo,
+  DevicePrompt,
+  DeviceUnlockStatus,
   DexCatalog,
   DexOrder,
   DexQuote,
@@ -98,6 +106,8 @@ import type {
   EligibilityName,
   ErrorCode,
   EvonodeCredits,
+  ExploreAction,
+  ExploreStatus,
   FaucetLockKey,
   FeeMode,
   FeePolicy,
@@ -120,14 +130,17 @@ import type {
   GrantAction,
   GrantPurposeSpec,
   GrantRequest,
+  HapticKind,
   HistoryFilterRequest,
   HistoryRequest,
   HistoryRows,
   HistorySortName,
+  HomePools,
   IdentityDetail,
   IdentityRefresh,
   IdentitySummary,
   ImportOptions,
+  IncomingTransfer,
   InvitationStatus,
   JoinSharedRequest,
   JsonValue,
@@ -138,6 +151,7 @@ import type {
   Lease,
   LinkRoute,
   ListedMasternode,
+  Located,
   LockFinish,
   LockKind,
   LockOutcome,
@@ -153,6 +167,9 @@ import type {
   MasternodeOverview,
   MasternodePayout,
   MasternodeTypeName,
+  MerchantDetail,
+  MerchantPage,
+  MerchantQuery,
   MixedCoinsConsolidationPlan,
   MixedCoinsDestination,
   MixedCoinsResend,
@@ -181,14 +198,20 @@ import type {
   NetworkSwitch,
   NodeSummary,
   NodeWarning,
+  NotificationPermission,
   OpenedFile,
   OpenedNetwork,
   OutPoint,
+  PasteHint,
+  PastePlace,
   PaymentLockInfo,
   PaymentSourceName,
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
+  PhraseBackupEntry,
+  PhraseCheck,
+  Place,
   PlatformActivity,
   PlatformAddressBalance,
   PlatformAddressRow,
@@ -235,12 +258,15 @@ import type {
   RestoreStatus,
   RevealedMasternodeKey,
   RevealedMnemonic,
+  RowKind,
   ScannedContactInfo,
   ScreenScanMode,
   SendRouteQuote,
   SendRouteSource,
   SendRouteView,
   SessionSettings,
+  ShareContent,
+  ShareOutcome,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -249,6 +275,7 @@ import type {
   SharedShares,
   ShellEvent,
   ShellSync,
+  ShellTexts,
   ShieldOutcome,
   ShieldQuote,
   ShieldedActivity,
@@ -268,6 +295,7 @@ import type {
   SyncLoopStatus,
   SyncPassReport,
   SyncStatus,
+  TaxCategoryName,
   TimedHistoryRows,
   TipAddresses,
   TipBalance,
@@ -284,6 +312,9 @@ import type {
   TxDetailExtrasInfo,
   TxDetails,
   TxEstimate,
+  TxNote,
+  TxNoteImport,
+  TxNoteImportOutcome,
   TxNoticeRow,
   TxTypeName,
   UiSettings,
@@ -356,8 +387,10 @@ export function recentNotices(): Promise<Array<RecentNotice>> {
 
 /**
  * A start-up milestone of the renderer (`shell`: the window's first
- * frame; `first-paint`: the first Overview frame with data). Returns
- * milliseconds since the top of `main` and logs them (U5 cold start).
+ * frame; `lock`: the lock screen's; `ready`: the first frame worth
+ * showing, when a phone's launch screen comes down; `first-paint`: the
+ * first Overview frame with data). Returns milliseconds since the top of
+ * `main` and logs them (U5 cold start).
  */
 export function startupMark(mark: string): Promise<number> {
   return invoke<number>("startup_mark", { mark });
@@ -746,6 +779,51 @@ export function revealMnemonic(walletId: string, grantId: string): Promise<Revea
   return invoke<RevealedMnemonic>("reveal_mnemonic", { walletId, grantId });
 }
 
+/**
+ * Each wallet's recovery-phrase backup as recorded here
+ * (src/phrase_backup.rs); a wallet not listed has no record yet and
+ * counts as not backed up. Works while locked.
+ */
+export function phraseBackups(): Promise<Array<PhraseBackupEntry>> {
+  return invoke<Array<PhraseBackupEntry>>("phrase_backups");
+}
+
+/**
+ * The written-down check for a phrase `generateMnemonic` handed out in
+ * this run of the app; any other phrase is refused.
+ */
+export function checkNewPhrase(phrase: string): Promise<PhraseCheck> {
+  return invoke<PhraseCheck>("check_new_phrase", { phrase });
+}
+
+/**
+ * The words at the check's positions. Right: a revealed wallet's phrase
+ * is recorded as backed up, a generated one as checked for
+ * `importWallet`. A check is used once, right or wrong.
+ */
+export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<null> {
+  return invoke<null>("confirm_phrase_backup", { ticket, words });
+}
+
+/**
+ * The check `ticket` is no longer asked (its sheet closed): it goes
+ * from memory. Unknown tickets change nothing.
+ */
+export function dropPhraseCheck(ticket: string): Promise<null> {
+  return invoke<null>("drop_phrase_check", { ticket });
+}
+
+/**
+ * The renderer's earlier "Later" list (`later`, wallet ids), taken once
+ * for the vault's wallets made before dw-app kept the fact: pending when
+ * named, backed up otherwise. Taken once only: afterwards it changes
+ * nothing, and a wallet with no fact reads as pending. The facts in
+ * force come back, as `phraseBackups`.
+ */
+export function adoptPhraseBackups(later: Array<string>): Promise<Array<PhraseBackupEntry>> {
+  return invoke<Array<PhraseBackupEntry>>("adopt_phrase_backups", { later });
+}
+
 export function quickUnlockProvider(): Promise<string | null> {
   return invoke<string | null>("quick_unlock_provider");
 }
@@ -758,8 +836,13 @@ export function enrollQuickUnlock(grantId: string): Promise<LockStatus> {
   return invoke<LockStatus>("enroll_quick_unlock", { grantId });
 }
 
-export function unlockWithDevice(): Promise<LockStatus> {
-  return invoke<LockStatus>("unlock_with_device");
+/**
+ * Unlocks with Touch ID or Windows Hello (the desktop's device key in
+ * slot B). A phone's device-protected wallet unlocks with
+ * `unlock_with_device` instead.
+ */
+export function quickUnlock(): Promise<LockStatus> {
+  return invoke<LockStatus>("quick_unlock");
 }
 
 /**
@@ -824,6 +907,181 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });
+}
+
+/**
+ * Whether this phone can protect a wallet with its lock, and whether
+ * the network's vault is so protected (docs/design/MOBILE-UNLOCK.md).
+ * No prompt. On the desktop: unavailable, `notSupported`.
+ */
+export function deviceUnlockStatus(): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("device_unlock_status");
+}
+
+/**
+ * Creates a device-protected vault and leaves it unlocked: a random
+ * 256-bit secret, kept by the OS secure store behind the device's
+ * biometrics or screen lock (one system prompt), is the vault's
+ * passphrase. `app.device_unlock_unavailable` without a secure lock
+ * screen; nothing is created then.
+ */
+export function createVaultWithDevice(prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("create_vault_with_device", { prompt });
+}
+
+/**
+ * Unlocks a device-protected vault after the system prompt: `unlock`
+ * (or `unlockMixingOnly`) with the secret the device releases. A
+ * cancelled prompt, a lockout or a lost key leaves it locked.
+ */
+export function unlockWithDevice(mixingOnly: boolean, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_device", { mixingOnly, prompt });
+}
+
+/**
+ * "Add a passphrase" on a device-protected vault: after the system
+ * prompt, re-wraps the data key under `newPassphrase` (as
+ * `changePassphrase` does, revoking every lease) and deletes the device
+ * secret. From then on the vault asks for the passphrase.
+ */
+export function addPassphrase(newPassphrase: string, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("add_passphrase", { newPassphrase, prompt });
+}
+
+/**
+ * Forgot passphrase / lost device key, onto a device-protected vault:
+ * `recoverWithMnemonic` whose new vault's passphrase is a new device
+ * secret (one system prompt). The replaced vault's secret is deleted
+ * once the new vault exists.
+ */
+export function recoverWithDevice(walletId: string, mnemonic: string, bip39Passphrase: string, prompt: DevicePrompt): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("recover_with_device", { walletId, mnemonic, bip39Passphrase, prompt });
+}
+
+/**
+ * Turns on biometric unlock of a passphrase vault on a phone
+ * (docs/design/MOBILE-UNLOCK.md): enrols slot B with a
+ * `changeCredential` grant (the passphrase issues it) and keeps the
+ * slot B key in the secure store, released only by a strong biometric
+ * and invalidated by a new enrollment (one system prompt). The key never
+ * reaches the renderer. Re-enrolling replaces it; a refused prompt
+ * leaves biometric unlock off.
+ */
+export function enrollBiometricUnlock(grantId: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("enroll_biometric_unlock", { grantId, prompt });
+}
+
+/**
+ * Unlocks a passphrase vault with a strong biometric: the system
+ * prompt releases the slot B key, which unlocks under slot B's rules
+ * (`vault.passphrase_stale` once the passphrase is a week old;
+ * `vault.throttled` while a typed attempt would be). A key the OS
+ * invalidated (a new fingerprint or face) or one that no longer opens
+ * slot B turns biometric unlock off.
+ */
+export function unlockWithBiometrics(mixingOnly: boolean, prompt: DevicePrompt): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_biometrics", { mixingOnly, prompt });
+}
+
+/**
+ * Turns biometric unlock off: slot B goes from the vault and its key
+ * from the store. No prompt: it only removes a way in.
+ */
+export function removeBiometricUnlock(): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("remove_biometric_unlock");
+}
+
+/**
+ * Creates a PIN wallet's vault and leaves it unlocked
+ * (docs/design/MOBILE-UNLOCK.md, "App PIN"): a random 256-bit secret is
+ * the vault's passphrase, sealed under `pin` in a device-bound store
+ * entry. No prompt. `app.pin_rejected` for a PIN that is not six digits.
+ */
+export function createVaultWithPin(pin: string): Promise<LockStatus> {
+  return invoke<LockStatus>("create_vault_with_pin", { pin });
+}
+
+/**
+ * Unlocks a PIN wallet: one counted attempt (`app.pin_wrong`,
+ * `app.pin_wait`, `app.pin_destroyed`), then `unlock` (or
+ * `unlockMixingOnly`) with the secret the PIN released.
+ */
+export function unlockWithPin(pin: string, mixingOnly: boolean): Promise<LockStatus> {
+  return invoke<LockStatus>("unlock_with_pin", { pin, mixingOnly });
+}
+
+/**
+ * Change PIN: the current PIN (counted as any attempt), then the same
+ * secret sealed under `newPin`. The vault does not change.
+ */
+export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("change_pin", { oldPin, newPin });
+}
+
+/**
+ * A new PIN for a wallet whose PIN can no longer open it (the store
+ * invalidated the seal's key, or, on a wallet whose phrase was never
+ * backed up, lost the seal), confirmed with the PIN's biometric item,
+ * which already releases the secret the new PIN seals. The new PIN then
+ * carries every PIN-only grant (the phrase, Wipe, credential changes):
+ * that is sound only because no one holding the biometric alone can
+ * make the seal dead while its biometric item lives (the store keeps the
+ * two keys so; a store change that splits them must be reviewed against
+ * this). Any other PIN wallet is refused (`app.pin_required`: Change PIN
+ * takes the current PIN). The secret goes into a new PIN slot that
+ * replaces the dead one; the vault does not change.
+ */
+export function resetPinWithBiometric(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("reset_pin_with_biometric", { newPin, prompt });
+}
+
+/**
+ * "Use a passphrase" on a PIN wallet: the PIN (counted), then the
+ * vault's passphrase changes from the secret to `newPassphrase` (as
+ * `changePassphrase` does, revoking every lease), and the PIN and
+ * biometric items go.
+ */
+export function pinToPassphrase(pin: string, newPassphrase: string): Promise<LockStatus> {
+  return invoke<LockStatus>("pin_to_passphrase", { pin, newPassphrase });
+}
+
+/**
+ * "Set a PIN" on a passphrase wallet: the typed passphrase changes to a
+ * new secret sealed under `newPin` (revoking every lease). The PIN slot
+ * is written first, marked, so an interrupted change leaves the wallet
+ * a passphrase wallet; biometric unlock (slot B) goes with the
+ * passphrase.
+ */
+export function passphraseToPin(passphrase: string, newPin: string): Promise<LockStatus> {
+  return invoke<LockStatus>("passphrase_to_pin", { passphrase, newPin });
+}
+
+/**
+ * "Set a PIN" on a device-protected wallet: the system prompt releases
+ * its secret, which is then sealed under `newPin`; the device slot
+ * goes. The vault does not change.
+ */
+export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("device_to_pin", { newPin, prompt });
+}
+
+/**
+ * Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`
+ * whose new vault's passphrase is a new secret sealed under `pin`. The
+ * replaced vault's slots go once the new vault exists.
+ */
+export function recoverWithPin(walletId: string, mnemonic: string, bip39Passphrase: string, pin: string): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("recover_with_pin", { walletId, mnemonic, bip39Passphrase, pin });
+}
+
+/**
+ * A PIN wallet's biometric item on or off. Both take the PIN (counted);
+ * on then shows the system biometric prompt and keeps the wallet's
+ * secret behind a strong biometric only, invalidated by a new
+ * enrollment.
+ */
+export function setPinBiometric(pin: string, on: boolean, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
+  return invoke<DeviceUnlockStatus>("set_pin_biometric", { pin, on, prompt });
 }
 
 /**
@@ -1088,6 +1346,53 @@ export function setTxLabel(walletId: string, txid: string, label: string | null)
  */
 export function txLabel(walletId: string, txid: string): Promise<string | null> {
   return invoke<string | null>("tx_label", { walletId, txid });
+}
+
+/**
+ * Every private note and tax category of the wallet.
+ */
+export function txNotes(walletId: string): Promise<Array<TxNote>> {
+  return invoke<Array<TxNote>>("tx_notes", { walletId });
+}
+
+/**
+ * Home's last Shielded and Platform figures for the wallet (none where
+ * there are none). The renderer's lock gate refuses it while locked.
+ */
+export function homePools(walletId: string): Promise<HomePools> {
+  return invoke<HomePools>("home_pools", { walletId });
+}
+
+/**
+ * Keeps Home's last Shielded and Platform figures for the wallet; none
+ * at all forgets them.
+ */
+export function setHomePools(walletId: string, pools: HomePools): Promise<null> {
+  return invoke<null>("set_home_pools", { walletId, pools });
+}
+
+/**
+ * Sets, or clears (`null` or blank), a transaction's private note; at
+ * most 10,000 characters.
+ */
+export function setTxNote(walletId: string, txid: string, note: string | null): Promise<null> {
+  return invoke<null>("set_tx_note", { walletId, txid, note });
+}
+
+/**
+ * Sets a transaction's tax category; `null` goes back to its default.
+ */
+export function setTxTaxCategory(walletId: string, txid: string, category: TaxCategoryName | null): Promise<null> {
+  return invoke<null>("set_tx_tax_category", { walletId, txid, category });
+}
+
+/**
+ * Moves notes kept outside the wallet into it, all or none: a note goes
+ * in only where the transaction has none, so a stored note is never
+ * replaced. What happened to each, in order.
+ */
+export function importTxNotes(walletId: string, notes: Array<TxNoteImport>): Promise<Array<TxNoteImportOutcome>> {
+  return invoke<Array<TxNoteImportOutcome>>("import_tx_notes", { walletId, notes });
 }
 
 /**
@@ -2332,6 +2637,14 @@ export function platformActivity(walletId: string): Promise<Array<PlatformActivi
 }
 
 /**
+ * Money on its way between the wallet's own balances, the oldest first:
+ * what Home's total adds to the balances it reads.
+ */
+export function incomingTransfers(walletId: string): Promise<Array<IncomingTransfer>> {
+  return invoke<Array<IncomingTransfer>>("incoming_transfers", { walletId });
+}
+
+/**
  * Runs a Platform-address sync pass now and returns the balance after.
  */
 export function platformAddressesSync(walletId: string): Promise<PlatformAddressBalance> {
@@ -3331,6 +3644,157 @@ export function scanQrScreen(): Promise<Array<string> | null> {
  */
 export function cancelScreenScan(): Promise<null> {
   return invoke<null>("cancel_screen_scan");
+}
+
+/**
+ * What the device is and what this build can do on it: the OS,
+ * whether it is a phone, and a flag per native call that works here.
+ */
+export function deviceInfo(): Promise<DeviceInfo> {
+  return invoke<DeviceInfo>("device_info");
+}
+
+/**
+ * A short feel (a tap, a success, an error).
+ */
+export function deviceHaptic(kind: HapticKind): Promise<null> {
+  return invoke<null>("device_haptic", { kind });
+}
+
+/**
+ * The OS share sheet with `content`; answers once it closed.
+ */
+export function deviceShare(content: ShareContent): Promise<ShareOutcome> {
+  return invoke<ShareOutcome>("device_share", { content });
+}
+
+/**
+ * The system bars' icon colour, to follow the app's theme.
+ */
+export function deviceSetStatusBar(style: BarStyle): Promise<null> {
+  return invoke<null>("device_set_status_bar", { style });
+}
+
+/**
+ * Opens the OS maps app at `query` (an address, or `lat,lon`).
+ */
+export function deviceOpenMaps(query: string): Promise<null> {
+  return invoke<null>("device_open_maps", { query });
+}
+
+/**
+ * Whether the OS shows the app's notifications; with `prompt_user`,
+ * the user is first prompted if they were not prompted yet.
+ */
+export function deviceNotifications(promptUser: boolean): Promise<NotificationPermission> {
+  return invoke<NotificationPermission>("device_notifications", { promptUser });
+}
+
+/**
+ * Shows an OS notification now (a payment while the app is in the
+ * background). The renderer decides what it says and when.
+ */
+export function deviceNotify(title: string, body: string): Promise<null> {
+  return invoke<null>("device_notify", { title, body });
+}
+
+/**
+ * The pasteboard's text (`null`: none, or the user refused). iOS 16+
+ * asks the user each time ("Allow Paste") unless the app's "Paste from
+ * Other Apps" setting allows it; iOS 15 shows a "pasted from" banner.
+ * The one-tap way is `device_paste_button`.
+ */
+export function devicePasteText(): Promise<string | null> {
+  return invoke<string | null>("device_paste_text");
+}
+
+/**
+ * Whether the pasteboard holds text, without reading it: no prompt,
+ * no banner. For offering Paste only when it would paste something.
+ */
+export function devicePasteHint(): Promise<PasteHint> {
+  return invoke<PasteHint>("device_paste_hint");
+}
+
+/**
+ * Puts the system's own Paste button (iOS 16+) over the renderer's at
+ * `place`, or removes it (`null`). One tap pastes with no prompt; the
+ * text arrives as the shell event `pasted`. `true` when it is shown.
+ * The renderer moves it whenever its button moves, and removes it when
+ * the button goes.
+ */
+export function devicePasteButton(place: PastePlace | null): Promise<boolean> {
+  return invoke<boolean>("device_paste_button", { place });
+}
+
+/**
+ * Copies a secret (an operator or Platform node key) to the clipboard on
+ * a phone, marked sensitive so the system's clipboard preview and the
+ * keyboard's suggestions leave it out (Android 13+), and clears it after
+ * a minute if the clipboard still holds it (at the app's next focus when
+ * it is away then). Elsewhere unsupported: the
+ * renderer writes through the web clipboard.
+ */
+export function deviceCopySecret(text: string): Promise<null> {
+  return invoke<null>("device_copy_secret", { text });
+}
+
+/**
+ * Opens the app's page in the system settings (a permission the user
+ * refused: camera, location).
+ */
+export function deviceOpenAppSettings(): Promise<null> {
+  return invoke<null>("device_open_app_settings");
+}
+
+/**
+ * Full screen brightness, and the screen kept on, while `on` (a gift
+ * card's code at a till). The user's brightness returns with `off` and
+ * whenever the app leaves the front, and comes back on return. `on`
+ * ends the signing window first, the phone being in someone else's
+ * hands; `off` opens none (only an unlock does).
+ */
+export function deviceSetScreenBright(on: boolean): Promise<null> {
+  return invoke<null>("device_set_screen_bright", { on });
+}
+
+/**
+ * Where the device is, once, behind the OS's when-in-use permission
+ * (asked the first time). `denied` leads to Settings, `unavailable` to
+ * the manual place entry.
+ */
+export function deviceLocate(): Promise<Located> {
+  return invoke<Located>("device_locate");
+}
+
+/**
+ * The renderer drew the app's return from the background (the lock
+ * screen when Auto-Lock locked, else the app): a phone takes away the
+ * cover it laid over the app as it stopped. Nothing elsewhere.
+ */
+export function deviceUncover(): Promise<null> {
+  return invoke<null>("device_uncover");
+}
+
+/**
+ * The page has loaded and listens for shell events (sent once per page
+ * load, after its listener is in place): a phone in front with its last
+ * return decided sends that `front` again, which a page reloaded after
+ * it (its web content process killed in the background) missed. It
+ * decides nothing; while a return is under way, that return's `front`
+ * comes instead. Nothing elsewhere.
+ */
+export function devicePageLoaded(): Promise<null> {
+  return invoke<null>("device_page_loaded");
+}
+
+/**
+ * The renderer's words, in the user's language, for what the shell
+ * shows outside the web view: the background notifications and the
+ * launcher shortcuts. Sent at start and when the language changes.
+ */
+export function deviceSetTexts(texts: ShellTexts): Promise<null> {
+  return invoke<null>("device_set_texts", { texts });
 }
 
 /**
@@ -4467,6 +4931,93 @@ export function bitrefillGiftCardBroadcast(orderId: string, draft: number, prepa
 }
 
 /**
+ * Whether the user agreed to Explore's download, and the directory this
+ * network reads: downloaded or not, when it was last checked and why
+ * the last check failed.
+ */
+export function exploreStatus(): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_status");
+}
+
+/**
+ * Records the user's answer to the download disclosure. No deletes the
+ * downloaded directories of every network and their logos.
+ */
+export function exploreConsent(agreed: boolean): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_consent", { agreed });
+}
+
+/**
+ * Checks the published directory and downloads it when it is newer than
+ * the one here (or none is here). Without `force`, a directory checked
+ * in the last six hours is not asked about again. A failure keeps the
+ * directory in use and is reported in `lastError`, not as an error.
+ * Refused (`invalid_argument`) before the user agreed.
+ */
+export function exploreSync(force: boolean): Promise<ExploreStatus> {
+  return invoke<ExploreStatus>("explore_sync", { force });
+}
+
+/**
+ * Merchants, one row per brand, nearest location first when `at` is given.
+ */
+export function exploreMerchants(query: MerchantQuery): Promise<MerchantPage> {
+  return invoke<MerchantPage>("explore_merchants", { query });
+}
+
+/**
+ * One merchant: links, gift card sellers and up to 30 locations.
+ */
+export function exploreMerchant(merchantId: string, at: Coord | null): Promise<MerchantDetail | null> {
+  return invoke<MerchantDetail | null>("explore_merchant", { merchantId, at });
+}
+
+/**
+ * ATMs that buy or sell Dash.
+ */
+export function exploreAtms(query: AtmQuery): Promise<AtmPage> {
+  return invoke<AtmPage>("explore_atms", { query });
+}
+
+/**
+ * Cities, or the area of a ZIP code, from the directory's own addresses.
+ */
+export function explorePlaces(text: string): Promise<Array<Place>> {
+  return invoke<Array<Place>>("explore_places", { text });
+}
+
+/**
+ * The states, provinces and regions merchants are in.
+ */
+export function exploreTerritories(): Promise<Array<string>> {
+  return invoke<Array<string>>("explore_territories");
+}
+
+/**
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ */
+export function exploreLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId });
+}
+
+/**
+ * Opens a merchant's or ATM's website, phone number or directions in the
+ * OS. The URL is built here from the directory's row; `invalid_argument`
+ * when the row has no such detail.
+ */
+export function exploreOpen(kind: RowKind, id: number, action: ExploreAction): Promise<null> {
+  return invoke<null>("explore_open", { kind, id, action });
+}
+
+/**
+ * Opens a Buy Dash provider's site in the system browser. The faucet is
+ * testnet's only (`invalid_argument` on any other network).
+ */
+export function exploreOpenBuy(provider: BuyProvider): Promise<null> {
+  return invoke<null>("explore_open_buy", { provider });
+}
+
+/**
  * Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
  */
 export function dexAssets(walletId: string): Promise<DexCatalog> {
@@ -4479,6 +5030,22 @@ export function dexAssets(walletId: string): Promise<DexCatalog> {
  */
 export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote> {
   return invoke<DexQuote>("dex_quote", { walletId, request });
+}
+
+/**
+ * Dash DEX's assets with live prices on a network where swaps don't run (testnet): read only,
+ * no wallet, so its swap screens can be explored up to the review.
+ */
+export function dexPreviewAssets(): Promise<DexCatalog> {
+  return invoke<DexCatalog>("dex_preview_assets");
+}
+
+/**
+ * A dry quote for that preview: an example address stands in for the wallet's, and nothing is
+ * issued, kept or sent.
+ */
+export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
+  return invoke<DexQuote>("dex_preview_quote", { request });
 }
 
 /**
@@ -4803,10 +5370,15 @@ export type CommandArgs = {
   authorize_set: { purposes: Array<GrantPurposeSpec>; walletId: string | null; credential: CredentialSpec };
   revoke_grant: { grantId: string };
   reveal_mnemonic: { walletId: string; grantId: string };
+  phrase_backups: {  };
+  check_new_phrase: { phrase: string };
+  confirm_phrase_backup: { ticket: string; words: Array<string> };
+  drop_phrase_check: { ticket: string };
+  adopt_phrase_backups: { later: Array<string> };
   quick_unlock_provider: {  };
   device_approval_eligible: { purposes: Array<GrantPurposeSpec> };
   enroll_quick_unlock: { grantId: string };
-  unlock_with_device: {  };
+  quick_unlock: {  };
   remove_quick_unlock: {  };
   quick_unlock_policy: {  };
   payment_authentication: {  };
@@ -4814,6 +5386,23 @@ export type CommandArgs = {
   set_quick_unlock_spend_limit: { grantId: string; spendLimitDuffs: number };
   recover_with_mnemonic: { walletId: string; mnemonic: string; bip39Passphrase: string; newPassphrase: string };
   destroy_vault: { credential: CredentialSpec };
+  device_unlock_status: {  };
+  create_vault_with_device: { prompt: DevicePrompt };
+  unlock_with_device: { mixingOnly: boolean; prompt: DevicePrompt };
+  add_passphrase: { newPassphrase: string; prompt: DevicePrompt };
+  recover_with_device: { walletId: string; mnemonic: string; bip39Passphrase: string; prompt: DevicePrompt };
+  enroll_biometric_unlock: { grantId: string; prompt: DevicePrompt };
+  unlock_with_biometrics: { mixingOnly: boolean; prompt: DevicePrompt };
+  remove_biometric_unlock: {  };
+  create_vault_with_pin: { pin: string };
+  unlock_with_pin: { pin: string; mixingOnly: boolean };
+  change_pin: { oldPin: string; newPin: string };
+  reset_pin_with_biometric: { newPin: string; prompt: DevicePrompt };
+  pin_to_passphrase: { pin: string; newPassphrase: string };
+  passphrase_to_pin: { passphrase: string; newPin: string };
+  device_to_pin: { newPin: string; prompt: DevicePrompt };
+  recover_with_pin: { walletId: string; mnemonic: string; bip39Passphrase: string; pin: string };
+  set_pin_biometric: { pin: string; on: boolean; prompt: DevicePrompt };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
   list_wallets: {  };
@@ -4851,6 +5440,12 @@ export type CommandArgs = {
   delete_address_book_entry: { walletId: string; address: string };
   set_tx_label: { walletId: string; txid: string; label: string | null };
   tx_label: { walletId: string; txid: string };
+  tx_notes: { walletId: string };
+  home_pools: { walletId: string };
+  set_home_pools: { walletId: string; pools: HomePools };
+  set_tx_note: { walletId: string; txid: string; note: string | null };
+  set_tx_tax_category: { walletId: string; txid: string; category: TaxCategoryName | null };
+  import_tx_notes: { walletId: string; notes: Array<TxNoteImport> };
   tx_message: { walletId: string; txid: string };
   sync_status: {  };
   peers: {  };
@@ -5004,6 +5599,7 @@ export type CommandArgs = {
   credits_withdrawals: { walletId: string; identity: string };
   platform_addresses: { walletId: string };
   platform_activity: { walletId: string };
+  incoming_transfers: { walletId: string };
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
@@ -5128,6 +5724,23 @@ export type CommandArgs = {
   scan_qr_image: { data: string };
   scan_qr_screen: {  };
   cancel_screen_scan: {  };
+  device_info: {  };
+  device_haptic: { kind: HapticKind };
+  device_share: { content: ShareContent };
+  device_set_status_bar: { style: BarStyle };
+  device_open_maps: { query: string };
+  device_notifications: { promptUser: boolean };
+  device_notify: { title: string; body: string };
+  device_paste_text: {  };
+  device_paste_hint: {  };
+  device_paste_button: { place: PastePlace | null };
+  device_copy_secret: { text: string };
+  device_open_app_settings: {  };
+  device_set_screen_bright: { on: boolean };
+  device_locate: {  };
+  device_uncover: {  };
+  device_page_loaded: {  };
+  device_set_texts: { texts: ShellTexts };
   governance_sync_enabled: {  };
   governance_set_sync_enabled: { enabled: boolean };
   governance_sync_state: {  };
@@ -5276,8 +5889,21 @@ export type CommandArgs = {
   bitrefill_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
   bitrefill_gift_card_draft: { walletId: string; orderId: string };
   bitrefill_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  explore_status: {  };
+  explore_consent: { agreed: boolean };
+  explore_sync: { force: boolean };
+  explore_merchants: { query: MerchantQuery };
+  explore_merchant: { merchantId: string; at: Coord | null };
+  explore_atms: { query: AtmQuery };
+  explore_places: { text: string };
+  explore_territories: {  };
+  explore_logo: { merchantId: string };
+  explore_open: { kind: RowKind; id: number; action: ExploreAction };
+  explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_preview_assets: {  };
+  dex_preview_quote: { request: DexQuoteRequest };
   dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
@@ -5352,10 +5978,15 @@ export type CommandResults = {
   authorize_set: Array<AuthGrant>;
   revoke_grant: null;
   reveal_mnemonic: RevealedMnemonic;
+  phrase_backups: Array<PhraseBackupEntry>;
+  check_new_phrase: PhraseCheck;
+  confirm_phrase_backup: null;
+  drop_phrase_check: null;
+  adopt_phrase_backups: Array<PhraseBackupEntry>;
   quick_unlock_provider: string | null;
   device_approval_eligible: boolean;
   enroll_quick_unlock: LockStatus;
-  unlock_with_device: LockStatus;
+  quick_unlock: LockStatus;
   remove_quick_unlock: LockStatus;
   quick_unlock_policy: QuickUnlockPolicy;
   payment_authentication: boolean;
@@ -5363,6 +5994,23 @@ export type CommandResults = {
   set_quick_unlock_spend_limit: QuickUnlockPolicy;
   recover_with_mnemonic: VaultRecovery;
   destroy_vault: LockStatus;
+  device_unlock_status: DeviceUnlockStatus;
+  create_vault_with_device: LockStatus;
+  unlock_with_device: LockStatus;
+  add_passphrase: LockStatus;
+  recover_with_device: VaultRecovery;
+  enroll_biometric_unlock: DeviceUnlockStatus;
+  unlock_with_biometrics: LockStatus;
+  remove_biometric_unlock: DeviceUnlockStatus;
+  create_vault_with_pin: LockStatus;
+  unlock_with_pin: LockStatus;
+  change_pin: DeviceUnlockStatus;
+  reset_pin_with_biometric: DeviceUnlockStatus;
+  pin_to_passphrase: LockStatus;
+  passphrase_to_pin: LockStatus;
+  device_to_pin: DeviceUnlockStatus;
+  recover_with_pin: VaultRecovery;
+  set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
   list_wallets: Array<WalletSummary>;
@@ -5400,6 +6048,12 @@ export type CommandResults = {
   delete_address_book_entry: null;
   set_tx_label: null;
   tx_label: string | null;
+  tx_notes: Array<TxNote>;
+  home_pools: HomePools;
+  set_home_pools: null;
+  set_tx_note: null;
+  set_tx_tax_category: null;
+  import_tx_notes: Array<TxNoteImportOutcome>;
   tx_message: string | null;
   sync_status: SyncStatus;
   peers: Array<PeerSummary>;
@@ -5553,6 +6207,7 @@ export type CommandResults = {
   credits_withdrawals: Array<Withdrawal>;
   platform_addresses: PlatformAddressBalance;
   platform_activity: Array<PlatformActivity>;
+  incoming_transfers: Array<IncomingTransfer>;
   platform_addresses_sync: PlatformAddressBalance;
   platform_move_to_core_quote: MoveToCoreQuote;
   platform_shield_quote: PlatformShieldQuote;
@@ -5677,6 +6332,23 @@ export type CommandResults = {
   scan_qr_image: Array<string>;
   scan_qr_screen: Array<string> | null;
   cancel_screen_scan: null;
+  device_info: DeviceInfo;
+  device_haptic: null;
+  device_share: ShareOutcome;
+  device_set_status_bar: null;
+  device_open_maps: null;
+  device_notifications: NotificationPermission;
+  device_notify: null;
+  device_paste_text: string | null;
+  device_paste_hint: PasteHint;
+  device_paste_button: boolean;
+  device_copy_secret: null;
+  device_open_app_settings: null;
+  device_set_screen_bright: null;
+  device_locate: Located;
+  device_uncover: null;
+  device_page_loaded: null;
+  device_set_texts: null;
   governance_sync_enabled: boolean;
   governance_set_sync_enabled: null;
   governance_sync_state: GovernanceSyncState;
@@ -5825,8 +6497,21 @@ export type CommandResults = {
   bitrefill_gift_card_open_claim: null;
   bitrefill_gift_card_draft: number;
   bitrefill_gift_card_broadcast: BroadcastOutcome;
+  explore_status: ExploreStatus;
+  explore_consent: ExploreStatus;
+  explore_sync: ExploreStatus;
+  explore_merchants: MerchantPage;
+  explore_merchant: MerchantDetail | null;
+  explore_atms: AtmPage;
+  explore_places: Array<Place>;
+  explore_territories: Array<string>;
+  explore_logo: string | null;
+  explore_open: null;
+  explore_open_buy: null;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
+  dex_preview_assets: DexCatalog;
+  dex_preview_quote: DexQuote;
   dex_sell_max: DexQuote | null;
   dex_orders: Array<DexOrder>;
   dex_refresh_order: DexOrder;
@@ -5903,10 +6588,15 @@ export const COMMANDS: Record<CommandName, string> = {
   authorize_set: "vault",
   revoke_grant: "vault",
   reveal_mnemonic: "vault",
+  phrase_backups: "vault",
+  check_new_phrase: "vault",
+  confirm_phrase_backup: "vault",
+  drop_phrase_check: "vault",
+  adopt_phrase_backups: "vault",
   quick_unlock_provider: "vault",
   device_approval_eligible: "vault",
   enroll_quick_unlock: "vault",
-  unlock_with_device: "vault",
+  quick_unlock: "vault",
   remove_quick_unlock: "vault",
   quick_unlock_policy: "vault",
   payment_authentication: "vault",
@@ -5914,6 +6604,23 @@ export const COMMANDS: Record<CommandName, string> = {
   set_quick_unlock_spend_limit: "vault",
   recover_with_mnemonic: "vault",
   destroy_vault: "vault",
+  device_unlock_status: "vault",
+  create_vault_with_device: "vault",
+  unlock_with_device: "vault",
+  add_passphrase: "vault",
+  recover_with_device: "vault",
+  enroll_biometric_unlock: "vault",
+  unlock_with_biometrics: "vault",
+  remove_biometric_unlock: "vault",
+  create_vault_with_pin: "vault",
+  unlock_with_pin: "vault",
+  change_pin: "vault",
+  reset_pin_with_biometric: "vault",
+  pin_to_passphrase: "vault",
+  passphrase_to_pin: "vault",
+  device_to_pin: "vault",
+  recover_with_pin: "vault",
+  set_pin_biometric: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
   list_wallets: "wallets",
@@ -5951,6 +6658,12 @@ export const COMMANDS: Record<CommandName, string> = {
   delete_address_book_entry: "wallets",
   set_tx_label: "wallets",
   tx_label: "wallets",
+  tx_notes: "wallets",
+  home_pools: "wallets",
+  set_home_pools: "wallets",
+  set_tx_note: "wallets",
+  set_tx_tax_category: "wallets",
+  import_tx_notes: "wallets",
   tx_message: "wallets",
   sync_status: "chain",
   peers: "chain",
@@ -6104,6 +6817,7 @@ export const COMMANDS: Record<CommandName, string> = {
   credits_withdrawals: "identity",
   platform_addresses: "identity",
   platform_activity: "identity",
+  incoming_transfers: "identity",
   platform_addresses_sync: "identity",
   platform_move_to_core_quote: "identity",
   platform_shield_quote: "identity",
@@ -6228,6 +6942,23 @@ export const COMMANDS: Record<CommandName, string> = {
   scan_qr_image: "scan",
   scan_qr_screen: "scan",
   cancel_screen_scan: "scan",
+  device_info: "device",
+  device_haptic: "device",
+  device_share: "device",
+  device_set_status_bar: "device",
+  device_open_maps: "device",
+  device_notifications: "device",
+  device_notify: "device",
+  device_paste_text: "device",
+  device_paste_hint: "device",
+  device_paste_button: "device",
+  device_copy_secret: "device",
+  device_open_app_settings: "device",
+  device_set_screen_bright: "device",
+  device_locate: "device",
+  device_uncover: "device",
+  device_page_loaded: "device",
+  device_set_texts: "device",
   governance_sync_enabled: "governance",
   governance_set_sync_enabled: "governance",
   governance_sync_state: "governance",
@@ -6376,8 +7107,21 @@ export const COMMANDS: Record<CommandName, string> = {
   bitrefill_gift_card_open_claim: "gift_cards",
   bitrefill_gift_card_draft: "gift_cards",
   bitrefill_gift_card_broadcast: "gift_cards",
+  explore_status: "explore",
+  explore_consent: "explore",
+  explore_sync: "explore",
+  explore_merchants: "explore",
+  explore_merchant: "explore",
+  explore_atms: "explore",
+  explore_places: "explore",
+  explore_territories: "explore",
+  explore_logo: "explore",
+  explore_open: "explore",
+  explore_open_buy: "explore",
   dex_assets: "dex",
   dex_quote: "dex",
+  dex_preview_assets: "dex",
+  dex_preview_quote: "dex",
   dex_sell_max: "dex",
   dex_orders: "dex",
   dex_refresh_order: "dex",
@@ -6429,6 +7173,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.no_qr_code",
   "app.screen_capture_unavailable",
   "app.screen_capture",
+  "app.device_unsupported",
+  "app.device",
   "app.network_busy",
   "app.network_switch_failed",
   "app.explorer_open",
@@ -6447,6 +7193,27 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.transfer_preparing",
   "app.shared_send_off",
   "app.shared_send_unsupported",
+  "app.device_unlock_unavailable",
+  "app.device_unlock_unsupported",
+  "app.device_unlock_cancelled",
+  "app.device_unlock_locked_out",
+  "app.device_unlock_key_lost",
+  "app.device_unlock_timeout",
+  "app.device_unlock_failed",
+  "app.device_unlock_not_protected",
+  "app.device_unlock_required",
+  "app.device_unlock_restart",
+  "app.device_protected_backup",
+  "app.pin_wrong",
+  "app.pin_wait",
+  "app.pin_destroyed",
+  "app.pin_biometric_changed",
+  "app.pin_biometric_unavailable",
+  "app.pin_required",
+  "app.pin_not_protected",
+  "app.pin_rejected",
+  "app.pin_unavailable",
+  "app.pin_invalidated",
   "invalid_config",
   "invalid_argument",
   "network_not_open",
@@ -6533,6 +7300,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.outpoint_unavailable",
   "send.absurd_fee",
   "send.tx_too_large",
+  "send.too_long_mempool_chain",
   "send.invalid_change_address",
   "send.watch_only",
   "send.restored",

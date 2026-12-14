@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use nusb::transfer::{In, Interrupt, Out};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use nusb::{Endpoint, MaybeFuture};
 use prost::Message;
 
@@ -12,12 +14,42 @@ pub(crate) trait Link {
     fn begin_cancel(&mut self) {}
 }
 
+// nusb enumerates USB devices only on the desktop OSes: a phone never opens one.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub(crate) struct Usb<'scope>(
+    std::convert::Infallible,
+    std::marker::PhantomData<&'scope ()>,
+);
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+impl<'scope> Usb<'scope> {
+    pub fn open(cancelled: &'scope dyn Fn() -> bool) -> Result<Self> {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        Err(Error::Missing)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+impl Link for Usb<'_> {
+    fn send(&mut self, _packet: [u8; 64], _timeout: Duration) -> Result<()> {
+        match self.0 {}
+    }
+
+    fn receive(&mut self, _timeout: Duration) -> Result<[u8; 64]> {
+        match self.0 {}
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) struct Usb<'scope> {
     reader: Endpoint<Interrupt, In>,
     writer: Endpoint<Interrupt, Out>,
     cancelled: &'scope dyn Fn() -> bool,
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl<'scope> Usb<'scope> {
     pub fn open(cancelled: &'scope dyn Fn() -> bool) -> Result<Self> {
         if cancelled() {
@@ -41,6 +73,7 @@ impl<'scope> Usb<'scope> {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl Link for Usb<'_> {
     fn begin_cancel(&mut self) {
         self.cancelled = &|| false;

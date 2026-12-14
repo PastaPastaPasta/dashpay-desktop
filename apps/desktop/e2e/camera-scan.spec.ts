@@ -124,7 +124,7 @@ test("Pay: the camera's payment link fills Pay as an image's would, closes the c
   expect(await tracksLive(page)).toBe(0);
   await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.25");
   expect(await sent(page)).toBe(before);
   expect(errors).toEqual([]);
 });
@@ -213,8 +213,9 @@ test("several cameras: a picker switches between them, stopping the one before",
   await page.getByTestId("pay-scan-camera").click();
   const picker = sheet(page).getByTestId("pay-scan-camera-sheet-picker");
   await expect(picker).toBeVisible();
-  await expect(picker.locator("option")).toHaveText(["FaceTime HD Camera", "USB Document Camera"]);
-  await picker.selectOption("usb");
+  await picker.click();
+  await expect(sheet(page).getByRole("option")).toHaveText(["FaceTime HD Camera", "USB Document Camera"]);
+  await sheet(page).getByTestId("pay-scan-camera-sheet-picker-usb").click();
   await expect.poll(() => page.evaluate(() => window.__camera!.requests.length)).toBe(2);
   expect(await page.evaluate(() => (window.__camera!.requests[1].video as MediaTrackConstraints).deviceId)).toEqual({ exact: "usb" });
   await expect(view(page)).toHaveAttribute("data-state", "live");

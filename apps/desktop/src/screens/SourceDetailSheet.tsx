@@ -118,7 +118,7 @@ export function CancelPanel({ flow, record, kind, activity, network, onMove }: {
         {movesInstead(flow.quoteError) ? (
           <MoveButton onMove={move} />
         ) : (
-          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-go" arm disabled={!quote || !!flow.quoteError || flow.running} onClick={() => void flow.confirm()}>
             {CANCEL_COPY.confirm(kind)}
           </DashButton>
         )}
@@ -208,7 +208,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
             {activityRowTitle(row)}
           </h3>
         </div>
-        {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
+        {!replaced && !(unknown && row.amount === 0) && !row.amountUnknown && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
           {whenText && (
             <span className="tx-detail-date" data-testid="source-detail-when">
@@ -227,6 +227,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         {pendingShieldedSpend && (
           <p className="tx-detail-note" data-testid="source-detail-pending-note">
             {t("activity.sourceDetail.pendingShieldedSpend")}
+          </p>
+        )}
+        {row.amountUnknown && (
+          <p className="tx-detail-note" data-testid="source-detail-amount-unknown">
+            {t("activity.sourceDetail.amountUnknown")}
           </p>
         )}
       </div>
@@ -287,7 +292,7 @@ export function SourceDetailSheet({ walletId, txid, network }: { walletId: strin
   useModel(cancel);
   return (
     <>
-    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
+    <Sheet title={t("activity.sourceDetail.title")} width="medium" testId="source-detail" grants={cancel.grants} focusKey={`${cancel.of ?? ""}:${cancel.step}`} onClose={() => ui.set({ detail: null })}>
       {found ? (
         <Body found={found} network={network} walletId={walletId} />
       ) : read.isError ? (

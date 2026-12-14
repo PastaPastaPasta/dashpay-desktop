@@ -135,8 +135,7 @@ const STATES: Record<string, { open: (page: Page, theme: Theme, lang: string) =>
   "add-sent": {
     open: async (page, theme, lang) => {
       await pickMallory(page, theme, lang);
-      await page.getByTestId("add-contact-send").click();
-      await authorize(page);
+      await authorize(page, page.getByTestId("add-contact-send"));
       await expect(page.locator(".toast-host")).toBeVisible();
       await expect(page.getByTestId("add-contact-line")).toBeVisible();
     },

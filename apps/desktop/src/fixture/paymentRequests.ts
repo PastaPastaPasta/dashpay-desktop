@@ -150,6 +150,7 @@ export function paymentRequestHandlers(send: Handlers): Handlers {
       if (nowSecs() >= o.expiresAt) throw err("uri.payment_request_expired", "payment request past its expiry");
       if (state.paid.has(o.host)) throw err("uri.payment_request_paid", "this payment request already has a payment");
       const handle = s.new_tx_draft({ walletId }, ctx);
+      ctx.world.send.drafts[handle].instantSend = true;
       s.draft_set_recipients({ draft: handle, recipients: o.template.outputs.map((x) => ({ ...x, subtractFeeFromAmount: false, label: null, message: null })) }, ctx);
       state.drafts.set(handle, requestId);
       return handle;

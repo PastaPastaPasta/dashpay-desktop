@@ -21,7 +21,7 @@ export const MnText = withTable(
     "payoutsFailed",
     "tryAgain",
     "emptyTitle",
-    "emptyText",
+    "emptyLine",
     "watchOnly",
     "watchOnlyText",
     "unmatched",
@@ -42,15 +42,10 @@ export const MnText = withTable(
     "sharedPayout",
     "flaggedHeading",
     "payoutsHeading",
-    "payoutProvenance",
   ]),
   {
-    listHeight: (h: number) => t(`${P}.listHeight`, { height: h }),
     get emptyCoin() {
       return t(`${P}.emptyCoin`, { amount: 1000 });
-    },
-    get emptyPoints() {
-      return (["own", "runs", "earn"] as const).map((k) => [t(`${P}.emptyPoints.${k}.title`), t(`${P}.emptyPoints.${k}.text`, { amount: 1000, evonode: 4000 })] as const);
     },
 
     bannedText: (seen: string | null) => (seen ? t(`${P}.bannedTextSeen`, { date: seen }) : t(`${P}.bannedText`)),

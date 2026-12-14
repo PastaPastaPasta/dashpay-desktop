@@ -33,8 +33,7 @@ async function reviewFromPlatform(page: Page, amount = "0.1") {
 
 async function payFromPlatform(page: Page) {
   await reviewFromPlatform(page);
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await page.getByTestId("pay-balance-outcome-title").waitFor();
 }
 
@@ -72,8 +71,7 @@ test("PAY-FROM pays a contact from the Platform balance", async ({ page }) => {
   // What tells two contacts of one name apart, and the whole debit: the amount and the fee.
   await expect(page.getByTestId("pay-balance-payee")).toHaveText("Bob Builder@bob");
   await expect(page.getByTestId("pay-balance-total")).toHaveText("About 0.10002000 tDASH leaves your Platform balance: 0.10000000 tDASH to Bob Builder and about 0.00002000 tDASH in Platform fees.");
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
   await page.getByTestId("pay-balance-done").click();
@@ -99,8 +97,7 @@ for (const network of ["mainnet", "testnet"]) test(`PAY-FROM pays a contact dire
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-balance-confirm")).toContainText(`Send 0.10000000 ${unit} to Bob Builder from your Shielded balance.`);
   await expect(page.getByTestId("pay-balance-total")).toContainText(`leaves your Shielded balance: 0.10000000 ${unit} to Bob Builder`);
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("The payment is on its way to Bob Builder’s wallet.");
   await page.getByTestId("pay-balance-done").click();
@@ -119,12 +116,10 @@ test("PAY-FROM a Shielded payment refused for an unrecorded spend can be sent an
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-fee-line").waitFor();
   await page.getByTestId("pay-continue").click();
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-refusal")).toHaveText("A shielded payment from before the restart may still go through. Confirm to send anyway.");
   await expect(page.getByTestId("pay-balance-unrecorded")).toBeVisible();
-  await page.getByTestId("pay-balance-anyway").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-anyway"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   expect(errors).toEqual([]);
 });
@@ -139,8 +134,7 @@ test("PAY-FROM a lost Shielded reply settles from the contact's payments, never 
   await world(page, (w) => {
     w.pending.platform!.loseReply = true;
   });
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-lock-resolve")).toHaveText("The payment was sent. You can pay this contact again.");
@@ -155,8 +149,7 @@ test("PAY-FROM a lost reply keeps the contact held until a later read settles it
     w.pending.platform!.loseReply = true;
   });
   await page.evaluate(() => window.__dwFixture!.fail("platform_activity", "feature"));
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
   await page.getByTestId("pay-balance-done").click();
   // No reference and no engine lock: the form still holds the contact, and Check again with the
@@ -217,8 +210,7 @@ test("PAY-FROM the form quotes again after a refused attempt and once a held tra
   // A refused attempt (a grant too small) closes to a new quote, not the one it was refused under.
   await page.evaluate(() => window.__dwFixture!.fail("contact_pay", "budget"));
   await page.getByTestId("pay-continue").click();
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-refusal")).toBeVisible();
   const before = await quotes();
   await page.getByTestId("pay-balance-close").click();
@@ -237,8 +229,7 @@ test("PAY-FROM retries the contact check before returning to review", async ({ p
   });
   // Pay checks the unverified contact against Platform, which cannot answer: nothing is paid, and the
   // sheet waits with Try again, not a refusal.
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-updating")).toHaveAttribute("role", "status");
   await expect(page.getByTestId("pay-balance-refusal")).toHaveCount(0);
   expect(await pays()).toBe(1);
@@ -247,8 +238,7 @@ test("PAY-FROM retries the contact check before returning to review", async ({ p
   await expect(page.getByTestId("pay-balance-confirm")).toBeVisible();
   await expect(page.getByTestId("pay-balance-updating")).toHaveCount(0);
   // Pay again while Platform still cannot answer: the same wait, still no dead end.
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-updating")).toHaveAttribute("role", "status");
   await expect(page.getByTestId("pay-balance-refusal")).toHaveCount(0);
   expect(await pays()).toBe(2);
@@ -258,8 +248,7 @@ test("PAY-FROM retries the contact check before returning to review", async ({ p
   });
   await page.getByTestId("pay-balance-retry").click();
   await expect(page.getByTestId("pay-balance-confirm")).toBeVisible();
-  await page.getByTestId("pay-balance-go").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("pay-balance-go"));
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment sent");
   expect(await pays()).toBe(3);
 });
@@ -289,7 +278,7 @@ test("PAY-FROM an unknown payment locks the contact with the Platform banner", a
   });
   await payFromPlatform(page);
   await expect(page.getByTestId("pay-balance-outcome-title")).toHaveText("Payment status unknown");
-  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("We could not confirm this payment. It may still go through. Do not pay again until this is settled.");
+  await expect(page.getByTestId("pay-balance-outcome-text")).toHaveText("We couldn't confirm this payment. It may still go through. Don't pay again until it's settled.");
   await page.getByTestId("pay-balance-done").click();
   await expect(page.getByTestId("pay-banner-text")).toHaveText("A payment to this contact from your Platform balance may have been sent.");
   await expect(page.getByTestId("pay-banner-check")).toBeVisible();
@@ -311,8 +300,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-continue").click();
     await page.getByTestId("pay-balance-confirm").waitFor();
     await page.screenshot({ path: artifactPath(info, `pay-from-${theme}-confirm.png`), fullPage: true });
-    await page.getByTestId("pay-balance-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pay-balance-go"));
     await page.getByTestId("pay-balance-outcome-title").waitFor();
     await page.screenshot({ path: artifactPath(info, `pay-from-${theme}-sent.png`), fullPage: true });
     await page.getByTestId("pay-balance-done").click();
@@ -323,8 +311,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-amount").fill("0.1");
     await page.getByTestId("pay-fee-line").waitFor();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("pay-balance-go").click();
-    await authorize(page);
+    await authorize(page, page.getByTestId("pay-balance-go"));
     await page.getByTestId("pay-balance-outcome-title").waitFor();
     await page.screenshot({ path: artifactPath(info, `pay-from-${theme}-unknown.png`), fullPage: true });
     await page.getByTestId("pay-balance-done").click();
@@ -339,7 +326,7 @@ test("PAY-FROM mixed coins held after a mixing session: the Mixed row shows them
   await page.goto(fixtureUrl("coinjoin-held", "light"));
   await page.getByTestId("shortcut-send").click();
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
-  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some of your CoinJoin coins are held after a mixing session: Return to Core in Settings ▸ CoinJoin moves them to your Dash wallet.");
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveText("None of your mixed coins can be sent right now. Some are held after mixing: Return to wallet in Settings ▸ CoinJoin frees them.");
   await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeEnabled();
   await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
   expect(errors).toEqual([]);
@@ -354,7 +341,7 @@ test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.200002");
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-max").click();
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.20000200");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.200002");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-from-core").getByRole("radio").check();
   await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00000000");

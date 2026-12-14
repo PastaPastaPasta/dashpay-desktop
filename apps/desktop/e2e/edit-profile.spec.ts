@@ -46,8 +46,7 @@ const STATES: Record<string, { scenario?: string; extra?: string; reach: (page: 
     scenario: "dashpay-profile-save-error",
     reach: async (p) => {
       await name(p).fill("Alice");
-      await save(p).click();
-      await authorize(p);
+      await authorize(p, save(p));
       await expect(p.getByTestId("edit-profile-error")).toBeVisible();
     },
   },
@@ -106,8 +105,7 @@ test("IOS-076 saves the name and about text under a grant; My Profile shows them
   await expect(name(page)).toHaveValue("Alice Liddell");
   await name(page).fill("  Alice L. ");
   await page.getByTestId("edit-profile-message").fill("Through the looking glass");
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.locator(".toast")).toHaveText("Your profile was saved.");
   await expect(page.getByTestId("profile-name")).toHaveText("Alice L.");
@@ -121,8 +119,7 @@ test("E5: a save in flight cannot be submitted twice, nor edited or closed", asy
   await openEditor(page);
   await name(page).fill("Alice");
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_update_profile"));
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(body(page)).toHaveAttribute("data-saving", "publish");
   await expect(page.getByTestId("edit-profile-saving")).toHaveText("Saving…");
   await expect(save(page)).toBeDisabled();
@@ -139,13 +136,11 @@ test("AND-096 E7: a failed save keeps the edits and says the engine's reason; a 
   await openEditor(page, "dashpay-profile-save-error");
   await name(page).fill("Alice");
   await page.getByTestId("edit-profile-remove").click();
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(page.getByTestId("edit-profile-error")).toHaveText("Could not reach Dash Platform. Try again.");
   await expect(name(page)).toHaveValue("Alice");
   await expect(page.getByTestId("edit-profile-picture")).toHaveAttribute("data-choice", "remove");
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByTestId("profile-name")).toHaveText("Alice");
   await expect(page.getByTestId("profile-header").locator(".contact-avatar img")).toHaveCount(0);
@@ -159,12 +154,10 @@ test("D10 E8: a profile changed on another device is said; the next save replace
     me.profile = { ...me.profile!, publicMessage: "Edited elsewhere" };
   });
   await name(page).fill("Alice");
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(page.getByTestId("edit-profile-error")).toContainText("changed on another device");
   await expect(name(page)).toHaveValue("Alice");
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByTestId("profile-name")).toHaveText("Alice");
   await expect(page.getByTestId("profile-header")).toContainText("Down the rabbit hole");
@@ -232,8 +225,7 @@ test("AND-096 U1–U3: a public URL's picture is previewed, then published", asy
   await expect(body(page)).toHaveAttribute("data-step", "form");
   await expect(page.getByTestId("edit-profile-picture")).toHaveAttribute("data-choice", "new");
   await expect(page.getByTestId("edit-profile-picture").locator("img")).toHaveAttribute("src", /^data:image\/png;base64,/);
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByTestId("profile-header").locator(".contact-avatar img")).toHaveCount(1);
   const profile = await page.evaluate(() => window.__dwFixture!.world.dashpay.identities[0].profile);
@@ -278,8 +270,7 @@ test("AND-096 K1–K3 D4/D5: a file is cropped square; only the crop is prepared
   await expect(page.getByTestId("edit-profile-picture")).toHaveAttribute("data-choice", "new");
   const prepared = await page.evaluate(() => window.__dwFixture!.world.dashpay.pictures!.prepares);
   expect(prepared).toEqual([{ kind: "file", bytes: WIDE_PNG, crop: { x: 24, y: 4, width: 32, height: 32 } }]);
-  await save(page).click();
-  await authorize(page);
+  await authorize(page, save(page));
   await expect(sheet(page)).toHaveCount(0);
   const order = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "dashpay_upload_avatar" || c === "dashpay_update_profile"));
   expect(order).toEqual(["dashpay_upload_avatar", "dashpay_update_profile"]);
@@ -322,7 +313,7 @@ test("D16 a file that is not a picture is refused in the form, before any crop",
 test("D5 without an upload host a file cannot be chosen", async ({ page }) => {
   await openEditor(page, "dashpay-registered");
   await expect(page.getByTestId("edit-profile-file")).toBeDisabled();
-  await expect(page.getByTestId("edit-profile-file-hint")).toContainText("need an upload service");
+  await expect(page.getByTestId("edit-profile-file-hint")).toContainText("Upload isn't available yet");
 });
 
 test("D13 E9: with pictures off no source is offered and nothing is fetched; Open Settings goes there", async ({ page }) => {

@@ -23,7 +23,7 @@ async function openContacts(page: Page, scenario = "dashpay-registered", theme: 
 const group = (page: Page, section: string) => page.getByTestId(`contacts-group-${section}`);
 const names = (page: Page, section: string) => group(page, section).locator(".contact-row-name");
 const row = (page: Page, name: string) => page.getByTestId("contact-row").filter({ has: page.locator(".contact-row-name", { hasText: name }) });
-const search = (page: Page) => page.getByRole("searchbox", { name: "Search contacts or a username" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search", exact: true });
 const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window.__dwFixture!.deliverLinks(r), routes);
 
 test("#1703: a request row beside the pane keeps the sender's name and username whole", async ({ page }) => {
@@ -40,7 +40,7 @@ test("#1703: a request row beside the pane keeps the sender's name and username 
   const request = row(page, "BL-162");
   await request.click();
   await expect(page.getByTestId("contact-detail")).toBeVisible();
-  await expect(request.getByTestId("contact-chip-unverified")).toBeVisible();
+  await expect(request.locator(".chip")).toHaveCount(0);
   await expect(request.locator(".contact-row-note")).toHaveText("Request received");
   for (const part of [".contact-row-name", ".contact-row-username"]) {
     const cut = await request.locator(part).evaluate((el) => el.scrollWidth > el.clientWidth);
@@ -64,7 +64,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
   await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
-  await expect(row(page, "Erin").getByTestId("contact-chip-unverified")).toHaveCount(0);
+  await expect(row(page, "Erin").locator(".chip")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");
   await expect(row(page, "Bob Builder").locator(".contact-avatar")).toHaveText("BB");
 
@@ -82,23 +82,29 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
 test("AND-090 sorts My Contacts and Hidden by the chosen order, for the session; requests stay newest first", async ({ page }) => {
   await openContacts(page);
   const sort = page.getByTestId("contacts-sort");
-  await expect(sort).toHaveValue("displayName");
-  await expect(sort.locator("option")).toHaveText(["Name", "Username", "Date added", "Last activity"]);
-  await sort.selectOption("dateAdded");
+  const sortBy = async (order: string) => {
+    await sort.click();
+    await page.getByTestId(`contacts-sort-${order}`).click();
+  };
+  await expect(sort).toHaveAttribute("data-value", "displayName");
+  await sort.click();
+  await expect(page.getByTestId("contacts-sort-menu").getByRole("option")).toHaveText(["Name", "Username", "Date added", "Last activity"]);
+  await sort.click();
+  await sortBy("dateAdded");
   await expect(names(page, "contacts")).toHaveText(["Carol", "Erin", "Bob Builder", "dave"]);
   // The last payment, else the contact's own time.
-  await sort.selectOption("lastActivity");
+  await sortBy("lastActivity");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
   // Requests stay newest first whatever the sort: Heidi's came after Grace's, the reverse of their
   // name, username and id orders.
   for (const order of ["displayName", "username", "dateAdded", "lastActivity"]) {
-    await sort.selectOption(order);
+    await sortBy(order);
     await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
   }
   // The choice outlives the page.
   await page.getByTestId("sidebar-home").click();
   await page.getByTestId("sidebar-contacts").click();
-  await expect(page.getByTestId("contacts-sort")).toHaveValue("lastActivity");
+  await expect(page.getByTestId("contacts-sort")).toHaveAttribute("data-value", "lastActivity");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder", "Carol", "Erin", "dave"]);
 });
 
@@ -148,7 +154,7 @@ test("IOS-072 searches the network from two characters: three new usernames, Sho
   await expect(network.getByRole("heading")).toHaveText("Others on DashPay");
   await expect(network.getByTestId("network-row").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo"]);
   await expect(network.getByTestId("network-row").locator(".contact-row-username")).toHaveText(["@mallory", "@marta"]);
-  await expect(network.getByTestId("network-row").nth(2).locator(".chip")).toHaveText("Unverified");
+  await expect(network.getByTestId("network-row").locator(".chip")).toHaveCount(0);
   await expect(page.getByTestId("contacts-no-saved-match")).toHaveText("None of your contacts match “ma”.");
   await expect(page.getByTestId("contacts-no-match")).toHaveCount(0);
   await expect(network.getByRole("button", { name: /^Add contact / })).toHaveText(["Add contact", "Add contact", "Add contact"]);
@@ -171,7 +177,7 @@ test("IOS-072 network search shows strangers only: the identity itself and its c
   // "bo" finds @bob, who is a contact: the network section has nobody new to show.
   await search(page).fill("bo");
   await expect(names(page, "contacts")).toHaveText(["Bob Builder"]);
-  await expect(page.getByTestId("contacts-network-none")).toHaveText("No usernames found");
+  await expect(page.getByTestId("contacts-network")).toHaveCount(0);
   // "al" finds only @alice, the identity itself: no contact and no one else, so the one card says so.
   await search(page).fill("al");
   await expect(page.getByTestId("contacts-no-match")).toContainText("No contacts or others on DashPay match “al”");
@@ -227,8 +233,7 @@ test("a search only DashPay answers: rows with avatar, name, username and Add co
   await expect(page.getByTestId("add-contact-username")).toHaveText("@2345");
   await expect(page.getByTestId("add-contact-identity").locator("bdi[title]")).toHaveAttribute("title", IDENTITY.two345);
   await expect(page.getByTestId("contacts-split")).not.toHaveClass(/is-solo/);
-  await page.getByTestId("add-contact-send").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("add-contact-send"));
   // The request is sent: Priya is a pending request of the list now, and no longer a result.
   await expect(page.getByTestId("add-contact-line")).toBeVisible();
   await search(page).fill("");
@@ -373,11 +378,11 @@ test("the keyboard moves between the network rows, and Enter opens the one in fo
   await expect(page.getByTestId("add-contact-name")).toHaveText("Mallory");
 });
 
-test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for mixing only", async ({ page }) => {
+test("IOS-072 the setup hint: nothing while the setup finishes on its own, Unlock when unlocked for mixing only", async ({ page }) => {
   await openContacts(page);
   const hint = page.getByTestId("contacts-setup-hint");
-  await expect(hint).toHaveText("Finishing the setup of 1 contact…");
-  await expect(page.getByTestId("contacts-setup-unlock")).toHaveCount(0);
+  await expect(page.getByTestId("contact-row").first()).toBeVisible();
+  await expect(hint).toHaveCount(0);
 
   await openContacts(page, "dashpay-contacts-mixing-only");
   await expect(hint).toContainText("Unlock to finish setting up 1 contact");
@@ -411,7 +416,7 @@ test("selecting a row shows it in the detail slot; a search that filters it out 
   // DP2-09 fills the rest of the slot: Carol's payments are still being set up; a payment
   // finishes that (DP3-06 D15).
   await expect(page.getByTestId("contact-pay")).toBeEnabled();
-  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up. The payment finishes the setup.");
+  await expect(page.getByTestId("contact-pane-note")).toHaveText("Payments with this contact are still being set up.");
 
   await search(page).fill("grace");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
@@ -642,15 +647,6 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
   },
   // Each chip tone on a selected row's tint.
   "selected-info": { scenario: "dashpay-registered", go: (page) => row(page, "Carol").click() },
-  "selected-warning": {
-    scenario: "dashpay-contact-unchecked",
-    go: async (page) => {
-      const erin = row(page, "Erin");
-      await expect(erin.getByTestId("contact-chip-unverified")).toHaveText("Unverified");
-      await erin.click();
-      await expect(page.getByTestId("contact-detail").getByText("Unverified", { exact: true })).toBeVisible();
-    },
-  },
   // DP2-09: a request's pane with its row actions, a contact's details and activity, the banner.
   "pane-request": { scenario: "dashpay-registered", go: (page) => row(page, "heidi").click() },
   "pane-contact": {
