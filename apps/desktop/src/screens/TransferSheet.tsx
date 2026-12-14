@@ -56,7 +56,8 @@ import {
   ROUTES,
   routeActive,
   routeWhy,
-  shieldedFromFigure,
+  HOLDS_LIMIT,
+  shieldedLimit,
   shieldedRoute,
   transferFor,
   TRANSFER_COPY as T,
@@ -214,8 +215,7 @@ function End({ t, end, pools, fmt, receive = null }: { t: TransferModel; end: "f
   const pending = end === "from" && pool === "core" ? pools.corePending ?? 0 : 0;
   // Lower than Home's Dash: what it leaves out, said under the figure, on a line the row holds anyway.
   const gap = end !== "from" || pool !== "core" ? null : pools.coreGapText ?? null;
-  const short = end === "from" && pool === "shielded" ? shieldedFromFigure(pools, t.to, balance, fmt) : null;
-  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : (short ?? fmt(balance));
+  const shown = end === "to" ? (receive === null ? null : `+${fmt(receive)}`) : balance === null ? T.unknownBalance : fmt(balance);
   const label = { end: T[end], pool: T.pools[pool], pick: T.pick[end] };
   const keypad = useKeypad();
   const keepsKeypad = useKeepsKeypad();
@@ -541,6 +541,21 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
   const problem = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
   const continueWhy = why ?? problem ?? (amount == null ? T.why.amount : null);
+  const maxOff = blocked || !own || !canMax || line.maxing;
+  const takeMax = () =>
+    probe !== null &&
+    void t.max(
+      route,
+      probe,
+      (duffs) => {
+        const filled = fieldAmount(shown, duffs);
+        flow.setText(filled);
+        setMaxFilled(filled);
+      },
+      (duffs) => fieldAmount(shown, duffs),
+    );
+  // A move from Shielded that can't take the whole balance at once says the most it can, under the amount.
+  const limit = from === "shielded" ? shieldedLimit(pools, ROUTES[route].to) : null;
   return (
     <form
       className="topup-form"
@@ -599,23 +614,11 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           data-testid="transfer-max"
           aria-pressed={phone ? maxFilled !== null && maxFilled === flow.text : undefined}
           aria-busy={line.maxing}
-          disabled={blocked || !own || !canMax || line.maxing}
+          disabled={maxOff}
           why={why ?? (probe === null || coins === null ? T.loading : null)}
           title={line.maxing ? T.why.max : undefined}
           whyId={why ? `${id}-why` : undefined}
-          onClick={() =>
-            probe !== null &&
-            void t.max(
-              route,
-              probe,
-              (duffs) => {
-                const filled = fieldAmount(shown, duffs);
-                flow.setText(filled);
-                setMaxFilled(filled);
-              },
-              (duffs) => fieldAmount(shown, duffs),
-            )
-          }
+          onClick={takeMax}
         >
           {T.max}<span className="spinner" aria-hidden="true" style={{ visibility: line.maxing ? "visible" : "hidden" }} />
         </DashButton>
@@ -623,6 +626,15 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
+      {HOLDS_LIMIT.has(route) && (
+        <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
+          {limit !== null && (
+            <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax}>
+              {tr("transfer.limitPerMove", { amount: discreet ? mask : `${shown.brief(limit)} ${shown.name}` })}
+            </button>
+          )}
+        </p>
+      )}
       <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>

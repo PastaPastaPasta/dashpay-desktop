@@ -4,8 +4,8 @@ import { expectSameParts, partBoxes } from "./moneyGeometry";
 import { openPhone, settle } from "./phone";
 
 // The phone's Transfer: Max from Shielded over more notes than one transition takes fills the whole
-// balance less every transition's fee; To shows what arrives; the review shows the one fee; From says
-// what Max can take of a balance too split for eight transitions.
+// balance less every transition's fee; To shows what arrives; the review shows the one fee; under the
+// amount, a held line says the most one move takes of a balance too split for eight transitions.
 
 /** The fixture's fee of a withdrawal spending `notes` notes (fixture/shielded.ts, protocol 13): proof
  * verification, each action's processing and storage, and the withdrawal document. */
@@ -34,6 +34,7 @@ for (const theme of THEMES) {
     await fromShielded(page, "shielded-nine-notes", theme, info);
     await expect(page.getByTestId("transfer-from")).toContainText("7.50");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
     await shot(page, info, `${theme}-form`);
     await page.getByTestId("transfer-max").tap();
     await expect(page.getByTestId("transfer-amount")).toHaveValue((Number(WHOLE) / 1e8).toFixed(8));
@@ -51,25 +52,89 @@ for (const theme of THEMES) {
     }
   });
 
-  test(`From says what Max can take of a balance too split for eight transitions (${theme})`, async ({ page }, info) => {
+  test(`a balance too split for eight transitions: From says the balance, the line under the amount the most one move takes, and a tap fills it (${theme})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-many-notes", theme, info);
-    await expect(page.getByTestId("transfer-from")).toContainText(/\d\.\d+ of 6\.60/);
-    await shot(page, info, `${theme}-of`);
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60");
+    await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(/^Up to \d\.\d+ tDASH per move$/);
+    await shot(page, info, `${theme}-limit`);
+    await page.getByTestId("transfer-max").tap();
+    await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    const max = await page.getByTestId("transfer-amount").inputValue();
+    await shot(page, info, `${theme}-limit-max`);
+    await page.getByTestId("transfer-amount").fill("");
+    await page.getByTestId("transfer-limit-take").tap();
+    await expect(page.getByTestId("transfer-amount")).toHaveValue(max);
   });
 }
 
-/** The sheet's parts: the ends, the amount row, the fee line and Continue. */
+for (const scale of ["1", "1.3"])
+  for (const lang of ["en", "en-XA"])
+    test(`at its longest figures the line under the amount says its figure whole, never cut (text scale ${scale}, ${lang})`, async ({ page }, info) => {
+      await fromShielded(page, "shielded-many-large-notes", "light", info, `&textScale=${scale}&lang=${lang}`);
+      const take = page.getByTestId("transfer-limit-take");
+      await expect(take).toContainText(/\d{3}\s\d{3}\.\d{2} tDASH/);
+      await settle(page);
+      const fits = await page.getByTestId("transfer-limit").evaluate((el) => {
+        const words = el.querySelector("button")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const line = Number.parseFloat(getComputedStyle(el).lineHeight);
+        return { cut: el.scrollWidth > el.clientWidth, inside: words.left >= box.left - 0.5 && words.right <= box.right + 0.5, oneLine: words.height <= line * 1.25 };
+      });
+      expect(fits).toEqual({ cut: false, inside: true, oneLine: true });
+      if (lang === "en-XA") await expect(take).toHaveText(/⟧$/);
+      // After Max the fee line has its own slot under the limit's: never the same line.
+      await page.getByTestId("transfer-max").tap();
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/\S/);
+      await settle(page);
+      const apart = await page.evaluate(() => {
+        const limit = document.querySelector('[data-testid="transfer-limit"]')!.getBoundingClientRect();
+        const fee = document.querySelector('[data-testid="transfer-fee"]')!.getBoundingClientRect();
+        return fee.top - limit.bottom;
+      });
+      expect(apart).toBeGreaterThanOrEqual(-0.5);
+      await shot(page, info, `limit-long-${scale}-${lang}`);
+    });
+
+for (const scale of ["1", "1.3"])
+  test(`a move waiting for its address to resolve reads as syncing, on one line, in the same box as one waiting on a received note (text scale ${scale})`, async ({ page }, info) => {
+    const os = info.project.name.startsWith("android") ? "android" : "ios";
+    const row = page.getByTestId("shielded-move-stalled");
+    const box = async (scenario: string) => {
+      await openPhone(page, scenario, "light", `&textScale=${scale}`, os);
+      await expect(row).toBeVisible();
+      await settle(page);
+      return row.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const caption = el.querySelector(".home-notice-caption")!;
+        const title = el.querySelector(".home-join-title")!;
+        return { top: r.top, height: r.height, oneLine: caption.getBoundingClientRect().height <= Number.parseFloat(getComputedStyle(caption).lineHeight) * 1.25, titleWhole: title.scrollHeight <= title.clientHeight + 0.5 };
+      });
+    };
+    const note = await box("shielded-move-waits-note");
+    await expect(page.getByTestId("shielded-move-stalled-syncing")).toHaveCount(0);
+    await shot(page, info, `light-home-move-note-${scale}`);
+    const syncing = await box("shielded-move-waits-resolving");
+    await expect(page.getByTestId("shielded-move-stalled-syncing")).toHaveText("Syncing");
+    await expect(page.getByTestId("shielded-move-stalled-action")).toHaveCount(0);
+    await shot(page, info, `light-home-move-syncing-${scale}`);
+    expect(syncing).toEqual({ ...note, oneLine: true, titleWhole: true });
+    expect(note).toMatchObject({ oneLine: true, titleWhole: true });
+  });
+
+/** The sheet's parts: the ends, the amount row, the limit and fee lines and Continue. */
 const PARTS = {
   from: '[data-testid="transfer-from"]',
   fromFigure: '[data-testid="transfer-from"] .transfer-end-balance',
   to: '[data-testid="transfer-to"]',
   amount: ".ph-amount-row",
+  limit: '[data-testid="transfer-limit"]',
   go: '[data-testid="transfer-continue"]',
 };
 const sheet = (page: Page) => page.getByTestId("transfer-sheet");
 
 for (const scale of ["1", "1.3"])
-  test(`From with and without "X of Y", empty and after Max: no part of the sheet moves (text scale ${scale})`, async ({ page }, info) => {
+  test(`with and without the limit under the amount, empty and after Max: no part of the sheet moves (text scale ${scale})`, async ({ page }, info) => {
     const states: Record<string, Awaited<ReturnType<typeof partBoxes>>> = {};
     for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
       await fromShielded(page, scenario, "light", info, `&textScale=${scale}`);
@@ -80,15 +145,15 @@ for (const scale of ["1", "1.3"])
       await settle(page);
       states[`${scenario} max`] = await partBoxes(sheet(page), PARTS);
     }
-    await expect(page.getByTestId("transfer-from")).toContainText(" of ");
-    // With "X of Y" and without, empty and after Max: every part the same box. The figure's own box is
-    // as wide as its words, on the same line and height.
+    await expect(page.getByTestId("transfer-limit-take")).toBeVisible();
+    // With the limit and without, empty and after Max: every part the same box. From's figure's own box
+    // is as wide as its words, on the same line and height.
     const frame = (s: (typeof states)[string]) => ({ ...s, fromFigure: s.fromFigure && { ...s.fromFigure, x: 0, width: 0 } });
     const [first, ...rest] = Object.values(states);
     for (const s of rest) expectSameParts(frame(first), frame(s));
   });
 
-/** The Transfer sheet's walk (transfer-geometry.spec.ts) from Shielded, with "X of Y" in From. */
+/** The Transfer sheet's walk (transfer-geometry.spec.ts) from Shielded, with the limit under the amount. */
 const WALK = {
   sheet: '[data-testid="transfer-sheet"]',
   ends: ".transfer-ends",
@@ -96,16 +161,17 @@ const WALK = {
   to: '[data-testid="transfer-to"]',
   swap: ".transfer-swap",
   amount: ".ph-amount-row",
+  limit: '[data-testid="transfer-limit"]',
   fee: '[data-testid="transfer-fee"]',
   go: '[data-testid="transfer-continue"]',
 };
 
 for (const scale of ["1", "1.3"])
-  test(`with "X of Y" in From, nothing moves from empty to Max and on, nor when swapped (text scale ${scale})`, async ({ page }, info) => {
+  test(`with the limit under the amount, nothing moves from empty to Max and on, nor when swapped (text scale ${scale})`, async ({ page }, info) => {
     await fromShielded(page, "shielded-many-notes", "light", info, `&textScale=${scale}`);
     await page.getByTestId("amount-keypad").waitFor();
     await settle(page);
-    await expect(page.getByTestId("transfer-from")).toContainText(" of ");
+    await expect(page.getByTestId("transfer-limit-take")).toBeVisible();
     const parts = () => partBoxes(page.locator("body"), WALK);
     const key = async (text: string) => {
       for (const k of text) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
@@ -133,23 +199,39 @@ for (const scale of ["1", "1.3"])
     expectSameParts(empty, await parts());
   });
 
-test("Home's row for a move left to finish says where the rest goes, on one line", async ({ page }, info) => {
-  await fromShielded(page, "shielded-nine-notes-stops", "light", info);
-  await page.getByTestId("transfer-max").tap();
-  await page.getByTestId("transfer-continue").tap();
-  await expect(page.getByTestId("shielded-quote")).toBeVisible();
-  await authorize(page, page.getByTestId("shielded-go"));
-  const row = page.getByTestId("shielded-move-needsUser");
-  await expect(row).toBeVisible();
-  const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
-  await expect(page.getByTestId("shielded-move-needsUser-to")).toHaveAttribute("title", address);
-  await settle(page);
-  const caption = await row.locator(".home-notice-caption").evaluate((el) => {
-    const style = getComputedStyle(el);
-    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.4;
-    return { height: el.getBoundingClientRect().height, line, over: el.scrollWidth - el.clientWidth };
+for (const scale of ["1", "1.3"])
+  test(`Home's row for a move left to finish: its title whole with the amount and its unit on one line, and where the rest goes on one line through the shared address line, its start and end in view (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}`);
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await authorize(page, page.getByTestId("shielded-go"));
+    const row = page.getByTestId("shielded-move-needsUser");
+    await expect(row).toBeVisible();
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^1\.50\u00a0tDASH still in Shielded$/);
+    const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+    await settle(page);
+    const title = await page.getByTestId("shielded-move-needsUser-text").evaluate((el) => {
+      const text = el.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, text.textContent!.indexOf("tDASH") + "tDASH".length);
+      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      return { whole: el.scrollHeight <= el.clientHeight + 0.5, amountLines: tops.size };
+    });
+    expect(title).toEqual({ whole: true, amountLines: 1 });
+    const to = page.getByTestId("shielded-move-needsUser-to");
+    await expect(to).toHaveAttribute("title", address);
+    const caption = await row.locator(".home-notice-caption").evaluate((el, address) => {
+      const line = Number.parseFloat(getComputedStyle(el).lineHeight);
+      const box = el.getBoundingClientRect();
+      const shared = el.querySelector(".address-line")!;
+      const head = shared.querySelector(".address-line-head")!;
+      const tail = shared.querySelector(".address-line-tail")!;
+      const shown = (head.getAttribute("data-cut") ?? head.textContent!).replace(/…$/, "");
+      const end = tail.getBoundingClientRect();
+      return { oneLine: box.height <= line * 1.25, start: address.startsWith(shown) && shown.length >= 4, end: tail.textContent === address.slice(-8) && end.right <= box.right + 0.5 };
+    }, address);
+    expect(caption).toEqual({ oneLine: true, start: true, end: true });
+    await shot(page, info, `light-home-move-to-${scale}`);
   });
-  expect(caption.height, "one line").toBeLessThanOrEqual(caption.line * 1.25);
-  expect(caption.over, "nothing cut off").toBeLessThanOrEqual(0);
-  await shot(page, info, "light-home-move-to");
-});

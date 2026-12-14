@@ -3,7 +3,6 @@
 // keeps its command, quote, grant, confirm step, progress, outcome and recovery. This model holds
 // what the sheet adds: the From and To picks, the fee line read while typing, and Max.
 
-import { ofBalance } from "./ofBalance";
 import { isAppError, type Backend } from "../api/backend";
 import type { CoreMax, FundAmount, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote, Utxo, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
@@ -651,13 +650,15 @@ export const MAX_DERIVE = {
   shieldedToPlatform: shieldedSpendMax,
 } as const;
 
-/** The From figure of a move from Shielded that can't take every note: what it can take of the balance
- * ("14.80 of 17.04 DASH"), the unit said once. `null` when it takes all of it. */
-export function shieldedFromFigure(pools: Pick<Pools, "shieldedMost">, to: Pool, balance: number | null, fmt: (duffs: number) => string): string | null {
-  const part = to === "core" || to === "platform" ? pools.shieldedMost?.[to] : null;
-  if (part === null || part === undefined || balance === null) return null;
-  return ofBalance(fmt, part, balance);
+/** What a move from Shielded to `to` can take, in duffs, when it can't take every note: the line under
+ * the amount ("Up to 14.80 DASH per move"). `null` when it takes all of it. */
+export function shieldedLimit(pools: Pick<Pools, "shieldedMost">, to: Pool): number | null {
+  return (to === "core" || to === "platform" ? pools.shieldedMost?.[to] : null) ?? null;
 }
+
+/** The routes whose form holds the line for Shielded's limit: those from Shielded and their swaps, so a
+ * swap moves nothing. */
+export const HOLDS_LIMIT: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToCore", "shieldedToPlatform", "coreToShielded", "platformToShielded"]);
 
 /** The routes funded from the Dash wallet: their Max is the engine's Core Max (`{kind: "all"}`), one
  * lock of every coin in the wallet's account 0 with the fee out of it, so no change stays behind. */

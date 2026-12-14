@@ -71,6 +71,15 @@ describe("MoveFinisher", () => {
     await vi.waitFor(() => expect(flow.finishMove).toHaveBeenCalledWith("m1", "150000300000", true, "yOwnReceive"));
   });
 
+  it("a move waiting for its address to resolve reads as syncing, one waiting on a received note does not; neither runs", async () => {
+    const { f, flow } = setup([]);
+    f.update([{ ...unfinished, canFinish: false, resolving: true }], true);
+    expect(f.lines).toMatchObject([{ id: "m1", kind: "stalled", syncing: true }]);
+    f.update([{ ...unfinished, canFinish: false }], true);
+    expect(f.lines).toMatchObject([{ id: "m1", kind: "stalled", syncing: false }]);
+    expect(flow.finishMove).not.toHaveBeenCalled();
+  });
+
   it("a move with nothing left in Shielded has no line, whether it waits or stopped", async () => {
     const { f } = setup([{ kind: "needsUser" }, { kind: "ran", outcome: outcome("stopped", "0") }]);
     const empty = { ...unfinished, leftCredits: "0" };

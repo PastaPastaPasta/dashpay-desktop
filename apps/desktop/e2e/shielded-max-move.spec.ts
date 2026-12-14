@@ -6,7 +6,8 @@ import { expectSameParts, partBoxes } from "./mobile/moneyGeometry";
 
 // Transfer ▸ Shielded → Dash wallet over more notes than one transition takes: Max is the whole balance
 // less every transition's fee, reviewed and authorised once, one row in Activity; a balance too split for
-// the ceiling of transitions says what Max can take; a move stopped part way is finished from Home.
+// the ceiling of transitions says, under the amount, the most one move takes; a move stopped part way is
+// finished from Home.
 
 /** The fixture's fee of a withdrawal spending `notes` notes (fixture/shielded.ts, protocol 13): proof
  * verification, each action's processing and storage, and the withdrawal document. */
@@ -38,6 +39,7 @@ for (const theme of THEMES) {
     await openTransfer(page, "shieldedToCore");
     await expect(page.getByTestId("transfer-from")).toContainText("7.50000000");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
+    await expect(page.getByTestId("transfer-limit")).toHaveText("");
     await shot(page, `${theme}-desktop-form`);
     await page.getByTestId("transfer-max").click();
     await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(WHOLE));
@@ -77,14 +79,19 @@ test("Activity shows the move as one row of the whole amount", async ({ page }) 
 });
 
 for (const theme of THEMES)
-  test(`a balance too split for eight transitions: From says what Max can take of it (${theme})`, async ({ page }) => {
+  test(`a balance too split for eight transitions: the line under the amount says the most one move takes, and a click fills it (${theme})`, async ({ page }) => {
     await open(page, "shielded-many-notes", theme);
     await openTransfer(page, "shieldedToCore");
     const most = (8n * (60_000_000_000n - fee(6))) / 1000n;
-    await expect(page.getByTestId("transfer-from")).toContainText(`${shown(most)} of 6.60000000 tDASH`);
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60000000 tDASH");
+    await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(`Up to ${shown(most).replace(/0+$/, "")} tDASH per move`);
+    await shot(page, `${theme}-desktop-limit`);
+    await page.getByTestId("transfer-limit-take").click();
+    await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(most));
+    await page.getByTestId("transfer-amount").fill("");
     await page.getByTestId("transfer-max").click();
     await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(most));
-    await shot(page, `${theme}-desktop-of`);
   });
 
 test("a move stopped part way is pending, and finishes from Home under a grant of what is left", async ({ page }) => {
@@ -102,7 +109,7 @@ test("a move stopped part way is pending, and finishes from Home under a grant o
   const line = page.getByTestId("shielded-move-needsUser");
   await expect.poll(async () => (await moveState(page))[0] || (await line.isVisible())).toBe(true);
   if (!(await moveState(page))[0]) {
-    await expect(line).toContainText("is still in Shielded");
+    await expect(line).toContainText(" still in Shielded");
     // Where the rest goes: on the line, and in the prompt Finish opens.
     const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
     await expect(page.getByTestId("shielded-move-needsUser-to")).toHaveAttribute("title", address);
@@ -130,7 +137,7 @@ test("Home's × on a move's line stops the move: what is left stays in Shielded,
   await authorize(page, page.getByTestId("shielded-go"));
   await expect(page.getByTestId("transfer-body")).toHaveCount(0);
   const line = page.getByTestId("shielded-move-needsUser");
-  await expect(line).toContainText("is still in Shielded");
+  await expect(line).toContainText(" still in Shielded");
   await page.getByTestId("shielded-move-needsUser-dismiss").click();
   await expect(line).toHaveCount(0);
   expect(await callsOf(page, "shielded_move_dismiss")).toBe(1);
@@ -140,8 +147,28 @@ test("Home's × on a move's line stops the move: what is left stays in Shielded,
   expect(errors).toEqual([]);
 });
 
-test('the window: From with and without "X of Y", empty and after Max, moves no part of the sheet', async ({ page }) => {
-  const parts = { from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: '[data-testid="transfer-amount"]', go: '[data-testid="transfer-continue"]' };
+test("the window: a move waiting for its address to resolve reads as syncing, in the same box as one waiting on a received note", async ({ page }) => {
+  const line = page.getByTestId("shielded-move-stalled");
+  const box = async (scenario: string) => {
+    await open(page, scenario);
+    await expect(line).toBeVisible();
+    await fontsReady(page);
+    return line.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, height: r.height };
+    });
+  };
+  const note = await box("shielded-move-waits-note");
+  await expect(page.getByTestId("shielded-move-stalled-syncing")).toHaveCount(0);
+  await expect(line).toContainText(/1\.50*\stDASH still in Shielded/);
+  const syncing = await box("shielded-move-waits-resolving");
+  await expect(page.getByTestId("shielded-move-stalled-syncing")).toHaveText("Syncing");
+  await shot(page, "light-desktop-move-syncing");
+  expect(syncing).toEqual(note);
+});
+
+test("the window: with and without the limit under the amount, empty and after Max, moves no part of the sheet", async ({ page }) => {
+  const parts = { from: '[data-testid="transfer-from"]', to: '[data-testid="transfer-to"]', amount: '[data-testid="transfer-amount"]', limit: '[data-testid="transfer-limit"]', go: '[data-testid="transfer-continue"]' };
   const states = [];
   for (const scenario of ["shielded-nine-notes", "shielded-many-notes"]) {
     await open(page, scenario);
@@ -154,6 +181,6 @@ test('the window: From with and without "X of Y", empty and after Max, moves no 
     await page.keyboard.press("Escape");
   }
   await expect.poll(() => states.length).toBe(4);
-  // With "X of Y" and without, empty and after Max: every part the same box.
+  // With the limit and without, empty and after Max: every part the same box.
   for (const s of states.slice(1)) expectSameParts(states[0], s);
 });

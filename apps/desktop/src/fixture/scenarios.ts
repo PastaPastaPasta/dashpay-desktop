@@ -950,6 +950,29 @@ function withRoute(w: World, source: SendRouteSource, state: SendRouteView["stat
   return w;
 }
 
+/** `w` with a move of 7.49 to the Dash wallet whose first transition (six notes of 1) went and whose
+ * second (three of 0.5) waits as `why` says. */
+function waitingMove(w: World, why: { resolving?: boolean; pickTaken?: boolean }): World {
+  const s = w.pending.shielded!;
+  s.notes = Array(3).fill("50000000000");
+  s.balance = "150000000000";
+  s.moves = [
+    {
+      id: "move1",
+      to: "core",
+      address: "yWaitMoveFixtureAddress00000000000",
+      createdAt: secs(FIXTURE_NOW) - 600,
+      steps: [
+        { credits: "599599106400", fee: "400893600", taken: Array(6).fill("100000000000"), done: true },
+        { credits: "149685178400", fee: "314821600", taken: Array(3).fill("50000000000"), done: false },
+      ],
+      dismissed: false,
+      ...why,
+    },
+  ];
+  return w;
+}
+
 const SCENARIOS = {
   /** The reference wallet: balance, a month of history, caught up, unlocked. */
   funded: (t) => base(t, "default", true),
@@ -1724,6 +1747,19 @@ const SCENARIOS = {
     s.balance = "660000000000";
     return w;
   },
+  /** As `shielded-many-notes` at the longest figures a wallet holds: sixty-six notes of 18,181.81…, so
+   * the line under the amount and From say figures of eight digits and more. */
+  "shielded-many-large-notes": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = Array(66).fill("1818181818181818");
+    s.balance = "119999999999999988";
+    return w;
+  },
+  /** A move whose first transition went and whose second waits: for its address to be the wallet's again (a
+   * sync resolves it), or for a note received since to be spent. */
+  "shielded-move-waits-resolving": (t) => waitingMove(base(t), { resolving: true }),
+  "shielded-move-waits-note": (t) => waitingMove(base(t), { pickTaken: true }),
   /** Shielded holds less than a send's fee: Max has nothing to send and says why. */
   "shielded-below-fee": (t) => {
     const w = base(t);

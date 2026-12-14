@@ -126,6 +126,8 @@ export interface FixtureMove {
   blocked?: boolean;
   /** A note received since takes the next transition's notes' place: a finish would refuse. */
   pickTaken?: boolean;
+  /** The move's address is not the wallet's yet (a sync resolves it): a finish would refuse. */
+  resolving?: boolean;
 }
 
 /** The step of the shield `shieldUnknown` leaves possibly sent. */
@@ -686,7 +688,8 @@ function moveView(s: ShieldedWorld, m: FixtureMove): ShieldedMoveView {
     createdAt: m.createdAt,
     steps: m.steps.map((st) => st.credits),
     activities: m.steps.flatMap((st) => (st.activity ? [st.activity] : [])),
-    canFinish: state === "unfinished" && !m.pickTaken,
+    canFinish: state === "unfinished" && !m.pickTaken && !m.resolving,
+    resolving: state === "unfinished" && !!m.resolving,
   };
 }
 
@@ -762,7 +765,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
       const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
       const done = o.state === "done";
       return {
-        view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", leftCredits: "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits], activities: [], canFinish: false },
+        view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", leftCredits: "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits], activities: [], canFinish: false, resolving: false },
         balance: o.balance,
         stopped: null,
         ...(o.pendingDispatch ? { pendingDispatch: o.pendingDispatch } : {}),

@@ -17,7 +17,7 @@ import { engineMoveQuote, engineSpendQuote, moveThrough, NINE_NOTES, NOTE_SETS, 
 import { protocolBaseFee } from "../fixture/shielded";
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
-import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedFromFigure, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, offeredAsSource, OFF_ON_MAINNET, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedLimit, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
 import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
@@ -654,11 +654,10 @@ describe("Max", () => {
     expect(BigInt(q.totalCredits)).toBe(credits + BigInt(q.feeCredits));
   });
 
-  it("From says what a move from Shielded can take of the balance only when it can't take all of it", () => {
-    const fmt = (d: number) => `${d / 1e8} tDASH`;
-    expect(shieldedFromFigure({ shieldedMost: { core: 520_000_000, platform: null } }, "core", 660_000_000, fmt)).toBe("5.2 of 6.6 tDASH");
-    expect(shieldedFromFigure({ shieldedMost: { core: 520_000_000, platform: null } }, "platform", 660_000_000, fmt)).toBeNull();
-    expect(shieldedFromFigure({}, "core", 660_000_000, fmt)).toBeNull();
+  it("a move from Shielded has a limit only when it can't take every note", () => {
+    expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "core")).toBe(520_000_000);
+    expect(shieldedLimit({ shieldedMost: { core: 520_000_000, platform: null } }, "platform")).toBeNull();
+    expect(shieldedLimit({}, "core")).toBeNull();
   });
 
   it("re-quotes once and fills only from the quote that took it", async () => {

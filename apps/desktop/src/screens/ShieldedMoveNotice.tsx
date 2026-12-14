@@ -5,7 +5,7 @@
 
 import type { NetworkInfo } from "../api/generated/types";
 import { useCompact } from "../app/layout";
-import { DashButton } from "../components/basics";
+import { Chip, DashButton } from "../components/basics";
 import { AddressLine } from "../components/AddressLine";
 import { VectorIcon } from "../components/icons/vector";
 import { t, useT } from "../i18n";
@@ -15,10 +15,14 @@ import type { MoveFinisher, MoveLine } from "../transfer/moveFinish";
 import { NoticeRow } from "./HomeNotice";
 import { useFormats } from "./ShieldedSheet";
 
-/** The line's words: what moved and what is left, or what is pending when nothing moved yet. */
+/** An amount that never breaks across lines: its unit and its digit groups stay together. */
+const unbroken = (amount: string) => amount.replace(/ /g, "\u00a0").replace(/\u2009/g, "\u202f");
+
+/** The line's words: what is still in Shielded once part moved, or what is pending when nothing moved yet. */
 export function moveLineText(m: MoveLine, credits: (c: string) => string): string {
   if (m.kind === "unreadable") return t("transfer.shielded.error.unreadable");
-  return BigInt(m.moved) > 0n ? t("transfer.shielded.error.movedPart", { moved: credits(m.moved), left: credits(m.left) }) : t("home.core.pending", { amount: credits(m.left) });
+  const left = unbroken(credits(m.left));
+  return BigInt(m.moved) > 0n ? t("transfer.shielded.move.left", { left }) : t("home.core.pending", { amount: left });
 }
 
 /** Lines that name where the rest goes: those a finish may still run. */
@@ -36,7 +40,17 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const finish = (m: MoveLine) => (m.kind === "needsUser" ? () => void mover.byUser(m.id) : undefined);
   const dismiss = (m: MoveLine) => () => void mover.dismiss(m.id);
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
-  const to = (m: MoveLine) => (NAMES_TO.has(m.kind) && m.address ? <span className="address-to">{tr.rich("transfer.shielded.move.to", { address: <AddressLine address={m.address} testId={`shielded-move-${m.kind}-to`} /> })}</span> : undefined);
+  const to = (m: MoveLine) =>
+    NAMES_TO.has(m.kind) && m.address ? (
+      <span className="address-to">
+        {m.syncing && (
+          <span className="address-to-state" data-testid={`shielded-move-${m.kind}-syncing`}>
+            <Chip>{tr("shell.status.syncing")}</Chip>
+          </span>
+        )}
+        {tr.rich("transfer.shielded.move.to", { address: <AddressLine address={m.address} testId={`shielded-move-${m.kind}-to`} /> })}
+      </span>
+    ) : undefined;
   if (compact)
     return (
       <>

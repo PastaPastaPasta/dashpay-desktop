@@ -2006,7 +2006,7 @@
   text-align: center;
 }
 
-[data-layout="compact"] .topup-form .transfer-fee {
+[data-layout="compact"] .topup-form :is(.transfer-fee, .transfer-limit) {
   text-align: center;
 }
 

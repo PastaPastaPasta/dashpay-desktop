@@ -8159,6 +8159,13 @@ button.bell-row-open:focus-visible {
   min-width: 0;
 }
 
+/* A state before it ("Syncing") keeps its whole word; the address gives way. */
+.address-to > .address-to-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
 .transfer-attention-text > .address-to {
   color: var(--dw-role-text-secondary);
 }
@@ -8474,6 +8481,28 @@ button.bell-row-open:focus-visible {
 
 .transfer-fee {
   min-block-size: var(--dw-type-footnote-line);
+}
+
+/* The most a move from Shielded takes at once, under the amount: one line held on every route that can
+   show it, empty when the move takes the whole balance; a tap fills it, as Max does. */
+.transfer-limit {
+  min-block-size: var(--dw-type-footnote-line);
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* The line's words are its press, as the other currency's line under the amount is. */
+.transfer-limit-take {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.transfer-limit-take:disabled {
+  cursor: default;
 }
 
 .transfer-amount-actions:not(:has(> .dash-button-why))::after {

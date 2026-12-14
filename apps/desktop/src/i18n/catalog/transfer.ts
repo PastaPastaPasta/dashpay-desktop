@@ -12,6 +12,8 @@ export const transfer = {
   unknownBalance: "—",
   /** What a move can take of the balance, when not all of it: "14.80 of 17.04 DASH". */
   ofBalance: "{amount} of {balance}",
+  /** Under the amount, when a move from Shielded can't take the whole balance at once: the most it can. */
+  limitPerMove: "Up to {amount} per move",
   /** A phone's ⓘ beside a route's one-line intro: how the move works. */
   how: {
     label: "How this works",
@@ -362,6 +364,8 @@ export const transfer = {
     /** A move out of Shielded of several transitions: where the rest goes, on Home's line and in Finish's prompt. */
     move: {
       to: "To {address}",
+      /** Home's line for a move that moved part of its amount: what is still in Shielded. */
+      left: "{left} still in Shielded",
     },
     /** While Shielded's account is not established (shielded/syncing.ts). */
     sync: {

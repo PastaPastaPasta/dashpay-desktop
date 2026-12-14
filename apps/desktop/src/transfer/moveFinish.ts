@@ -32,9 +32,12 @@ export interface MoveLine {
   remaining: string;
   /** The move's own address: where the rest goes. */
   address: string;
+  /** A `stalled` move waits for its address to be the wallet's again, which a sync resolves: it reads as
+   * syncing, not as something to act on. */
+  syncing: boolean;
 }
 
-const lineOf = (m: ShieldedMoveView, kind: MoveLine["kind"], remaining: string): MoveLine => ({ id: m.id!, kind, moved: m.movedCredits, left: m.leftCredits, remaining, address: m.address });
+const lineOf = (m: ShieldedMoveView, kind: MoveLine["kind"], remaining: string): MoveLine => ({ id: m.id!, kind, moved: m.movedCredits, left: m.leftCredits, remaining, address: m.address, syncing: kind === "stalled" && m.resolving });
 
 interface Entry {
   tries: number;
