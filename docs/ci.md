@@ -34,7 +34,9 @@ request runs at most the Linux checks: `lint`, `rust-linux` (only the changed pa
 account) were the bottleneck, so the macOS, Windows, deep-link and tauri-driver E2E jobs and
 Playwright run on every push to `main` that is not docs-only (each merge), on a 02:47 UTC schedule and on a
 dispatch. The release bundles build on a release tag, on the same schedule (builds, never publishes) and on a
-dispatch, not on each merge. To run everything for a branch before it
+dispatch, not on each merge. A release tag's run never waits for the macOS runners behind a scheduled build:
+it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
+`main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>` and `gh workflow run release.yml --ref <branch>`.
 
 **Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
@@ -576,7 +578,7 @@ as `release-v<version>`.
 **Triggers and publishing (DEC-1058).** The workflow runs on tags `v*` (no longer on pushes to `main`; the
 `main`-push publishing path below stays in the script but is historical), on pull requests that touch the release paths,
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
-has write permissions (`contents`, `id-token`, `attestations`), and its `if` admits a push to `main` or to a release
+has write permissions (`contents`, `id-token`, `attestations`; `preempt`'s `actions: write`, below, is used only to cancel runs), and its `if` admits a push to `main` or to a release
 tag only when the read-only `decide` job (`ci/github/release-decide.sh`) says `publish=true`: the trigger is a push
 to `main` or a tag `vX.Y.Z[-rc.N]`, in `PastaPastaPasta/dashwallet-desktop`, **and the commit is an ancestor of a
 freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a dry-run tag and a release tag on a
@@ -585,9 +587,18 @@ commit, like the workflow, so it cannot stop a tag whose own workflow file was e
 deployment policy or a tag ruleset in the repository settings. `release-publish.sh` repeats the ancestry check
 (second line). `decide` also gates the build: a branch push or pull request that changes only `docs/`, `*.md` or
 the unrelated workflows skips the build
-jobs and so `checksums` (`script-tests` still runs); main, tags and dispatches always build. A new push to a branch
-or pull request cancels that ref's running release build. Tags are never cancelled. A push to main no longer starts a
-release run. The `publish` job checks
+jobs and so `checksums` (`script-tests` still runs); tags always build, and `main` and dispatches do too unless a tag's run
+defers them (below). A new push to a branch
+or pull request cancels that ref's running release build. Tags are never cancelled. The concurrency group is per
+ref, so a tag's run and a scheduled build of `main` do not exclude each other (on 2026-12-14 v1.0.0-rc.44's macOS
+and iOS jobs queued an hour behind the nightly's): a tag's `preempt` job, the only job besides `publish` with a write
+permission (`actions: write`, enforced by `ci/github/workflow-lint.py`), cancels every unfinished scheduled run and
+dispatch on `main`, never a tag or pull request run; and `decide` (with `actions: read`) sets `build=false` on a
+scheduled run or a dispatch on `main` that starts while a tag's run (any `v*` tag, dry runs included) is unfinished,
+which also skips `script-tests-macos` (`ci/github/release-preempt.sh`, tested by `release-preempt-test.sh`). Both fail
+open: if the runs cannot be listed, everything builds as before. `main-result.yml` ignores such a deferred run: a green
+Release run whose `SHA256SUMS` job was skipped neither closes the red-main issue nor counts as the last green run. A
+push to main no longer starts a release run. The `publish` job checks
 out the full history, runs `ci/github/release-publish.sh` and publishes:
 
 - push to `main` (historical: no `main` push starts Release now, so `continuous` stays at the last merge built
