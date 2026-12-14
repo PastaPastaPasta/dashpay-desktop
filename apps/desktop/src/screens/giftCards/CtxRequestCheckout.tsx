@@ -15,6 +15,7 @@ import { requestSpec, useRequestDraft } from "../pay/PaymentRequestPay";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { confirmSheetVisible, paymentSent, showExpiredNotice } from "./model";
 import { ProviderIdentity } from "./ProviderIdentity";
+import { CTX_SIGN_IN_AGAIN } from "./PurchasePane";
 import { OrderNextStep } from "./RedeemCard";
 
 type Order = { id: string; expiresAt: number; status: string; txid: string | null; paymentUnknown: boolean };
@@ -100,6 +101,10 @@ export function CtxRequestCheckout({
     refresh();
   });
   const { phase, cancel, inFlight } = sheets;
+  const signInAgain = phase.kind === "result" && phase.outcome.kind === "failed" && CTX_SIGN_IN_AGAIN.includes(phase.outcome.text);
+  useEffect(() => {
+    if (signInAgain) void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "account"] });
+  }, [signInAgain, client, walletId]);
   const handledSent = useRef<string | null>(null);
   useEffect(() => {
     if (phase.kind !== "result" || !paymentSent(phase.outcome)) return;

@@ -44,6 +44,9 @@ function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
 
+/** dw-app's refusals that need the CTX sign-in again: the account is read anew, which shows it. */
+export const CTX_SIGN_IN_AGAIN: readonly string[] = ["CTX refused access. Sign in again.", "Sign in to CTX first."];
+
 const REFUSALS = {
   ctx: { message: "CTX refused access. Sign in again.", key: "ctxGiftCards" },
   piggy: { message: "PiggyCards refused access. Check your code or sign in again.", key: "giftCards" },

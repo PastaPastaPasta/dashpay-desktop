@@ -493,6 +493,18 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       return payment;
     },
+    ctx_gift_card_post_due: ({ walletId }, { world }) => {
+      world.ctxRetryCalls = (world.ctxRetryCalls ?? 0) + 1;
+      if (ctxState(world).account.kind !== "signedIn") return { handled: 0, nextAt: null, failed: false };
+      const untold = ctxState(world).orders.filter((o) => o.walletId === walletId && o.txid !== null && !o.paid && !o.unacknowledged && o.status === "unpaid");
+      if (untold.length === 0) return { handled: 0, nextAt: null, failed: false };
+      if (!world.ctxRetryAcknowledges) return { handled: 0, nextAt: Math.floor(Date.now() / 1000) + 30, failed: false };
+      for (const order of untold) {
+        order.paid = true;
+        order.status = "paid";
+      }
+      return { handled: untold.length, nextAt: null, failed: false };
+    },
     ctx_gift_card_orders: ({ walletId }, { world }) =>
       ctxSignedIn(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     ctx_gift_card_draft: ({ walletId, orderId }, ctx) => {

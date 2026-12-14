@@ -711,6 +711,27 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent, never as
   await expect(page.getByTestId("gift-order-delete")).toHaveCount(0);
 });
 
+test("a sent CTX order CTX was not told of yet moves on when My gift cards is read: the retry, not the list, tells CTX", async ({ page }) => {
+  await page.clock.install();
+  await ctxRequestOrder(page, "notYetAcknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
+  const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
+  await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
+  await openMyCards(page);
+  const row = page.getByTestId("gift-order-ctx-order-1");
+  await expect(row).not.toContainText("Awaiting payment");
+  await expect(async () => {
+    await page.clock.runFor(500);
+    await expect(row).toContainText("Processing", { timeout: 200 });
+  }).toPass();
+  await expect(row).not.toContainText("Awaiting payment");
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
 test("a CTX request that expires before it is paid needs a new price", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "light");

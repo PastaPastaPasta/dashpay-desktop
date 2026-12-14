@@ -1279,6 +1279,26 @@ export type CtxOrderStatus = "unpaid" | "paid" | "fulfilled" | "rejected" | "unk
 export type CtxPaymentRequest = { duffs: number, host: string, };
 
 /**
+ * When the wallet's CTX `Payment`s should be posted again.
+ */
+export type CtxPaymentRetry = {
+/**
+ * Due ones whose order was read from CTX this run (and posted when
+ * still unpaid there).
+ */
+handled: number,
+/**
+ * UNIX seconds when the next kept `Payment` is due; none when none is
+ * left to post (or no CTX sign-in to read its order with).
+ */
+nextAt: number | null,
+/**
+ * A due `Payment` could not be handled now (CTX out of reach, or one
+ * still due after this run): try again later.
+ */
+failed: boolean, };
+
+/**
  * A row of the currency picker.
  */
 export type CurrencyRate = { code: string, price: string, rateAt: number, source: RateSourceName, };

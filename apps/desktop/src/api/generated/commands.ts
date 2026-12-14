@@ -80,6 +80,7 @@ import type {
   CtxMerchant,
   CtxOrder,
   CtxOrderDetails,
+  CtxPaymentRetry,
   CurrencyRate,
   CurrentVoteRow,
   DashPayEventPage,
@@ -4714,6 +4715,18 @@ export function ctxGiftCardOrders(walletId: string): Promise<Array<CtxOrder>> {
 }
 
 /**
+ * Posts this wallet's CTX `Payment`s that are due, and says when the next
+ * one is. The wallet's kept orders are read first: with none due, nothing
+ * is contacted (no sign-in refresh, no lookup). A due one has its order
+ * read from CTX first, as Order Details does (a paid, fulfilled or
+ * refunded order forgets it), then goes to its payment URL. One run per
+ * wallet at a time; another call meanwhile does nothing.
+ */
+export function ctxGiftCardPostDue(walletId: string): Promise<CtxPaymentRetry> {
+  return invoke<CtxPaymentRetry>("ctx_gift_card_post_due", { walletId });
+}
+
+/**
  * Opens a Pay draft bound to a CTX order.
  */
 export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<number> {
@@ -5886,6 +5899,7 @@ export type CommandArgs = {
   ctx_gift_card_delete_order: { walletId: string; orderId: string };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
+  ctx_gift_card_post_due: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_open_request: { walletId: string; orderId: string };
   ctx_gift_card_request_broadcast: { orderId: string; requestId: string; draft: number; prepared: number };
@@ -6496,6 +6510,7 @@ export type CommandResults = {
   ctx_gift_card_delete_order: null;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
+  ctx_gift_card_post_due: CtxPaymentRetry;
   ctx_gift_card_draft: number;
   ctx_gift_card_open_request: Bip70Open;
   ctx_gift_card_request_broadcast: Bip70Payment;
@@ -7108,6 +7123,7 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_delete_order: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
+  ctx_gift_card_post_due: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_open_request: "gift_cards",
   ctx_gift_card_request_broadcast: "gift_cards",

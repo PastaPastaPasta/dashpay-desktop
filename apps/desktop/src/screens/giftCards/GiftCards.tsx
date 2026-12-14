@@ -19,6 +19,7 @@ import { CARDSRELAY_NETWORKS, combineOrders, findMerchantForOrder, forgetSignedO
 import { OrderPane } from "./OrderPane";
 import { ProviderIdentity } from "./ProviderIdentity";
 import { PurchasePane } from "./PurchasePane";
+import { kickCtxPaymentRetry } from "./useCtxPaymentRetry";
 import "./giftCards.css";
 
 type ActiveOrder = {
@@ -96,7 +97,17 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     retry: false,
   });
   const piggyOrders = useQuery({ queryKey: ["giftCards", walletId, "orders"], queryFn: () => b.giftCardOrders(walletId), enabled: piggySignedIn, gcTime: 0, retry: false });
-  const ctxOrders = useQuery({ queryKey: ["ctxGiftCards", walletId, "orders"], queryFn: () => b.ctxGiftCardOrders(walletId), enabled: ctxSignedIn, gcTime: 0, retry: false });
+  const ctxOrders = useQuery({
+    queryKey: ["ctxGiftCards", walletId, "orders"],
+    queryFn: () =>
+      b.ctxGiftCardOrders(walletId).then((orders) => {
+        kickCtxPaymentRetry(walletId, network.dirName);
+        return orders;
+      }),
+    enabled: ctxSignedIn,
+    gcTime: 0,
+    retry: false,
+  });
   const bitrefillOrders = useQuery({ queryKey: ["bitrefillGiftCards", walletId, "orders"], queryFn: () => b.bitrefillGiftCardOrders(walletId), enabled: bitrefillSupported, gcTime: 0, retry: false });
   const cardsrelayOrders = useQuery({ queryKey: ["cardsrelayGiftCards", walletId, "orders"], queryFn: () => b.cardsrelayGiftCardOrders(walletId), enabled: cardsrelaySignedIn, gcTime: 0, retry: false });
 
