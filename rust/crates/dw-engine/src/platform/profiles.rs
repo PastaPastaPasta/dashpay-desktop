@@ -409,6 +409,9 @@ pub(super) async fn update(
     .await
     .map_err(platform)?;
     let key = signing_key(&me, &signer)?;
+    if let Change::Tip(change) = &edit {
+        change.reserve(session, wallet, wallet_id).await?;
+    }
     let at = current.as_ref().map(|d| (d.id, d.revision));
     let written = leased(
         &lease,

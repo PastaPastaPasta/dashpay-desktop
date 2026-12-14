@@ -163,6 +163,7 @@ export function contactAddress(walletId: string, r: Pick<ContactRecipient, "iden
  * "Include my username in payment requests" (DP3-03b). */
 export interface ReceiveWorld {
   firstUnused: number;
+  tipIndices?: number[];
   issued: number;
   requests: ReceiveRequest[];
   nextRequest: number;
@@ -615,7 +616,7 @@ export function receivePayment(ctx: Ctx, walletId: string, duffs: number, to?: s
   ];
   // Only the engine's current address moves it on; an address issued by "New address" does not.
   if (address === current) {
-    w.receive.firstUnused += 1;
+    do { w.receive.firstUnused++; } while (w.receive.tipIndices?.includes(w.receive.firstUnused));
     w.receive.issued = Math.max(w.receive.issued, w.receive.firstUnused);
   }
   const network = ctx.world.launch.network.dirName;
