@@ -256,6 +256,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the engine reads a grant's purpose to bind it to a lease",
     ),
     (
+        "Vault::return_window_charge",
+        "internal: a Shielded move gives back to the signing window what it did not send",
+    ),
+    (
         "Vault::grant_holds_key",
         "internal: a Shielded move reads whether its grant holds its own key to set its ceiling of transitions",
     ),

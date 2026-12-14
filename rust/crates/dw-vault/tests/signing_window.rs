@@ -224,6 +224,47 @@ fn a_grant_revoked_unredeemed_costs_the_window_nothing() {
     ));
 }
 
+/// What a redeemed window grant's lease left unused comes back once, at
+/// most what the grant was charged, and only to the window that charged it.
+#[test]
+fn an_unused_part_of_a_redeemed_window_grant_comes_back_once() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    allow_window(&v);
+    let w = wallet(1);
+    v.store_wallet_secret(&w, &secret(1)).unwrap();
+    let full = v.signing_window_remaining().unwrap();
+    let half = DEFAULT_QUICK_UNLOCK_SPEND_LIMIT / 2;
+    let grant = v
+        .authorize(spend(half), Some(&w), Credential::None)
+        .unwrap();
+    v.redeem_grant(&grant.id, GrantKind::Spend, Some(&w))
+        .unwrap();
+    assert_eq!(v.signing_window_remaining(), Some(full - half));
+    v.return_window_charge(&grant.id, half / 4);
+    assert_eq!(v.signing_window_remaining(), Some(full - half + half / 4));
+    // Once, and never more than its charge.
+    v.return_window_charge(&grant.id, half);
+    assert_eq!(v.signing_window_remaining(), Some(full - half + half / 4));
+    let other = v
+        .authorize(spend(half / 4), Some(&w), Credential::None)
+        .unwrap();
+    v.redeem_grant(&other.id, GrantKind::Spend, Some(&w))
+        .unwrap();
+    v.return_window_charge(&other.id, full);
+    assert_eq!(v.signing_window_remaining(), Some(full - half + half / 4));
+    // A grant not from the window, or from an earlier one, gives nothing back.
+    let after = v
+        .authorize(spend(half / 4), Some(&w), Credential::None)
+        .unwrap();
+    v.redeem_grant(&after.id, GrantKind::Spend, Some(&w))
+        .unwrap();
+    v.end_signing_window();
+    v.return_window_charge(&after.id, half / 4);
+    assert_eq!(v.signing_window_remaining(), None);
+}
+
 #[test]
 fn a_tampered_spend_limit_does_not_raise_the_window() {
     let fx = Fixture::new();
