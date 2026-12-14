@@ -1664,8 +1664,12 @@ const SCENARIOS = {
       row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
       row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
       row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
+      row(0x19, "platformTransfer", 19_998_000, { address: "yMoveNamesPayout001" }),
     ];
-    w.pending.platform!.activity = [];
+    // The Platform move 0x19 pays out: the engine names no move for that payout, Platform's activity does.
+    w.pending.platform!.activity = [
+      { id: "pm-move-names", kind: "moveToCore", state: "done", credits: "20000000000", address: null, to: "yMoveNamesPayout001", expectedDuffs: 19_998_000, feeCredits: "2000000", at: now - 0x19 * 3_600, mayLand: false, estimated: false },
+    ];
     const s = w.pending.shielded!;
     s.activity = [
       { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },

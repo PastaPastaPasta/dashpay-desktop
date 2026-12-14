@@ -6,7 +6,7 @@
 // transaction), and CSV export stays the Core history.
 
 import { createElement } from "react";
-import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
+import type { DexOrder, TxRow, PendingDispatch, PendingPlatformFund, PlatformActivity, ShieldedActivity, ShieldedStatus, TxPurpose } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
@@ -329,18 +329,26 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
 
-/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
-function dropPaired(extra: ActivityRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): ActivityRow[] {
-  if (pairs.length === 0) return extra;
+type Pair = { extraIdx: number; coreIdx: number; delta: number };
+
+/** One closest-in-time pairing of `extra` rows with Core rows: each Core row's paired extra row, by index. */
+function matchPairs(pairs: Pair[]): Map<number, number> {
   pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
   const matchedExtra = new Set<number>();
-  const matchedCore = new Set<number>();
+  const byCore = new Map<number, number>();
   for (const p of pairs) {
-    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
+    if (matchedExtra.has(p.extraIdx) || byCore.has(p.coreIdx)) continue;
     matchedExtra.add(p.extraIdx);
-    matchedCore.add(p.coreIdx);
+    byCore.set(p.coreIdx, p.extraIdx);
   }
-  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+  return byCore;
+}
+
+/** Drops each `extra` row a Core row is paired with. */
+function dropPaired(extra: ActivityRow[], pairs: Pair[]): ActivityRow[] {
+  if (pairs.length === 0) return extra;
+  const matched = new Set(matchPairs(pairs).values());
+  return matched.size === 0 ? extra : extra.filter((_, idx) => !matched.has(idx));
 }
 
 /** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
@@ -377,8 +385,29 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): Ac
   return dropPaired(extra, pairs);
 }
 
-function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  if (extra.length === 0 || coreRows.length === 0) return extra;
+/** A Platform or Shielded withdrawal's Core payout: the move the hidden withdrawal row names. */
+const payoutPurpose = (r: TxRow): TxPurpose => (r.txid.startsWith("shielded:") ? { kind: "fromShielded" } : { kind: "fromPlatform" });
+
+/** Drops the Platform and Shielded withdrawals whose Core payout is listed, and names a payout the engine has
+ * no record of by the withdrawal it pays, so an own Withdraw or Unshield never reads as Received. */
+function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): { extra: ActivityRow[]; named: Map<number, TxPurpose> } {
+  const pairs = payoutPairs(coreRows, extra);
+  const byCore = matchPairs(pairs);
+  const named = new Map<number, TxPurpose>();
+  for (const [coreIdx, extraIdx] of byCore) if (!coreRows[coreIdx].purpose) named.set(coreIdx, payoutPurpose(extra[extraIdx]));
+  const matched = new Set(byCore.values());
+  return { extra: matched.size === 0 ? extra : extra.filter((_, idx) => !matched.has(idx)), named };
+}
+
+/** `row`, a Core payout, named by the Platform or Shielded withdrawal it pays out, when the engine names none. */
+export function withPayoutName<T extends TxRow>(row: T, extra: readonly ActivityRow[]): T {
+  if (row.purpose) return row;
+  const purpose = dedupePayouts([row], [...extra]).named.get(0);
+  return purpose ? { ...row, purpose } : row;
+}
+
+function payoutPairs(coreRows: readonly TxRow[], extra: ActivityRow[]): Pair[] {
+  if (extra.length === 0 || coreRows.length === 0) return [];
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
   for (let i = 0; i < coreRows.length; i++) {
     const r = coreRows[i];
@@ -388,8 +417,8 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
       byAddress.set(r.address, list);
     }
   }
-  if (byAddress.size === 0) return extra;
-  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  if (byAddress.size === 0) return [];
+  const pairs: Pair[] = [];
   for (let ei = 0; ei < extra.length; ei++) {
     const r = extra[ei];
     if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) continue;
@@ -404,12 +433,14 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: ActivityRow[]): Activi
       pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
     }
   }
-  return dropPaired(extra, pairs);
+  return pairs;
 }
 
 export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
-  const paired = pairPlatformFunds(rows, extra);
-  const remaining = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+  const funds = pairPlatformFunds(rows, extra);
+  const payouts = dedupePayouts(funds.core, funds.extra);
+  const paired = payouts.named.size === 0 ? funds : { ...funds, core: funds.core.map((row, i) => { const purpose = payouts.named.get(i); return purpose ? { ...row, purpose } : row; }) };
+  const remaining = dedupeCoreShields(rows, payouts.extra);
   const extraShown = filter ? filterExtra(remaining, filter) : remaining;
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
   const shown = oldest === null ? extraShown : extraShown.filter((row) => at(row) >= oldest);
@@ -459,6 +490,29 @@ export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActiv
     if (r.txType === "platformTransfer" && r.amount > 0 && !r.purpose && unlocks.has(r.txid)) return { ...r, purpose: { kind: "fromShielded" } };
     return r;
   });
+}
+
+/** A read the details sheet waits on: `isPending` until it first answers (data or error). */
+export interface DetailRead<T> {
+  data?: T | null;
+  isPending: boolean;
+}
+
+/** The details sheet's row, named as its History row is: by Shielded's scan and pending locks, and, for a payout,
+ * by the Platform or Shielded withdrawal it pays. `settling` while a read that may name it has not answered yet:
+ * the sheet then holds its heading rather than show a name that changes. Only a lock or unlock the engine names no
+ * move for waits. */
+export function detailRow<T extends TxRow>(
+  row: T | undefined,
+  reads: { shielded: DetailRead<readonly ShieldedActivity[]>; status: DetailRead<ShieldedStatus | null>; platform: DetailRead<readonly PlatformActivity[]> },
+): { row: T | undefined; settling: boolean } {
+  if (!row || row.purpose || (row.txType !== "platformTransfer" && row.txType !== "assetLock")) return { row, settling: false };
+  const settling = reads.shielded.isPending || reads.status.isPending || reads.platform.isPending;
+  const legs = withShieldedLegs([row], reads.shielded.data, reads.status.data?.pendingShields)[0] as T;
+  if (legs.purpose || legs.txType !== "platformTransfer") return { row: legs, settling };
+  const all = reads.platform.data ?? [];
+  const extra = [...all.map((a) => platformRow(a, all)), ...(reads.shielded.data ?? []).map((a) => shieldedRow(a))];
+  return { row: withPayoutName(legs, extra), settling };
 }
 
 export function pendingShieldDispatches(status: ShieldedStatus | null | undefined, isError: boolean): Map<string, PendingDispatch> {

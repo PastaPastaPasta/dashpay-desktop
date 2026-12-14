@@ -12,7 +12,7 @@ import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withPayoutName, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
@@ -590,6 +590,36 @@ describe("merging into Activity", () => {
       [move("H", "10000000000", 250, "failed", "held"), move("B", "10000000000", 100, "confirmed"), move("A", "9500000000", 0, "confirmed")],
     );
     expect(ids(rows)).toContain("shielded:withdrawal:H:mayland");
+  });
+
+  it("names a payout the engine has no record of by the Platform or Shielded withdrawal it hides, never Received", () => {
+    const payout = (addr: string): TxRow => ({ ...core(`p-${addr}`, 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: addr, label: null });
+    const moved = act("m", { kind: "moveToCore", state: "done", to: "Xmove", address: null, expectedDuffs: 10_000_000, credits: "10000000000", at: 1000 });
+    const withdrawn = shieldedRow(shield("w", { kind: "withdrawal", direction: "selfTransfer", credits: "10000000000", counterparty: "Xunshield", createdAt: 1000 }));
+    const rows = mergeActivity([payout("Xmove"), payout("Xunshield"), payout("Xother")], false, [platformRow(moved), withdrawn]);
+    expect(rows.map((r) => [r.txid, txTitle(r)])).toEqual([
+      ["p-Xmove", "Withdraw"],
+      ["p-Xunshield", "Unshield"],
+      ["p-Xother", "Received"],
+    ]);
+    expect(withPayoutName(payout("Xmove"), [platformRow(moved)]).purpose).toEqual({ kind: "fromPlatform" });
+    expect(withPayoutName({ ...payout("Xmove"), purpose: { kind: "fromShielded" } }, [platformRow(moved)]).purpose).toEqual({ kind: "fromShielded" });
+  });
+
+  it("names the details sheet's payout as its row, and holds the heading until the reads that may name it answer", () => {
+    const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "Xmove", label: null };
+    const moved = act("m", { kind: "moveToCore", state: "done", to: "Xmove", address: null, expectedDuffs: 10_000_000, credits: "10000000000", at: 1000 });
+    const done = <T,>(data: T) => ({ data, isPending: false });
+    const waiting = { data: undefined, isPending: true };
+    const settled = { shielded: done([] as ShieldedActivity[]), status: done(null), platform: done([moved]) };
+    expect(detailRow(payout, settled)).toEqual({ row: { ...payout, purpose: { kind: "fromPlatform" } }, settling: false });
+    expect(detailRow(payout, { ...settled, platform: done([] as PlatformActivity[]) }).row?.purpose).toBeUndefined();
+    for (const pending of ["shielded", "status", "platform"] as const) expect(detailRow(payout, { ...settled, [pending]: waiting }).settling).toBe(true);
+    // A read that failed has answered: the sheet shows what it knows.
+    expect(detailRow(payout, { ...settled, platform: { data: undefined, isPending: false } }).settling).toBe(false);
+    // A row the engine names, or one that is no lock or unlock, never waits.
+    expect(detailRow({ ...payout, purpose: { kind: "fromShielded" } }, { shielded: waiting, status: waiting, platform: waiting }).settling).toBe(false);
+    expect(detailRow(core("x", 1), { shielded: waiting, status: waiting, platform: waiting }).settling).toBe(false);
   });
 
   it("never folds a held move: next to a Platform move and its cancel whose outcome is unknown", () => {

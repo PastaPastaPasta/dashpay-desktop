@@ -23,7 +23,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { isPlatformFund, platformFundId, withShieldedLegs } from "../history/sourceRows";
+import { detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -682,15 +682,16 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const backend = useBackend();
   const row = d.rows[0];
   const fundId = row && platformFundId(row);
-  const platform = usePlatformActivity(walletId, !!fundId);
+  // A lock or unlock the engine names no move for reads as History names it: by Shielded's scan and pending
+  // locks, or by the withdrawal it pays out.
+  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
+  const platform = usePlatformActivity(walletId, !!fundId || unnamed);
+  const shieldedLegs = useShieldedHistory(walletId, unnamed);
+  const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
+  const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, platform });
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
-  // A lock or unlock the engine has no record of reads as Shielded names it, as its History row does.
-  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
-  const shieldedLegs = useShieldedHistory(walletId, unnamed).data;
-  const pendingShields = useShieldedStatus(walletId, false, unnamed).data?.pendingShields;
-  const named = row && unnamed ? withShieldedLegs([row], shieldedLegs, pendingShields)[0] : row;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
@@ -728,11 +729,11 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-icon={dexOrder && !isProblem(d.status) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+      <div className={settling ? "tx-detail-summary is-settling" : "tx-detail-summary"} aria-busy={settling || undefined} data-testid="tx-detail-summary" data-icon={settling || (dexOrder && !isProblem(d.status)) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
-          <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">
-            {what}
+          <h3 className="tx-detail-title" title={settling ? undefined : what} data-testid="tx-detail-title">
+            {settling ? "\u00a0" : what}
           </h3>
           {who && who !== what && (
             <p className="tx-detail-who" title={sub ? `${who} ${sub}` : who} data-address={(counterparty !== null && (who === counterparty || who === shortAddress(counterparty))) || undefined} data-testid="tx-detail-who">

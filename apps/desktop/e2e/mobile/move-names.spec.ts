@@ -14,6 +14,8 @@ const NAMES: [string, string, string, RegExp][] = [
   ["16", "Received", "received", /^\+/],
   ["17", "Unshield", "internalTransfer", /^\d/],
   ["18", "Sent to yourself", "internalTransfer", /^[-−]/],
+  // No record names it, but it is the payout of the Platform move Activity shows beside it.
+  ["19", "Withdraw", "internalTransfer", /^\d/],
 ];
 
 for (const theme of ["light", "dark"] as const)
