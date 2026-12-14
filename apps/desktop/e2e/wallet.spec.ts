@@ -37,6 +37,7 @@ async function seedMixing(page: Page) {
       coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
     ];
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -62,6 +63,7 @@ async function seedEmptiedByPayment(page: Page) {
     const confirmed = 21_574_478_465 + 100_001_000;
     wallet.summary = { ...wallet.summary, balances: { ...b, confirmed, total: b.total - b.confirmed + confirmed } };
     w.coinjoin.settings.targetAmountDash = 0.01;
+    w.coinjoin.settings.enabled = true;
     w.coinjoin.mixers[wallet.summary.walletId] = {
       state: "mixing",
       stopReason: null,
@@ -577,6 +579,7 @@ test.describe("Pay", () => {
         coin(3, 10_000_100, { coinjoinDenominated: true, coinjoinRounds: 4 }),
       ];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
@@ -645,6 +648,7 @@ test.describe("Pay", () => {
       wallet.summary.balances = { confirmed: 10_000_100, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 10_000_100, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
       w.coinjoin.restoredOutpoints = [`${single.outpoint.txid}:${single.outpoint.vout}`];
       w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
       w.coinjoin.mixers[wallet.summary.walletId] = {
         state: "mixing",
         stopReason: null,
