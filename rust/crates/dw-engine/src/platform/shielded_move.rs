@@ -1861,6 +1861,21 @@ pub(crate) async fn views(
 pub(crate) mod plan_tests {
     use super::*;
 
+    /// [`rows_added`] over `record` as read from `raw`, against what is
+    /// stored now.
+    pub(crate) async fn rows_added_after(
+        session: &NetworkSession,
+        wallet: WalletId,
+        record: &MoveRecord,
+        raw: &str,
+    ) -> Option<MoveRecord> {
+        let stored = Stored {
+            record: record.clone(),
+            raw: raw.to_owned(),
+        };
+        rows_added(session, wallet, &stored).await.map(|s| s.record)
+    }
+
     pub(crate) fn plan_of(
         notes: &[ShieldedNote],
         credits: u64,

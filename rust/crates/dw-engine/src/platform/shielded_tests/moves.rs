@@ -11,7 +11,7 @@ use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
-    plan_of, read_all, read_raw, whole_of, write, write_raw,
+    plan_of, read_all, read_raw, rows_added_after, whole_of, write, write_raw,
 };
 use super::super::shielded_move::{
     self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
@@ -1406,6 +1406,80 @@ fn a_row_given_while_the_next_transition_arms_does_not_stop_the_move() {
         records(&fx)[0].steps[0].activity,
         Some(hex::encode([150; 32]))
     );
+}
+
+/// A run carries on from its record as stored only when a settle since its
+/// read added activity rows to steps that had none: any other change (a
+/// fee, an amount, the notes, a step's state, the address, where it goes,
+/// when it began, dismissed, the steps, a row a step already had, replaced
+/// or removed), or none at all, is not carried on from.
+#[test]
+fn a_run_carries_on_only_from_rows_added_to_steps_that_had_none() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let base = record_of(&notes, all, &[StepNote::Done, StepNote::Planned]);
+    let raw0 = serde_json::to_string(&base).unwrap();
+    let check = |before: &MoveRecord, before_raw: &str, now: &MoveRecord| -> bool {
+        let (s, w) = (Arc::clone(&fx.s), fx.wallet);
+        let (now_raw, before, before_raw) = (
+            serde_json::to_string(now).unwrap(),
+            before.clone(),
+            before_raw.to_owned(),
+        );
+        fx.engine.block_on(async move {
+            write_raw(&s, w, "feed", &now_raw).await;
+            rows_added_after(&s, w, &before, &before_raw)
+                .await
+                .is_some()
+        })
+    };
+    let with_row = |r: &MoveRecord| {
+        let mut r = r.clone();
+        r.steps[0].activity = Some("aa".repeat(32));
+        r
+    };
+    assert!(check(&base, &raw0, &with_row(&base)), "a row added");
+    let mut both = with_row(&base);
+    both.steps[1].activity = Some("cc".repeat(32));
+    assert!(check(&base, &raw0, &both), "rows added to both steps");
+    let refuse = |name: &str, edit: &dyn Fn(&mut MoveRecord)| {
+        let mut m = with_row(&base);
+        edit(&mut m);
+        assert!(
+            !check(&base, &raw0, &m),
+            "carried on past a change of {name}"
+        );
+    };
+    refuse("fee", &|m| m.steps[1].fee += 1);
+    refuse("credits", &|m| m.steps[1].credits += 1);
+    refuse("notes", &|m| {
+        m.steps[1].notes.pop();
+    });
+    refuse("a step's state", &|m| m.steps[1].noted = StepNote::Sending);
+    refuse("a step's state to done", &|m| {
+        m.steps[1].noted = StepNote::Done
+    });
+    refuse("dismissed", &|m| m.dismissed = true);
+    refuse("the address", &|m| m.address = core_address(4).to_string());
+    refuse("where it goes", &|m| m.to = To::Platform);
+    refuse("when it began", &|m| m.created_at += 1);
+    refuse("a step added", &|m| {
+        let s = m.steps[1].clone();
+        m.steps.push(s);
+    });
+    refuse("a step removed", &|m| {
+        m.steps.pop();
+    });
+    let had = with_row(&base);
+    let had_raw = serde_json::to_string(&had).unwrap();
+    let mut other = had.clone();
+    other.steps[0].activity = Some("bb".repeat(32));
+    assert!(!check(&had, &had_raw, &other), "a step's row replaced");
+    let mut cleared = had.clone();
+    cleared.steps[0].activity = None;
+    assert!(!check(&had, &had_raw, &cleared), "a step's row removed");
+    assert!(!check(&base, &raw0, &base), "no change");
 }
 
 /// Two rows that could each be the step's: it stays without one, rather
