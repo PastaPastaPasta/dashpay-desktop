@@ -41,8 +41,9 @@
 #                vX.Y.Z-signcheck.N rehearsal as for sign_macos: the android-sign job, in the `release-signing`
 #                environment, signs the APK with CI's candidate Android key, or says that key is not configured.
 # build       always, except a branch push or pull request that changes only documentation and files no
-#             release bundle is built from (docs, *.md, the unrelated workflows). Main,
-#             tags and dispatch always build.
+#             release bundle is built from (docs, *.md, the unrelated workflows), and a scheduled run or a dispatch
+#             on main when DECIDE_DEFER=true (release-preempt.sh defer: a release tag's run has not finished, so
+#             this run leaves it the macOS runners). Tags, pushes and other dispatches always build.
 set -euo pipefail
 
 event=${GITHUB_EVENT_NAME:?}
@@ -82,6 +83,11 @@ if [[ "$ref" != refs/heads/main && "$ref" != refs/tags/* ]] && [[ -n "$base" ]] 
     build=false
     echo "decide: only documentation and unrelated files changed; no build"
   fi
+fi
+
+if [[ "${DECIDE_DEFER:-}" == true ]] && [[ "$event" == schedule || ("$event" == workflow_dispatch && "$ref" == refs/heads/main) ]]; then
+  build=false
+  echo "decide: a release tag's run has not finished; this $event run builds nothing"
 fi
 
 stable_tag=false
