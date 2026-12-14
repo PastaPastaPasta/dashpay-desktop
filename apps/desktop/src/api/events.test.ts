@@ -259,6 +259,24 @@ describe("event bridge", () => {
     stops.forEach((stop) => stop());
   });
 
+  it("a history change while the first payout-unlock read is out reads again, not keeps that read's answer", async () => {
+    const client = new QueryClient();
+    const key = keys.payoutUnlocks(FIXTURE_WALLET_ID);
+    const answers: ((rows: HistoryRows) => void)[] = [];
+    const observer = new QueryObserver(client, { queryKey: key, queryFn: () => new Promise<HistoryRows>((r) => answers.push(r)), staleTime: Infinity, retry: false });
+    const stop = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    emit({ kind: "historyChanged", network: "testnet", walletId: FIXTURE_WALLET_ID, txids: [] });
+    answers[0]({ rows: [], nextCursor: "before", totalMatching: null });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]({ rows: [], nextCursor: null, totalMatching: null });
+    await vi.waitFor(() => expect(client.getQueryData<HistoryRows>(key)?.nextCursor).toBeNull());
+    stop();
+  });
+
   it("cuts a loaded history list back to its first page before refetching", async () => {
     const client = new QueryClient();
     const key = keys.history(FIXTURE_WALLET_ID, { categories: [], text: null, sort: "newestFirst" }, 2);

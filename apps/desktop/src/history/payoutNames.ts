@@ -22,20 +22,27 @@ export function namesFrom(unlocks: Read<HistoryRows>, platform: Read<PlatformAct
   return payoutNames(unlocks.data.rows, unlocks.data.nextCursor === null, platform.data, shielded.data);
 }
 
+/** Whether any record could name an unlock: a done Platform move to the Dash wallet with its recorded payout. Only
+ * then is every unlock read (`history_page` builds every record of the wallet in the engine). */
+export function namesAnyPayout(platform: readonly PlatformActivity[] | null | undefined): boolean {
+  return !!platform?.some((a) => a.kind === "moveToCore" && a.state === "done" && a.expectedDuffs !== null);
+}
+
 /** Each own payout's name by txid; `isPending` until every read it needs has answered. */
 export function usePayoutNames(walletId: string, enabled = true): DetailRead<ReadonlyMap<string, TxPurpose>> {
   const b = useBackend();
+  const platform = usePlatformActivity(walletId, enabled);
+  const needed = enabled && namesAnyPayout(platform.data);
   const unlocks = useQuery({
     queryKey: keys.payoutUnlocks(walletId),
     queryFn: () => b.historyPage(walletId, { sort: "newestFirst", cursor: null, limit: UNLOCKS_READ, categories: [], types: ["platformTransfer"], text: null }),
-    enabled,
+    enabled: needed,
     retry: false,
   });
-  const platform = usePlatformActivity(walletId, enabled);
-  const shielded = useShieldedHistory(walletId, enabled);
+  const shielded = useShieldedHistory(walletId, needed);
   const data = useMemo(
-    () => namesFrom(unlocks, platform, shielded),
-    [unlocks.data, unlocks.isError, platform.data, platform.isError, shielded.data, shielded.isError],
+    () => (needed ? namesFrom(unlocks, platform, shielded) : NONE),
+    [needed, unlocks.data, unlocks.isError, platform.data, platform.isError, shielded.data, shielded.isError],
   );
-  return { data, isPending: enabled && (unlocks.isPending || platform.isPending || shielded.isPending) };
+  return { data, isPending: enabled && (platform.isPending || (needed && (unlocks.isPending || shielded.isPending))) };
 }

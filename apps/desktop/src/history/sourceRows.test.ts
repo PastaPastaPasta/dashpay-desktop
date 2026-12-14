@@ -11,7 +11,7 @@ vi.mock("../onboarding/model", async (importOriginal) => {
 import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxPurpose, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
-import { namesFrom } from "./payoutNames";
+import { namesAnyPayout, namesFrom } from "./payoutNames";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
@@ -669,6 +669,15 @@ describe("merging into Activity", () => {
       expect(namesFrom({ ...unlocks, isError: true }, platform, shielded).size).toBe(0);
       expect(namesFrom(unlocks, platform, { isError: true }).size).toBe(0);
       expect(namesFrom(unlocks, platform, { isError: false }).size).toBe(0);
+    });
+
+    it("reads the wallet's unlocks only when a done move with a recorded payout could name one", () => {
+      expect(namesAnyPayout([move("m", "Xa", 1000)])).toBe(true);
+      expect(namesAnyPayout([{ ...move("m", "Xa", 1000), expectedDuffs: null }, { ...move("p", "Xa", 1000), state: "pending" }])).toBe(false);
+      expect(namesAnyPayout([act("s", { kind: "send", state: "done" })])).toBe(false);
+      expect(namesAnyPayout([])).toBe(false);
+      expect(namesAnyPayout(null)).toBe(false);
+      expect(namesAnyPayout(undefined)).toBe(false);
     });
 
     it("names nothing when the read of the wallet's payouts stopped short: a rival could be on a page not read", () => {

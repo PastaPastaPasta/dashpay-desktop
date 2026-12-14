@@ -337,7 +337,11 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
           void client.invalidateQueries({ queryKey, predicate: (q) => (q.state.data as UnfinishedTransfers | null | undefined)?.complete === false });
         else if (queryKey === keys.restored) void client.invalidateQueries({ queryKey, predicate: (q) => q.state.data === true });
         else if (queryKey === keys.restoreStatus && event.kind === "sync") void client.invalidateQueries({ queryKey, predicate: (q) => q.state.data !== null });
-        else if (event.kind === "balances" && queryKey[0] === mnKeys.listAll[0] && queryKey[1] === "list" && queryKey[2] === event.walletId)
+        else if (
+          (event.kind === "balances" && queryKey[0] === mnKeys.listAll[0] && queryKey[1] === "list" && queryKey[2] === event.walletId) ||
+          // A first read still out may predate the change: it is cancelled, not joined.
+          queryKey[0] === keys.payoutUnlocks("")[0]
+        )
           void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
         else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
         else {
