@@ -3,7 +3,8 @@
 //! it, so a test awaiting many calls from one block needs the sum of them:
 //! `mn_masternodes_contract`'s refusal test overflowed Windows' 2 MiB test
 //! thread when they held their whole body. `on_runtime` and the bounded reads
-//! box what they run, so each call's future holds a pointer instead.
+//! box what they run (and `interactive` the reads a screen waits on), so each
+//! call's future holds a pointer instead.
 
 use std::sync::Arc;
 
@@ -130,6 +131,28 @@ fn the_engine_calls_futures_stay_small() {
     z!(
         "DashPay::token_transfer",
         dp.token_transfer("i".into(), "t".into(), 1, "r".into(), None, "g".into())
+    );
+    z!(
+        "DashPay::name_availability",
+        dp.name_availability("n".into())
+    );
+    z!("DashPay::search_users", dp.search_users("a".into(), 5));
+    z!("DashPay::resolve_user", dp.resolve_user("a".into()));
+    z!("DashPay::refresh_identity", dp.refresh_identity("i".into()));
+    z!("DashPay::refresh_balance", dp.refresh_balance("i".into()));
+    z!("DashPay::tip_addresses", dp.tip_addresses("i".into(), None));
+    z!(
+        "DashPay::platform_send_quote",
+        dp.platform_send_quote("a".into(), dw_engine::platform::WithdrawAmount::All, None)
+    );
+    z!(
+        "DashPay::contact_pay_quote",
+        dp.contact_pay_quote(
+            "i".into(),
+            "c".into(),
+            1,
+            dw_engine::platform::PaymentSource::Platform
+        )
     );
     z!(
         "NetworkSession::import_wallet",

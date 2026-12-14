@@ -1537,7 +1537,14 @@ impl NetworkSession {
                 }
                 fut
             };
-            self.rt.spawn(fut).await?
+            // The caller's read bound, read as the call is first polled.
+            let task = match crate::platform::trust::WaitBound::current() {
+                Some(bound) => {
+                    (self.rt).spawn(crate::platform::trust::WaitBound::scope(bound, fut))
+                }
+                None => self.rt.spawn(fut),
+            };
+            task.await?
         }
     }
 

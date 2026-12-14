@@ -18,6 +18,7 @@ use super::profiles::{self, ProfileDocument, ProfileProperties, ProfileSchema};
 use super::requests::{RequestNet, SdkRequests};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
+use crate::bounded_read::{bounded_unaborted, interactive, read_budget};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,12 +218,12 @@ impl DashPay {
         identity: String,
         username: Option<String>,
     ) -> Result<TipAddresses, PlatformError> {
-        self.on_wallet(move |session, manager, _| async move {
+        let read = self.on_wallet(move |session, manager, _| async move {
             TipBinding { identity, username }
                 .resolve(&session, &SdkRequests(manager.sdk_arc()))
                 .await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     pub async fn update_tip_address(
@@ -247,9 +248,12 @@ impl DashPay {
         let id = self.wallet_id();
         match kind {
             TipKind::Shielded => {
-                pool::on_pool_keyset(&self.session, id, move |_, mut lib| async move {
-                    lib.tip_address(&identity).await
-                })
+                bounded_unaborted(
+                    read_budget(&self.session),
+                    pool::on_pool_keyset(&self.session, id, move |_, mut lib| async move {
+                        lib.tip_address(&identity).await
+                    }),
+                )
                 .await
             }
             TipKind::Core | TipKind::Platform => {

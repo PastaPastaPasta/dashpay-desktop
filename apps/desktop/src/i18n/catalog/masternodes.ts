@@ -742,6 +742,7 @@ export const masternodes = {
     continue: "Continue",
     register: "Register",
     registering: "Registering…",
+    tryAgain: "Try again",
     done: "Done",
     discardTitle: "Discard this registration?",
     discardText: "Nothing was sent.",

@@ -159,9 +159,10 @@ function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: 
               {saved && <p role="status" className="sheet-text">{t("dashpay.tips.saved")}</p>}
               {problem && <p role="alert" className="form-problem">{problem}</p>}
               {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
-              {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : "dashpay.tips.failed")}</p>}
-              {list && <p className="sheet-text">{t(own ? "dashpay.tips.public" : empty ? "dashpay.tips.none" : "dashpay.tips.choose")}</p>}
-              {list && <div className="tip-list">{kinds.map(kind => {
+{read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
+              {list && own && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
+              {list && !own && (!compact || !kinds.some(k => list[k])) && <p className="sheet-text">{t(kinds.some(k => list[k]) ? "dashpay.tips.choose" : "dashpay.tips.none")}</p>}
+              {list && kinds.map(kind => {
                 const address = list[kind];
                 if (!own && !address) return null;
                 const label = t(`dashpay.tips.${kind}`);
