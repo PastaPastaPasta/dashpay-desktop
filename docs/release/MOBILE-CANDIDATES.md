@@ -1,0 +1,201 @@
+# Phone test builds on release candidates
+
+Every release candidate `vX.Y.Z-rc.N` that publishes keyless (the default: no `DW_SIGN_RC=1`) also carries the phone
+app, for testers who want to try it before it reaches the stores:
+
+| File | What it is |
+| --- | --- |
+| `dashpay-mobile-X.Y.Z-rc.N-android-arm64.apk` | Android 7.0+ (API 24), 64-bit ARM phones. Signed with CI's **candidate** Android key. |
+| `dashpay-mobile-X.Y.Z-rc.N-android-sbom-gradle.cdx.json` | CycloneDX SBOM of the Maven libraries inside that APK; it is published with the APK and only then. |
+| `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa` | iOS 15+, **unsigned**. Testers re-sign it with their own Apple ID. |
+
+All three are in `SHA256SUMS` and get a GitHub attestation like the desktop files, and the release notes get a "Phone
+test builds" section with one install line for each (`ci/github/release-publish.sh`, `phone_notes`). The builds open
+mainnet by default, like the desktop app (no saved network choice reads as mainnet, `dw-engine/src/network_choice.rs`),
+and show the pre-release test-build warning, as every candidate does.
+
+A missing phone file never holds a candidate back, the same way a missing Flatpak does not. The candidate publishes
+everything else, the run shows a `::warning::`, and the notes name the missing file and the reason:
+
+- **No APK because the candidate key is not configured.** None of the four secrets below is set, or they are set but
+  the certificate pin `DW_ANDROID_RC_CERT_SHA256` is not (then `android-sign` also fails, saying how to set it). That
+  is the state until the owner adds them. There is no fallback key on purpose. An APK signed with any other key cannot be
+  installed over the candidates before it, and a tester who uninstalls to get it loses the wallet on the phone.
+- **No APK because a job failed.** The `android` build failed, or `android-sign` failed: only some of the four
+  secrets are set, or the key's certificate is not the pinned one (see below).
+- **No IPA because the `ios` job failed.**
+
+A stable tag `vX.Y.Z` builds no phone app, and neither does a candidate signed through `DW_SIGN_RC=1`. Their assets
+are unchanged. The nightly schedule (on `main`), `workflow_dispatch`, dry-run tags (`v0.0.0-rel<N>`) and
+`-signcheck.N` rehearsals build both apps, so a breakage shows before a tag, and publish nothing. The unsigned APK and
+its SBOM are then the run's `android-unsigned-apk` artifact, and the IPA is in `release-v<version>`. Pull requests
+build neither. A push to `main` starts no Release run (`release.yml` triggers on tags, the schedule and dispatch); were
+one to start, it would build no phone app (decide: `mobile`), so `continuous` never takes one.
+
+## The jobs (`.github/workflows/release.yml`)
+
+| Job | Runner | Holds a key | What it does |
+| --- | --- | --- | --- |
+| `android` | `ubuntu-24.04` | no | The pinned SDK (`ci/github/android-sdk.sh`), then `ci/github/android-release-build.sh`. That script repeats what `apps/desktop/scripts/android-build.sh release aarch64` sets up (the NDK sysroot for C code, symbols stripped from the library, `pnpm install --frozen-lockfile`) and runs `tauri android build --apk --target aarch64` itself, adding `--config` with the version from the tag: the CLI ignores a `TAURI_CONFIG` environment variable for the APK's version. It produces an **unsigned** release APK (arm64-v8a only) and its Gradle SBOM, both in the artifact `android-unsigned-apk`. |
+| `android-sign` | `ubuntu-24.04`, environment `release-signing` | the candidate Android key and its certificate pin | Runs on candidates and `-signcheck.N` rehearsals only (decide: `sign_android`). Before any secret is in reach it fetches the pinned build tools and checks that the APK is the android job's unsigned one. Only the next step gets the four secrets and the certificate pin, and in it only `zipalign -P 16 4` and `apksigner sign` read the APK (`ci/github/android-sign.sh sign`); without all four secrets and the pin it signs nothing. A step without the secrets then runs `apksigner verify --print-certs` and checks the certificate against the pin (`android-sign.sh verify`, below). The certificate's SHA-256 is printed in the run and goes into the release notes. The signed APK and the SBOM go to `dist-android`. It builds nothing and runs no Gradle, cargo or npm. |
+| `ios` | `macos-26` | no | `ci/github/ios-release-build.sh`: `xcodebuild archive` of `gen/apple` for `iphoneos` with code signing off, then stamps the versions into `Info.plist` and zips the `.app` under `Payload/` (`dist-ios`). |
+
+Like the desktop jobs, `android` and `ios` hold no secret and restore no Actions cache. `ci/github/workflow-lint.py`
+enforces that, and that a job in an environment builds nothing (rule 5). `ci/github/release-publish-test.sh` checks
+the wiring. Only `publish` writes.
+
+Android build choices:
+
+- **arm64 only.** Every phone sold in years is arm64-v8a. A universal APK with x86_64 for emulators would be a second
+  full release build of the Rust library (the most expensive step) and about twice the download. Emulator testing
+  uses a local debug build (`android-build.sh debug`) instead.
+- **The version code orders the candidates.** `ci/github/mobile-version.sh` gives X.Y.Z-rc.N the code
+  `X·10⁷ + Y·10⁵ + Z·10³ + N`, and gives X.Y.Z itself `…999`. So rc.N+1 installs over rc.N, the release installs over
+  its candidates, and every later version installs over every earlier one. The version name is the full version
+  (`1.0.0-rc.3`). A store build later must use the same scheme or a higher one, because Android refuses a lower
+  version code.
+- **16 KB pages.** `zipalign -P 16` aligns the native library for Android 15+ devices with 16 KB pages.
+
+## What is pinned
+
+| Piece | Pin |
+| --- | --- |
+| Android platform 36, build tools 36.0.0, NDK r27b (27.1.12297006) | Google's zips, by SHA-256 in `ci/github/android-sdk.sh` (they also match the SHA-1s in Google's repository index). `sdkmanager` is not used, and the runner image's own SDK is deleted before the build. The SDK has no licence files, so the Android Gradle plugin cannot download a missing piece and fails instead. |
+| Gradle wrapper jar | `gradle/wrapper/gradle-wrapper.jar` must be Gradle 9.6.1's official wrapper jar (SHA-256 in `android-release-build.sh`). |
+| Gradle distribution | 9.9.2, `distributionSha256Sum` written into this checkout's `gradle-wrapper.properties` before the wrapper runs. |
+| Every Gradle dependency | `ci/android/verification-metadata.xml` (Gradle dependency verification, SHA-256), copied into the project for the CI build only. It covers the Android Gradle plugin, Kotlin, aapt2, lint, the AndroidX and Material libraries, and the Tauri plugins' Android dependencies. |
+| Swift packages | The only remote one is `swift-rs`, which Tauri's iOS API package requires (`from: "1.0.9"`). Every `Package.resolved` the build writes must pin it to `207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8` (tag 1.0.9; `SWIFT_PINS` in `ios-release-build.sh`). |
+| JDK 17, Xcode | The runner's own, like `codesign` and GnuPG for the desktop. `docs/mobile.md` tests Xcode 27.0, but the `macos-26` image has Xcode 26.0 to 26.6 (December 2026), so `ios` builds with the image's default, Xcode 26.6 with the iOS 26.5 SDK, and warns. It switches to the newest Xcode 27 once the image has one. |
+| Rust, protoc, Tenderdash sources, npm packages | As for the desktop: `rust-toolchain.toml`, `pinned-sources`, `pnpm install --frozen-lockfile`. |
+
+**After a Gradle dependency changes** (a new AGP, Kotlin, AndroidX version, or a Tauri plugin bump that changes its
+Android dependencies), the `android` job fails with Gradle's "Dependency verification failed" until the metadata is
+regenerated, in a checkout where an Android build has run once (`android-build.sh release`):
+
+```sh
+cd rust/crates/dw-app/gen/android
+rm -rf gradle/verification-metadata.xml .gradle build buildSrc/.gradle buildSrc/build app/build
+export GRADLE_USER_HOME=$(mktemp -d)    # cold, as in CI: a warm one skips resolving buildSrc's classpath
+./gradlew --write-verification-metadata sha256 --no-configuration-cache :app:assembleUniversalRelease \
+  -PtargetList=aarch64 -ParchList=arm64 -PabiList=arm64-v8a -x rustBuildUniversalRelease -x rustBuildArm64Release
+cp gradle/verification-metadata.xml ../../../../../ci/android/verification-metadata.xml
+rm gradle/verification-metadata.xml
+```
+
+Review the diff before you commit it: every new entry is code that runs at build time or ships in the APK. A new
+Gradle version needs its distribution SHA-256 (`https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`)
+in `android-release-build.sh`. A new SDK piece needs its zip name, directory and SHA-256 in `android-sdk.sh`.
+
+SBOMs: the Rust SBOM (`--target all`) already lists the phone library's Rust dependencies, Android- and iOS-only crates
+included (`swift-rs` 1.0.9 among them), and the npm SBOM lists the renderer the phones share. The APK's Gradle SBOM
+adds the Maven libraries packed into the APK. Tauri's own Swift and Kotlin code ships inside the `tauri` and
+`tauri-plugin-*` crates, so the Rust SBOM lists it.
+
+## The candidate Android key (owner, once)
+
+The four secrets live in the `release-signing` environment beside the Apple credentials. Only `android-sign` can read
+them, and only its signing step gets them ([`CI-SIGNING.md`](CI-SIGNING.md) describes the environment).
+
+**The same key, checked.** The repository variable `DW_ANDROID_RC_CERT_SHA256` pins the candidate key's certificate
+SHA-256, and it is required: without it `android-sign` signs nothing. `android-sign.sh verify` refuses an APK whose
+certificate is not the pinned one. A replaced or test keystore therefore yields "no APK: its signing job failed", never
+an APK that testers cannot install over the last one. Nothing is read from earlier releases. To change the key on
+purpose (for example after a loss), set the variable to the new certificate and tell the testers that they must
+reinstall.
+
+**Back the key up before you set the secrets.** Every candidate must be signed with this same key: Android installs an
+update only when it is signed like the installed app. If the key is lost, the next candidate needs a new key, and
+every tester must uninstall the app to install it. That deletes their wallets, which only their recovery phrases can
+bring back. Keep the `.p12` file and its password in two separate offline places (for example a password manager and
+an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read back.
+
+1. Create the keystore. PKCS12, one RSA-4096 key, valid for 100 years. `keytool` asks for a password, and in a PKCS12
+   keystore the key's password is the same:
+
+   ```sh
+   keytool -genkeypair -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc \
+     -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=DashPay Mobile release candidates, O=Dash"
+   keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | grep 'SHA256:'
+   ```
+
+2. Set the four secrets:
+
+   ```sh
+   R=PastaPastaPasta/dashwallet-desktop
+   base64 < dashpay-mobile-rc.p12 | tr -d '\n' | gh secret set ANDROID_RC_KEYSTORE_B64 --env release-signing --repo "$R"
+   gh secret set ANDROID_RC_KEYSTORE_PASSWORD --env release-signing --repo "$R"   # prompts: the keystore password
+   gh secret set ANDROID_RC_KEY_PASSWORD --env release-signing --repo "$R"        # prompts: the same password
+   gh secret set ANDROID_RC_KEY_ALIAS --env release-signing --repo "$R" --body dashpay-mobile-rc
+   ```
+
+3. Pin the key's certificate (required: without the pin no candidate is signed). Print its SHA-256 from the keystore
+   and set the repository variable:
+
+   ```sh
+   R=PastaPastaPasta/dashwallet-desktop
+   cert=$(keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc |
+     sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+   echo "$cert"                                                                  # 64 hex digits
+   gh variable set DW_ANDROID_RC_CERT_SHA256 --repo "$R" --body "$cert"
+   ```
+
+4. Rehearse it without publishing: push a tag `vX.Y.Z-signcheck.N` on a commit of `main`, as for the macOS signing
+   ([`RC-SIGNING.md`](RC-SIGNING.md)). The run's `android-sign` job prints `certificate SHA-256 …`, which must equal
+   `$cert`, and its `dist-android` artifact holds the signed APK. Delete the tag afterwards. `release-signing` has no
+   required reviewer (RC-SIGNING.md); if one is ever added, each candidate waits for one more approval
+   (for `android-sign`).
+
+Turning it off: delete the four secrets. Candidates then publish without an APK and their notes say why. Keep the
+key: the next APK must still be signed with it. Out of scope here: the stable release's Android signing. The owner
+signs a store or stable build locally, and with another key a stable build cannot install over a candidate.
+
+## Installing (for testers)
+
+**Android.** Download the `.apk` on the phone and open it. Android asks to allow the browser or file manager to install
+unknown apps; allow it for that app. With a computer: `adb install -r dashpay-mobile-…-android-arm64.apk`. A later
+candidate installs over this one and keeps the wallet. Do not uninstall to update, because uninstalling deletes the
+wallet (the app keeps no cloud backup: `allowBackup="false"`). Optionally, check the signer against the release
+notes: `apksigner verify --print-certs <apk>` (Android SDK build tools) prints `certificate SHA-256 digest`.
+
+**iOS.** The `.ipa` is unsigned and has never been signed with a distribution identity. Re-sign and install it with your
+own Apple ID in AltStore or SideStore, Sideloadly, or Xcode (Devices and Simulators, after signing it with
+`codesign`). What that means, from the project (`gen/apple`):
+
+- **Entitlements: none.** `dw-app_iOS.entitlements` is an empty dictionary: no keychain access group, no associated
+  domains, no push (`aps-environment`), no app groups, no iCloud. A re-sign with a free Apple ID therefore drops
+  nothing the app asks for.
+- **Usage strings and URL schemes are in `Info.plist`**, which a re-sign keeps: the camera (QR scan), Face ID and
+  location prompts, and the `dash:`, `pay:`, `dashwallet:`, `dashpay:` and `dash-key:` links.
+- **Wallets need a passphrase on iOS.** The app has no iOS keychain store yet (`docs/mobile.md`, "Still open on iOS"),
+  so a wallet without a passphrase fails closed, and Face ID unlock is not wired. This is the same with any signer.
+  Creating and opening a wallet with a passphrase does not depend on how the app was signed: the data lives in the
+  app's own container (`Library/Application Support/org.dash.wallet.mobile`).
+- **A free Apple ID** signs for 7 days and for at most 3 sideloaded apps. After 7 days the app stops opening until it
+  is refreshed (AltStore and SideStore do that themselves). A refresh by the same tool and Apple ID keeps the app's
+  data. Some tools give the app a new bundle identifier for a free account (for example with the team ID appended).
+  The app then installs beside any other copy with its own data, and links still work, since the URL schemes do not
+  depend on the identifier.
+- **Not yet run on a device.** The project has built and run the app on the iOS simulator only. The candidate IPA has
+  not been installed on an iPhone by the project. Expect launch problems on a device, and report them.
+
+## Signed iOS builds (later: TestFlight)
+
+Not implemented, and off by default. The path, when the owner has an App Store Connect app record, an Apple
+Distribution certificate and a provisioning profile for `org.dash.wallet.mobile`:
+
+1. `ios` keeps building the unsigned archive with no secret, and also uploads the `.xcarchive`.
+2. A new `ios-sign` job, in `release-signing` and gated on a new decide output (for example `sign_ios`, from a
+   repository variable `DW_RC_IOS_TESTFLIGHT=1`), builds nothing. It imports the distribution certificate and profile
+   (as `ci/release/ci-signing-keys.sh apple` does for the Developer ID), runs `xcodebuild -exportArchive` with an
+   `app-store-connect` export method, and uploads to TestFlight with the App Store Connect API key the notarization
+   already uses.
+3. The release keeps its unsigned IPA. TestFlight testers install from TestFlight.
+
+Until then, nothing in `release.yml` reads an iOS signing secret.
+
+## Cost
+
+Each run that builds adds one `ubuntu-24.04` job (`android`, a cold release build of the Rust library for
+`aarch64-linux-android` plus Gradle) and one `macos-26` job (`ios`, the same for `aarch64-apple-ios` plus Xcode). Both
+run in parallel with the desktop jobs and need only `decide`. `android-sign` takes about a minute, on candidates only.
+For the minutes measured on a real run, see the pull request that added these jobs.
