@@ -24,6 +24,8 @@ const MAX_MERCHANT_PAGES: usize = 5;
 
 const CLIENT_ID: &str = "dcg_ios";
 pub(super) const ACCESS_REFUSED: &str = "CTX refused access. Sign in again.";
+/// A CTX request that got no answer (no connection, no response).
+pub(super) const UNREACHABLE: &str = "Could not reach CTX. Try again.";
 
 fn default_true() -> bool {
     true
@@ -285,6 +287,19 @@ impl Ctx {
         Ok(Self { client, base })
     }
 
+    /// Tests: CTX at `base`, its host name looked up through `resolver`.
+    #[cfg(test)]
+    pub(super) fn at_resolving<R: reqwest::dns::Resolve + 'static>(base: Url, resolver: std::sync::Arc<R>) -> Result<Self, AppError> {
+        let client = crate::https::client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(30))
+            .dns_resolver(resolver)
+            .build()
+            .map_err(|_| fail("Could not start the CTX connection."))?;
+        Ok(Self { client, base })
+    }
+
     pub fn client(&self) -> &Client {
         &self.client
     }
@@ -426,7 +441,7 @@ impl Ctx {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let unreachable = || fail("Could not reach CTX. Try again.");
+        let unreachable = || fail(UNREACHABLE);
         let mut req = self
             .client
             .request(method, url)
