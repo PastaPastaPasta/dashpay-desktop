@@ -21,6 +21,7 @@
 #![recursion_limit = "256"]
 
 pub mod backup;
+mod bounded_read;
 pub mod coinjoin;
 mod coins;
 pub mod compat;

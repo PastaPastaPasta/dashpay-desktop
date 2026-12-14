@@ -39,6 +39,7 @@ expect() { # expect <pass|fail> <name> <file> <line...>: appends the lines to th
     echo "ok: $name"
   fi
 }
+
 ci=.github/workflows/ci.yml
 rel=.github/workflows/release.yml
 act=.github/actions/a/action.yml
@@ -75,10 +76,21 @@ expect fail "signing installs unpinned tools after an environment assignment" .g
   "      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install gnupg"
 expect fail "publishing installs unpinned tools after another command" .github/workflows/release-publish-signed.yml \
   "      - run: echo setup && brew install osslsigncode"
+expect fail "signing upgrades an unpinned tool" .github/workflows/release-sign.yml \
+  "      - run: brew upgrade osslsigncode"
 expect pass "signing can read the Homebrew version" .github/workflows/release-sign.yml \
   "      - run: brew --version"
 expect pass "signing uses the shared installer" .github/workflows/release-sign.yml \
   "      - run: bash ci/github/install-signing-tools.sh"
+tree
+mkdir -p "$work/t/ci/github"
+printf '%s\n' 'brew install jq' > "$work/t/ci/github/install-signing-tools.sh"
+printf '%s\n' '      - run: bash ci/github/install-signing-tools.sh' >> "$work/t/.github/workflows/release-sign.yml"
+if python3 -I "$lint" --root "$work/t" > /dev/null 2> "$work/err"; then
+  echo "FAIL: signing helper installs unpinned tools: expected fail"; cat "$work/err"; fail=1
+else
+  echo "ok: signing helper installs unpinned tools"
+fi
 expect fail "setup-node cache in flow style" "$rel" "      - {uses: 'actions/setup-node@$sha', with: {cache: npm}}"
 expect pass "setup-node without a cache" "$rel" "      - uses: actions/setup-node@$sha" "        with:" \
   "          node-version: 24"
@@ -132,11 +144,55 @@ expect fail "setup-go default cache" "$rel" "      - uses: actions/setup-go@$sha
 expect pass "setup-go with cache false" "$rel" "      - uses: actions/setup-go@$sha" "        with: {go-version: '1.24', cache: false}"
 expect fail "setup-uv default enable-cache" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6'}"
 expect pass "setup-uv with enable-cache false" "$rel" "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: false}"
+expect fail "setup-uv auto cache" "$rel" \
+  "      - uses: astral-sh/setup-uv@$sha" "        with: {version: '0.6', enable-cache: auto}"
 expect fail "setup-node package-manager-cache" "$rel" "      - uses: actions/setup-node@$sha" "        with: {node-version: 24, package-manager-cache: true}"
 expect fail "RUSTC_WORKSPACE_WRAPPER in env" "$rel" "    env: {RUSTC_WORKSPACE_WRAPPER: sccache}"
 expect fail "ccache through CC in env" "$rel" "    env: {CC: 'ccache gcc'}"
 expect fail "ccache through CXX in run" "$rel" "      - run: export CXX=\"ccache g++\""
+expect fail "ccache after make flags" "$rel" "      - run: make -j4 CC=\"ccache gcc\""
+expect fail "ccache after configure flags" "$rel" "      - run: ./configure --prefix=/x CC=\"ccache gcc\""
+expect fail "ccache after quoted apostrophe" "$rel" "      - run: echo \"Dash's deps\"; export CC=\"ccache gcc\""
+expect fail "quoted ccache env assignment" "$rel" "      - run: env \"CC=ccache gcc\" make"
+expect fail "indented ccache assignment in a block" "$rel" \
+  "      - run: |" "          if true; then" "            export CC=\"ccache gcc\"" "          fi"
+expect fail "indented ccache assignment after a command" "$rel" \
+  "      - run: |" "          echo setup" "            export CC=\"ccache gcc\""
+expect fail "ccache in sh -c export" "$rel" \
+  "      - run: sh -c \"export CC='ccache gcc'; make\""
+expect fail "ccache in bash -c assignment" "$rel" \
+  "      - run: bash -c \"cd x && CC=ccache make\""
+expect pass "diagnostic text mentioning ccache" "$rel" \
+  "      - run: echo \"CC=gcc compiles without ccache\""
+expect pass "matrix axis named env" "$rel" \
+  "    strategy:" "      matrix:" "        env: [staging, production]"
 expect fail "env given as an expression" "$rel" "    env: \${{ fromJSON(vars.X) }}"
+# The workflow-level env mapping must be checked too.
+tree
+printf '%s\n' 'env: {CC: "ccache gcc"}' >> "$work/t/$rel"
+if python3 -I "$lint" --root "$work/t" >/dev/null 2>&1; then echo "FAIL: top-level env ccache: expected fail"; fail=1; else echo "ok: top-level env ccache"; fi
 expect fail "actions/cache/restore with trailing slash" "$rel" "      - uses: actions/cache/restore/@$sha" "        with: {path: x, key: y}"
+
+# Rule 5 (release.yml): only a job in an environment sees a secret, it builds nothing, and only publish writes.
+sign=("  k:" "    environment: release-signing" "    steps:" "      - uses: actions/checkout@$sha")
+expect pass "a keyed job that signs with a secret in its step env" "$rel" "${sign[@]}" \
+  "      - uses: actions/download-artifact@$sha" "      - run: ci/github/android-sign.sh a b c" "        env:" \
+  "          K: \${{ secrets.K }}" "      - uses: actions/upload-artifact@$sha"
+expect fail "a secret in a build job" "$rel" "      - run: x" "        env:" "          K: \${{ secrets.K }}"
+expect fail "all secrets as JSON in a build job" "$rel" "      - run: x" "        env:" "          K: \${{ toJSON(secrets) }}"
+expect fail "a secret by index in a build job" "$rel" "      - run: x" "        env:" "          K: \${{ secrets['K'] }}"
+expect fail "a secret in a keyed job's run text" "$rel" "${sign[@]}" "      - run: echo \${{ secrets.K }}"
+expect fail "a secret in a keyed job's job-level env" "$rel" "${sign[@]}" "    env:" "      K: \${{ secrets.K }}"
+expect fail "a keyed job that runs cargo" "$rel" "${sign[@]}" "      - run: cargo build --release"
+expect fail "a keyed job that runs gradlew" "$rel" "${sign[@]}" "      - run: |" "          cd gen/android && ./gradlew assembleRelease"
+expect fail "a keyed job that installs packages" "$rel" "${sign[@]}" "      - run: sudo apt-get install -y x"
+expect fail "a keyed job that runs xcodebuild" "$rel" "${sign[@]}" "      - run: xcodebuild archive"
+expect fail "a keyed job with another action" "$rel" "${sign[@]}" "      - uses: actions/setup-node@$sha"
+expect fail "a reusable workflow handed every secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets: inherit"
+expect fail "a reusable workflow handed one secret" "$rel" "  c:" "    uses: ./.github/workflows/release-sign.yml" "    secrets:" "      K: \${{ secrets.K }}"
+expect fail "a build job that writes" "$rel" "    permissions:" "      contents: write"
+expect pass "the publish job writes" "$rel" "  publish:" "    permissions:" "      contents: write" "    steps:" \
+  "      - uses: actions/checkout@$sha"
+expect fail "the workflow writes" "$rel" "permissions: write-all"
 
 exit "$fail"

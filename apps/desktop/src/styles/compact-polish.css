@@ -325,7 +325,7 @@
   transform: translate(-70%, -50%) rotate(-45deg);
 }
 
-[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"]:active {
+[data-layout="compact"] .onboarding-header [data-testid="onboarding-back"][data-pressed] {
   background: var(--dw-role-accent-tint);
 }
 
@@ -476,7 +476,7 @@
   box-shadow: none;
 }
 
-[data-layout="compact"] .marketplace-card:active {
+[data-layout="compact"] .marketplace-card[data-pressed] {
   background: var(--dw-role-neutral-tint);
 }
 

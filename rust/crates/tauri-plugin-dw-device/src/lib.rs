@@ -96,13 +96,57 @@ pub struct LauncherShortcut {
     pub url: String,
 }
 
+/// `data` as `name` in the cache's `share/` directory, replacing what an
+/// earlier share left: the directory owner-only, the file new and owner-only.
+fn write_shared(
+    cache_dir: &std::path::Path,
+    name: &str,
+    data: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write as _;
+    let dir = cache_dir.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
+    let name = std::path::Path::new(name)
+        .file_name()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?;
+    let target = dir.join(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&target)?.write_all(data)?;
+    Ok(target)
+}
+
 /// A file for the share sheet.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ShareFile {
     /// The name the target app sees; only its last component is used.
     pub name: String,
     pub mime_type: String,
+    /// Cleared once written.
     pub data: Vec<u8>,
+    /// A plaintext key export: the sheet offers only ways to save or send the
+    /// file (iOS leaves out copy, print, contact and the like; Android shares
+    /// it as an opaque file in a clip marked sensitive).
+    pub holds_keys: bool,
+}
+
+/// Its bytes may be a plaintext key export: never in a log.
+impl std::fmt::Debug for ShareFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareFile")
+            .field("name", &self.name)
+            .field("mime_type", &self.mime_type)
+            .field("data", &format_args!("<{} bytes>", self.data.len()))
+            .field("holds_keys", &self.holds_keys)
+            .finish()
+    }
 }
 
 /// What [`DwDevice::share`] hands the share sheet.
@@ -122,6 +166,7 @@ struct ShareArgs {
     url: Option<String>,
     path: Option<String>,
     mime_type: Option<String>,
+    holds_keys: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,9 +225,20 @@ pub enum Located {
     Found {
         lat: f64,
         lon: f64,
+        /// The OS's last fix, a few minutes old at most, answered at once
+        /// (not `fresh`): a call with `fresh` brings a newer one.
+        #[serde(default)]
+        recent: bool,
     },
-    /// The user or a restriction refused the permission.
+    /// The user or a restriction refused the permission, and the OS asks no
+    /// more: only Settings can change it.
     Denied,
+    /// The user said no this time; the OS asks again on the next call
+    /// (Android before "Don't ask again").
+    Dismissed,
+    /// Location is off for the whole phone (iOS Location Services, Android's
+    /// Location): the app's own Settings page cannot turn it on.
+    Off,
     /// No fix (location services off, no signal, timed out).
     Unavailable,
 }
@@ -396,9 +452,11 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// One location fix behind the when-in-use permission (asked once).
-    pub fn locate(&self) -> Result<Located> {
-        self.call("locate", ())
+    /// Where the device is, asked of the OS on every call (its permission
+    /// prompt included). `fresh`: only a fix newer than the call, else the
+    /// OS's last one at once when it is recent.
+    pub fn locate(&self, fresh: bool) -> Result<Located> {
+        self.call("locate", serde_json::json!({ "fresh": fresh }))
     }
 
     /// Opens `url` (https) in the OS's in-app browser over the app.
@@ -451,19 +509,13 @@ impl<R: Runtime> DwDevice<R> {
     pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<bool> {
         let mut path = None;
         let mut mime_type = None;
-        if let Some(file) = share.file {
-            let dir = cache_dir.join("share");
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir)?;
-            let name = std::path::Path::new(&file.name)
-                .file_name()
-                .ok_or_else(|| {
-                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name")
-                })?;
-            let target = dir.join(name);
-            std::fs::write(&target, &file.data)?;
-            path = Some(target.to_string_lossy().into_owned());
+        let mut holds_keys = false;
+        if let Some(mut file) = share.file {
+            let written = write_shared(cache_dir, &file.name, &file.data);
+            zeroize::Zeroize::zeroize(&mut file.data);
+            path = Some(written?.to_string_lossy().into_owned());
             mime_type = Some(file.mime_type);
+            holds_keys = file.holds_keys;
         }
         let reply: ShareReply = self.call(
             "share",
@@ -473,6 +525,7 @@ impl<R: Runtime> DwDevice<R> {
                 url: share.url,
                 path,
                 mime_type,
+                holds_keys,
             },
         )?;
         Ok(reply.outcome == "shared")
@@ -532,6 +585,20 @@ fn native<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn a_share_file_s_debug_leaves_its_bytes_out() {
+        let file = super::ShareFile {
+            name: "keys.txt".into(),
+            mime_type: "text/plain".into(),
+            data: b"not a key".to_vec(),
+            holds_keys: true,
+        };
+        assert_eq!(
+            format!("{file:?}"),
+            r#"ShareFile { name: "keys.txt", mime_type: "text/plain", data: <9 bytes>, holds_keys: true }"#
+        );
+    }
 
     #[test]
     fn native_info_reads_the_biometric_kind_and_survives_an_unknown_one() {

@@ -267,6 +267,8 @@ export interface Backend {
   ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
   ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;
   ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;
+  ctxGiftCardOpenRequest(walletId: string, orderId: string): Promise<Bip70Open>;
+  ctxGiftCardRequestBroadcast(orderId: string, requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
   ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount>;
   bitrefillGiftCardResume(walletId: string): Promise<BitrefillAccount>;
@@ -398,7 +400,8 @@ export interface Backend {
   refreshRates(): Promise<RatesView>;
   /** Encrypts an unencrypted vault with a `changeCredential` grant; the vault ends locked. */
   encryptVault(newPassphrase: string, grantId: string): Promise<LockStatus>;
-  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<LockStatus>;
+  /** `null`: a PIN change that went through, whose status could not be read after it. */
+  changePassphrase(oldPassphrase: string, newPassphrase: string): Promise<LockStatus | null>;
   setPaymentAuthentication(on: boolean, grantId: string): Promise<null>;
   /** Deletes the vault and every secret in it (IOS-109); the wallets must be removed first. */
   destroyVault(credential: CredentialSpec): Promise<LockStatus>;
@@ -515,7 +518,9 @@ export interface Backend {
   /** `identity`'s transfers of `token`, newest first. */
   tokenHistory(walletId: string, identity: string, token: string): Promise<TokenHistory>;
   /** Adds a token by id once Platform proves it exists. */
-  tokenAdd(walletId: string, token: string): Promise<TokenInfo>;
+  tokenAdd(walletId: string, token: string, addId: string): Promise<TokenInfo>;
+  /** Drops an add of a token still checking: it adds nothing. */
+  tokenAddCancel(walletId: string, token: string, addId: string): Promise<null>;
   /** Removes a token the user added. */
   tokenRemove(walletId: string, token: string): Promise<null>;
   // The contact pane and the bell (DP2-09).

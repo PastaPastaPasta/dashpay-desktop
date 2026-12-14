@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::device_unlock::fake::{FakeStore, Outcome};
 use crate::device_unlock::{
-    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason,
+    DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark,
 };
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
@@ -71,6 +71,10 @@ struct MemItems {
     /// What the store says of the seal's key, when it says other than
     /// present/missing by the entry.
     seal_key: RefCell<Option<DeviceKeyState>>,
+    /// The next this many resets of the record (writes of no failures) fail.
+    reset_failures: RefCell<usize>,
+    /// The next this many reads of the record fail.
+    read_failures: RefCell<usize>,
 }
 
 impl MemItems {
@@ -88,9 +92,25 @@ impl MemItems {
 
 impl PinItems for MemItems {
     fn read_record(&self) -> Result<Option<Zeroizing<Vec<u8>>>, DeviceStoreError> {
+        let mut failing = self.read_failures.borrow_mut();
+        if *failing > 0 {
+            *failing -= 1;
+            return Err(DeviceStoreError::Failed(
+                "the store refused the read".into(),
+            ));
+        }
         Ok(self.record.borrow().clone().map(Zeroizing::new))
     }
     fn write_record(&self, record: &[u8]) -> Result<(), DeviceStoreError> {
+        if AttemptRecord::decode(record).is_some_and(|r| r.failures == 0) {
+            let mut failing = self.reset_failures.borrow_mut();
+            if *failing > 0 {
+                *failing -= 1;
+                return Err(DeviceStoreError::Failed(
+                    "the store refused the write".into(),
+                ));
+            }
+        }
         *self.record.borrow_mut() = Some(record.to_vec());
         // The write is durable; the process ends before the PIN is tried.
         if AttemptRecord::decode(record).is_some_and(|r| r.failures > 0)
@@ -133,6 +153,98 @@ impl PinItems for MemItems {
         *self.destroyed.borrow_mut() = true;
         Ok(())
     }
+}
+
+/// The right PIN on the last attempt, whose reset of the record fails: retried at once, and
+/// when every try fails, owed to the next read of the record in this process (a status read or
+/// the next attempt), which resets it while nothing was counted since. Its own label: the owed
+/// resets are the process's.
+#[test]
+fn a_right_last_pin_whose_reset_fails_never_leaves_the_pin_out_of_attempts() {
+    const B4: &str = "dw-pin-b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4";
+    let run = |label: &str, failing: usize| {
+        let items = MemItems::default();
+        *items.seal.borrow_mut() = Some(pin_unlock::seal(PIN, &secret(), label).unwrap().to_vec());
+        *items.record.borrow_mut() = Some(AttemptRecord::default().encode().to_vec());
+        let clock = FakeClock::new();
+        for _ in 1..PIN_MAX_ATTEMPTS {
+            clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 1));
+            assert!(matches!(
+                pin_unlock::attempt(&items, &*clock, OTHER, label, Cap::Destroys),
+                Err(PinRefusal::Wrong { .. })
+            ));
+        }
+        clock.advance_secs(dw_vault::throttle_wait_secs(PIN_MAX_ATTEMPTS - 1));
+        *items.reset_failures.borrow_mut() = failing;
+        assert!(pin_unlock::attempt(&items, &*clock, PIN, label, Cap::Destroys).is_ok());
+        (items, clock)
+    };
+    // One failed try: the retry resets it.
+    let (items, clock) = run(B4, 1);
+    assert_eq!(items.record().failures, 0);
+    assert!(pin_unlock::attempt(&items, &*clock, PIN, B4, Cap::Destroys).is_ok());
+    // Every try fails: this unlock stands; the next status read resets the record.
+    let (items, clock) = run(B4, pin_unlock::RESET_TRIES);
+    assert_eq!(items.record().failures, PIN_MAX_ATTEMPTS);
+    let (record, _) = pin_unlock::record_now(&items, &*clock, B4, Cap::Destroys).unwrap();
+    assert_eq!(record.failures, 0);
+    assert!(pin_unlock::attempt(&items, &*clock, PIN, B4, Cap::Destroys).is_ok());
+    assert!(!*items.destroyed.borrow());
+    // The next attempt itself settles it, and a right PIN still opens.
+    let (items, clock) = run(B4, pin_unlock::RESET_TRIES);
+    assert!(pin_unlock::attempt(&items, &*clock, PIN, B4, Cap::Destroys).is_ok());
+    assert_eq!(items.record().failures, 0);
+    // A store that refuses the owed reset too: the record stays at the cap and the next attempt
+    // destroys (the disclosed residual).
+    let (items, clock) = run(B4, pin_unlock::RESET_TRIES * 2);
+    assert!(matches!(
+        pin_unlock::attempt(&items, &*clock, OTHER, B4, Cap::Destroys),
+        Err(PinRefusal::Destroyed)
+    ));
+    assert!(*items.destroyed.borrow());
+}
+
+/// An owed reset whose record can't be read stays owed for the next read.
+#[test]
+fn an_owed_reset_outlives_a_record_it_could_not_read() {
+    const LABEL_READ: &str = "dw-pin-b4d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0";
+    let items = MemItems::default();
+    *items.seal.borrow_mut() = Some(
+        pin_unlock::seal(PIN, &secret(), LABEL_READ)
+            .unwrap()
+            .to_vec(),
+    );
+    *items.record.borrow_mut() = Some(AttemptRecord::default().encode().to_vec());
+    let clock = FakeClock::new();
+    *items.reset_failures.borrow_mut() = pin_unlock::RESET_TRIES;
+    assert!(pin_unlock::attempt(&items, &*clock, PIN, LABEL_READ, Cap::Destroys).is_ok());
+    assert_eq!(items.record().failures, 1);
+    *items.read_failures.borrow_mut() = 1;
+    let (record, _) = pin_unlock::record_now(&items, &*clock, LABEL_READ, Cap::Destroys).unwrap();
+    assert_eq!(record.failures, 1);
+    let (record, _) = pin_unlock::record_now(&items, &*clock, LABEL_READ, Cap::Destroys).unwrap();
+    assert_eq!(record.failures, 0);
+}
+
+/// An owed reset never resets an attempt counted after the right one.
+#[test]
+fn an_owed_reset_never_resets_an_attempt_counted_since() {
+    const B4: &str = "dw-pin-b4c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0";
+    let items = MemItems::default();
+    *items.seal.borrow_mut() = Some(pin_unlock::seal(PIN, &secret(), B4).unwrap().to_vec());
+    *items.record.borrow_mut() = Some(AttemptRecord::default().encode().to_vec());
+    let clock = FakeClock::new();
+    *items.reset_failures.borrow_mut() = pin_unlock::RESET_TRIES * 2;
+    assert!(pin_unlock::attempt(&items, &*clock, PIN, B4, Cap::Destroys).is_ok());
+    assert_eq!(items.record().failures, 1);
+    // The owed reset fails again, and the wrong attempt counts on top.
+    assert!(matches!(
+        pin_unlock::attempt(&items, &*clock, OTHER, B4, Cap::Destroys),
+        Err(PinRefusal::Wrong { .. })
+    ));
+    assert_eq!(items.record().failures, 2);
+    let (record, _) = pin_unlock::record_now(&items, &*clock, B4, Cap::Destroys).unwrap();
+    assert_eq!(record.failures, 2);
 }
 
 fn attempt(items: &MemItems, clock: &FakeClock, pin: &str) -> Result<DeviceSecret, PinRefusal> {
@@ -964,6 +1076,46 @@ fn change_pin_needs_the_current_pin() {
 }
 
 #[test]
+fn a_pin_change_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    *store.state_error_after_put_bound.lock().unwrap() =
+        Some(DeviceStoreError::Failed("the store is busy".into()));
+    assert_eq!(
+        demo.ok("change_pin", json!({ "oldPin": PIN, "newPin": "111111" })),
+        Value::Null
+    );
+    *store.state_error.lock().unwrap() = None;
+    assert_eq!(code(&unlock_pin(&demo, PIN).unwrap_err()), "app.pin_wrong");
+    assert_eq!(unlock_pin(&demo, "111111").unwrap()["state"], "unlocked");
+}
+
+#[test]
+fn a_set_a_pin_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    *store.state_error_after_put_bound.lock().unwrap() =
+        Some(DeviceStoreError::Failed("the store is busy".into()));
+    assert_eq!(
+        demo.ok(
+            "device_to_pin",
+            json!({ "newPin": PIN, "prompt": prompt() })
+        ),
+        Value::Null
+    );
+    *store.state_error.lock().unwrap() = None;
+    demo.ok("lock", json!({}));
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+#[test]
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
@@ -1036,6 +1188,768 @@ fn a_device_protected_wallet_takes_a_pin_without_a_new_vault() {
         demo.ok("lock_status", json!({}))["walletsWithSecrets"],
         vault_before["walletsWithSecrets"]
     );
+}
+
+/// "Set a PIN" on a device-protected wallet, stopped by a crash at each of its writes. Before
+/// the seal is written the wallet is still device-protected (its device slot opens it), never a
+/// PIN wallet whose PIN is gone; with the seal written the PIN opens it, and a new "Set a PIN"
+/// after a stop works.
+#[test]
+fn set_a_pin_on_a_device_wallet_cut_short_keeps_device_unlock() {
+    // 1: before the attempt record (the index alone); 2: before the seal.
+    for stop_at in [1, 2] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        *store.stop_at_bound_write.lock().unwrap() = Some(stop_at);
+        demo.call(
+            "device_to_pin",
+            json!({ "newPin": PIN, "prompt": prompt() }),
+        )
+        .expect_err("the process ended");
+        assert!(
+            session_dir(&demo).join("pin-unlock.json").exists(),
+            "stop {stop_at}"
+        );
+        demo.ok("lock", json!({}));
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(
+            (&status["pin"], &status["protected"], &status["keyLost"]),
+            (&json!(false), &json!(true), &json!(false)),
+            "stop {stop_at}: {status}"
+        );
+        assert_eq!(
+            demo.ok(
+                "unlock_with_device",
+                json!({ "mixingOnly": false, "prompt": prompt() })
+            )["state"],
+            "unlocked",
+            "stop {stop_at}"
+        );
+        let status = demo.ok(
+            "device_to_pin",
+            json!({ "newPin": PIN, "prompt": prompt() }),
+        );
+        assert_eq!(status["pin"], true, "stop {stop_at}: {status}");
+        demo.ok("lock", json!({}));
+        assert_eq!(
+            unlock_pin(&demo, PIN).unwrap()["state"],
+            "unlocked",
+            "stop {stop_at}"
+        );
+    }
+}
+
+/// "Set a PIN" on a device-protected wallet stopped at its last point: the seal written, the
+/// process ended before `commit` (the index still pending and marked, the device slot still
+/// there). The PIN opens the wallet, that unlock clears the mark and removes the device slot, and
+/// nothing reads as lost.
+#[test]
+fn set_a_pin_on_a_device_wallet_stopped_before_its_commit_opens_with_the_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let state = demo.handle().state::<AppState>();
+    let dir = session_dir(&demo);
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    // What `device_to_pin` does up to its commit.
+    let slot = tauri::async_runtime::block_on(state.device.slot(
+        &dir,
+        crate::device_unlock::SlotKind::Device,
+        session.vault().vault_id(),
+    ))
+    .unwrap()
+    .expect("a device slot");
+    let secret = tauri::async_runtime::block_on(
+        state
+            .device
+            .read(&slot, serde_json::from_value(prompt()).unwrap()),
+    )
+    .unwrap();
+    tauri::async_runtime::block_on(state.device.create_pin(
+        &dir,
+        None,
+        None,
+        &secret,
+        PIN,
+        PinMark::FromDevice,
+    ))
+    .unwrap();
+    drop((secret, session));
+    demo.ok("lock", json!({}));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    assert!(!dir.join("device-unlock.json").exists());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(index.get("superseding"), None, "{index}");
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// A device-lock wallet whose "Set a PIN" sealed its PIN and then failed to commit it: a directory
+/// in the way of the index's next write (`pin-unlock.json.tmp`), made right after the seal. The
+/// wallet, its dir and the blocker (still in place), its id and phrase.
+fn set_a_pin_whose_commit_failed(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+) -> (Demo, std::path::PathBuf, std::path::PathBuf, String, String) {
+    let demo = phone(store, clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let dir = session_dir(&demo);
+    let blocker = dir.join("pin-unlock.json.tmp");
+    let made = blocker.clone();
+    // The record, then the seal: the index's next write fails after both.
+    *store.after_bound_write.lock().unwrap() =
+        Some((2, Box::new(move || std::fs::create_dir(&made).unwrap())));
+    let status = demo.ok(
+        "device_to_pin",
+        json!({ "newPin": PIN, "prompt": prompt() }),
+    );
+    assert_eq!(status["pin"], true, "{status}");
+    assert!(blocker.is_dir());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(
+        (&index["superseding"], &index["fromDevice"]),
+        (&json!(true), &json!(true)),
+        "{index}"
+    );
+    (
+        demo,
+        dir,
+        blocker,
+        created["walletId"].as_str().unwrap().to_owned(),
+        created["mnemonic"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// A commit that fails keeps the device slot; a PIN unlock whose clear of the mark fails keeps it
+/// too; the PIN unlock that clears the mark removes it.
+#[test]
+fn the_device_slot_goes_only_once_the_pin_slot_is_unmarked() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    assert!(dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    assert!(dir.join("device-unlock.json").exists());
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+    assert!(!dir.join("device-unlock.json").exists());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(
+        (index.get("superseding"), index.get("fromDevice")),
+        (None, None),
+        "{index}"
+    );
+}
+
+/// Ten wrong PINs on a backed-up wallet whose "Set a PIN" never committed: a destroyed PIN wallet
+/// (restore with the phrase), never the device lock the PIN replaced.
+#[test]
+fn a_set_a_pin_never_committed_and_then_destroyed_reads_as_a_destroyed_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(&store, &clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong",
+            "attempt {n}"
+        );
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+}
+
+/// The PIN's biometric item opening the vault clears the mark and removes the device slot, as the
+/// PIN does.
+#[test]
+fn a_pin_biometric_unlock_ends_an_unfinished_set_a_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    let status = demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+    assert!(dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        demo.ok(
+            "unlock_with_biometrics",
+            json!({ "mixingOnly": false, "prompt": prompt() })
+        )["state"],
+        "unlocked"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    let index: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap();
+    assert_eq!(index.get("superseding"), None, "{index}");
+}
+
+fn pin_index(dir: &std::path::Path) -> Value {
+    serde_json::from_slice(&std::fs::read(dir.join("pin-unlock.json")).unwrap()).unwrap()
+}
+
+/// "Use a passphrase" stopped after the vault took `new` and before its slots went: the PIN slot
+/// marked, the vault on `new`, every other slot left as it was.
+fn use_a_passphrase_stopped_after_the_change(demo: &Demo, dir: &std::path::Path, new: &str) {
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let pin =
+        tauri::async_runtime::block_on(state.device.pin_slot(dir, session.vault().vault_id()))
+            .unwrap()
+            .expect("a PIN slot");
+    let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &pin,
+        Zeroizing::new(PIN.to_owned()),
+        Cap::Waits,
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(state.device.mark_superseding(
+        dir,
+        crate::device_unlock::SlotKind::Pin,
+        &pin,
+        true,
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(
+        session.change_passphrase(secret.passphrase(), Zeroizing::new(new.as_bytes().to_vec())),
+    )
+    .unwrap();
+}
+
+/// "Use a passphrase" after a "Set a PIN" whose commit failed: the device slot goes before the
+/// PIN slot is marked, and a change refused without a write clears the mark (the PIN's secret
+/// still opens the vault), leaving no device lock; ten wrong PINs then read as an unmarked,
+/// destroyed PIN wallet.
+#[test]
+fn use_a_passphrase_forgets_a_set_a_pin_device_slot_before_it_marks() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(&store, &clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.call(
+        "pin_to_passphrase",
+        json!({ "pin": PIN, "newPassphrase": "" }),
+    )
+    .expect_err("an empty passphrase is refused");
+    assert!(!dir.join("device-unlock.json").exists());
+    let index = pin_index(&dir);
+    assert_eq!(
+        (index.get("superseding"), index.get("fromDevice")),
+        (None, None),
+        "{index}"
+    );
+    demo.ok("lock", json!({}));
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong",
+            "attempt {n}"
+        );
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+}
+
+/// Marking a "Set a PIN" slot for a passphrase change writes a plain mark: its device origin goes.
+#[test]
+fn marking_a_set_a_pin_slot_makes_its_mark_plain() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let pin =
+        tauri::async_runtime::block_on(state.device.pin_slot(&dir, session.vault().vault_id()))
+            .unwrap()
+            .unwrap();
+    let mark = |on: bool| {
+        tauri::async_runtime::block_on(state.device.mark_superseding(
+            &dir,
+            crate::device_unlock::SlotKind::Pin,
+            &pin,
+            on,
+        ))
+        .unwrap()
+    };
+    assert!(mark(true));
+    let index = pin_index(&dir);
+    assert_eq!(
+        (index.get("superseding"), index.get("fromDevice")),
+        (Some(&json!(true)), None),
+        "{index}"
+    );
+    assert!(mark(false));
+    let index = pin_index(&dir);
+    assert_eq!(
+        (index.get("superseding"), index.get("fromDevice")),
+        (None, None),
+        "{index}"
+    );
+}
+
+/// The reviewers' chain: "Set a PIN" whose commit failed, then "Use a passphrase" stopped after
+/// the vault took the new passphrase with the device slot still there. The PIN the vault refuses
+/// takes the device slot with it, and the new passphrase unlocks.
+#[test]
+fn a_typed_passphrase_unlocks_after_use_a_passphrase_stopped_over_a_device_slot() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    use_a_passphrase_stopped_after_the_change(&demo, &dir, "new words");
+    assert!(dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.device_unlock_not_protected"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// The same chain, met first with the PIN's biometric item: its refusal says what the PIN's
+/// would, and the new passphrase unlocks.
+#[test]
+fn a_pin_biometric_refused_after_use_a_passphrase_stopped_lets_the_passphrase_in() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    use_a_passphrase_stopped_after_the_change(&demo, &dir, "new words");
+    demo.ok("lock", json!({}));
+    demo.err(
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// A device-lock wallet whose vault no longer takes the device secret, unmarked: the slot is set
+/// aside (its entry kept) and the passphrase the vault takes unlocks.
+#[test]
+fn a_device_slot_the_vault_refuses_gives_way_to_the_passphrase_and_is_kept_aside() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, label) = a_device_slot_the_vault_refuses(&store, &clock);
+    demo.err(
+        "unlock",
+        json!({ "passphrase": "new words" }),
+        "app.device_unlock_required",
+    );
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+    assert_eq!(
+        set_aside(&dir),
+        [format!("device-unlock.refused.{label}.json")]
+    );
+    assert!(store.entries.lock().unwrap().contains_key(&label));
+    assert_eq!(
+        demo.ok("device_unlock_status", json!({}))["protected"],
+        false
+    );
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// The attempt that may destroy the seal of a "Set a PIN" slot still marked from the device lock
+/// is tried only once the mark is gone: a mark that can't be cleared tries nothing.
+#[test]
+fn the_last_pin_attempt_on_a_set_a_pin_slot_waits_for_its_mark_to_go() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(&store, &clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong",
+            "attempt {n}"
+        );
+    }
+    std::fs::create_dir(&blocker).unwrap();
+    clock.advance_secs(10 * 86_400 * 40);
+    let e = unlock_pin(&demo, OTHER).unwrap_err();
+    assert!(
+        !["app.pin_wrong", "app.pin_destroyed"].contains(&code(&e)),
+        "{e}"
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    std::fs::remove_dir(&blocker).unwrap();
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(true)),
+        "{status}"
+    );
+    assert!(!dir.join("device-unlock.json").exists());
+}
+
+/// "Use a passphrase" right after a "Set a PIN" whose commit failed, on a backed-up wallet,
+/// stopped once the vault took `new` and before the PIN slot went; then nine wrong PINs.
+fn use_a_passphrase_after_a_failed_set_a_pin_stopped(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+    new: &str,
+) -> (Demo, std::path::PathBuf) {
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(store, clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    let state = demo.handle().state::<AppState>();
+    *state.device.forget_fails.lock().unwrap() = Some(crate::device_unlock::SlotKind::Pin);
+    demo.ok(
+        "pin_to_passphrase",
+        json!({ "pin": PIN, "newPassphrase": new }),
+    );
+    *state.device.forget_fails.lock().unwrap() = None;
+    assert!(!dir.join("device-unlock.json").exists());
+    assert_eq!(pin_index(&dir)["superseding"], true);
+    demo.ok("lock", json!({}));
+    for n in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        assert_eq!(
+            code(&unlock_pin(&demo, OTHER).unwrap_err()),
+            "app.pin_wrong",
+            "attempt {n}"
+        );
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    (demo, dir)
+}
+
+/// "Use a passphrase" that could not forget a "Set a PIN"'s device slot changes nothing: the mark
+/// keeps its device origin, so ten wrong PINs still read as a destroyed PIN wallet, never the
+/// device lock.
+#[test]
+fn use_a_passphrase_that_kept_the_device_slot_keeps_the_set_a_pin_mark() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, mnemonic) = set_a_pin_whose_commit_failed(&store, &clock);
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    back_up(&demo, &wallet, &mnemonic);
+    std::fs::remove_dir(&blocker).unwrap();
+    let state = demo.handle().state::<AppState>();
+    *state.device.forget_fails.lock().unwrap() = Some(crate::device_unlock::SlotKind::Device);
+    demo.call(
+        "pin_to_passphrase",
+        json!({ "pin": PIN, "newPassphrase": "new words" }),
+    )
+    .expect_err("the device slot stayed");
+    *state.device.forget_fails.lock().unwrap() = None;
+    let index = pin_index(&dir);
+    assert_eq!(
+        (&index["superseding"], &index["fromDevice"]),
+        (&json!(true), &json!(true)),
+        "{index}"
+    );
+    demo.ok("lock", json!({}));
+    for _ in 1..PIN_MAX_ATTEMPTS {
+        clock.advance_secs(10 * 86_400 * 40);
+        unlock_pin(&demo, OTHER).unwrap_err();
+    }
+    clock.advance_secs(10 * 86_400 * 40);
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.pin_required",
+    );
+}
+
+/// "Use a passphrase" over a "Set a PIN" whose secret the vault already refuses (an earlier one
+/// stopped after the change): nothing is written, the marked slots go, and the passphrase the
+/// vault takes unlocks.
+#[test]
+fn use_a_passphrase_over_a_set_a_pin_the_vault_refuses_lets_the_passphrase_in() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let pin =
+        tauri::async_runtime::block_on(state.device.pin_slot(&dir, session.vault().vault_id()))
+            .unwrap()
+            .unwrap();
+    let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &pin,
+        Zeroizing::new(PIN.to_owned()),
+        Cap::Waits,
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(
+        session.change_passphrase(secret.passphrase(), Zeroizing::new(b"new words".to_vec())),
+    )
+    .unwrap();
+    drop((secret, session));
+    assert_eq!(
+        code(
+            &demo
+                .call(
+                    "pin_to_passphrase",
+                    json!({ "pin": PIN, "newPassphrase": "other words" }),
+                )
+                .unwrap_err()
+        ),
+        "app.device_unlock_not_protected"
+    );
+    assert!(!dir.join("pin-unlock.json").exists());
+    assert!(!dir.join("device-unlock.json").exists());
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// The chain above, and a wrong tenth PIN: the new passphrase still unlocks.
+#[test]
+fn a_wrong_last_pin_after_use_a_passphrase_stopped_lets_the_new_passphrase_in() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _) = use_a_passphrase_after_a_failed_set_a_pin_stopped(&store, &clock, "new words");
+    assert_eq!(
+        code(&unlock_pin(&demo, OTHER).unwrap_err()),
+        "app.pin_destroyed"
+    );
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// The chain above, and a right tenth PIN: its secret is refused, the PIN slot goes, and the new
+/// passphrase unlocks.
+#[test]
+fn a_right_last_pin_after_use_a_passphrase_stopped_lets_the_new_passphrase_in() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir) =
+        use_a_passphrase_after_a_failed_set_a_pin_stopped(&store, &clock, "new words");
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.device_unlock_not_protected"
+    );
+    assert!(!dir.join("pin-unlock.json").exists());
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// A device-lock wallet's vault after its passphrase changed behind the device slot's back: the
+/// slot the vault now refuses. The wallet, its dir and the slot's label.
+fn a_device_slot_the_vault_refuses(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+) -> (Demo, std::path::PathBuf, String) {
+    let demo = phone(store, clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    let dir = session_dir(&demo);
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let slot = tauri::async_runtime::block_on(state.device.slot(
+        &dir,
+        crate::device_unlock::SlotKind::Device,
+        session.vault().vault_id(),
+    ))
+    .unwrap()
+    .unwrap();
+    let secret = tauri::async_runtime::block_on(
+        state
+            .device
+            .read(&slot, serde_json::from_value(prompt()).unwrap()),
+    )
+    .unwrap();
+    tauri::async_runtime::block_on(
+        session.change_passphrase(secret.passphrase(), Zeroizing::new(b"new words".to_vec())),
+    )
+    .unwrap();
+    drop((secret, session));
+    demo.ok("lock", json!({}));
+    (demo, dir, slot.label)
+}
+
+fn set_aside(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("device-unlock.refused."))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A second device slot set aside keeps the first: both stay deletable, and Wipe deletes both
+/// entries and both files.
+#[test]
+fn wipe_deletes_every_device_slot_set_aside() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, first) = a_device_slot_the_vault_refuses(&store, &clock);
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    demo.ok("unlock", json!({ "passphrase": "new words" }));
+    // Another device slot the vault refuses, as one a failed clean-up left.
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let vault_id = session.vault().vault_id().unwrap();
+    let second = tauri::async_runtime::block_on(state.device.create(
+        &dir,
+        crate::device_unlock::SlotKind::Device,
+        None,
+        None,
+        &DeviceSecret::generate().unwrap(),
+        serde_json::from_value(prompt()).unwrap(),
+    ))
+    .unwrap();
+    assert!(tauri::async_runtime::block_on(state.device.commit(
+        &dir,
+        crate::device_unlock::SlotKind::Device,
+        second.clone(),
+        vault_id,
+    )));
+    drop(session);
+    demo.ok("lock", json!({}));
+    demo.err(
+        "unlock_with_device",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+        "app.device_unlock_not_protected",
+    );
+    let mut both = [&first, &second].map(|l| format!("device-unlock.refused.{l}.json"));
+    both.sort();
+    assert_eq!(set_aside(&dir), both);
+    assert!(
+        [&first, &second]
+            .iter()
+            .all(|l| store.entries.lock().unwrap().contains_key(*l))
+    );
+    demo.ok(
+        "destroy_vault",
+        json!({ "credential": { "kind": "passphrase", "passphrase": "new words" } }),
+    );
+    assert_eq!(set_aside(&dir), Vec::<String>::new());
+    assert!(
+        store
+            .entries
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|l| !l.starts_with("dw-unlock-")),
+        "{:?}",
+        store.entries.lock().unwrap().keys().collect::<Vec<_>>()
+    );
+}
+
+/// A new vault keeps no device slot set aside for an earlier one, whatever protects it; a file an
+/// earlier build named `device-unlock.refused.json` goes too.
+#[test]
+fn a_new_vault_keeps_no_device_slot_set_aside() {
+    let label = format!("dw-unlock-{}", "ab".repeat(16));
+    for (command, args) in [
+        ("create_vault", json!({ "passphrase": "words" })),
+        ("create_vault_with_device", json!({ "prompt": prompt() })),
+        ("create_vault_with_pin", json!({ "pin": PIN })),
+    ] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        let dir = session_dir(&demo);
+        std::fs::write(
+            dir.join("device-unlock.refused.json"),
+            json!({ "version": 1, "slot": label, "vaultId": "00".repeat(32) }).to_string(),
+        )
+        .unwrap();
+        store
+            .entries
+            .lock()
+            .unwrap()
+            .insert(label.clone(), Zeroizing::new(vec![9; 32]));
+        demo.ok(command, args);
+        assert_eq!(set_aside(&dir), Vec::<String>::new(), "{command}");
+        assert!(
+            !store.entries.lock().unwrap().contains_key(&label),
+            "{command}"
+        );
+    }
 }
 
 #[test]
@@ -1690,7 +2604,7 @@ fn set_a_pin_cut_short_leaves_a_passphrase_wallet() {
             None,
             &secret,
             PIN,
-            true,
+            PinMark::Superseding,
         ))
         .unwrap();
         if !seal_written {
@@ -1835,10 +2749,11 @@ fn a_device_secret_the_vault_refuses_is_not_sealed_under_a_pin() {
         session.change_passphrase(old, Zeroizing::new(b"elsewhere".to_vec())),
     )
     .unwrap();
+    // Set aside, and the passphrase the vault takes is asked for instead.
     demo.err(
         "device_to_pin",
         json!({ "newPin": PIN, "prompt": prompt() }),
-        "app.device_unlock_key_lost",
+        "app.device_unlock_not_protected",
     );
     assert!(pin_entries(&store).is_empty(), "{:?}", pin_entries(&store));
 }

@@ -94,14 +94,16 @@ test("Home: a wallet with Dash alone shows one balance, its pending line opening
   await expect(page.getByTestId("balance-info-exact")).toBeVisible();
 });
 
-test("Home: the dropped-payments notice is one short line with Details", async ({ page }) => {
+test("Home: the dropped-payments notice is one short row that opens its Details", async ({ page }) => {
   await openPhone(page, "dropped-several");
   await expect(page.getByTestId("dropped-notice-text")).toHaveText("2 payments didn't go through");
-  await expect(page.getByTestId("dropped-notice-details")).toBeVisible();
-  // One line: the text, Details and the dismiss icon share a row.
-  const text = await page.getByTestId("dropped-notice-text").boundingBox();
-  const details = await page.getByTestId("dropped-notice-details").boundingBox();
-  expect(Math.abs(text!.y + text!.height / 2 - (details!.y + details!.height / 2))).toBeLessThan(8);
+  // One row: the text is the row's own button, which opens what Details did, beside its ×.
+  await expect(page.getByTestId("dropped-notice-details")).toContainText("2 payments didn't go through");
+  const row = (await page.getByTestId("dropped-notice-details").boundingBox())!;
+  const dismiss = (await page.getByTestId("dropped-notice-dismiss").boundingBox())!;
+  expect(Math.abs(row.y + row.height / 2 - (dismiss.y + dismiss.height / 2))).toBeLessThanOrEqual(1);
+  await page.getByTestId("dropped-notice-details").tap();
+  await expect(page.getByTestId("page-activity")).toBeVisible();
 });
 
 test("Receive: Dash, Shielded and Platform are always offered, even while two of them hold nothing; no requests, no section", async ({ page }) => {

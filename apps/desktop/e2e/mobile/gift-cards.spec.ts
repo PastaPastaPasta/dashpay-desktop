@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 
 // An unpaid CTX order reached the pay step only while the app stayed open; a phone's OS ends a
@@ -27,6 +27,59 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-order-ctx-order-1").tap();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
+});
+
+/** Orders $25 at Hudson Market from CTX on a phone, CTX asking to be paid through a payment request
+ * and answering the payment with `ack`; through Send on the confirm sheet. */
+async function payCtxRequestOnPhone(page: Page, ack: "acknowledged" | "notYetAcknowledged") {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore");
+  await page.evaluate((a) => (window.__dwFixture!.world.ctxPaymentRequest = a), ack);
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout).toContainText("0.12345678");
+  await checkout.getByRole("button", { name: "Continue to Pay" }).tap();
+  await page.getByTestId("pay-confirm").waitFor();
+  await expect(page.getByTestId("pay-confirm-request-name")).toHaveText("CTX");
+  await expect(page.getByTestId("pay-confirm-request-unverified")).toHaveCount(0);
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").tap();
+}
+
+// Live CTX asks to be paid through a payment request (BIP70): the order pays exactly the request's
+// outputs through the ordinary confirm sheet, once, and CTX is told.
+test("a CTX order paid through its payment request on a phone", async ({ page }) => {
+  await payCtxRequestOnPhone(page, "acknowledged");
+  await expect(page.getByTestId("ctx-request-checkout")).toHaveCount(0);
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
+// CTX has not acknowledged the payment yet: the order reads as sent, never as unpaid or payable.
+test("a CTX request payment CTX has not acknowledged yet reads as sent on a phone", async ({ page }) => {
+  await page.clock.install();
+  await payCtxRequestOnPhone(page, "notYetAcknowledged");
+  await page.clock.runFor(31_000);
+  const pane = page.getByTestId("gift-order-pane");
+  await expect(pane).toContainText("Your payment may have been sent and could still reach CTX.");
+  await expect(pane).toContainText("ctx-order-1");
+  await expect(pane).toContainText("Payment submitted");
+  await expect(pane).not.toContainText("Awaiting payment");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
 });
 

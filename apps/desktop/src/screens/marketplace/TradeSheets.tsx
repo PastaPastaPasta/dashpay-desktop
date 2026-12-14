@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
 import { hasCode } from "../../api/backend";
@@ -162,6 +162,14 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
   const [finding, setFinding] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
+  // A read the user left behind (the sheet closed) starts nothing more.
+  const open = useRef(true);
+  useEffect(
+    () => () => {
+      open.current = false;
+    },
+    [],
+  );
 
   // Platform checks neither that a recipient exists nor who a username points at now, and a
   // transfer cannot be taken back: the recipient must be an identity Platform proves, and a
@@ -172,17 +180,19 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     setFinding(true);
     try {
       const found = await b.identityFind(walletId, typed);
+      if (!open.current) return;
       if (!found) return setNotFound(t(BASE58_ID.test(typed) ? "marketplace.transfer.idNotFound" : "marketplace.transfer.notFound", { name: typed }));
       if (found.unverified) return setNotFound(t("marketplace.transfer.unverified"));
       if (found.identity === identity) return setNotFound(t("marketplace.transfer.self"));
       const label = found.foundBy.kind === "name" ? found.foundBy.label : null;
       if (label !== null) {
         const owner = (await b.marketplaceNameState(walletId, label))?.ownerId;
+        if (!open.current) return;
         if (owner !== found.identity) return setNotFound(t("marketplace.transfer.changedHands", { name: label }));
       }
       setRecipient({ identity: found.identity, username: label });
     } catch (err) {
-      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : t("marketplace.errors.platform"));
+      setNotFound(hasCode(err, "invalid_argument") ? t("marketplace.transfer.notFound", { name: typed }) : hasCode(err, "platform.timeout") ? t("common.tookTooLong") : t("marketplace.errors.platform"));
     } finally {
       setFinding(false);
     }
@@ -219,7 +229,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
     );
   }
   return (
-    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" closable={!finding} onClose={onClose}>
+    <Sheet title={<span className="verbatim">{t("marketplace.transfer.title", { name: name.label })}</span>} width="small" testId="marketplace-transfer-sheet" onClose={onClose}>
       <form className="pay-form" onSubmit={(e) => void find(e)}>
         <p className="sheet-text">{t("marketplace.transfer.text")}</p>
         <div className="form-field">
@@ -246,7 +256,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
           </p>
         )}
         <div className="sheet-actions">
-          <DashButton variant="tintedGray" type="button" onClick={onClose} disabled={finding}>
+          <DashButton variant="tintedGray" type="button" onClick={onClose}>
             {t("marketplace.cancel")}
           </DashButton>
           <DashButton variant="filledBlue" type="submit" data-testid="marketplace-transfer-next" disabled={finding || !text.trim()}>

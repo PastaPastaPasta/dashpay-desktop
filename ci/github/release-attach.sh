@@ -321,7 +321,7 @@ else
     def t: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
     def entry($u; $s): type == "object" and (keys == ["sha256", "size", "url"]) and .url == ($p + $u)
       and (.sha256 | type == "string" and test("^[0-9a-f]{64}$")) and .sha256 == $s
-      and (.size | type == "number" and . == floor and . > 0 and . <= 1073741824);
+      and (.size | type == "number" and . == floor and . > 0 and . <= 536870912);
     type == "object"
     and (keys == ["channel", "expires", "platforms", "product", "released", "schema", "version"])
     and .schema == 1 and .product == "dashpay-desktop" and .channel == "stable" and .version == $v

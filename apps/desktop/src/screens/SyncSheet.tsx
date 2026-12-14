@@ -10,7 +10,7 @@ import { useSyncItems } from "../api/syncItems";
 import { DetailRow } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { detailDate } from "../format/tx";
-import { percentText } from "../format/sync";
+import { isSyncing, wholePercent, wholePercentText } from "../format/sync";
 import { barSync, itemText } from "../format/syncItems";
 import { useT } from "../i18n";
 
@@ -25,7 +25,7 @@ export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | und
   if (p.targetHeight === null || p.targetHeight <= 0) return t("shell.sync.waiting");
   const current = Math.min(p.currentHeight ?? 0, p.targetHeight);
   const n = new Intl.NumberFormat(locale);
-  const percent = new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.min(current / p.targetHeight, 0.999));
+  const percent = wholePercentText(Math.min(current / p.targetHeight, 0.999) * 100, locale);
   return t("shell.sync.progress", { current: n.format(current), target: n.format(p.targetHeight), percent });
 }
 
@@ -41,6 +41,12 @@ export function stalledMinutes(s: SyncStatus, sinceReading = 0): number | null {
  * phase rows are the engine's own: say why one is still short of done. */
 export function processingBlock(s: SyncStatus): boolean {
   return s.running && s.caughtUp && s.phases.some((p) => !p.done && p.targetHeight !== null && p.targetHeight > 0);
+}
+
+/** The sheet's first line: while the wallet syncs, the same whole percentage as Home's pill. */
+function stateLine(t: Translate, sync: SyncStatus | undefined, items: Parameters<typeof barSync>[1]): string {
+  const bar = barSync(sync, items);
+  return sync && isSyncing(sync) && bar.percent !== null ? t("home.history.syncing", { percent: wholePercent(bar.percent) }) : bar.text;
 }
 
 /** Seconds since `reading` arrived, ticking while the sheet is open. */
@@ -67,7 +73,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
-        {barSync(sync, items).text}
+        {stateLine(t, sync, items)}
       </p>
       {items.filter(Boolean).length > 1 && (
         <section aria-labelledby="sync-items-title">
@@ -79,7 +85,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
               (i) =>
                 i && (
                   <DetailRow key={i.name} label={t(`shell.sync.items.${i.name}`)} testId={`sync-item-${i.name}`}>
-                    <span data-state={i.state}>{itemText(i, (p) => percentText(p, locale))}</span>
+                    <span data-state={i.state}>{itemText(i, (p) => wholePercentText(p, locale))}</span>
                   </DetailRow>
                 ),
             )}
