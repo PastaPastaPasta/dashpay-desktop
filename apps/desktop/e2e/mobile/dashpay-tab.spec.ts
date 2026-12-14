@@ -34,9 +34,17 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
-  await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
+  await expect(decline.or(page.getByTestId("registration-cost-details"))).toBeVisible();
   if (await decline.isVisible()) await decline.tap();
-  await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await expect(page.getByTestId("registration-cost-details")).toBeVisible();
+}
+
+/** The cost card's Details, open: the parts under its one line. */
+async function costDetails(page: Page) {
+  await page.getByTestId("registration-cost-details").tap();
+  const sheet = page.getByTestId("registration-cost-details-sheet");
+  await expect(sheet).toBeVisible();
+  return sheet;
 }
 
 test.describe("a contact's page", () => {
@@ -139,17 +147,21 @@ test("Notifications name a waiting request once, under Contact requests", async 
 });
 
 test.describe("the join price", () => {
-  test("an ordinary name: its price with its value, then the network fee and the total; no vote, no I accept", async ({ page }) => {
+  test("an ordinary name: the total with its value, and under Details its price and the network fee; no vote, no I accept", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
     await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42 can't be changed once it's registered.");
     await expect(page.getByTestId("registration-offer")).not.toContainText("Friends find you");
-    await expect(page.getByTestId("registration-fee")).toHaveText("0.03 DASH");
-    await expect(page.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
     await expect(page.getByTestId("registration-offer-includes")).toHaveCount(0);
-    await expect(page.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
-    await expect(page.getByTestId("registration-total")).toContainText("0.0300226 DASH");
+    await expect(page.getByTestId("registration-total")).toHaveText("0.0300226 DASH");
+    await expect(page.getByTestId("registration-total-fiat")).toHaveText(/^\$\d+\.\d\d$/);
+    const details = await costDetails(page);
+    await expect(details.getByTestId("registration-fee")).toHaveText("0.03 DASH");
+    await expect(details.getByTestId("registration-fee-fiat")).toHaveText(/^\$\d+\.\d\d$/);
+    await expect(details.getByTestId("registration-network-fee")).toContainText("0.0000226 DASH");
+    await details.locator(".sheet-close").tap();
+    await expect(details).toHaveCount(0);
     await expect(page.getByTestId("registration-confirm-contested")).toHaveCount(0);
     await expect(page.getByTestId("registration-accept")).toHaveCount(0);
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
@@ -160,7 +172,9 @@ test.describe("the join price", () => {
   test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
-    await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await expect(page.getByTestId("registration-total")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await expect((await costDetails(page)).getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
+    await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
       "The network votes on this name for 2 weeks. If someone else gets it, the voting fee isn't returned.",
     );

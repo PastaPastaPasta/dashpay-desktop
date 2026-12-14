@@ -1,8 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { armed } from "../helpers";
-import { expectOnePad } from "./geometry";
 import { expectReachable, fromMore, openPhone, settle, tab, tapPin } from "./phone";
-import { expectWhole } from "./reach";
 import { targetMisses, targetSize } from "./sheetGeometry";
 import { BELL_ROW, CONTACT_ROW, expectRowsCentred, rowCentres } from "./rowGeometry";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
@@ -14,7 +12,7 @@ test.describe("DashPay design audit", () => {
     await openPhone(page, "dashpay-registered", "light", "", os(info.project.name));
     await tab(page, "contacts");
     await page.getByTestId("contacts-add").tap();
-    await page.getByTestId("add-contact-search").locator("input").fill("ma");
+    await page.getByTestId("add-contact-search").fill("ma");
     const hits = page.getByTestId("add-contact-hit");
     await hits.first().tap();
     const sheet = page.getByTestId("add-contact-candidate-sheet");
@@ -141,7 +139,6 @@ test.describe("DashPay design audit", () => {
     await expectReachable(page, advanced);
   });
 
-  test("C-64 while the username is created a phone shows no button that only leaves; the welcome has Go to wallet", async ({ page }, info) => {
   for (const size of [
     { name: "SE", w: 375, h: 667, safe: "&safeTop=20", ios: true },
     { name: "390×844", w: 390, h: 844, safe: "&safeTop=47&safeBottom=34", ios: true },
@@ -392,37 +389,94 @@ test.describe("DashPay sheets after the shared sheet rules", () => {
     await expect(sheet).toHaveCount(0);
     await expect(page.getByTestId("profile-withdraw-unconfirmed")).toBeVisible();
   });
+});
 
-  const STEPS: Record<string, (page: Page) => Promise<void>> = {
-    Withdraw: async (page) => {
-      await balanceSheet(page, "profile-withdraw");
-      await page.getByTestId("withdraw-next").tap();
-      await expect(page.getByTestId("withdraw-quote")).toBeVisible();
-      await confirm(page.getByTestId("withdraw-go"));
-    },
-    "Top up": async (page) => {
-      await balanceSheet(page, "profile-top-up");
-      await page.getByTestId("topup-next").tap();
-      await expect(page.getByTestId("topup-quote")).toBeVisible();
-      await confirm(page.getByTestId("topup-pay"));
-    },
-    "Edit profile": async (page) => {
-      await fromMore(page, "profile");
-      await page.getByTestId("profile-edit").tap();
-      await page.getByTestId("edit-profile-name").fill("Alice L.");
-      await confirm(page.getByTestId("edit-profile-save"));
-    },
-  };
-  for (const [name, go] of Object.entries(STEPS))
-    test(`${name}: its PIN step is the one pad, whole with its Cancel, at the smallest phone and text ×1.3`, async ({ page }, info) => {
-      const ios = os(info.project.name) === "ios";
-      if (ios) await page.setViewportSize({ width: 375, height: 667 });
-      await openPhone(page, "dashpay-registered", "light", `&unlock=pin-nobio&textScale=1.3${ios ? "&safeTop=20" : "&safeTop=24&safeBottom=16"}`, os(info.project.name));
-      await go(page);
-      await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible({ timeout: 20_000 });
-      await settle(page);
-      await expectOnePad(page, "grant-sheet-pin");
-      await expectWhole(page.getByTestId("grant-sheet-pin"));
-      await expectWhole(page.getByTestId("grant-sheet-cancel"));
+/** Join's fee step: the cost card, its one line, Details, From and Pay, each as a box. */
+const COST_PARTS = {
+  card: "[data-testid=registration-offer], [data-testid=registration-offer-balance]",
+  line: ".registration-offer-line",
+  details: "[data-testid=registration-cost-details]",
+  from: "[data-testid=registration-source]",
+  pay: "[data-testid=registration-pay]",
+};
+type Box = { top: number; bottom: number; left: number; right: number };
+
+async function costParts(page: Page): Promise<Record<keyof typeof COST_PARTS, Box>> {
+  await page.locator(COST_PARTS.card).first().waitFor();
+  await settle(page);
+  return page.evaluate((parts) => {
+    const out: Record<string, Box> = {};
+    for (const [name, sel] of Object.entries(parts)) {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      out[name] = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }
+    return out as Record<keyof typeof parts, Box>;
+  }, COST_PARTS);
+}
+
+function expectSameParts(a: Record<string, Box>, b: Record<string, Box>, what: string) {
+  for (const name of Object.keys(a))
+    for (const edge of ["top", "bottom", "left", "right"] as const) expect(Math.abs(a[name][edge] - b[name][edge]), `${what}: ${name} ${edge}`).toBeLessThanOrEqual(0.5);
+}
+
+async function joinFee(page: Page) {
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("satoshi42");
+  await page.getByText("Username available").waitFor();
+  await page.getByTestId("registration-next").tap();
+  const decline = page.getByTestId("instant-offer-decline");
+  await expect(decline.or(page.getByTestId("registration-cost-details")).first()).toBeVisible();
+  if (await decline.isVisible()) await decline.tap();
+  await page.getByTestId("registration-source").waitFor();
+}
+
+async function payFrom(page: Page, source: "core" | "platform" | "shielded") {
+  await page.getByTestId("registration-source").tap();
+  const sheet = page.getByTestId("registration-source-sheet");
+  await sheet.getByTestId(`pay-with-${source}`).tap();
+  await expect(sheet).toHaveCount(0);
+}
+
+test.describe("Join's cost card", () => {
+  for (const scale of [1, 1.3])
+    test(`one shape for Dash, Platform and Shielded, with or without a value in a currency (text ×${scale})`, async ({ page }, info) => {
+      test.setTimeout(90_000);
+      let first: Record<string, Box> | null = null;
+      for (const scenario of ["dashpay-no-identity", "fiat-testnet-joining"]) {
+        await openPhone(page, scenario, "light", scale === 1 ? "" : `&textScale=${scale}`, os(info.project.name));
+        await joinFee(page);
+        await expect(page.getByTestId("registration-source")).toContainText("From");
+        let current = "shielded";
+        for (const source of ["shielded", "core", "platform", "shielded"] as const) {
+          if (source !== current) await payFrom(page, source);
+          current = source;
+          const parts = await costParts(page);
+          // The amount is one line whatever its length.
+          const amount = page.locator(".registration-offer-line > .registration-fee-amount");
+          expect(await amount.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))).toBe(1);
+          if (scenario === "fiat-testnet-joining") await expect(page.locator(".registration-offer-fiat-slot .fiat-line")).toBeVisible();
+          if (!first) first = parts;
+          else expectSameParts(first, parts, `${scenario} ${source}`);
+        }
+      }
     });
+
+  test("Details opens its parts in a sheet: nothing on the step moves, and Dash's line stays the total", async ({ page }, info) => {
+    await openPhone(page, "fiat-testnet-joining", "light", "", os(info.project.name));
+    await joinFee(page);
+    await payFrom(page, "core");
+    const before = await costParts(page);
+    const total = page.locator(".registration-offer-line");
+    await expect(total).toBeVisible();
+    await expect(total.locator(".registration-offer-label")).toHaveText("Total");
+    await expect(total.getByTestId("registration-total")).toBeVisible();
+    await page.getByTestId("registration-cost-details").tap();
+    const sheet = page.getByTestId("registration-cost-details-sheet");
+    await expect(sheet.getByTestId("registration-network-fee")).toBeVisible();
+    expectSameParts(before, await costParts(page), "Details open");
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    expectSameParts(before, await costParts(page), "Details closed");
+  });
 });

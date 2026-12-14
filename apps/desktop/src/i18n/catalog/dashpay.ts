@@ -338,7 +338,7 @@ export const dashpay = {
     payWith: {
       /** The Join page's secondary link to the step. */
       link: "Pay another way",
-      title: "Pay with",
+      title: "From",
       core: "Dash",
       platform: "Platform",
       shielded: "Shielded",
