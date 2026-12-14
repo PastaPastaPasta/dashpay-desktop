@@ -166,7 +166,12 @@ test("what is on its way between balances is waited for one second at most", asy
   await openPhone(page, "funded", "light", "&hold=incoming_transfers");
   const hero = page.getByTestId("hero-amount");
   await page.getByTestId("breakdown-core").waitFor();
-  await page.clock.pauseAt(Date.now() + 100);
+  // On the page's own clock, read again when one round trip outlasts the 100 ms: a pause cannot go back.
+  for (let tries = 1; ; tries++) {
+    const error = await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100).then(() => null, (e: Error) => e);
+    if (!error) break;
+    if (tries === 3 || !error.message.includes("to the past")) throw error;
+  }
   await expect(hero).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(hero).not.toHaveAttribute("data-settling");
