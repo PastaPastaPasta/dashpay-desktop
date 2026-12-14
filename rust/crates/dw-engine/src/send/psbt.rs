@@ -849,8 +849,11 @@ impl NetworkSession {
                     owning.push((id, w, own_inputs, fence));
                 }
             }
+            // A hardware wallet's claim on this payment's coins does not
+            // hold back the payment itself.
+            let claim = hardware::device_claim(&psbt);
             for (id, w, _, fence) in &owning {
-                let snapshot = this.coin_snapshot(fence, w).await?;
+                let snapshot = this.coin_snapshot_exempt(fence, w, Some(claim)).await?;
                 let recovery_excluded = {
                     let state = crate::wallet_read::info_of(w).await?;
                     this.hub.recovery_exclusions(*id, &state.core_wallet)

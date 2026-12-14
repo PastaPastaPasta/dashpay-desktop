@@ -11,8 +11,7 @@ import { FIXTURE_NOW, secs } from "./wallet";
 
 export interface DashPayWorld {
   tips?: Record<string, TipAddresses>;
-  pendingTips?: string[];
-  tipCredits?: Record<string, string>;
+  platformTipIndex?: number;
   status: DashPayStatus;
   startup: DashPayStartupInfo;
   identities: IdentitySummary[];
@@ -609,7 +608,6 @@ export function registered(unverifiedContact?: keyof typeof IDENTITY): DashPayWo
       revision: "1", core: "y" + "b".repeat(33), platform: "tdash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h",
       shielded: "tdash1z" + "p".repeat(76),
     }])),
-    tipCredits: { [IDENTITY.alice]: "5000000000" },
     registrations: [],
     contacts,
     requestTimes: requestTimesById,

@@ -193,11 +193,11 @@ function RecordStatus({ record, history, shown, busy, update, historical = false
   return (
     <div className="mg-notice mg-notice-info" data-testid={`mn-withdraw-${record.state}`}>
       <strong role="status">{t(`${P}.status.${record.state}`)}{record.documentStatus && ` · ${t(`${P}.document.${record.documentStatus}`)}`}</strong>
-      <p>{shown.withUnit(record.expectedDuffs)} → <bdi className="mono">{record.paidTo ?? record.destination}</bdi></p>
+      <p>{shown.briefLine(record.expectedDuffs)} → <bdi className="mono">{record.paidTo ?? record.destination}</bdi></p>
       {record.state === "refused" && <p>{record.stateReason}</p>}
       {record.paidTo && record.paidTo !== record.destination && <p>{t(`${P}.redirected`)}</p>}
       {record.lateProofLink && <p>{record.lateProofLink === record.id ? t(`${P}.lateSelf`) : t(`${P}.lateProof`, {
-        payment: winner ? `${shown.withUnit(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
+        payment: winner ? `${shown.briefLine(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
       })}</p>}
       {open && <p>{t(`${P}.duplicate`)}</p>}
       {(settling || open) && (

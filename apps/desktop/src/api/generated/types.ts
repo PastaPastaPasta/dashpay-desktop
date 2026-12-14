@@ -5070,7 +5070,7 @@ export type ShieldedCheckName = "poolActive" | "featureOn" | "denomination" | "b
 
 export type ShieldedCheckState = { check: ShieldedCheckName, ready: boolean, };
 
-export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
+export type ShieldedCode = "shielded.not_active" | "shielded.not_synced" | "shielded.invalid_address" | "shielded.insufficient_funds" | "shielded.funding_insufficient" | "shielded.below_minimum" | "shielded.coins_locked" | "shielded.shield_pending" | "shielded.pool_too_small" | "shielded.too_many_inputs" | "shielded.too_many_notes" | "shielded.unrecorded_spend" | "shielded.tip_pending" | "shielded.spend_pending" | "shielded.spend_refused" | "shielded.mixing_active" | "shielded.nothing_to_move" | "shielded.coins_unconfirmed" | "shielded.move_running" | "shielded.coins_changed" | "shielded.store_closed";
 
 export type ShieldedDirection = "in" | "out" | "selfTransfer";
 
@@ -5509,8 +5509,6 @@ export type ThemeName = "light" | "dark";
 export type TimedHistoryRows = { engineMicros: number, page: HistoryRows, };
 
 export type TipAddresses = { revision: string, core: string | null, platform: string | null, shielded: string | null, };
-
-export type TipBalance = { address: string, pending: boolean, spendable: string, quote: ShieldedSpendQuote | null, };
 
 export type TipBinding = { identity: string, username: string | null, };
 

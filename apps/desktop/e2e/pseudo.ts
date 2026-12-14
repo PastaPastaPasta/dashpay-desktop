@@ -27,7 +27,7 @@ export const DATA = [
   /^\p{Lu}$/u,
   /^Main$/,
   /^(?:t?DASH|mtDASH|mDASH|μtDASH|μDASH|tduffs|duffs)$/,
-  /^[+-]?[\p{Nd}.,٫٬\s]+(?: (?:t?DASH|mtDASH|mDASH|μtDASH|μDASH|tduffs|duffs))?$/u,
+  /^[+\u2212-]?[\p{Nd}.,٫٬\s]+(?: (?:t?DASH|mtDASH|mDASH|μtDASH|μDASH|tduffs|duffs))?$/u,
   /^\/[\w./-]+$/,
 ];
 

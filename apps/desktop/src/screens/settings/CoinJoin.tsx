@@ -5,6 +5,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { CoinJoinLimits, CoinJoinSettings, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
+import { useCompact } from "../../app/layout";
 import { useUi } from "../../app/ui";
 import { ActionOnPhone, ChoiceOnPhone, StepperOnPhone, SwitchRow } from "../../components/adaptive";
 import type { VectorName } from "../../components/icons/vector";
@@ -170,6 +171,13 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
       setWrong(null);
       setDone(CoinJoinText.saved);
     });
+  const compact = useCompact();
+  // Nothing is lost by restoring the defaults: a phone does it at once (screen-level phone branch).
+  const restoreRow = (
+    <ActionOnPhone variant="tintedGray" chevron={false} link data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => (device.info.mobile ? restore() : setRestoring(true))}>
+      {CoinJoinText.restoreDefaults}
+    </ActionOnPhone>
+  );
 
   const box = (testId: string, label: string, on: boolean, patch: (on: boolean) => Partial<CoinJoinSettings>, icon: VectorName) => (
     <div className="coinjoin-setting">
@@ -272,11 +280,14 @@ function CoinJoinForm({ current, limits, onOff }: { current: CoinJoinSettings; l
             )}
           </div>
         </form>
-        {/* Nothing is lost by restoring the defaults: a phone does it at once (screen-level phone branch). */}
-        <ActionOnPhone variant="tintedGray" chevron={false} data-testid="settings-coinjoin-restore" disabled={saving} onClick={() => (device.info.mobile ? restore() : setRestoring(true))}>
-          {CoinJoinText.restoreDefaults}
-        </ActionOnPhone>
+        {!compact && restoreRow}
       </SettingsCard>
+      {/* A phone's Restore defaults is an action of its own, in a group of its own. */}
+      {compact && (
+        <section className="card-l1 settings-card" data-testid="settings-coinjoin-restore-card">
+          {restoreRow}
+        </section>
+      )}
       {restoring && (
         <QuestionSheet
           title={CoinJoinText.restoreTitle}

@@ -44,7 +44,9 @@ export async function fromMore(page: Page, row: string) {
     const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : null;
     if (section) await page.getByTestId(`more-${section}`).tap();
     else if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
-      await page.getByTestId("more-advanced").tap();
+      // Advanced, unless it would hold Tools alone: then Tools is on the hub.
+      const advanced = page.getByTestId("more-advanced");
+      if (await advanced.isVisible()) await advanced.tap();
       if (row.startsWith("tools-")) await page.getByTestId("more-tools").tap();
     } else {
       // Not on the hub here (Swap off mainnet): search finds it.
@@ -268,38 +270,43 @@ export async function openShortcutEditor(page: Page) {
   await page.getByTestId("shortcut-editor").waitFor();
 }
 
-/** The software keyboard, simulated: call before {@link openPhone}. iOS's web view keeps its layout
- * size and shrinks the visual viewport under the keyboard (the app reads that as
- * `--keyboard-inset`); Android's resizes the window. {@link raiseKeyboard} then opens one. */
-export async function fakeKeyboard(page: Page) {
-  await page.addInitScript(() => {
-    let up = 0;
-    const view = new EventTarget();
-    Object.defineProperties(view, {
-      width: { get: () => window.innerWidth },
-      height: { get: () => window.innerHeight - up },
-      offsetTop: { get: () => 0 },
-      offsetLeft: { get: () => 0 },
-      pageTop: { get: () => window.scrollY },
-      pageLeft: { get: () => window.scrollX },
-      scale: { get: () => 1 },
-    });
-    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => view });
-    (window as { __dwKeyboard?: (px: number) => void }).__dwKeyboard = (px) => {
-      up = px;
-      view.dispatchEvent(new Event("resize"));
-    };
-  });
-}
-
 /** A typical keyboard's height with its suggestion bar: iPhone SE 260, other iPhones 336, a 360-wide Android 300. */
 export function keyboardHeight(os: "ios" | "android", screenHeight: number) {
   return os === "android" ? 300 : screenHeight <= 667 ? 260 : 336;
 }
 
-/** Opens (`px` > 0) or closes the simulated keyboard; Android resizes the window by it. */
+/** Opens (`px` > 0) or closes the simulated software keyboard as the app's shells do: both end the
+ * page at the keyboard (Android resizes the window; iOS's DevicePlugin.swift pins the web view to the
+ * keyboard's top and marks <html data-keyboard>, which can reach the page before the resize), and
+ * the home indicator's margin is the keyboard's while it is up (`--native-safe-bottom` 0). */
 export async function raiseKeyboard(page: Page, os: "ios" | "android", px: number, full: { width: number; height: number }) {
-  if (os === "android") await page.setViewportSize({ width: full.width, height: full.height - px });
-  else await page.evaluate((h) => (window as { __dwKeyboard?: (px: number) => void }).__dwKeyboard?.(h), px);
+  const up = px > 0;
+  await page.evaluate(
+    ({ up, ios }) => {
+      const root = document.documentElement;
+      const w = window as { __dwSafeBottom?: string };
+      if (up) {
+        w.__dwSafeBottom ??= root.style.getPropertyValue("--native-safe-bottom");
+        root.style.setProperty("--native-safe-bottom", "0px");
+        if (ios) root.setAttribute("data-keyboard", "");
+      } else if (ios) root.removeAttribute("data-keyboard");
+    },
+    { up, ios: os === "ios" },
+  );
+  await page.setViewportSize({ width: full.width, height: full.height - px });
+  if (!up)
+    await page.evaluate(() => {
+      const w = window as { __dwSafeBottom?: string };
+      if (w.__dwSafeBottom) document.documentElement.style.setProperty("--native-safe-bottom", w.__dwSafeBottom);
+      else document.documentElement.style.removeProperty("--native-safe-bottom");
+      delete w.__dwSafeBottom;
+    });
+  // A loaded WebKit takes the new size a while after setViewportSize returns: wait until the page has it
+  // and has drawn two frames with it, so what follows reads what the page painted.
+  const height = full.height - px;
+  await page.waitForFunction((height) => window.innerHeight === height, height, { timeout: 5_000 }).catch((e: unknown) => {
+    throw new Error(`raiseKeyboard: the page never took the height ${height} (innerHeight stayed elsewhere for 5 s)`, { cause: e });
+  });
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await page.waitForTimeout(150);
 }

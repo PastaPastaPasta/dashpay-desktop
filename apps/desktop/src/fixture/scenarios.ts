@@ -2592,6 +2592,12 @@ const SCENARIOS = {
     w.tokens!.checkMs = 10_000;
     return w;
   },
+  /** A Shielded token transfer whose result the engine can't tell: it may still go through. */
+  "dashpay-tokens-send-unknown": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.sendUnknown = true;
+    return w;
+  },
   /** Platform does not answer the balance read. */
   "dashpay-tokens-error": (t) => {
     const w = withTokens(withAlice(base(t), {}));
@@ -2731,6 +2737,24 @@ const SCENARIOS = {
     const main = w.wallets[0];
     main.summary = { ...main.summary, balances: { ...ZERO_BALANCES } };
     if (w.pending.shielded) w.pending.shielded.balance = String(1_704_000_000 * 1000);
+    return w;
+  },
+  /** `funded` with Shielded at zero (used before, so it is no new pool): a held Shielded read answers 0
+   * between Dash and Platform. */
+  "funded-shielded-zero": (t): World => {
+    const w = base(t);
+    if (w.pending.shielded) {
+      w.pending.shielded.balance = "0";
+      w.pending.shielded.notes = [];
+    }
+    return w;
+  },
+  /** Dash alone with nothing pending (Shielded and Platform at zero, used before): no row under the
+   * total, and a held Shielded or Platform read leaves Dash's slot showing its own figure. */
+  "fiat-testnet-dash-settled": (t): World => {
+    const w = withTestnetPrices(withEmptyPools(base(t)));
+    const main = w.wallets[0];
+    main.summary = { ...main.summary, balances: { ...FUNDED_BALANCES, unconfirmed: 0, total: FUNDED_BALANCES.confirmed } };
     return w;
   },
   /** `fiat-testnet-shielded-only` with a DashPay name and today's rows: Dash added to Shielded, and three

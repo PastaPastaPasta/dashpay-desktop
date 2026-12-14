@@ -12,6 +12,7 @@ import { keys, useBackend, usePlatformAddresses, usePlatformReceiveAddress, useQ
 import { failureText } from "../onboarding/model";
 import { withoutUsername } from "../api/username";
 import { useDebounced } from "../app/useDebounced";
+import { PoolIcon } from "../components/PoolIcon";
 import { device } from "../app/device";
 import { ActionOnPhone, FoldOnPhone, CompactOnly, RegularOnly, SwitchInput } from "../components/adaptive";
 import { InsetGroup } from "../components/InsetGroup";
@@ -293,8 +294,8 @@ function ReceivedMoment({ duffs, network, settled }: { duffs: number; network: N
       {/* Seen, the title keeps its line (no shift when the lock lands) but is not said. */}
       <span className="received-moment-title" data-hidden={settled ? undefined : ""}>{t("receive.moment.title")}</span>
       {!settled && <span className="sr-only">{seenText(duffs, display, discreet)}</span>}
-      {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.compact(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
-      <FiatLine fiat={fiat} duffs={duffs} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
+      {discreet ? null : <AmountText className="received-moment-amount" text={`+${display.brief(duffs)}`} unitName={display.name} glyphFactor={0.8} />}
+      <FiatLine fiat={fiat} duffs={display.shownDuffs(duffs)} hidden={discreet} className="received-moment-fiat" testId="receive-moment-fiat" />
     </div>
   );
 }
@@ -410,19 +411,6 @@ function usePlatformReceiveContent(walletId: string, enabled: boolean, off: bool
       ))}
     </>,
   };
-}
-
-function PoolIcon({ pool }: { pool: ReceivePool }) {
-  if (pool === "dash") return <Glyph />;
-  return (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      {pool === "platform" ? (
-        <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
-      ) : (
-        <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM9 12l2 2 4-5" />
-      )}
-    </svg>
-  );
 }
 
 function RequestForm({ walletId, network, onCreated, pool, available }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; pool: ReceivePool; available: boolean }) {
@@ -630,7 +618,7 @@ function RequestSheet({ walletId, request: read, network, onClose }: { walletId:
       <CompactOnly>
         {request.amount !== null && (
           <p className="request-ask" data-testid="request-ask">
-            <AmountText text={shown.compact(request.amount)} unitName={shown.name} glyphFactor={0.8} />
+            <AmountText text={shown.phone ? shown.exact(request.amount) : shown.brief(request.amount)} unitName={shown.name} glyphFactor={0.8} />
             <FiatLine fiat={fiat} duffs={request.amount} hidden={discreet} className="request-ask-fiat" testId="request-ask-fiat" />
           </p>
         )}
@@ -771,7 +759,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                       <span className="text-secondary">{t("receive.list.anyAmount")}</span>
                     ) : (
                       <>
-                        <AmountText text={shown.compact(r.amount)} unitName={shown.name} glyphFactor={0.75} />
+                        <AmountText text={shown.phone ? shown.exact(r.amount) : shown.brief(r.amount)} unitName={shown.name} glyphFactor={0.75} />
                         <FiatLine fiat={fiat} duffs={r.amount} hidden={discreet} className="request-fiat" testId={`request-fiat-${r.id}`} />
                       </>
                     )}

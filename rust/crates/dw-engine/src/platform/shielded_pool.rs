@@ -150,7 +150,7 @@ use platform_wallet::wallet::shielded::{
     ShieldedActivityKind as Kind, ShieldedActivityStatus as Status, ShieldedBalanceSource,
     ShieldedDirection as Direction, ShieldedDispatch, ShieldedDispatchKind,
     ShieldedDispatchPayload, ShieldedLocalBalanceState, ShieldedNote, ShieldedOutgoingNote,
-    ShieldedStore, SubwalletId,
+    ShieldedStore, SubwalletId, is_shielded_identity_account, sort_activity_for_display,
 };
 use platform_wallet::{AssetLockFundingType, PlatformWalletError};
 use sha2::{Digest, Sha256};
@@ -353,6 +353,14 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn ledger(&self) -> impl Future<Output = Result<Option<Ledger>, PlatformError>> + Send;
     /// The notes a spend may select (unspent, not reserved).
     fn unspent(&self) -> impl Future<Output = Result<Vec<ShieldedNote>, PlatformError>> + Send;
+    fn accounts(&self) -> impl Future<Output = Vec<u32>> + Send {
+        async { vec![SHIELDED_ACCOUNT] }
+    }
+    fn spend_sources(
+        &self,
+    ) -> impl Future<Output = Result<BTreeMap<u32, Vec<ShieldedNote>>, PlatformError>> + Send {
+        async { Ok(BTreeMap::from([(SHIELDED_ACCOUNT, self.unspent().await?)])) }
+    }
     /// A page of the account's activity, sorted for display.
     fn activity(
         &self,
@@ -407,6 +415,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn transfer(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; MEMO_BYTES],
@@ -414,6 +423,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn withdraw(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &Address,
         credits: u64,
     ) -> impl Future<Output = Result<(), SpendError>> + Send;
@@ -425,6 +435,7 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn unshield(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> impl Future<Output = Result<(), SpendError>> + Send;
@@ -1108,7 +1119,13 @@ pub(crate) async fn observe_rest(
         .filter(|row| row.kind == Kind::Sent && row.direction == Direction::Out)
         .map(|row| row.id)
         .collect();
-    let mut keys: HashSet<[u8; 32]> = (lib.unspent().await?.iter()).map(|n| n.cmx).collect();
+    let mut keys: HashSet<[u8; 32]> = lib
+        .spend_sources()
+        .await?
+        .into_values()
+        .flatten()
+        .map(|n| n.cmx)
+        .collect();
     let mut created: HashMap<[u8; 32], u64> = HashMap::new();
     let mut offset = 0;
     loop {
@@ -1314,6 +1331,42 @@ pub(super) fn mark_shield_payments(
             row.counterparty = Some(note.recipient.clone());
         }
     }
+}
+
+/// The row a Shielded payment of `amount` credits to `to` added, among
+/// `added` (the rows that appeared while it applied), labelled Sent to `to`:
+/// the one `ShieldFromAssetLock` row of `amount` whose single note is not
+/// the wallet's own and, once a pass has recovered it as an outgoing note,
+/// pays `to` that value. Right after the payment applies its note is in
+/// neither set: the library records the row from the bundle it built, and
+/// a pass stores a row's notes before the row. `None` unless exactly one
+/// row matches.
+pub(super) fn payment_row(
+    added: Vec<ShieldedActivityEntry>,
+    own: &[ShieldedNote],
+    outgoing: &[ShieldedOutgoingNote],
+    to: &[u8; 43],
+    amount: u64,
+) -> Option<ShieldedActivityEntry> {
+    let mut paid = added.into_iter().filter(|row| {
+        let [cmx] = row.note_cmxs.as_slice() else {
+            return false;
+        };
+        row.kind == Kind::ShieldFromAssetLock
+            && row.amount == amount
+            && !own.iter().any(|note| note.cmx == *cmx)
+            && (outgoing.iter())
+                .filter(|note| note.cmx == *cmx)
+                .all(|note| note.recipient == to[..] && note.value == amount)
+    });
+    let mut row = paid.next()?;
+    if paid.next().is_some() {
+        return None;
+    }
+    row.kind = Kind::Sent;
+    row.direction = Direction::Out;
+    row.counterparty = Some(to.to_vec());
+    Some(row)
 }
 
 /// Platform's fees at `version`, as a scan's rows are matched against the
@@ -1551,17 +1604,39 @@ async fn spend_fee(
     version: &PlatformVersion,
     credits: u64,
     kind: ShieldedFeeKind,
+) -> Result<(u32, u64), ShieldedError> {
+    ready_ledger(lib).await?;
+    let sources = lib.spend_sources().await?;
+    let mut refusal = None;
+    for (account, notes) in sources {
+        match account_fee(&notes, version, credits, kind) {
+            Ok(fee) => return Ok((account, fee)),
+            Err(e @ ShieldedError::TooManyNotes { .. }) => refusal = Some(e),
+            Err(e @ ShieldedError::InsufficientFunds { available, .. }) => {
+                if refusal.as_ref().is_none_or(|r| matches!(r, ShieldedError::InsufficientFunds { available: old, .. } if *old < available)) {
+                    refusal = Some(e);
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(refusal.unwrap_or_else(|| ShieldedError::not_synced(Wait::Account)))
+}
+
+fn account_fee(
+    notes: &[ShieldedNote],
+    version: &PlatformVersion,
+    credits: u64,
+    kind: ShieldedFeeKind,
 ) -> Result<u64, ShieldedError> {
-    let ledger = ready_ledger(lib).await?;
-    let notes = lib.unspent().await?;
-    match select_notes_with_fee(&notes, credits, MIN_ACTIONS, kind, version) {
+    match select_notes_with_fee(notes, credits, MIN_ACTIONS, kind, version) {
         Ok((selected, _, fee)) => {
             let max = bound::max_notes(kind, version)?;
             if selected.len() > max {
                 return Err(ShieldedError::TooManyNotes {
                     notes: selected.len() as u64,
                     max: max as u64,
-                    most: bound::most_in_one_move(&notes, max, kind, version)?,
+                    most: bound::most_in_one_move(notes, max, kind, version)?,
                 });
             }
             Ok(fee)
@@ -1569,12 +1644,12 @@ async fn spend_fee(
         Err(PlatformWalletError::ShieldedInsufficientBalance { required, .. }) => {
             Err(ShieldedError::InsufficientFunds {
                 needed: required,
-                available: ledger.spendable,
+                available: notes.iter().map(|n| n.value).fold(0, u64::saturating_add),
             })
         }
         Err(PlatformWalletError::ShieldedNoUnspentNotes) => Err(ShieldedError::InsufficientFunds {
             needed: credits,
-            available: ledger.spendable,
+            available: notes.iter().map(|n| n.value).fold(0, u64::saturating_add),
         }),
         Err(e) => Err(PlatformError::from(e).into()),
     }
@@ -1587,32 +1662,22 @@ pub(crate) async fn send_quote(
     to: &str,
     credits: u64,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
+    Ok(send_quote_source(lib, to, credits).await?.1)
+}
+
+async fn send_quote_source(
+    lib: &impl ShieldedLib,
+    to: &str,
+    credits: u64,
+) -> Result<(u32, ShieldedSpendQuote), ShieldedError> {
     keyset_closed(lib)?;
     let version = priced_gate(lib).await?;
     shielded_address(lib.network(), to)?;
     if credits == 0 {
         return Err(ShieldedError::BelowMinimum { min: 1, max: None });
     }
-    let fee = spend_fee(lib, version, credits, ShieldedFeeKind::Base).await?;
-    Ok(spend_quote(credits, fee, None))
-}
-
-pub(super) async fn collection_quote(
-    lib: &impl ShieldedLib,
-) -> Result<(u64, Option<ShieldedSpendQuote>), ShieldedError> {
-    let version = priced_gate(lib).await?;
-    let ledger = ready_ledger(lib).await?;
-    let notes = lib.unspent().await?;
-    let kind = ShieldedFeeKind::Base;
-    let max = bound::max_notes(kind, version)?;
-    let credits = bound::most_in_one_move(&notes, max, kind, version)?;
-    let quote = if credits > 0 {
-        let fee = spend_fee(lib, version, credits, kind).await?;
-        Some(spend_quote(credits, fee, None))
-    } else {
-        None
-    };
-    Ok((ledger.spendable, quote))
+    let (account, fee) = spend_fee(lib, version, credits, ShieldedFeeKind::Base).await?;
+    Ok((account, spend_quote(credits, fee, None)))
 }
 
 fn spend_quote(credits: u64, fee: u64, expected_duffs: Option<u64>) -> ShieldedSpendQuote {
@@ -1635,6 +1700,13 @@ pub(super) async fn unshield_plan(
     lib: &impl ShieldedLib,
     credits: u64,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
+    Ok(unshield_plan_source(lib, credits).await?.1)
+}
+
+async fn unshield_plan_source(
+    lib: &impl ShieldedLib,
+    credits: u64,
+) -> Result<(u32, ShieldedSpendQuote), ShieldedError> {
     let version = priced_gate(lib).await?;
     let rules = Rules::at(version)?;
     if credits < rules.min {
@@ -1646,9 +1718,9 @@ pub(super) async fn unshield_plan(
     if credits > rules.max {
         return Err(invalid("the amount is above Platform's largest withdrawal").into());
     }
-    let fee = spend_fee(lib, version, credits, ShieldedFeeKind::Withdrawal).await?;
+    let (account, fee) = spend_fee(lib, version, credits, ShieldedFeeKind::Withdrawal).await?;
     let duffs = expected_duffs(credits, version)?;
-    Ok(spend_quote(credits, fee, Some(duffs)))
+    Ok((account, spend_quote(credits, fee, Some(duffs))))
 }
 
 pub(crate) async fn unshield_quote(
@@ -1670,7 +1742,7 @@ pub(crate) async fn unshield_quote(
 async fn unshield_to_platform_plan(
     lib: &impl ShieldedLib,
     credits: u64,
-) -> Result<ShieldedSpendQuote, ShieldedError> {
+) -> Result<(u32, ShieldedSpendQuote), ShieldedError> {
     let version = priced_gate(lib).await?;
     if credits == 0 {
         return Err(ShieldedError::BelowMinimum { min: 1, max: None });
@@ -1678,8 +1750,8 @@ async fn unshield_to_platform_plan(
     if credits > i64::MAX as u64 {
         return Err(invalid("the amount is above Platform's largest unshield").into());
     }
-    let fee = spend_fee(lib, version, credits, ShieldedFeeKind::Unshield).await?;
-    Ok(spend_quote(credits, fee, None))
+    let (account, fee) = spend_fee(lib, version, credits, ShieldedFeeKind::Unshield).await?;
+    Ok((account, spend_quote(credits, fee, None)))
 }
 
 pub(crate) async fn unshield_to_platform_quote(
@@ -1692,7 +1764,7 @@ pub(crate) async fn unshield_to_platform_quote(
         gate(lib).await?;
         own_platform_address(lib, Some(to)).await?;
     }
-    unshield_to_platform_plan(lib, credits).await
+    Ok(unshield_to_platform_plan(lib, credits).await?.1)
 }
 
 /// The lease `grant` names (a `flow` lease of this wallet), or a new one
@@ -1944,6 +2016,7 @@ pub(super) enum Quoting<'a> {
 /// A spend past its gates under the wallet's lock: the passes held, its
 /// quote under the hold, the lease that signs it.
 pub(super) struct Armed<'s> {
+    pub(super) account: u32,
     hold: tokio::sync::RwLockWriteGuard<'s, ()>,
     pub(super) quote: ShieldedSpendQuote,
     pub(super) lease: Lease,
@@ -2005,10 +2078,10 @@ pub(super) async fn arm<'s>(
     // `priced_gate` reads now. Checked against the grant before it is
     // redeemed, so every refusal keeps it: a fee above what the grant
     // confirmed is `platform.grant_exceeded`, nothing signed (Opus r1 m1).
-    let quote = match quoting {
-        Quoting::Send(text) => send_quote(lib, text, credits).await?,
-        Quoting::Token(payment) => token_plan(lib, payment).await?,
-        Quoting::Withdraw => unshield_plan(lib, credits).await?,
+    let (account, quote) = match quoting {
+        Quoting::Send(text) => send_quote_source(lib, text, credits).await?,
+        Quoting::Token(payment) => (SHIELDED_ACCOUNT, token_plan(lib, payment).await?),
+        Quoting::Withdraw => unshield_plan_source(lib, credits).await?,
         Quoting::Unshield => unshield_to_platform_plan(lib, credits).await?,
     };
     let remaining = grant_cap(session, wallet, grant, BudgetPurpose::Credits).await?;
@@ -2021,7 +2094,12 @@ pub(super) async fn arm<'s>(
         .into());
     }
     let lease = authority(session, wallet, grant, flow).await?;
-    Ok(Armed { hold, quote, lease })
+    Ok(Armed {
+        account,
+        hold,
+        quote,
+        lease,
+    })
 }
 
 /// Signs and sends the spend `armed` holds to `to`; see [`spend`].
@@ -2039,7 +2117,12 @@ pub(super) async fn send_armed(
         To::Core(_) => "withdraw",
         To::Platform(_) => "unshield",
     };
-    let Armed { hold, quote, lease } = armed;
+    let Armed {
+        account,
+        hold,
+        quote,
+        lease,
+    } = armed;
     let permit = write_permit(&lease, operation, quote.total_credits)?;
     // A pending spend's change is no note of the library's until a pass
     // finds it: its balance after is the one before less what it spends.
@@ -2066,10 +2149,13 @@ pub(super) async fn send_armed(
     let sent = leased(&lease, async {
         move_progress::advance(MoveStage::ShieldedProof);
         match to {
-            To::Shielded(address, _) => lib.transfer(&permit, address, quote.credits, memo).await,
+            To::Shielded(address, _) => {
+                lib.transfer(&permit, account, address, quote.credits, memo)
+                    .await
+            }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
-            To::Core(address) => lib.withdraw(&permit, address, quote.credits).await,
-            To::Platform(address) => lib.unshield(&permit, address, quote.credits).await,
+            To::Core(address) => lib.withdraw(&permit, account, address, quote.credits).await,
+            To::Platform(address) => lib.unshield(&permit, account, address, quote.credits).await,
         }
     })
     .await;
@@ -2285,12 +2371,30 @@ async fn token_plan(
 }
 
 pub(super) async fn token_quote(
+    session: &NetworkSession,
+    wallet: WalletId,
     lib: &impl ShieldedLib,
     payment: &TokenPayment,
     to: &str,
 ) -> Result<ShieldedSpendQuote, ShieldedError> {
     shielded_address(lib.network(), to)?;
+    token_settled(session, wallet, lib).await?;
     token_plan(lib, payment).await
+}
+
+/// `shielded.spend_pending` while an earlier Shielded spend of the wallet
+/// has not settled: every token transfer the library accepts stays pending
+/// until a pass proves it, and one of unknown result may still go through,
+/// so a second would spend other notes. A read that fails refuses too.
+async fn token_settled(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl ShieldedLib,
+) -> Result<(), ShieldedError> {
+    if spend_pending(session, wallet, lib, SHIELDED_ACCOUNT).await? {
+        return Err(ShieldedError::SpendPending);
+    }
+    Ok(())
 }
 
 pub(super) async fn send_token(
@@ -2305,6 +2409,7 @@ pub(super) async fn send_token(
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;
     confirm_unrecorded(session, wallet, false).await?;
+    token_settled(session, wallet, lib).await?;
     spend(session, wallet, lib, 0, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }
@@ -3271,10 +3376,7 @@ impl PwShielded {
             .map_err(spend_error)
     }
 
-    pub(super) async fn select_tip_account(
-        &mut self,
-        identity: &str,
-    ) -> Result<String, ShieldedError> {
+    pub(super) async fn tip_address(&mut self, identity: &str) -> Result<String, ShieldedError> {
         let id = super::contacts_model::identifier(identity).map_err(super::profiles::platform)?;
         let (index, me) = {
             let info = crate::wallet_read::info_of(&self.pw.wallet)
@@ -3313,6 +3415,7 @@ impl PwShielded {
             return Err(PlatformError::SeedMismatch.into());
         }
         self.account = account;
+        gate(self).await?;
         Ok(OrchardAddress::from_raw_bytes(&raw)
             .map_err(internal)?
             .to_bech32m_string(self.network()))
@@ -3367,6 +3470,14 @@ impl PwShielded {
         })
     }
 
+    async fn wallet_accounts(&self) -> Vec<SubwalletId> {
+        self.accounts()
+            .await
+            .into_iter()
+            .map(|account| SubwalletId::new(self.pw.wallet_id.0, account))
+            .collect()
+    }
+
     fn require_main_account(&self) -> Result<(), SpendError> {
         if self.account != SHIELDED_ACCOUNT {
             return Err(SpendError::Lease(LeaseError::Vault(
@@ -3376,44 +3487,63 @@ impl PwShielded {
         Ok(())
     }
 
-    pub(super) async fn pending_spend(&self) -> Result<bool, ShieldedError> {
-        spend_pending(&self.pw.session, self.pw.wallet_id, self, self.account).await
-    }
-
     fn subwallet(&self) -> SubwalletId {
         SubwalletId::new(self.pw.wallet_id.0, self.account)
     }
 
+    /// The tracked lock's credit output at `outpoint`.
+    async fn credit_output(&self, outpoint: OutPoint) -> Option<dashcore::TxOut> {
+        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+        let locks = self.pw.wallet.asset_locks().list_tracked_locks().await;
+        let lock = locks.into_iter().find(|l| l.out_point == outpoint)?;
+        let Some(TransactionPayload::AssetLockPayloadType(payload)) =
+            lock.transaction.special_transaction_payload
+        else {
+            return None;
+        };
+        payload.credit_outputs.get(outpoint.vout as usize).cloned()
+    }
+
+    /// What a shield of the tracked lock at `outpoint` puts in its note: the
+    /// lock's credits less the pool fee at the protocol version the SDK
+    /// holds, as the library computes it.
+    async fn shield_credits(&self, outpoint: OutPoint) -> Option<u64> {
+        let duffs = self.credit_output(outpoint).await?.value;
+        let fee = shield_pool_fee(rules_at(self.protocol_version()).ok()?).ok()?;
+        duffs.checked_mul(CREDITS_PER_DUFF)?.checked_sub(fee)
+    }
+
+    /// Labels the row the payment of `amount` credits to `to` added as Sent
+    /// to `to` ([`payment_row`]), among the rows added since `before`. With
+    /// none, or more than one, that matches, nothing is labelled here: the
+    /// recovery of payment rows labels it once a pass recovers its note.
     async fn keep_payment(
         &self,
         txid: Txid,
         to: [u8; 43],
+        amount: u64,
         before: BTreeSet<[u8; 32]>,
     ) -> Result<(), PlatformError> {
         let account = self.subwallet();
-        let mut added = None;
-        {
+        let row = {
             let store = self.coordinator.store().read().await;
             let ids = store.get_activity_ids(account).map_err(store_error)?;
+            let mut added = Vec::new();
             for id in ids.difference(&before) {
                 if let Some(row) = store
                     .get_activity_by_entry_id(account, id)
                     .map_err(store_error)?
-                    && row.kind == Kind::ShieldFromAssetLock
                 {
-                    if added.is_some() {
-                        return Ok(());
-                    }
-                    added = Some(row);
+                    added.push(row);
                 }
             }
-        }
-        let Some(mut row) = added else {
+            let own = store.get_all_notes(account).map_err(store_error)?;
+            let outgoing = store.get_outgoing_notes(account).map_err(store_error)?;
+            payment_row(added, &own, &outgoing, &to, amount)
+        };
+        let Some(row) = row else {
             return Ok(());
         };
-        row.kind = Kind::Sent;
-        row.direction = Direction::Out;
-        row.counterparty = Some(to.to_vec());
         let wallet = self.pw.wallet_id;
         self.on_appdb(move |db| super::shielded_kept::write_payment(db, wallet, txid, &row))
             .await
@@ -3664,21 +3794,18 @@ impl PwShielded {
             .map_err(store_error)?;
         // A spend the library saved and the engine never sent has no
         // artifact: held while its record stands (#1716).
-        let unsent: HashSet<[u8; 32]> =
-            if outstanding.iter().any(|(_, id)| !eligible.contains_key(id)) {
-                (super::shielded_unsent::holds(
-                    &self.pw.session,
-                    &self.coordinator,
-                    self.pw.wallet_id,
-                    self.account,
-                )
+        let unsent: HashSet<[u8; 32]> = if outstanding
+            .iter()
+            .any(|(_, id)| !eligible.contains_key(id))
+        {
+            (super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
                 .await
                 .into_iter())
-                .map(|h| h.activity)
-                .collect()
-            } else {
-                HashSet::new()
-            };
+            .map(|h| h.activity)
+            .collect()
+        } else {
+            HashSet::new()
+        };
         let store = self.coordinator.store().read().await;
         let subwallet = self.subwallet();
         use dw_appdb::dispatch::ShieldedHistoryRefusal as Evidence;
@@ -4554,8 +4681,13 @@ impl EngineDispatch {
                 ));
             }
         };
-        if payload.account_index != SHIELDED_ACCOUNT && kind != ArtifactKind::Transfer {
-            return Err(refused("a tip account only transfers within Shielded"));
+        if payload.account_index != SHIELDED_ACCOUNT
+            && !matches!(
+                kind,
+                ArtifactKind::Transfer | ArtifactKind::Withdraw | ArtifactKind::Unshield
+            )
+        {
+            return Err(refused("a tip account cannot fund an identity"));
         }
         let (notes, stored, activity) = {
             let store = coordinator.store().read().await;
@@ -5169,6 +5301,19 @@ impl ShieldedLib for PwShielded {
         Some(false)
     }
 
+    async fn accounts(&self) -> Vec<u32> {
+        let mut accounts = vec![SHIELDED_ACCOUNT];
+        accounts.extend(
+            self.pw
+                .wallet
+                .shielded_default_addresses()
+                .await
+                .into_keys()
+                .filter(|account| is_shielded_identity_account(*account)),
+        );
+        accounts
+    }
+
     async fn ledger(&self) -> Result<Option<Ledger>, PlatformError> {
         let state = (self.coordinator)
             .local_balance_snapshot(self.pw.wallet_id.0)
@@ -5179,37 +5324,63 @@ impl ShieldedLib for PwShielded {
             // the account empty and "Ready": established once a pass has
             // scanned it this session.
             ShieldedLocalBalanceState::Ready(snapshot) => {
-                (snapshot.accounts).get(&self.account).and_then(|a| {
-                    a.last_scanned_index.map(|index| Ledger {
-                        spendable: a.spendable_credits,
-                        synced_index: Some(index),
-                    })
+                let Some(mut index) = snapshot
+                    .accounts
+                    .get(&SHIELDED_ACCOUNT)
+                    .and_then(|a| a.last_scanned_index)
+                else {
+                    return Ok(None);
+                };
+                let mut spendable = 0u64;
+                for (account, notes) in self.spend_sources().await? {
+                    let Some(balance) = snapshot.accounts.get(&account) else {
+                        continue;
+                    };
+                    let Some(scanned) = balance.last_scanned_index else {
+                        continue;
+                    };
+                    index = index.min(scanned);
+                    let selectable = notes.iter().map(|n| n.value).sum::<u64>();
+                    spendable = spendable
+                        .checked_add(balance.spendable_credits.min(selectable))
+                        .ok_or_else(|| store_error("shielded balance overflow"))?;
+                }
+                Some(Ledger {
+                    spendable,
+                    synced_index: Some(index),
                 })
             }
             _ => None,
         };
-        let Some(mut ledger) = ledger else {
-            return Ok(None);
-        };
-        let selectable = self
-            .unspent()
-            .await?
-            .into_iter()
-            .map(|n| n.value)
-            .fold(0u64, u64::saturating_add);
-        ledger.spendable = ledger.spendable.min(selectable);
-        Ok(Some(ledger))
+        Ok(ledger)
     }
 
     async fn unspent(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
-        // A dispatch racing the note snapshot can still exclude its notes.
-        let mut notes = self
-            .coordinator
-            .store()
-            .read()
-            .await
-            .get_unspent_notes(self.subwallet())
-            .map_err(store_error)?;
+        Ok(self
+            .spend_sources()
+            .await?
+            .remove(&SHIELDED_ACCOUNT)
+            .unwrap_or_default())
+    }
+
+    async fn spend_sources(&self) -> Result<BTreeMap<u32, Vec<ShieldedNote>>, PlatformError> {
+        let mut sources = BTreeMap::new();
+        let store = self.coordinator.store().read().await;
+        for account in self.accounts().await {
+            let subwallet = SubwalletId::new(self.pw.wallet_id.0, account);
+            if account == SHIELDED_ACCOUNT
+                || store
+                    .last_synced_note_index(subwallet)
+                    .map_err(store_error)?
+                    > 0
+            {
+                sources.insert(
+                    account,
+                    store.get_unspent_notes(subwallet).map_err(store_error)?,
+                );
+            }
+        }
+        drop(store);
         let blocked = self
             .pw
             .session
@@ -5217,8 +5388,10 @@ impl ShieldedLib for PwShielded {
             .shielded_dispatch_holds(self.pw.wallet_id)
             .await
             .map_err(store_error)?;
-        notes.retain(|n| !blocked.values().any(|held| held.contains(&n.nullifier)));
-        Ok(notes)
+        for notes in sources.values_mut() {
+            notes.retain(|n| !blocked.values().any(|held| held.contains(&n.nullifier)));
+        }
+        Ok(sources)
     }
 
     async fn activity(
@@ -5227,10 +5400,20 @@ impl ShieldedLib for PwShielded {
         limit: u32,
     ) -> Result<Vec<ShieldedActivityEntry>, PlatformError> {
         let store = self.coordinator.store().read().await;
-        let account = self.subwallet();
-        store
-            .get_activity(account, offset as usize, limit as usize)
-            .map_err(store_error)
+        let mut rows = Vec::new();
+        for account in self.wallet_accounts().await {
+            rows.extend(
+                store
+                    .get_activity(account, 0, offset.saturating_add(limit) as usize)
+                    .map_err(store_error)?,
+            );
+        }
+        sort_activity_for_display(&mut rows);
+        Ok(rows
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect())
     }
 
     async fn kept_rows(&self) -> (Vec<ShieldedActivityEntry>, HashSet<[u8; 32]>) {
@@ -5419,16 +5602,17 @@ impl ShieldedLib for PwShielded {
     async fn transfer(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; MEMO_BYTES],
     ) -> Result<(), SpendError> {
-        let keys = permit.shielded_account_keys(self.account)?;
+        let keys = permit.shielded_account_keys(account)?;
         (self.pw.wallet)
             .shielded_transfer_to_with_keyset(
                 &self.coordinator,
                 &keys,
-                self.account,
+                account,
                 &to.to_raw_bytes(),
                 credits,
                 memo,
@@ -5441,16 +5625,16 @@ impl ShieldedLib for PwShielded {
     async fn withdraw(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
-        self.require_main_account()?;
-        let keys = permit.shielded_keys()?;
+        let keys = permit.shielded_account_keys(account)?;
         (self.pw.wallet)
             .shielded_withdraw_to_with_keyset(
                 &self.coordinator,
                 &keys,
-                SHIELDED_ACCOUNT,
+                account,
                 &to.to_string(),
                 credits,
                 CORE_FEE_PER_BYTE,
@@ -5471,16 +5655,16 @@ impl ShieldedLib for PwShielded {
     async fn unshield(
         &self,
         permit: &CallPermit,
+        account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
-        self.require_main_account()?;
-        let keys = permit.shielded_keys()?;
+        let keys = permit.shielded_account_keys(account)?;
         (self.pw.wallet)
             .shielded_unshield_to_with_keyset(
                 &self.coordinator,
                 &keys,
-                SHIELDED_ACCOUNT,
+                account,
                 &to.to_bech32m_string(self.network()),
                 credits,
                 &CachedOrchardProver::new(),
@@ -5666,16 +5850,17 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn holds(&self) -> Result<Vec<Hold>, PlatformError> {
-        let subwallet = self.subwallet();
         let mut held: BTreeMap<[u8; 32], Vec<[u8; 32]>> = BTreeMap::new();
         {
             let store = self.coordinator.store().read().await;
-            let unrecorded = held_without_record(&*store, subwallet).map_err(store_error)?;
-            for (nullifier, _, activity, _) in
-                (store.stale_pending_spends(subwallet)).map_err(store_error)?
-            {
-                if let Some(activity) = activity.filter(|a| unrecorded.contains(a)) {
-                    held.entry(activity).or_default().push(nullifier);
+            for subwallet in self.wallet_accounts().await {
+                let unrecorded = held_without_record(&*store, subwallet).map_err(store_error)?;
+                for (nullifier, _, activity, _) in
+                    (store.stale_pending_spends(subwallet)).map_err(store_error)?
+                {
+                    if let Some(activity) = activity.filter(|a| unrecorded.contains(a)) {
+                        held.entry(activity).or_default().push(nullifier);
+                    }
                 }
             }
         }
@@ -5694,27 +5879,33 @@ impl ShieldedLib for PwShielded {
             });
         }
         holds.extend(
-            super::shielded_unsent::holds(
-                &self.pw.session,
-                &self.coordinator,
-                self.pw.wallet_id,
-                self.account,
-            )
-            .await,
+            super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
+                .await,
         );
         Ok(holds)
     }
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
+        let accounts = self.wallet_accounts().await;
         let store = self.coordinator.store().read().await;
-        (store.get_all_notes(self.subwallet())).map_err(store_error)
+        let mut rows = Vec::new();
+        for account in accounts {
+            rows.extend(store.get_all_notes(account).map_err(store_error)?);
+        }
+        Ok(rows)
     }
 
     async fn unresolved(&self) -> Result<Vec<UnresolvedSpend>, PlatformError> {
         let store = self.coordinator.store().read().await;
-        let redrives = (store.pending_redrives(self.subwallet())).map_err(store_error)?;
+        let redrives = store
+            .pending_redrives_for_wallet(self.pw.wallet_id.0)
+            .map_err(store_error)?;
         Ok((redrives.into_iter())
-            .map(|r| UnresolvedSpend {
+            .filter(|(id, _)| {
+                id.account_index == SHIELDED_ACCOUNT
+                    || is_shielded_identity_account(id.account_index)
+            })
+            .map(|(_, r)| UnresolvedSpend {
                 activity_id: hex::encode(r.activity_id),
                 // Platform's state transition hash: SHA-256 of the
                 // serialized transition, the bytes the library re-sends.
@@ -5725,8 +5916,13 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn reservations(&self) -> Result<Vec<StalePendingSpend>, PlatformError> {
+        let accounts = self.wallet_accounts().await;
         let store = self.coordinator.store().read().await;
-        (store.stale_pending_spends(self.subwallet())).map_err(store_error)
+        let mut rows = Vec::new();
+        for account in accounts {
+            rows.extend(store.stale_pending_spends(account).map_err(store_error)?);
+        }
+        Ok(rows)
     }
 
     async fn coin_values(&self) -> Result<Vec<u64>, PlatformError> {
@@ -5826,16 +6022,7 @@ impl ShieldedLib for PwShielded {
     }
 
     async fn credit_script(&self, outpoint: OutPoint) -> Option<dashcore::ScriptBuf> {
-        use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-        let locks = self.pw.wallet.asset_locks().list_tracked_locks().await;
-        let lock = locks.into_iter().find(|l| l.out_point == outpoint)?;
-        let Some(TransactionPayload::AssetLockPayloadType(payload)) =
-            lock.transaction.special_transaction_payload
-        else {
-            return None;
-        };
-        let output = payload.credit_outputs.get(outpoint.vout as usize)?;
-        Some(output.script_pubkey.clone())
+        Some(self.credit_output(outpoint).await?.script_pubkey)
     }
 
     async fn apply<S>(
@@ -5851,12 +6038,13 @@ impl ShieldedLib for PwShielded {
             + Sync,
     {
         let before = if recipient.as_ref().is_some_and(|to| !to.own) {
-            self.coordinator
-                .store()
-                .read()
-                .await
+            let ids = (self.coordinator.store().read().await)
                 .get_activity_ids(self.subwallet())
-                .ok()
+                .ok();
+            match (ids, self.shield_credits(outpoint).await) {
+                (Some(ids), Some(credits)) => Some((ids, credits)),
+                _ => None,
+            }
         } else {
             None
         };
@@ -5887,8 +6075,8 @@ impl ShieldedLib for PwShielded {
             )
             .await;
         if applied.is_ok()
-            && let Some(before) = before
-            && let Err(error) = self.keep_payment(outpoint.txid, raw, before).await
+            && let Some((before, credits)) = before
+            && let Err(error) = self.keep_payment(outpoint.txid, raw, credits, before).await
         {
             tracing::warn!(%outpoint, %error, "could not link Shielded payment history");
         }

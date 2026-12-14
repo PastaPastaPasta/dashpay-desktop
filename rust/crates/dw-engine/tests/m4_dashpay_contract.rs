@@ -117,8 +117,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.update_profile",
     "DashPay.tip_addresses",
     "DashPay.update_tip_address",
-    "DashPay.tip_balance",
-    "DashPay.collect_tips",
+    "DashPay.preview_tip_address",
     // DP5-01: the link stash; DP5-02: `invitation_status`.
     "NetworkSession.stash_link",
     "NetworkSession.stashed_links",
@@ -1284,6 +1283,7 @@ fn error_codes_match_the_contract() {
             },
             ShieldedError::UnrecordedSpend,
             ShieldedError::TipPending,
+            ShieldedError::SpendPending,
             ShieldedError::SpendRefused,
             ShieldedError::MixingActive,
             ShieldedError::NothingToMove,

@@ -97,6 +97,8 @@
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
+  /* A phone's keypad reads 1 2 3 left to right in every language, Arabic too (audit C-66). */
+  direction: ltr;
 }
 
 .pin-key,

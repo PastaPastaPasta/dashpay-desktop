@@ -7,7 +7,7 @@ import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
-import { keys, SEND_ROUTE_WATCH_MS, useBackend, useSendRoutes, useShieldedStatus } from "../../api/queries";
+import { keys, SEND_ROUTE_WATCH_MS, useBackend, usePlatformAddresses, useSendRoutes, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { device } from "../../app/device";
@@ -97,6 +97,16 @@ function RouteProgressView({ progress, amount, recipient, refused, starting, res
   );
 }
 
+/** The balance a two-step payment takes from, in credits, as Pay's From shows it (Shielded's, or Platform's movable
+ * credits); none while unread or for a Dash payment. */
+export function useRouteSourceBalance(walletId: string, source: PaymentQuote["source"] | null | undefined): bigint | undefined {
+  const shielded = useShieldedStatus(walletId).data;
+  const platform = usePlatformAddresses(walletId).data;
+  if (source === "shielded") return shielded?.active && shielded.ready ? BigInt(shielded.balance) : undefined;
+  if (source === "platform") return platform ? BigInt(platform.movableCredits) : undefined;
+  return undefined;
+}
+
 export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   tip?: TipRecipient;
   quote: PaymentQuote;
@@ -112,7 +122,8 @@ export function RouteConfirmSheet({ tip, quote, walletId, network, onClose }: {
   const fmt = useFormats(network);
   // What is paid, its fee and total: every duff, without a phone's padding zeros.
   const pay = useFormats(network, "exact");
-  const total = paymentTotal(quote);
+  const sourceBalance = useRouteSourceBalance(walletId, quote.source);
+  const total = paymentTotal(quote, sourceBalance);
   const status = useShieldedStatus(walletId);
   const warning = quote.source === "shielded" && (!!status.data?.unrecordedSpends.length || isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend));
   const [result, setResult] = useState<"sent" | "pending" | "unknown" | null>(null);

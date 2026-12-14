@@ -165,6 +165,9 @@ pub(crate) struct TokenAdds {
     /// Tests: holds the next add's write once it is claimed.
     #[cfg(test)]
     pub(crate) hold_write: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// Tests: holds the next token removal under the wallet's Shielded lock.
+    #[cfg(test)]
+    pub(crate) hold_remove: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// Tests: holds the next add once its write is noted, the wallet
     /// lifecycle still held.
     #[cfg(test)]
@@ -752,22 +755,51 @@ impl DashPay {
             });
         }
         let wallet = self.wallet_id;
-        let lock = pool::wallet_lock(&self.session, wallet);
-        let _locked = lock.lock().await;
-        // Only the pool's own refusal (a spend still holds the token's notes)
-        // stops the removal. A Shielded store that cannot open keeps the
-        // token's watch and notes as they are, so nothing is forgotten.
-        let forgot = pool::on_pool(&self.session, wallet, move |_, lib| async move {
-            Ok(lib.forget_token_pool(token).await)
+        let key = format!("{ADDED_PREFIX}{}", b58(&token));
+        // The wallet lifecycle, then the wallet's Shielded lock: the order
+        // Remove Wallet and Close Wallet take them in. Under both the pool
+        // forgets the token and its row goes, so no balance read watches the
+        // pool again in between. A Shielded call of the wallet (a send
+        // proving) is waited for without the lifecycle, which every wallet's
+        // imports, removals and backups need.
+        let removed = pool::on_pool(&self.session, wallet, move |session, lib| async move {
+            let lock = pool::wallet_lock(&session, wallet);
+            let (_lifecycle, _locked) = loop {
+                let lifecycle = session.wallet_lifecycle.hold().await;
+                if let Ok(locked) = lock.try_lock() {
+                    break (lifecycle, locked);
+                }
+                drop(lifecycle);
+                drop(lock.lock().await);
+            };
+            #[cfg(test)]
+            crate::coins::pause_at(&session.platform.token_adds.hold_remove).await;
+            session
+                .require_wallet(&wallet)
+                .map_err(PlatformError::from)?;
+            if let Err(e) = lib.forget_token_pool(token).await {
+                return Ok(Err(e));
+            }
+            let scope = wallet.to_string();
+            session
+                .appdb_op(move |db| db.set_setting_durable(&scope, &key, None))
+                .await
+                .map_err(PlatformError::from)?;
+            Ok(Ok(()))
         })
         .await;
-        if let Ok(Err(e)) = forgot {
-            return Err(match e {
+        match removed {
+            Ok(Ok(())) => Ok(()),
+            // Only the pool's own refusal (a spend still holds the token's
+            // notes) stops the removal.
+            Ok(Err(e)) => Err(match e {
                 ShieldedError::Platform(p) => p,
                 _ => PlatformError::Unavailable,
-            });
+            }),
+            // A Shielded store that cannot open keeps the token's watch and
+            // notes as they are, so nothing is forgotten.
+            Err(_) => self.write_added(token, None, None).await.map(drop),
         }
-        self.write_added(token, None, None).await.map(drop)
     }
 
     /// [`Self::abortable_read`] for a read nothing else aborts.
@@ -838,8 +870,9 @@ impl DashPay {
     ) -> Result<super::ShieldedSpendQuote, ShieldedError> {
         let payment = self.token_payment(&token, amount).await?;
         // Not aborted: the pool call may bind the Shielded accounts first.
-        let quote = pool::on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
-            pool::token_quote(&lib, &payment, &recipient).await
+        let wallet = self.wallet_id;
+        let quote = pool::on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            pool::token_quote(&session, wallet, &lib, &payment, &recipient).await
         });
         bounded_unaborted(read_budget(&self.session), quote).await
     }

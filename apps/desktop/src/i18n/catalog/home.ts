@@ -18,6 +18,8 @@ export const home = {
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",
+    /** A phone's sync pill for `syncing`: the least text, never cut. */
+    syncingShort: "Syncing",
     stopped: "Sync stopped",
     notStarted: "Not synced yet",
     unreadable: "Can't check sync",
@@ -40,6 +42,8 @@ export const home = {
     exact: "Exact balance: {amount}",
     /** A phone's balance sheet: the first line, every balance together. */
     total: "Total",
+    /** A phone's balance sheet's title: it lists every balance. */
+    balances: "Balances",
     mixing: { title: "Mixing balance" },
     mixed: { title: "Mixed balance" },
     core: { title: "Dash" },

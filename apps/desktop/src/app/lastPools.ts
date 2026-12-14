@@ -98,6 +98,8 @@ export interface ShownPools {
   lastKnown: Record<Pool, boolean>;
   /** The kept figures are still being read (a local read, one round trip). */
   pending: boolean;
+  /** The pool has a kept figure on this install, zero included. */
+  stored: Record<Pool, boolean>;
 }
 
 /** The pools as Home counts them: a pool still loading, or whose first read failed, shows its last
@@ -125,5 +127,6 @@ export function useShownPools(network: string, walletId: string, shown: Record<P
     platform: stands("platform", shown.platform) ? last.platform! : shown.platform,
     lastKnown: { shielded: stands("shielded", shown.shielded), platform: stands("platform", shown.platform) },
     pending: kept.isPending,
+    stored: { shielded: last.shielded !== null, platform: last.platform !== null },
   };
 }

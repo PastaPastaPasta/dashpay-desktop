@@ -26,7 +26,8 @@ for (const theme of ["light", "dark"] as const)
       const row = page.locator(`button.tx-row[data-txid="${n.repeat(32)}"]`);
       await expect(row.locator(".tx-row-title")).toHaveText(name);
       await expect(row).toHaveAttribute("data-icon", icon);
-      await expect(row.locator(".tx-row-amount")).toHaveText(sign);
+      // A figure under the short form's step is a bound, drawn isolated: "⁦−⁠<0.0001⁩".
+      await expect(row.locator(".tx-row-amount")).toHaveText(new RegExp(`^\u2066?${sign.source.slice(1)}`));
     }
     await expect(page.locator("main")).not.toContainText(/internal transfer/i);
     for (const [n, name, icon, sign] of NAMES) {
@@ -76,6 +77,8 @@ test("the details sheet's held heading has the size of the one it settles to: no
     facts: (await page.getByTestId("tx-detail-facts").boundingBox())?.y,
   });
   await expect(summary).toHaveAttribute("aria-busy", "true");
+  // A phone holds the sheet back for its transaction for a moment, then slides it up: measure it risen.
+  await settle(page);
   const held = await place();
   await expect(page.getByTestId("tx-detail-title")).toHaveText("Received", { timeout: 4_000 });
   await expect(summary).not.toHaveAttribute("aria-busy", "true");

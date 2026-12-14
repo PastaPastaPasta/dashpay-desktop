@@ -509,6 +509,8 @@ fn run_desktop() {
             && let Some(state) = handle.try_state::<AppState>()
         {
             shell::quit::hide_for_exit(handle);
+            #[cfg(desktop)]
+            shell::device::clear_secret();
             // Flush and release every wallet database before the process ends.
             // Boxed: this is the main thread (#2094).
             if let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine())) {

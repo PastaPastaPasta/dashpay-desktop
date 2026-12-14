@@ -120,7 +120,6 @@ fn the_engine_calls_futures_stay_small() {
         dp.token_history("i".into(), "t".into())
     );
     z!("DashPay::add_token", dp.add_token("t".into(), "a".into()));
-    z!("DashPay::tip_balance", dp.tip_balance("i".into()));
     z!(
         "DashPay::shielded_token_quote",
         dp.shielded_token_quote("t".into(), 1, "r".into())
