@@ -122,3 +122,17 @@ test("a wallet whose Shielded turns out unreadable after Dash has read gives up 
   const fresh = await look(page);
   expect({ band: held.band, rows: held.rows.map((r) => r.id) }).toEqual({ band: fresh.band, rows: fresh.rows.map((r) => r.id) });
 });
+
+for (const size of [{ width: 360, height: 740 }, { width: 390, height: 844 }])
+  test(`at ${size.width} px and text 1.3, the not-final pill reads "Syncing", whole`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, "funded", "1.3", "&hold=shielded_status");
+    const pill = page.getByTestId("hero-sync");
+    await expect(pill.locator(".hero-sync-text")).toHaveText("Syncing");
+    const fit = await pill.evaluate((el) => {
+      const text = el.querySelector<HTMLElement>(".hero-sync-text")!;
+      const r = el.getBoundingClientRect();
+      return { cut: text.scrollWidth > text.clientWidth + 0.5, inside: r.left >= 0 && r.right <= innerWidth };
+    });
+    expect(fit).toEqual({ cut: false, inside: true });
+  });

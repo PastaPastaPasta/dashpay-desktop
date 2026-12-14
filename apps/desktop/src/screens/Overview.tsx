@@ -186,7 +186,7 @@ function HeroSyncPill({ line, running, percent, network }: { line: string; runni
   const progress = running && percent !== null;
   return (
     <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} data-network={network?.toLocaleUpperCase()} onClick={() => ui.set({ dialog: "sync" })}>
-      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line}</span>
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line}</span>
       {progress && (
         <span className="hero-sync-track" aria-hidden="true">
           <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />

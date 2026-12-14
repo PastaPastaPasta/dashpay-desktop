@@ -139,7 +139,7 @@ test("another device moved money since: a total holding a kept figure reads as n
   await expect(hero).toContainText("syncing");
   await expect(shielded).toHaveAttribute("data-provisional", "true");
   await expect(page.getByTestId("breakdown-core")).not.toHaveAttribute("data-provisional");
-  await expect(page.getByTestId("hero-sync")).toHaveText("Syncing, balance may change");
+  await expect(page.getByTestId("hero-sync")).toHaveText("Syncing");
   const muted = await hero.locator(".amount").evaluate((el) => Number(getComputedStyle(el).opacity));
   expect(muted).toBeLessThan(1);
   const rows = await page.locator('[data-testid="hero-breakdown"] .breakdown-amount').allTextContents();
@@ -182,7 +182,7 @@ test("once every phase with a height is at its target, the sync pill says syncin
     f.world.sync = { ...f.world.sync, caughtUp: false, phases: f.world.sync.phases.map((p) => (p.targetHeight ? { ...p, currentHeight: p.targetHeight, done: false } : p)) };
     f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
   });
-  await expect(pill).toHaveText("Syncing, balance may change", { timeout: 15_000 });
+  await expect(pill).toHaveText("Syncing", { timeout: 15_000 });
   await expect(page.getByText(/99\.9/)).toHaveCount(0);
 });
 

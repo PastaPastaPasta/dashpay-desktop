@@ -18,6 +18,8 @@ export const home = {
   /** The hero's line above the balance. */
   sync: {
     syncing: "Syncing, balance may change",
+    /** A phone's sync pill for `syncing`: the least text, never cut. */
+    syncingShort: "Syncing",
     stopped: "Sync stopped",
     notStarted: "Not synced yet",
     unreadable: "Can't check sync",
