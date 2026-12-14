@@ -98,6 +98,23 @@ test("while the Dash balance itself is read, the total holds its place, never sa
   expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
 });
 
+test("a window narrowed to the phone layout holds the total's place while the Dash balance is read, as a phone does", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
+  await page.getByTestId("hero").waitFor();
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(amount).not.toHaveClass(/hero-unknown/);
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  const held = (await amount.boundingBox())!;
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await expect(amount).toContainText("32.04");
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  const shown = (await amount.boundingBox())!;
+  expect([shown.y, shown.height]).toEqual([held.y, held.height]);
+});
+
 test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, not loading for ever; the late answer still shows", async ({ page }) => {
   await page.clock.install();
   await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
