@@ -90,8 +90,21 @@
     // The system bars' icons to match the page: a web view this old may answer light to
     // prefers-color-scheme while the phone, and so its bars, are dark.
     call("device_set_status_bar", { style: dark ? "light" : "dark" });
-    // The first frame worth showing: iOS lifts its launch cover now, not after its 8 s limit.
-    call("startup_mark", { mark: "ready" });
+    // The first frame worth showing, once it is on screen (two frames, as the app's own marks,
+    // src/app/startup.ts): iOS lifts its launch cover then, not after its 8 s limit.
+    afterTwoFrames(function () {
+      call("startup_mark", { mark: "ready" });
+    });
+  }
+
+  function afterTwoFrames(then) {
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(then);
+      });
+    } else {
+      window.setTimeout(then, 32);
+    }
   }
 
   function update() {
