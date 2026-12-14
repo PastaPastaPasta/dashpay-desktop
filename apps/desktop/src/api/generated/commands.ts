@@ -3770,7 +3770,8 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
  * prompt included. Not `fresh`: the OS's last fix at once when it is a
  * few minutes old at most (`recent`); `fresh`: only a newer one.
  * `denied` leads to Settings, `dismissed` to nothing (the next call asks
- * again), `unavailable` to the manual place entry.
+ * again), `off` (location off for the whole phone) and `unavailable` to
+ * the manual place entry.
  */
 export function deviceLocate(fresh: boolean): Promise<Located> {
   return invoke<Located>("device_locate", { fresh });

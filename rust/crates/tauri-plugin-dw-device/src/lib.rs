@@ -224,6 +224,9 @@ pub enum Located {
     /// The user said no this time; the OS asks again on the next call
     /// (Android before "Don't ask again").
     Dismissed,
+    /// Location is off for the whole phone (iOS Location Services, Android's
+    /// Location): the app's own Settings page cannot turn it on.
+    Off,
     /// No fix (location services off, no signal, timed out).
     Unavailable,
 }
