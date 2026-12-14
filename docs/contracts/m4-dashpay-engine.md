@@ -1161,15 +1161,18 @@ every network: mainnet, testnet, devnet and regtest.
 
 ### 2.17 Platform tokens (`tokens.rs`; #1608)
 
-No Platform query lists the tokens an identity holds, so the wallet keeps a watch list: this build's shortlist for the network, then the tokens the user added (app.sqlite, the wallet's scope, keys `tokens.added.<id>`). Every read is proved: the token's contract and position (which must derive its id, else `platform.proof_invalid`), its configuration, balances and transfer documents. Read-only: nothing here signs.
+No Platform query lists the tokens an identity holds, so the wallet keeps a watch list: this build's shortlist for the network, then the tokens the user added (app.sqlite, the wallet's scope, keys `tokens.added.<id>`). Every read is proved: the token's contract and position (which must derive its id, else `platform.proof_invalid`), its configuration, balances and transfer documents. Identity transfers take a one-use Platform grant and the sender’s identity write lock.
 
 | Call | Kind | Description | Errors |
 |---|---|---|---|
-| `token_balances(identity)` | async | `Vec<TokenBalance{token_id, source, token, unreadable, balance}>`: each listed token as its contract configures it (`TokenInfo{token_id, contract_id, position, name, plural_name, decimals, keeps_transfer_history, source}`, read at most 8 at once) with `identity`'s proved balance in the token's smallest unit; a proved absence is 0. A token Platform refuses stays as a row with `token` and `balance` `None`, so a user-added one can be removed; `unreadable` says why: `NotFound` for `invalid_argument` (Platform proved it has no such token, or no configuration at its position), `Unverified` for `proof_invalid` (the answer did not verify, or its contract and position do not derive the token's id); any other failure fails the call. `balance` is also `None` for a key the proof did not answer, which Drive's verifier does not let through today. `identity` must be one of the wallet's (`identity.not_found`). The list is read once first, within 30 s; the read then ends within 30 s for each 8 listed tokens and 30 s for the balances, else `platform.timeout`. **Implemented (#1608).** | `PlatformError` |
+| `token_balances(identity?)` | async | `Vec<TokenBalance{token_id, source, token, unreadable, balance, shielded_balance, shielded_reserved}>`: each listed token as its contract configures it (`TokenInfo{token_id, contract_id, position, name, plural_name, decimals, keeps_transfer_history, source}`, read at most 8 at once) with `identity`'s proved balance in the token's smallest unit; a proved absence is 0. A token Platform refuses stays as a row with `token` and `balance` `None`, so a user-added one can be removed; `unreadable` says why: `NotFound` for `invalid_argument` (Platform proved it has no such token, or no configuration at its position), `Unverified` for `proof_invalid` (the answer did not verify, or its contract and position do not derive the token's id); any other failure fails the call. `balance` is also `None` for a key the proof did not answer, which Drive's verifier does not let through today. `identity`, when given, must be one of the wallet's (`identity.not_found`); without it `balance` is `None`. For a token with a Shielded pool, `shielded_balance` is the main Shielded account's spendable notes once the pool scan covers the pool (`None` before), and `shielded_reserved` the notes a pending spend holds; the pool read waits up to 30 s without aborting, and past it the rows come without Shielded balances. The list is read once first, within 30 s; the read then ends within 30 s for each 8 listed tokens and 30 s for the balances, else `platform.timeout`. **Implemented (#1608).** | `PlatformError` |
 | `token_history(identity, token)` | async | `TokenHistory{token, kept, transfers}`: `identity`'s transfers of a listed token from the token-history contract, both ways, newest first, at most 50; a transfer to itself is one row. `kept: false` with no rows when the token does not keep transfer history. A token not on the list is `invalid_argument`. The read ends within 60 s, else `platform.timeout`. **Implemented (#1608).** | `PlatformError` |
 | `add_token(token, add)` | async | Adds `token` to the wallet's list once Platform proves its contract and configuration, and returns it; a listed token is returned as it is. `add` is the host's id for this add (not blank, at most 64 characters, else `invalid_argument`), which `cancel_add_token` names; an add cancelled meanwhile is `platform.cancelled`, never a success. An unknown token or one past 50 added is `invalid_argument`; the cap is checked again with the write, on the engine runtime under the session and the wallet lifecycle. Platform's answer is waited for up to 30 s, else `platform.timeout`, adding nothing; the wait ends from outside the read, so a proof waiting for SPV cannot hold it. **Implemented (#1608).** | `PlatformError` |
 | `cancel_add_token(token, add)` | async | Drops the `add_token` `add` of `token` if still in flight (the user left it or edited the ID): that add returns `platform.cancelled` and adds nothing; other adds, of the same token too, go on. A row its write created is deleted after the write, unless another add wrote it since; a token the list held before the add, or another add's row, stays. Without such an add, a no-op. **Implemented.** | `PlatformError` |
 | `remove_token(token)` | async | Removes a token the user added; a shortlisted token is `invalid_argument`, one not on the list a no-op. **Implemented (#1608).** | `PlatformError` |
+| `shielded_token_quote(token, amount, recipient)` | async | The fee in Shielded credits and its grant for a transfer from the watched token pool. The token's proved configuration is read within 30 s and the pool quote waits up to 30 s without aborting, else `platform.timeout`. | `ShieldedError` |
+| `shielded_token_transfer(token, amount, recipient, grant)` | async | Send to a Shielded address with the quoted grant. An accepted transfer remains pending until sync. | `ShieldedError` |
+| `token_transfer(identity, token, amount, recipient, note, grant)` | async | Transfer a listed token to a different identity. The amount is a positive count of smallest units within the proved balance and Platform’s transfer limit. Only tokens with history accept a public note. The grant covers the document fee reserve. Returns the proved transfer document id or `None` when execution is uncertain, including for tokens without history. Do not retry a pending transfer automatically. | `PlatformError` |
 
 ## 3. Surface (generated)
 
@@ -1950,6 +1953,7 @@ pub enum FlowKind {
     MasternodeWithdraw,
     ContactPayFromBalance,
     MarketplaceTrade,
+    TokenTransfer,
     AppConnect,
     AppDisconnect,
 }
@@ -3332,6 +3336,8 @@ pub struct TokenInfo {
     pub plural_name: String,
     pub decimals: u8,
     pub keeps_transfer_history: bool,
+    pub has_shielded_pool: bool,
+    pub transferable: bool,
     pub source: TokenSource,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3346,6 +3352,8 @@ pub struct TokenBalance {
     pub token: Option<TokenInfo>,
     pub unreadable: Option<TokenUnreadable>,
     pub balance: Option<u64>,
+    pub shielded_balance: Option<u64>,
+    pub shielded_reserved: u64,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenDirection {
@@ -3369,11 +3377,14 @@ pub struct TokenHistory {
 }
 impl Drop for Adding<'_>;
 impl DashPay {
-    pub async fn token_balances(&self, identity: String) -> Result<Vec<TokenBalance>, PlatformError>;
+    pub async fn token_balances(&self, identity: Option<String>) -> Result<Vec<TokenBalance>, PlatformError>;
     pub async fn token_history(&self, identity: String, token: String) -> Result<TokenHistory, PlatformError>;
     pub async fn add_token(&self, token: String, add: String) -> Result<TokenInfo, PlatformError>;
     pub async fn cancel_add_token(&self, token: String, add: String) -> Result<(), PlatformError>;
     pub async fn remove_token(&self, token: String) -> Result<(), PlatformError>;
+    pub async fn shielded_token_quote(&self, token: String, amount: u64, recipient: String) -> Result<super::ShieldedSpendQuote, ShieldedError>;
+    pub async fn shielded_token_transfer(&self, token: String, amount: u64, recipient: String, grant: String) -> Result<(), ShieldedError>;
+    pub async fn token_transfer(&self, identity: String, token: String, amount: u64, recipient: String, note: Option<String>, grant: String) -> Result<Option<String>, PlatformError>;
 }
 // src/platform/unfinished.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

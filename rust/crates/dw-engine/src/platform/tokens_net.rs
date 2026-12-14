@@ -16,6 +16,7 @@ use dpp::data_contract::DataContract;
 use dpp::data_contract::accessors::v1::DataContractV1Getters;
 use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
 use dpp::data_contract::associated_token::token_configuration::accessors::v0::TokenConfigurationV0Getters;
+use dpp::data_contract::associated_token::token_configuration::accessors::v1::TokenConfigurationV1Getters;
 use dpp::data_contract::associated_token::token_configuration_convention::accessors::v0::TokenConfigurationConventionV0Getters;
 use dpp::data_contract::associated_token::token_configuration_localization::accessors::v0::TokenConfigurationLocalizationV0Getters;
 use dpp::data_contract::associated_token::token_keeps_history_rules::accessors::v0::TokenKeepsHistoryRulesV0Getters;
@@ -39,6 +40,8 @@ pub(crate) struct TokenConfig {
     pub(crate) plural: String,
     pub(crate) decimals: u8,
     pub(crate) keeps_transfer_history: bool,
+    pub(crate) has_shielded_pool: bool,
+    pub(crate) transferable: bool,
 }
 
 /// One transfer document of the token-history contract.
@@ -99,6 +102,8 @@ pub(crate) fn config_of(config: &TokenConfiguration) -> TokenConfig {
         singular,
         plural,
         decimals: conventions.decimals(),
+        has_shielded_pool: config.has_shielded_pool(),
+        transferable: config.is_transferable(),
         keeps_transfer_history: config.keeps_history().keeps_transfer_history(),
     }
 }

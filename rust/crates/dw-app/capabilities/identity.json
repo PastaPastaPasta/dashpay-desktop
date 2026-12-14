@@ -48,6 +48,8 @@
     "allow-token-add",
     "allow-token-add-cancel",
     "allow-token-remove",
+    "allow-shielded-token-quote",
+    "allow-token-transfer",
     "allow-credits-cost-table",
     "allow-credits-top-up-quote",
     "allow-credits-top-up",

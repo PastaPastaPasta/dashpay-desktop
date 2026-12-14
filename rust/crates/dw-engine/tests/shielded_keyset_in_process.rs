@@ -205,7 +205,13 @@ fn the_engine_takes_a_key_set_only_for_one_library_call() {
     calls.sort();
     assert_eq!(
         calls,
-        ["identity_create", "transfer", "unshield", "withdraw"]
+        [
+            "identity_create",
+            "transfer",
+            "transfer_token",
+            "unshield",
+            "withdraw"
+        ]
     );
     let call = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/platform/lease/call.rs"),
