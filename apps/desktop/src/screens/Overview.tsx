@@ -559,9 +559,11 @@ const BAND_FADE_PX = 24;
  * (`--ph-band-t`), each part of the band fades out before the edge reaches it, and once the total
  * has gone under, the bar shows it (`setHomeMini`). */
 function useBandUnderBar(page: RefObject<HTMLElement | null>) {
+  // The phone layout's bar, wherever it is drawn: a narrow window's too.
+  const compact = useCompact();
   useLayoutEffect(() => {
     const el = page.current;
-    if (!el || !device.info.mobile) return;
+    if (!el || !compact) return;
     const root = document.documentElement;
     let frame = 0;
     const update = () => {
@@ -595,7 +597,7 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
     const resized = new ResizeObserver(schedule);
     resized.observe(el);
     const redrawn = new MutationObserver(schedule);
-    redrawn.observe(el, { childList: true, subtree: true });
+    redrawn.observe(el, { childList: true, characterData: true, subtree: true });
     update();
     return () => {
       el.removeEventListener("scroll", schedule);
@@ -605,7 +607,7 @@ function useBandUnderBar(page: RefObject<HTMLElement | null>) {
       root.style.removeProperty("--ph-band-t");
       setHomeMini(false);
     };
-  }, [page]);
+  }, [page, compact]);
 }
 
 /** The hero's fiat line and what is said about prices (MP-01): nothing on a local test network or

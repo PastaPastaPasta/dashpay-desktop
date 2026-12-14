@@ -220,3 +220,31 @@ test("Space typed in a field inside a label never presses the label; a key press
   await expect(button).not.toHaveAttribute("data-pressed");
   await page.keyboard.up("Enter");
 });
+
+test("text that changes in place on a partly scrolled Home moves the band's fade with it", async ({ page }) => {
+  await openPhone(page, "funded");
+  await band(page).waitFor();
+  await settle(page);
+  await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 60));
+  await frames(page);
+  // What the band's fade should read from where the band is now.
+  const expected = () =>
+    page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="page-home"]')!;
+      const box = document.querySelector<HTMLElement>(".page-overview .hero-band")!.getBoundingClientRect();
+      const t = Math.min(1, Math.max(0, (el.getBoundingClientRect().top - box.top) / (box.height * 0.72)));
+      return { t: t.toFixed(4), shown: getComputedStyle(document.documentElement).getPropertyValue("--ph-band-t").trim(), height: box.height };
+    });
+  const before = await expected();
+  expect(before.shown).toBe(before.t);
+  // A caption's text changes in place (a text node's data, no element added): the band grows.
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector(".page-overview .hero-band .breakdown-subtitle")!, NodeFilter.SHOW_TEXT);
+    const text = walker.nextNode() as Text;
+    text.data = Array.from({ length: 12 }, () => text.data).join(" ");
+  });
+  await frames(page);
+  const after = await expected();
+  expect(after.height, "the caption's new text made the band taller").toBeGreaterThan(before.height);
+  expect(after.shown).toBe(after.t);
+});
