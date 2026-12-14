@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TxStatusInfo } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
+import { contactAside, purposeTitle, txNoteLine, contactLetters, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -85,15 +85,16 @@ describe("titles", () => {
     expect(typeTitle("recvWithAddress", "reward", 5)).toBe("Masternode reward");
     expect(typeTitle("generated", "reward", 5)).toBe("Mined");
     expect(typeTitle("other", "other", -1)).toBe("Sent");
-    expect(typeTitle("assetLock", "platform", -1)).toBe("Moved to Platform");
+    expect(typeTitle("assetLock", "platform", -1)).toBe("Top Up");
+    expect(typeTitle("platformTransfer", "platform", 5)).toBe("Received");
     const lock = { txType: "assetLock", category: "platform", amount: -1, label: null } as const;
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, label: "Rent", purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Rent");
-    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
-    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Shield");
+    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Shield");
     expect(txIcon("assetLock", status(), -1, { kind: "shield" })).toBe("internalTransfer");
-    expect(txTitle(lock)).toBe("Moved to Platform");
+    expect(txTitle(lock)).toBe("Top Up");
   });
 });
 
@@ -336,11 +337,59 @@ describe("a notification row's one value", () => {
 
 describe("purposeTitle of the engine's own moves", () => {
   it("names each in a few words", () => {
-    expect(purposeTitle({ kind: "platformTopUp" })).toBe("Moved to Platform");
+    expect(purposeTitle({ kind: "shield" })).toBe("Shield");
+    expect(purposeTitle({ kind: "platformTopUp" })).toBe("Top Up");
     expect(purposeTitle({ kind: "identityRegistration" })).toBe("Identity created");
-    expect(purposeTitle({ kind: "identityTopUp", identityIndex: 0 })).toBe("Identity balance top-up");
+    expect(purposeTitle({ kind: "identityTopUp", identityIndex: 0 })).toBe("Top Up");
+    expect(purposeTitle({ kind: "identityTopUp", identityIndex: null })).toBe("Top Up");
     expect(purposeTitle({ kind: "invitation" })).toBe("Invitation");
-    expect(purposeTitle({ kind: "fromPlatform" })).toBe("From Platform");
-    expect(purposeTitle({ kind: "fromShielded" })).toBe("From Shielded");
+    expect(purposeTitle({ kind: "fromPlatform" })).toBe("Withdraw");
+    expect(purposeTitle({ kind: "fromShielded" })).toBe("Unshield");
+  });
+
+  it("names every move Shield, Unshield, Top Up or Withdraw, never Internal transfer; an unlock with no record is Received", () => {
+    const types: TxTypeName[] = ["other", "generated", "sendToAddress", "sendToOther", "recvWithAddress", "recvFromOther", "sendToSelf", "recvWithCoinJoin", "coinJoinMixing", "coinJoinCollateralPayment", "coinJoinMakeCollaterals", "coinJoinCreateDenominations", "coinJoinSend", "platformTransfer", "dustReceive", "dataTransaction", "masternodeRegistration", "masternodeUpdate", "assetLock"];
+    const categories: TxCategoryName[] = ["sent", "received", "reward", "masternode", "internalTransfer", "coinJoin", "platform", "other"];
+    const purposes: (TxPurpose | undefined)[] = [undefined, { kind: "shield" }, { kind: "platformTopUp" }, { kind: "identityTopUp", identityIndex: 1 }, { kind: "fromPlatform" }, { kind: "fromShielded" }];
+    for (const txType of types)
+      for (const category of categories)
+        for (const amount of [-5, 5])
+          for (const purpose of purposes) {
+            const row = { txType, category, amount, label: null, purpose };
+            expect(txTitle(row)).not.toMatch(/internal transfer/i);
+            expect(detailWhat(row)).not.toMatch(/internal transfer/i);
+          }
+    const unlock = { txType: "platformTransfer", category: "platform", amount: 99_999_981, label: null } as const;
+    expect(txTitle(unlock)).toBe("Received");
+    expect(detailWhat({ ...unlock, purpose: { kind: "fromPlatform" } })).toBe("Withdraw");
+    expect(detailWhat({ ...unlock, purpose: { kind: "fromShielded" } })).toBe("Unshield");
+    expect(txIcon("platformTransfer", status(), 99_999_981)).toBe("internalTransfer");
+    expect(txTitle({ txType: "assetLock", category: "platform", amount: -5, label: null })).toBe("Top Up");
+    expect(txTitle({ txType: "sendToSelf", category: "internalTransfer", amount: -5, label: null })).toBe("Sent to yourself");
+  });
+});
+
+describe("one icon and sign per move, the same in the list and the details sheet (A-25)", () => {
+  type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose">, icon: TxIcon, signed: boolean];
+  const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose });
+  const cases: Case[] = [
+    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", true],
+    ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }), "internalTransfer", false],
+    ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "sent", true],
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "sent", true],
+    ["Top Up", core("assetLock", -500), "sent", true],
+    ["Received", core("platformTransfer", 500), "received", true],
+    ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", true],
+    ["a Platform row's move", { ...core("platformTransfer", 500), txid: "platform:fromShielded:a1" }, "internalTransfer", false],
+  ];
+  it.each(cases)("%s", (title, row, icon, signed) => {
+    const type = figureType(row);
+    if (!row.txid.includes(":")) expect(txTitle(row)).toBe(title);
+    expect(txIcon(type, status(), row.amount, row.purpose)).toBe(icon);
+    expect(shownAmount(row.amount, type).signed).toBe(signed);
+  });
+  it("draws a Received unlock with a plus", () => {
+    expect(shownAmount(99_999_981, figureType(core("platformTransfer", 99_999_981)))).toEqual({ duffs: 99_999_981, signed: true });
   });
 });

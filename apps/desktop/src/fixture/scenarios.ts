@@ -8,7 +8,7 @@ import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { CtxInvoiceProblem } from "../api/generated/types";
-import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, TxTypeName, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
 import type { CtxSaved } from "./giftCards";
@@ -1631,7 +1631,7 @@ const SCENARIOS = {
     const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
     w.wallets[0].rows = [
       { txid: "aa".repeat(32), recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: oct4, blockHeight: 910_000, amount: -1_498_594, fee: 226, address: null, label: null, purpose: { kind: "shield" }, countsTowardBalance: true, involvesWatchOnly: false },
-      { txid: "bb".repeat(32), recordIndex: 0, txType: "platformTransfer", category: "received", status: confirmed, timestamp: sep26 + 60, blockHeight: 905_010, amount: 500_000, fee: null, address: "yUnshieldAddr1", label: "Unshield", countsTowardBalance: true, involvesWatchOnly: false },
+      { txid: "bb".repeat(32), recordIndex: 0, txType: "platformTransfer", category: "received", status: confirmed, timestamp: sep26 + 60, blockHeight: 905_010, amount: 500_000, fee: null, address: "yUnshieldAddr1", label: null, purpose: { kind: "fromShielded" }, countsTowardBalance: true, involvesWatchOnly: false },
       { txid: "cc".repeat(32), recordIndex: 0, txType: "assetLock", category: "sent", status: confirmed, timestamp: sep26, blockHeight: 905_000, amount: -1_000_411, fee: 226, address: null, label: null, purpose: { kind: "shield" }, countsTowardBalance: true, involvesWatchOnly: false },
     ];
     w.pending.platform!.activity = [];
@@ -1640,6 +1640,35 @@ const SCENARIOS = {
     s.activity = [
       { id: "sh-bounded-sent", kind: "sent", direction: "out", credits: "1231860000", feeCredits: "211000000", counterparty: "tdash1zxyz9m8n7p6q5r4s3t2u1v0wxyz", memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 },
       { id: "sh-change-spend", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 + 86_400, notAfter: oct4 + 3 * 86_400 },
+    ];
+    return w;
+  },
+  /** One Core row for each of the wallet's own moves: Shield, Top Up (Platform and an identity), Unshield, Withdraw,
+   * an asset unlock the engine names no move for (a DashPay or reward withdrawal, a restore, or someone else's payment
+   * from Platform) and one a restore names from Shielded's scan (its withdrawal's `coreTxid`), beside a send to the
+   * wallet's own address. */
+  "move-names": (t) => {
+    const w = base(t);
+    const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+    const confirmed = { kind: "confirmed" as const, confirmations: 120, instantLocked: false, chainLocked: true, maturesIn: null };
+    const row = (n: number, txType: TxTypeName, amount: number, extra: Partial<TxRow> = {}): TxRow => ({
+      txid: n.toString(16).padStart(2, "0").repeat(32), recordIndex: 0, txType, category: txType === "sendToSelf" ? "internalTransfer" : "platform", status: confirmed,
+      timestamp: now - n * 3_600, blockHeight: 910_000 - n, amount, fee: amount < 0 ? 226 : null, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false, ...extra,
+    });
+    w.wallets[0].rows = [
+      row(0x11, "assetLock", -500_000_226, { purpose: { kind: "shield" } }),
+      row(0x12, "platformTransfer", 99_999_981, { address: "yMoveNamesUnshield1", purpose: { kind: "fromShielded" } }),
+      row(0x13, "assetLock", -100_000_226, { purpose: { kind: "platformTopUp" } }),
+      row(0x14, "assetLock", -20_000_226, { purpose: { kind: "identityTopUp", identityIndex: 0 } }),
+      row(0x15, "platformTransfer", 29_998_000, { address: "yMoveNamesWithdraw1", purpose: { kind: "fromPlatform" } }),
+      row(0x16, "platformTransfer", 99_999_981, { address: "yMoveNamesUnnamed01" }),
+      row(0x17, "platformTransfer", 49_999_981, { address: "yMoveNamesRestored1" }),
+      row(0x18, "sendToSelf", -226, { address: "yMoveNamesSelf00001" }),
+    ];
+    w.pending.platform!.activity = [];
+    const s = w.pending.shielded!;
+    s.activity = [
+      { id: "sh-move-names-restored", kind: "withdrawal", direction: "selfTransfer", credits: "49999981000", feeCredits: "226670000", counterparty: "yMoveNamesRestored1", memo: null, blockHeight: 909_983, status: "confirmed", createdAt: now - 0x17 * 3_600, coreTxid: "17".repeat(32) },
     ];
     return w;
   },

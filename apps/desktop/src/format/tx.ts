@@ -10,7 +10,6 @@ export const TxTitle = {
   received: "Received",
   sent: "Sent",
   sentToYourself: "Sent to yourself",
-  internalTransfer: "Internal transfer",
   /** A CoinJoin round, collateral or denomination: past activity, named so it reads right with mixing off. */
   get mixing() {
     return t("components.history.coinjoin");
@@ -19,15 +18,17 @@ export const TxTitle = {
   masternodeReward: "Masternode reward",
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
-  /** A lock whose purpose the engine has not said yet: Dash moved to the wallet's Platform side. */
-  assetLock: "Moved to Platform",
-  shield: "Added to Shielded",
-  platformTopUp: "Moved to Platform",
+  /** Dash into Shielded. The three move names are the owner's spelling, not sentence case. */
+  shield: "Shield",
+  /** Shielded out to the wallet's Dash or Platform balance. */
+  unshield: "Unshield",
+  /** Dash into Platform or an identity's balance; also a lock whose purpose the engine has not said. */
+  topUp: "Top Up",
+  /** Platform out to Dash, as the engine's record of the move says. An unlock with no record is "Received":
+   * someone else's payment from Platform or Shielded arrives as one too. */
+  withdraw: "Withdraw",
   identityRegistration: "Identity created",
-  identityTopUp: "Identity balance top-up",
   invitation: "Invitation",
-  fromPlatform: "From Platform",
-  fromShielded: "From Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -68,9 +69,9 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
     case "masternodeUpdate":
       return TxTitle.providerTransaction;
     case "assetLock":
-      return TxTitle.assetLock;
+      return TxTitle.topUp;
     case "platformTransfer":
-      return TxTitle.internalTransfer;
+      return TxTitle.received;
     default:
       return MIXING.includes(type) ? TxTitle.mixing : amount >= 0 ? TxTitle.received : TxTitle.sent;
   }
@@ -87,17 +88,16 @@ export function purposeTitle(purpose: TxPurpose | undefined): string | null {
     case "shieldPayment":
       return t("pay.route.sentToShielded");
     case "platformTopUp":
-      return TxTitle.platformTopUp;
+    case "identityTopUp":
+      return TxTitle.topUp;
     case "identityRegistration":
       return TxTitle.identityRegistration;
-    case "identityTopUp":
-      return TxTitle.identityTopUp;
     case "invitation":
       return TxTitle.invitation;
     case "fromPlatform":
-      return TxTitle.fromPlatform;
+      return TxTitle.withdraw;
     case "fromShielded":
-      return TxTitle.fromShielded;
+      return TxTitle.unshield;
     default:
       return null;
   }
@@ -291,6 +291,13 @@ export function isProblem(status: TxStatusInfo): boolean {
 
 export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
+}
+
+/** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. A Shielded
+ * or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
+  return row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":") ? "recvWithAddress" : row.txType;
 }
 
 /** A payment to yourself or an internal move (the icon and chip). */

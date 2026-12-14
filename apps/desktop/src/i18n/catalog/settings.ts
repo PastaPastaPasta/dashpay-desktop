@@ -148,6 +148,8 @@ export const settings = {
     /** A backup was written; `path` is its file. */
     backedUp: "The backup was written to {path}.",
     "backedUp@mobile": "The backup was saved. Keep it with your recovery phrase: you need its passphrase to restore it.",
+    /** A phone's share sheet that can't tell whether the backup left (Android): the user says it did. */
+    savedIt: "I saved it",
     /** Show Folder before any automatic backup made the folder. */
     noFolderYet: "No backups yet. The first automatic backup creates the folder.",
     /** The folder exists but no file manager opened it; its path is on the same card with a copy button. */
