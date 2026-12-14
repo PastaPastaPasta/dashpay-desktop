@@ -185,7 +185,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 [[package]]
 name = "app-connect-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -1771,7 +1771,7 @@ dependencies = [
 [[package]]
 name = "dapi-grpc"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "dash-platform-macros",
  "futures-core",
@@ -1860,7 +1860,7 @@ dependencies = [
 [[package]]
 name = "dash-async"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "futures",
  "thiserror 2.0.21",
@@ -1872,7 +1872,7 @@ dependencies = [
 [[package]]
 name = "dash-context-provider"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "arc-swap",
  "dash-async",
@@ -1887,7 +1887,7 @@ dependencies = [
 [[package]]
 name = "dash-core-proof"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "blst",
  "hex",
@@ -1971,7 +1971,7 @@ dependencies = [
 [[package]]
 name = "dash-platform-macros"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "heck",
  "quote",
@@ -1981,7 +1981,7 @@ dependencies = [
 [[package]]
 name = "dash-platform-queries"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "dapi-grpc",
  "dash-context-provider",
@@ -2009,7 +2009,7 @@ dependencies = [
 [[package]]
 name = "dash-sdk"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -2192,7 +2192,7 @@ dependencies = [
 [[package]]
 name = "dashpay-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -2203,7 +2203,7 @@ dependencies = [
 [[package]]
 name = "data-contracts"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "app-connect-contract",
  "dashpay-contract",
@@ -2281,7 +2281,7 @@ dependencies = [
 [[package]]
 name = "decision-proposals-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -2528,7 +2528,7 @@ dependencies = [
 [[package]]
 name = "document-history-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -2569,7 +2569,7 @@ dependencies = [
 [[package]]
 name = "dpns-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -2580,7 +2580,7 @@ dependencies = [
 [[package]]
 name = "dpp"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2650,7 +2650,7 @@ dependencies = [
 [[package]]
 name = "dpp-json-convertible-derive"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2660,7 +2660,7 @@ dependencies = [
 [[package]]
 name = "drive"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -2700,7 +2700,7 @@ dependencies = [
 [[package]]
 name = "drive-proof-verifier"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "dapi-grpc",
  "dash-context-provider",
@@ -5584,7 +5584,7 @@ dependencies = [
 [[package]]
 name = "json-schema-compatibility-validator"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "json-patch 1.4.0",
  "once_cell",
@@ -5733,7 +5733,7 @@ dependencies = [
 [[package]]
 name = "keyword-search-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -6015,7 +6015,7 @@ dependencies = [
 [[package]]
 name = "masternode-reward-shares-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -6138,7 +6138,7 @@ dependencies = [
 [[package]]
 name = "moderation-charters-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -7282,7 +7282,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "platform-encryption"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "aes 0.8.4",
  "cbc",
@@ -7296,7 +7296,7 @@ dependencies = [
 [[package]]
 name = "platform-serialization"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "grovedb-bincode",
  "platform-version",
@@ -7305,7 +7305,7 @@ dependencies = [
 [[package]]
 name = "platform-serialization-derive"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7316,7 +7316,7 @@ dependencies = [
 [[package]]
 name = "platform-value"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "base64 0.22.1",
  "bs58",
@@ -7336,7 +7336,7 @@ dependencies = [
 [[package]]
 name = "platform-version"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "grovedb-bincode",
  "grovedb-version",
@@ -7347,7 +7347,7 @@ dependencies = [
 [[package]]
 name = "platform-versioning"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7357,7 +7357,7 @@ dependencies = [
 [[package]]
 name = "platform-wallet"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -7392,7 +7392,7 @@ dependencies = [
 [[package]]
 name = "platform-wallet-storage"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "apple-native-keyring-store",
  "argon2",
@@ -8246,7 +8246,7 @@ dependencies = [
 [[package]]
 name = "rs-dapi-client"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "backon",
  "chrono",
@@ -8275,7 +8275,7 @@ dependencies = [
 [[package]]
 name = "rs-sdk-trusted-context-provider"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "arc-swap",
  "dash-async",
@@ -10190,7 +10190,7 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 [[package]]
 name = "token-history-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -10201,7 +10201,7 @@ dependencies = [
 [[package]]
 name = "token-market-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -10952,7 +10952,7 @@ dependencies = [
 [[package]]
 name = "wallet-utils-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "platform-value",
  "platform-version",
@@ -11719,7 +11719,7 @@ dependencies = [
 [[package]]
 name = "withdrawals-contract"
 version = "5.1.1"
-source = "git+https://github.com/PastaPastaPasta/platform?rev=22720f205a467dfd8d843566b7b4c105f9d819a7#22720f205a467dfd8d843566b7b4c105f9d819a7"
+source = "git+https://github.com/PastaPastaPasta/platform?rev=475525a6f0fb8d2badf5cae9f7044158b77046e7#475525a6f0fb8d2badf5cae9f7044158b77046e7"
 dependencies = [
  "num_enum",
  "platform-value",
