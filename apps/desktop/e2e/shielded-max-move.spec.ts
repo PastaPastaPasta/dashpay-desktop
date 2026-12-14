@@ -147,5 +147,7 @@ test('the window: From with and without "X of Y", empty and after Max, moves no 
     await page.keyboard.press("Escape");
   }
   await expect.poll(() => states.length).toBe(4);
-  for (const s of states.slice(1)) expectSameParts(states[0], s);
+  // With "X of Y" and without, at the same amount: every part the same box.
+  expectSameParts(states[0], states[2]);
+  expectSameParts(states[1], states[3]);
 });

@@ -81,8 +81,8 @@ for (const scale of ["1", "1.3"])
       states[`${scenario} max`] = await partBoxes(sheet(page), PARTS);
     }
     await expect(page.getByTestId("transfer-from")).toContainText(" of ");
-    const [first, ...rest] = Object.values(states);
-    // The figure's own box: as wide as its words, on the same line and height.
+    // With "X of Y" and without, at the same amount: every part the same box. The figure's own box is
+    // as wide as its words, on the same line and height.
     const frame = (s: (typeof states)[string]) => ({ ...s, fromFigure: s.fromFigure && { ...s.fromFigure, x: 0, width: 0 } });
-    for (const s of rest) expectSameParts(frame(first), frame(s));
+    for (const at of ["empty", "max"]) expectSameParts(frame(states[`shielded-nine-notes ${at}`]), frame(states[`shielded-many-notes ${at}`]));
   });

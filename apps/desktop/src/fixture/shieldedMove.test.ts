@@ -52,6 +52,11 @@ describe("fixture move out of Shielded", () => {
     expect(o.view).toMatchObject({ state: "done", transitions: 2, doneTransitions: 2, movedCredits: String(WHOLE) });
     expect(fixture.world.pending.shielded!.balance).toBe("0");
     expect(await backend.shieldedMoves(W)).toMatchObject([{ state: "done", steps: [String(600_000_000_000n - fee(6)), String(150_000_000_000n - fee(3))] }]);
+    // The move names its own transitions' rows, which History groups as one.
+    const rows = (await backend.shieldedHistory(W, 0, 50))!.filter((a) => a.kind === "withdrawal");
+    const [view] = (await backend.shieldedMoves(W))!;
+    expect([...view.activities].sort()).toEqual(rows.map((a) => a.id).sort());
+    expect(view.activities).toHaveLength(2);
   });
 
   it("a stop after the first transition is unfinished; its finish takes a grant of exactly what is left", async () => {

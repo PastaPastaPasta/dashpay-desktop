@@ -522,7 +522,7 @@ export function useUnfinishedTransfers(walletId: string) {
 /** The account's activity with its moves of several transitions folded (history/shieldedMoves.ts). A
  * moves read that fails leaves the rows as they are. */
 export async function readShieldedHistoryWithMoves(backend: Pick<Backend, "shieldedHistory" | "shieldedMoves">, walletId: string, signal: AbortSignal) {
-  const [records, moves] = await Promise.all([readShieldedHistory(backend, walletId, signal), backend.shieldedMoves(walletId).catch(() => null)]);
+  const [records, moves] = await Promise.all([readShieldedHistory(backend, walletId, signal), Promise.resolve().then(() => backend.shieldedMoves(walletId)).catch(() => null)]);
   return records && moves?.length ? withShieldedMoves(records, moves) : records;
 }
 
