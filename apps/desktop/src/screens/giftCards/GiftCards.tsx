@@ -367,6 +367,9 @@ export function MyGiftCards({ wallet, network, onOtherStore }: { wallet: WalletS
   const accountsButton = useRef<HTMLButtonElement>(null);
   const { walletId } = wallet;
   const c = catalog;
+  // Shown again (after an order, say): the CTX `Payment` retry runs once, so a report that is due
+  // goes now and a sent order moves on without waiting out the retry's timer.
+  useEffect(() => kickCtxPaymentRetry(walletId, network.dirName), [walletId, network.dirName]);
 
   if (!c.on)
     return (
