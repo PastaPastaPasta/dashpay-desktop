@@ -498,6 +498,13 @@ impl Adds {
         pause
     }
 
+    /// Holds the next add once its write is noted.
+    fn hold_wrote(&self) -> Arc<crate::coins::TestPause> {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *guard(&self.session.platform.token_adds.hold_wrote) = Some(Arc::clone(&pause));
+        pause
+    }
+
     /// Until `n` adds are in flight.
     fn wait_in_flight(&self, n: usize) {
         let t = Instant::now();
@@ -688,6 +695,39 @@ fn a_cancelled_add_of_a_listed_token_keeps_it() {
         assert_eq!(adding.join().unwrap(), Err(PlatformError::Cancelled));
     });
     assert_eq!(t.stored(), stored);
+}
+
+/// Another window's add finds the token listed, by an add still in flight
+/// that is then cancelled: the cancel's delete leaves the row the other
+/// window was told is there.
+#[test]
+fn a_cancelled_adds_delete_leaves_the_row_another_add_found_listed() {
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    let pause = t.hold_wrote();
+    struct Release<'a>(&'a crate::coins::TestPause);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release.notify_one();
+        }
+    }
+    std::thread::scope(|s| {
+        let a = s.spawn(|| t.add_as(token, "a"));
+        let release = Release(&pause);
+        assert!(
+            pause.wait_reached(Duration::from_secs(30)),
+            "the add never wrote"
+        );
+        let cancel = s.spawn(|| t.cancel_as(token, "a"));
+        t.wait_in_flight(0);
+        let b = s.spawn(|| t.add_as(token, "b"));
+        t.wait_for_infos(2);
+        drop(release);
+        cancel.join().unwrap();
+        assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
+        assert!(b.join().unwrap().is_ok(), "the other add answers listed");
+    });
+    assert_eq!(t.stored().len(), 1, "the row it answered with stays");
 }
 
 #[test]

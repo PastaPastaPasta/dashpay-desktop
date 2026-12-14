@@ -234,7 +234,7 @@ function AddTokenSheet({ walletId, rows, onClose }: { walletId: string; rows: re
       .mutateAsync(req)
       .then(
         (info) => {
-          if (current.current !== req.addId) return;
+          if (current.current !== req.addId || !checking.current.has(req.addId)) return;
           showToast(t("tokens.addSheet.done", { name: tokenName(info) }));
           onClose();
         },

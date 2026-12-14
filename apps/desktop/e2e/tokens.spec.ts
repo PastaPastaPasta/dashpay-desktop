@@ -171,3 +171,31 @@ test("tokens: editing the ID while it checks leaves that add, and leaving the sh
   await expect(row(page, TOKEN.unnamed)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("tokens: an add that answers after its sheet was left neither says so nor closes the sheet opened since", async ({ page }) => {
+  await page.clock.install();
+  const errors = await openProfile(page, "dashpay-registered");
+  await page.evaluate(() => (window.__dwFixture!.world.tokens!.checkMs = 10_000));
+  // The leave lands after the add's last check: the engine answers that add as a success.
+  await page.evaluate(() => {
+    const ipc = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown, o?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke.bind(ipc);
+    ipc.invoke = (c, a, o) => (c === "token_add_cancel" ? Promise.resolve(null) : invoke(c, a, o));
+  });
+  const sheet = page.getByTestId("token-add-sheet");
+  const submit = page.getByTestId("token-add-submit");
+  await page.getByTestId("tokens-add").click();
+  await page.getByTestId("token-add-input").fill(TOKEN.loyalty);
+  await submit.click();
+  await expect(submit).toHaveText("Checking…");
+  await page.getByTestId("token-add-cancel").click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId("tokens-add").click();
+  await page.getByTestId("token-add-input").fill(TOKEN.unnamed);
+  await page.clock.runFor(10_500);
+  await expect(row(page, TOKEN.loyalty)).toHaveCount(1);
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId("token-add-input")).toHaveValue(TOKEN.unnamed);
+  expect(errors).toEqual([]);
+});

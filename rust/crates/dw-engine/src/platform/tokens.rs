@@ -135,8 +135,9 @@ pub struct TokenHistory {
 const RESOLVE_AT_ONCE: usize = 8;
 
 // Each round of token reads has `bounded_read::READ_BUDGET`: an add is one
-// round, a history two (the check, then the transfers), a list one per
-// `RESOLVE_AT_ONCE` tokens and one for the balances.
+// round, a history two (the check, then the transfers), a list's balances
+// one to read the list, then one per `RESOLVE_AT_ONCE` tokens and one for
+// the balances.
 
 /// The token adds checking now, so [`DashPay::cancel_add_token`] drops an
 /// add before it writes.
@@ -146,6 +147,10 @@ pub(crate) struct TokenAdds {
     /// Tests: holds the next add's write once it is claimed.
     #[cfg(test)]
     pub(crate) hold_write: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// Tests: holds the next add once its write is noted, the wallet
+    /// lifecycle still held.
+    #[cfg(test)]
+    pub(crate) hold_wrote: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// Tests: the reads' Platform, the network's while `None`.
     #[cfg(test)]
     pub(crate) net: Mutex<Option<Arc<super::tokens_tests::FakeNet>>>,
@@ -491,7 +496,10 @@ pub(crate) async fn history(
 impl DashPay {
     /// Each token on the watch list with `identity`'s proved balance, in
     /// the list's order. `identity` must be one of the wallet's
-    /// (`identity.not_found`).
+    /// (`identity.not_found`). The list is read first, within
+    /// [`READ_BUDGET`](crate::bounded_read::READ_BUDGET); the tokens and
+    /// balances then within that for each `RESOLVE_AT_ONCE` tokens and
+    /// once more, else `platform.timeout`.
     pub async fn token_balances(
         &self,
         identity: String,
@@ -564,7 +572,7 @@ impl DashPay {
                 check_add(&session, wallet_id, &SdkTokens(manager.sdk_arc()), token).await
             })
             .await?;
-        if listed.is_none() {
+        if listed != Some(TokenSource::Default) {
             match (self.write_added(token, Some(unix_now().to_string()), Some(adding.ticket)))
                 .await?
             {
@@ -583,7 +591,7 @@ impl DashPay {
     /// Drops the [`Self::add_token`] `add` of `token` if still in flight:
     /// the user left it. It adds nothing (`platform.cancelled`); a row its
     /// write created as this came is deleted once written, unless another
-    /// add wrote it since. Other adds, of this token too, go on. Without
+    /// add wrote it or found it listed since. Other adds, of this token too, go on. Without
     /// such an add, a no-op.
     pub async fn cancel_add_token(&self, token: String, add: String) -> Result<(), PlatformError> {
         let token = parse_token(&token)?;
@@ -652,6 +660,8 @@ impl DashPay {
     /// (`ticket`) cancelled meanwhile. An add's write is noted with whether
     /// it created the row, before the lifecycle is let go: a cancel after
     /// the claim takes the lifecycle after it ([`Self::delete_created`]).
+    /// An add keeps a row already there, noted as its own but not created,
+    /// so another add's cancel leaves the row this add answers with.
     async fn write_added(
         &self,
         token: Identifier,
@@ -684,6 +694,9 @@ impl DashPay {
                     .appdb_op(move |db| {
                         let rows = db.settings_with_prefix(&scope, ADDED_PREFIX)?;
                         let there = rows.iter().any(|(k, _)| *k == key);
+                        if ticket.is_some() && there {
+                            return Ok((Write::Done, false));
+                        }
                         if value.is_some() && !there && rows.len() >= MAX_ADDED_TOKENS {
                             return Ok((Write::Full, false));
                         }
@@ -695,6 +708,14 @@ impl DashPay {
                     && written == Write::Done
                 {
                     adds.wrote(ticket, wallet, token, created);
+                    #[cfg(test)]
+                    {
+                        let held = guard(&adds.hold_wrote).take();
+                        if let Some(pause) = held {
+                            pause.mark_reached();
+                            pause.release.notified().await;
+                        }
+                    }
                 }
                 Ok(written)
             })
