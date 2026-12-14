@@ -27,11 +27,14 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
   unit?: ReactNode;
 };
 
-/** How large a phone draws an amount of `chars` characters: one step, once, past six (B-23), on the
- * same box and baseline (compact-amount.css); past the track the digits scroll in their own clip. */
+/** How large a phone draws an amount of `chars` characters: a step past six (B-23) and a second past ten,
+ * on the same box and baseline (compact-amount.css), so the longest amount (8 digits each side of the
+ * point) stays whole on a 360-wide phone. Past the track the digits keep their start in view and the
+ * end scrolls in their own clip. */
 export const AMOUNT_STEP_AT = 6;
-export function amountSize(chars: number): "l" | "s" {
-  return chars > AMOUNT_STEP_AT ? "s" : "l";
+export const AMOUNT_SECOND_STEP_AT = 10;
+export function amountSize(chars: number): "l" | "s" | "xs" {
+  return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
 }
 
 /** What a key press makes of `text` with `selected` of it chosen: a whole selection is replaced. */
@@ -101,10 +104,10 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     [inputRef],
   );
   const shown = keypad && active && host !== null && !disabled;
-  // A long amount, however it got there (typed, Max, a link), shows its end.
+  // A long amount, however it got there (typed, Max, a link), shows its start: the leading digits say what it is.
   useLayoutEffect(() => {
     const el = own.current;
-    if (keypad && el && el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth;
+    if (keypad && el) el.scrollLeft = 0;
   }, [keypad, value]);
   useEffect(() => () => {
     if (activeField === field) activate(null);
@@ -122,7 +125,7 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
     requestAnimationFrame(() => {
       const at = el.value.length;
       el.setSelectionRange?.(at, at);
-      el.scrollLeft = el.scrollWidth;
+      el.scrollLeft = 0;
     });
   };
   const input = (

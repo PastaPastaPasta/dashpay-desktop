@@ -17,6 +17,8 @@ export type AmountRowBoxes = {
   /** The digits' baseline, from the input's computed font metrics. */
   baseline: number;
   size: string | null;
+  /** The digits' field: how far it is scrolled, and its text's width against its own. */
+  field: { scrollLeft: number; scrollWidth: number; clientWidth: number };
 };
 
 /** The boxes of the amount row under `root` (`.ph-amount-row`). */
@@ -51,6 +53,7 @@ export async function amountRowBoxes(root: Locator): Promise<AmountRowBoxes> {
       max: box(row.querySelector(".ph-amount-max")),
       baseline,
       size: display.getAttribute("data-size"),
+      field: { scrollLeft: input.scrollLeft, scrollWidth: input.scrollWidth, clientWidth: input.clientWidth },
     };
   });
 }
@@ -65,6 +68,12 @@ export function expectAmountInTrack(b: AmountRowBoxes, tolerance = 0.5) {
   expect(end, "digits and unit end inside the track").toBeLessThanOrEqual(right(b.track) + tolerance);
   if (b.unit) expect(b.unit.x, "the unit follows the digits").toBeGreaterThanOrEqual(right(b.digits) - tolerance);
   if (b.max) expect(b.max.x, "Max starts after the track").toBeGreaterThanOrEqual(right(b.track) - tolerance);
+}
+
+/** The digits whole in their field: nothing scrolled out of view. A field's widths are whole pixels, so the
+ * tolerance is one. */
+export function expectAmountWhole(b: AmountRowBoxes, tolerance = 1) {
+  expect(b.field.scrollWidth, `the digits fit their field (${b.field.scrollWidth} in ${b.field.clientWidth})`).toBeLessThanOrEqual(b.field.clientWidth + tolerance);
 }
 
 /** Two measurements of one amount row: within the row, the same track, the display's top and
