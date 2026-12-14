@@ -61,6 +61,9 @@ export interface DeviceCapabilities {
   /** `openAppSettings` opens the app's page in the OS settings (iOS app-settings:, Android
    * ACTION_APPLICATION_DETAILS_SETTINGS), where a refused permission is turned back on. */
   appSettings?: boolean;
+  /** `openLocationSettings` opens the system's location switch (Android
+   * ACTION_LOCATION_SOURCE_SETTINGS), where location turned off for the whole phone is turned on. */
+  locationSettings?: boolean;
   /** `pasteButton` puts the system's one-tap Paste button (iOS 16+'s UIPasteControl) over the
    * renderer's own; its text arrives as the shell event `pasted`. */
   pasteButton?: boolean;
@@ -126,6 +129,8 @@ export interface DeviceBridge {
   openMaps?(query: string): Promise<void>;
   /** Opens the app's page in the OS settings. */
   openAppSettings?(): Promise<void>;
+  /** Opens the system's location switch. */
+  openLocationSettings?(): Promise<void>;
   /** The system Paste button over the box at `place`, or removed (`null`); `true` when it shows. */
   pasteButton?(place: PastePlace | null): Promise<boolean>;
   /** Whether the clipboard holds text, read without asking the user. */
@@ -195,6 +200,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       maps: false,
       // The fixture build's phone can open its settings (`&appSettings=1`): `fixtureAppSettings` records it.
       appSettings: mobile && params.get("appSettings") === "1",
+      // And its location switch (`&locationSettings=1`): `fixtureAppSettings` records it too.
+      locationSettings: mobile && params.get("locationSettings") === "1",
       // And the system Paste button (`&pasteButton=1`): `fixturePasteButton` records it.
       pasteButton: mobile && params.get("pasteButton") === "1",
     },
@@ -236,6 +243,7 @@ export function nativeBridge(info: DeviceInfo): DeviceBridge {
     ...(info.capabilities.screenBright ? { screenBright: (on: boolean) => cmd.deviceSetScreenBright(on).then(() => undefined) } : {}),
     ...(info.capabilities.locate ? { locate: (fresh: boolean) => cmd.deviceLocate(fresh) } : {}),
     ...(info.capabilities.appSettings ? { openAppSettings: () => cmd.deviceOpenAppSettings().then(() => undefined) } : {}),
+    ...(info.capabilities.locationSettings ? { openLocationSettings: () => cmd.deviceOpenLocationSettings().then(() => undefined) } : {}),
     ...(info.capabilities.pasteButton ? { pasteButton: (place: PastePlace | null) => cmd.devicePasteButton(place) } : {}),
     // A phone's plugin reads the clipboard: iOS where its system button could not be shown (before
     // iOS 16), and Android, whose web view refuses `navigator.clipboard`.
@@ -281,12 +289,19 @@ function fixturePasteButton(web: DeviceBridge): DeviceBridge {
   };
 }
 
-/** The fixture build's "Open Settings": counted on `window.__dwAppSettingsOpened`. */
+/** The fixture build's "Open Settings": counted on `window.__dwAppSettingsOpened`, and its location
+ * switch on `window.__dwLocationSettingsOpened`. */
 function fixtureAppSettings(web: DeviceBridge): DeviceBridge {
-  if (!web.info.capabilities.appSettings || typeof window === "undefined") return web;
-  const w = window as { __dwAppSettingsOpened?: number };
-  w.__dwAppSettingsOpened = 0;
-  return { ...web, openAppSettings: async () => void (w.__dwAppSettingsOpened = (w.__dwAppSettingsOpened ?? 0) + 1) };
+  if (typeof window === "undefined") return web;
+  const w = window as { __dwAppSettingsOpened?: number; __dwLocationSettingsOpened?: number };
+  const { appSettings, locationSettings } = web.info.capabilities;
+  if (appSettings) w.__dwAppSettingsOpened = 0;
+  if (locationSettings) w.__dwLocationSettingsOpened = 0;
+  return {
+    ...web,
+    ...(appSettings ? { openAppSettings: async () => void (w.__dwAppSettingsOpened = (w.__dwAppSettingsOpened ?? 0) + 1) } : {}),
+    ...(locationSettings ? { openLocationSettings: async () => void (w.__dwLocationSettingsOpened = (w.__dwLocationSettingsOpened ?? 0) + 1) } : {}),
+  };
 }
 
 /** What the fixture build's OS asked on one `locate` (`window.__dwLocate`): its permission
@@ -300,23 +315,32 @@ export interface FixtureLocateCall {
   fresh?: boolean;
 }
 
-/** The fixture build's phone location (`&locate=prompt|approximate|precise|denied|off`): an OS that
+/** The fixture build's phone location (`&locate=prompt|approximate|precise|denied|off|unavailable`): an OS that
  * answers each request as the shell's would (tauri-plugin-dw-device `locate`). Not asked yet, the
  * permission prompt (`&locateAnswer=approximate|precise|deny|close`, approximate by default; `close`
  * closes Android's dialog without a choice; `deny` is
  * final on iOS, and on Android "dismissed" the first time, final the second); allowed with Precise
  * off, the precise prompt (`&locateUpgrade=allow`: granted, for the session on iOS and for good on
  * Android; declined by default, the approximate fix); refused, "denied"; location off for the
- * whole phone, "off". `&locateRecent=1`: the OS has a recent fix, answered at
- * once (`recent`) where a request is not `fresh`. `&locateDelay=<ms>` holds each answer that waits
- * for a new fix. Each request lands in `window.__dwLocate`. */
+ * whole phone, "off"; allowed but with no fix, "unavailable". `&locateRecent=1`: the OS has a recent
+ * fix, answered at once (`recent`) where a request is not `fresh`. `&locateDelay=<ms>` holds each
+ * answer that waits for a new fix; `window.__dwLocateHeld` counts the answers held now. Each request
+ * lands in `window.__dwLocate`. */
 function fixtureLocate(web: DeviceBridge): DeviceBridge {
   const params = new URLSearchParams(search);
   let state = params.get("locate");
-  if (!web.info.mobile || typeof window === "undefined" || !["prompt", "approximate", "precise", "denied", "off"].includes(state ?? "")) return web;
+  if (!web.info.mobile || typeof window === "undefined" || !["prompt", "approximate", "precise", "denied", "off", "unavailable"].includes(state ?? "")) return web;
   const calls: FixtureLocateCall[] = [];
-  (window as { __dwLocate?: FixtureLocateCall[] }).__dwLocate = calls;
+  const w = window as { __dwLocate?: FixtureLocateCall[]; __dwLocateHeld?: number };
+  w.__dwLocate = calls;
+  w.__dwLocateHeld = 0;
   const delay = Number(params.get("locateDelay")) || 0;
+  const hold = async () => {
+    if (delay <= 0) return;
+    w.__dwLocateHeld! += 1;
+    await new Promise((done) => setTimeout(done, delay));
+    w.__dwLocateHeld! -= 1;
+  };
   const answer = params.get("locateAnswer") ?? "approximate";
   const upgrade = params.get("locateUpgrade") === "allow";
   const recent = params.get("locateRecent") === "1";
@@ -334,10 +358,10 @@ function fixtureLocate(web: DeviceBridge): DeviceBridge {
       if (fresh && (state === "prompt" || state === "approximate")) {
         kind = state === "prompt" ? "unavailable" : "found";
         calls.push({ asked, kind, fresh: true });
-        if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+        await hold();
         return kind === "found" ? { kind, at } : { kind };
       }
-      if (state === "off") kind = "off";
+      if (state === "off" || state === "unavailable") kind = state;
       else if (state === "denied") kind = "denied";
       else if (state === "prompt") {
         asked = "permission";
@@ -361,7 +385,7 @@ function fixtureLocate(web: DeviceBridge): DeviceBridge {
         return { kind, at: { lat: at.lat + 0.01, lon: at.lon }, recent: true };
       }
       calls.push({ asked, kind, ...(fresh ? { fresh: true } : {}) });
-      if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+      await hold();
       return kind === "found" ? { kind, at } : { kind };
     },
   };
@@ -568,6 +592,16 @@ export const device = {
     if (!bridge.info.capabilities.appSettings || !bridge.openAppSettings) return false;
     try {
       await bridge.openAppSettings();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  /** Opens the system's location switch; `false` where the shell can't. */
+  async openLocationSettings(): Promise<boolean> {
+    if (!bridge.info.capabilities.locationSettings || !bridge.openLocationSettings) return false;
+    try {
+      await bridge.openLocationSettings();
       return true;
     } catch {
       return false;

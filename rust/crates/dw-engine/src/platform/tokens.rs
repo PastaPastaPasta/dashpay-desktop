@@ -1,4 +1,4 @@
-//! Platform tokens of the wallet's identities (#1608), read-only.
+//! Platform tokens of the wallet's identities.
 //!
 //! - **The watch list.** No Platform query lists the tokens an identity
 //!   holds: balances and history are asked for by token id (the
@@ -22,7 +22,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
+use dash_sdk::platform::Fetch;
+use dash_sdk::platform::tokens::transitions::TransferResult;
+use dash_sdk::query_types::IdentityBalance;
 use dpp::dashcore::Network;
+use dpp::data_contract::associated_token::token_perpetual_distribution::distribution_function::MAX_DISTRIBUTION_PARAM;
+use dpp::document::DocumentV0Getters;
+use dpp::identity::Identity;
+use dpp::platform_value::btreemap_extensions::BTreeValueMapHelper;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
@@ -30,12 +37,19 @@ use futures_util::stream::{self, StreamExt};
 use platform_wallet::PlatformWallet;
 
 use super::dashpay::DashPay;
-use super::errors::{IdentityError, PlatformError};
+use super::errors::{IdentityError, PlatformError, ShieldedError};
+use super::flows::{DOCUMENT_10K_CREDITS, FlowKind};
+use super::identity_writes::identity_locks;
+use super::lease::FlowOutcome;
+use super::names::{NameAuthority, check_credit_cap};
 use super::registration_flow::{b58, parse_identity};
+use super::requests::{leased, write_permit};
 use super::runtime::guard;
-use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet};
+use super::shielded_pool as pool;
+use super::tokens_net::{RawTransfer, SdkTokens, TokenConfig, TokenNet, transfer_of};
 use crate::bounded_read::{
-    ReadCancel, ReadStart, abortable, bounded, read_budget, read_handles, read_handles_for,
+    ReadCancel, ReadStart, abortable, bounded, bounded_unaborted, read_budget, read_handles,
+    read_handles_for,
 };
 use crate::events::unix_now;
 use crate::session::Manager;
@@ -71,6 +85,8 @@ pub struct TokenInfo {
     pub plural_name: String,
     pub decimals: u8,
     pub keeps_transfer_history: bool,
+    pub has_shielded_pool: bool,
+    pub transferable: bool,
     pub source: TokenSource,
 }
 
@@ -99,6 +115,8 @@ pub struct TokenBalance {
     /// In the token's smallest unit: `None` when the token is unreadable
     /// or Platform gave no proved answer for it.
     pub balance: Option<u64>,
+    pub shielded_balance: Option<u64>,
+    pub shielded_reserved: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,6 +385,8 @@ pub(crate) async fn resolve(
         plural,
         decimals,
         keeps_transfer_history,
+        has_shielded_pool,
+        transferable,
     } = net
         .token_config(contract, position)
         .await?
@@ -379,6 +399,8 @@ pub(crate) async fn resolve(
         plural_name: plural,
         decimals,
         keeps_transfer_history,
+        has_shielded_pool,
+        transferable,
         source,
     })
 }
@@ -403,7 +425,7 @@ fn readable(
 /// balances are asked for the readable tokens only.
 pub(crate) async fn balances(
     net: &impl TokenNet,
-    identity: Identifier,
+    identity: Option<Identifier>,
     list: &[(Identifier, TokenSource)],
 ) -> Result<Vec<TokenBalance>, PlatformError> {
     if list.is_empty() {
@@ -420,10 +442,9 @@ pub(crate) async fn balances(
         .filter(|(_, info)| info.is_ok())
         .map(|((token, _), _)| *token)
         .collect();
-    let found = if ids.is_empty() {
-        BTreeMap::new()
-    } else {
-        net.balances(identity, ids).await?
+    let found = match identity {
+        Some(id) if !ids.is_empty() => net.balances(id, ids).await?,
+        _ => BTreeMap::new(),
     };
     Ok(list
         .iter()
@@ -436,6 +457,8 @@ pub(crate) async fn balances(
                 .ok()
                 .and_then(|_| found.get(token))
                 .map(|b| b.unwrap_or(0)),
+            shielded_balance: None,
+            shielded_reserved: 0,
             unreadable: info.as_ref().err().copied(),
             token: info.ok(),
         })
@@ -493,18 +516,98 @@ pub(crate) async fn history(
     })
 }
 
+fn listed_source(
+    list: &[(Identifier, TokenSource)],
+    token: Identifier,
+) -> Result<TokenSource, PlatformError> {
+    list.iter()
+        .find(|(t, _)| *t == token)
+        .map(|(_, source)| *source)
+        .ok_or_else(|| PlatformError::InvalidArgument {
+            detail: "the token is not on this wallet's list".into(),
+        })
+}
+
+pub(super) async fn transfer_plan(
+    net: &impl TokenNet,
+    list: &[(Identifier, TokenSource)],
+    token: Identifier,
+    sender: Identifier,
+    amount: u64,
+) -> Result<TokenInfo, PlatformError> {
+    let info = resolve(net, token, listed_source(list, token)?).await?;
+    let balances = net.balances(sender, vec![token]).await?;
+    let available = balances
+        .get(&token)
+        .ok_or(PlatformError::ProofInvalid)?
+        .unwrap_or(0);
+    if amount == 0 || amount > available {
+        return Err(PlatformError::InvalidArgument {
+            detail: "amount must be positive and within the token balance".into(),
+        });
+    }
+    Ok(info)
+}
+
+pub(super) fn transfer_receipt(
+    result: &TransferResult,
+    token: Identifier,
+    sender: Identifier,
+    recipient: Identifier,
+    amount: u64,
+) -> Option<String> {
+    // A balance snapshot alone cannot prove this payment executed.
+    let TransferResult::HistoricalDocument(document) = result else {
+        return None;
+    };
+    let transfer = transfer_of(document)?;
+    (transfer.sender == sender
+        && transfer.recipient == recipient
+        && transfer.amount == amount
+        && document.properties().get_identifier("tokenId").ok()? == token)
+        .then(|| b58(&transfer.document))
+}
+
+pub(super) fn scanned(pool: &platform_wallet::wallet::shielded::ShieldedTokenPoolBalance) -> bool {
+    pool.last_error.is_none()
+        && pool.scanned_note_count.is_some()
+        && pool.scanned_note_count == pool.pool_note_count
+}
+
+pub(super) fn with_pools(
+    mut rows: Vec<TokenBalance>,
+    pools: Vec<platform_wallet::wallet::shielded::ShieldedTokenPoolBalance>,
+) -> Vec<TokenBalance> {
+    for pool in pools {
+        if pool.account_index != dw_vault::SHIELDED_ACCOUNT {
+            continue;
+        }
+        let id = b58(&pool.watch.token_id);
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|r| r.token_id == id && r.token.as_ref().is_some_and(|t| t.has_shielded_pool))
+        {
+            row.shielded_reserved = pool.reserved_balance;
+            if scanned(&pool) {
+                row.shielded_balance = Some(pool.balance);
+            }
+        }
+    }
+    rows
+}
+
 impl DashPay {
-    /// Each token on the watch list with `identity`'s proved balance, in
-    /// the list's order. `identity` must be one of the wallet's
-    /// (`identity.not_found`). The list is read first, within
-    /// [`READ_BUDGET`](crate::bounded_read::READ_BUDGET); the tokens and
-    /// balances then within that for each `RESOLVE_AT_ONCE` tokens and
-    /// once more, else `platform.timeout`.
+    /// The wallet's watched tokens, including its Shielded account without an identity.
+    /// `identity`, when given, must be one of the wallet's (`identity.not_found`).
+    /// The list is read first, within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET);
+    /// the tokens and balances then within that for each `RESOLVE_AT_ONCE` tokens and
+    /// once more, else `platform.timeout`; each round's quorum waits end at
+    /// [`INTERACTIVE_QUORUM_WAIT`](super::trust::INTERACTIVE_QUORUM_WAIT).
     pub async fn token_balances(
         &self,
-        identity: String,
+        identity: Option<String>,
     ) -> Result<Vec<TokenBalance>, PlatformError> {
-        let id = parse_identity(&identity)?;
+        let id = identity.as_deref().map(parse_identity).transpose()?;
         let wallet_id = self.wallet_id;
         let list = self
             .token_read(1, move |session, _, _| async move {
@@ -512,15 +615,50 @@ impl DashPay {
             })
             .await?;
         let rounds = list.len().div_ceil(RESOLVE_AT_ONCE) + 1;
-        self.token_read(rounds, move |_session, manager, wallet| async move {
-            wallet_identity(&wallet, id).await?;
-            #[cfg(test)]
-            if let Some(net) = test_net(&_session) {
-                return balances(&*net, id, &list).await;
-            }
-            balances(&SdkTokens(manager.sdk_arc()), id, &list).await
-        })
-        .await
+        let rows = self
+            .token_read(rounds, move |_session, manager, wallet| async move {
+                if let Some(id) = id {
+                    wallet_identity(&wallet, id).await?;
+                }
+                #[cfg(test)]
+                if let Some(net) = test_net(&_session) {
+                    return balances(&*net, id, &list).await;
+                }
+                balances(&SdkTokens(manager.sdk_arc()), id, &list).await
+            })
+            .await?;
+        let watches = rows
+            .iter()
+            .filter_map(|r| r.token.as_ref())
+            .filter(|t| t.has_shielded_pool)
+            .map(|t| {
+                Ok((
+                    parse_token(&t.token_id)?,
+                    parse_token(&t.contract_id)?,
+                    t.position,
+                ))
+            })
+            .collect::<Result<Vec<_>, PlatformError>>()?;
+        if watches.is_empty() {
+            return Ok(rows);
+        }
+        // Not aborted: the pool's first call may bind the Shielded accounts,
+        // which must run to its end. Past the budget the rows come without
+        // their Shielded balances.
+        let read = pool::on_pool(&self.session, wallet_id, move |session, lib| async move {
+            let lock = pool::wallet_lock(&session, wallet_id);
+            let _locked = lock.lock().await;
+            let listed = token_list(&session, wallet_id).await?;
+            lib.token_pools(
+                watches
+                    .into_iter()
+                    .filter(|(id, _, _)| listed.iter().any(|(t, _)| t == id)),
+            )
+            .await
+        });
+        let pools =
+            bounded_unaborted::<_, ShieldedError, _>(read_budget(&self.session), read).await;
+        Ok(with_pools(rows, pools.unwrap_or_default()))
     }
 
     /// `identity`'s transfers of `token`, newest first. The token must be
@@ -536,11 +674,7 @@ impl DashPay {
         self.token_read(2, move |session, manager, wallet| async move {
             wallet_identity(&wallet, id).await?;
             let list = token_list(&session, wallet_id).await?;
-            let (_, source) = *list.iter().find(|(t, _)| *t == token).ok_or_else(|| {
-                PlatformError::InvalidArgument {
-                    detail: "the token is not on this wallet's list".into(),
-                }
-            })?;
+            let source = listed_source(&list, token)?;
             #[cfg(test)]
             if let Some(net) = test_net(&session) {
                 return history(&*net, id, token, source).await;
@@ -616,6 +750,22 @@ impl DashPay {
                 detail: "a default token cannot be removed".into(),
             });
         }
+        let wallet = self.wallet_id;
+        let lock = pool::wallet_lock(&self.session, wallet);
+        let _locked = lock.lock().await;
+        // Only the pool's own refusal (a spend still holds the token's notes)
+        // stops the removal. A Shielded store that cannot open keeps the
+        // token's watch and notes as they are, so nothing is forgotten.
+        let forgot = pool::on_pool(&self.session, wallet, move |_, lib| async move {
+            Ok(lib.forget_token_pool(token).await)
+        })
+        .await;
+        if let Ok(Err(e)) = forgot {
+            return Err(match e {
+                ShieldedError::Platform(p) => p,
+                _ => PlatformError::Unavailable,
+            });
+        }
         self.write_added(token, None, None).await.map(drop)
     }
 
@@ -651,6 +801,157 @@ impl DashPay {
             abortable(start, body(session, manager, wallet))
         });
         bounded(read_budget(&self.session) * rounds as u32, &cancel, read).await
+    }
+
+    async fn token_payment(
+        &self,
+        token: &str,
+        amount: u64,
+    ) -> Result<pool::TokenPayment, PlatformError> {
+        let token = parse_token(token)?;
+        let wallet = self.wallet_id;
+        self.token_read(1, move |session, manager, _| async move {
+            let list = token_list(&session, wallet).await?;
+            let source = listed_source(&list, token)?;
+            let info = resolve(&SdkTokens(manager.sdk_arc()), token, source).await?;
+            if amount == 0 || !info.has_shielded_pool || !info.transferable {
+                return Err(PlatformError::InvalidArgument {
+                    detail: "expected a positive amount of a transferable shielded token".into(),
+                });
+            }
+            Ok(pool::TokenPayment {
+                token,
+                contract: parse_token(&info.contract_id)?,
+                position: info.position,
+                amount,
+            })
+        })
+        .await
+    }
+
+    pub async fn shielded_token_quote(
+        &self,
+        token: String,
+        amount: u64,
+        recipient: String,
+    ) -> Result<super::ShieldedSpendQuote, ShieldedError> {
+        let payment = self.token_payment(&token, amount).await?;
+        // Not aborted: the pool call may bind the Shielded accounts first.
+        let quote = pool::on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
+            pool::token_quote(&lib, &payment, &recipient).await
+        });
+        bounded_unaborted(read_budget(&self.session), quote).await
+    }
+
+    pub async fn shielded_token_transfer(
+        &self,
+        token: String,
+        amount: u64,
+        recipient: String,
+        grant: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        self.session.refuse_platform_funds(wallet)?;
+        let payment = self.token_payment(&token, amount).await?;
+        pool::on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            pool::send_token(&session, wallet, &lib, payment, &recipient, &grant).await
+        })
+        .await
+    }
+
+    /// The proved transfer document id, or `None` when execution is uncertain.
+    pub async fn token_transfer(
+        &self,
+        identity: String,
+        token: String,
+        amount: u64,
+        recipient: String,
+        note: Option<String>,
+        grant: String,
+    ) -> Result<Option<String>, PlatformError> {
+        let sender = parse_identity(&identity)?;
+        let recipient = parse_identity(recipient.trim())?;
+        let token = parse_token(&token)?;
+        if sender == recipient || !(1..=MAX_DISTRIBUTION_PARAM).contains(&amount) {
+            return Err(PlatformError::InvalidArgument {
+                detail: "a token transfer needs a different recipient and an amount within Platform's limits".into(),
+            });
+        }
+        if note
+            .as_ref()
+            .is_some_and(|n| n.len() > dpp::tokens::MAX_TOKEN_NOTE_LEN)
+        {
+            return Err(PlatformError::InvalidArgument {
+                detail: "public token note too long".into(),
+            });
+        }
+        let wallet_id = self.wallet_id;
+        self.session.refuse_platform_funds(wallet_id)?;
+        self.on_wallet(move |session, manager, wallet| async move {
+            let _refresh = session.after_spend(wallet_id, sender);
+            let locks = identity_locks(wallet_id, sender);
+            let _write = locks.write.lock().await;
+            let (index, _) = super::withdrawal::own(&wallet, sender).await?;
+            check_credit_cap(
+                &session,
+                wallet_id,
+                &NameAuthority::Grant(grant.clone()),
+                DOCUMENT_10K_CREDITS,
+            )
+            .await?;
+            let net = SdkTokens(manager.sdk_arc());
+            let list = token_list(&session, wallet_id).await?;
+            let info = transfer_plan(&net, &list, token, sender, amount).await?;
+            if !info.transferable {
+                return Err(PlatformError::InvalidArgument {
+                    detail: "this token is not transferable".into(),
+                });
+            }
+            if note.is_some() && !info.keeps_transfer_history {
+                return Err(PlatformError::InvalidArgument {
+                    detail: "this token does not keep transfer notes".into(),
+                });
+            }
+            let contract = parse_token(&info.contract_id)?;
+            Identity::fetch(&net.0, recipient)
+                .await?
+                .ok_or(IdentityError::NotFound)?;
+            let available = IdentityBalance::fetch(&net.0, sender)
+                .await?
+                .ok_or(IdentityError::NotFound)?;
+            if available < DOCUMENT_10K_CREDITS {
+                return Err(PlatformError::InsufficientCredits {
+                    needed: DOCUMENT_10K_CREDITS,
+                    available,
+                });
+            }
+            let lease = session
+                .begin_lease(wallet_id, FlowKind::TokenTransfer, &[grant])
+                .await?;
+            let permit = write_permit(&lease, "token_transfer", DOCUMENT_10K_CREDITS)?;
+            let signer = permit.identity_signer(&[index])?;
+            let result = leased(
+                &lease,
+                wallet.identity().token_transfer_with_external_signer(
+                    sender,
+                    contract,
+                    info.position,
+                    recipient,
+                    amount,
+                    note,
+                    &signer,
+                ),
+            )
+            .await;
+            drop(signer);
+            let outcome = permit.finish(result.is_ok());
+            match result {
+                Ok(result) => Ok(transfer_receipt(&result, token, sender, recipient, amount)),
+                Err(_) if outcome == FlowOutcome::MaybeSent => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        })
+        .await
     }
 
     /// Writes (`Some`) or deletes one user-added row of this wallet on

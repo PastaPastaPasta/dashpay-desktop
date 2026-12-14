@@ -304,6 +304,8 @@ import type {
   TokenBalance,
   TokenHistory,
   TokenInfo,
+  TokenTransferOutcome,
+  TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
   TopUpOutcome,
@@ -2469,7 +2471,7 @@ export function marketplaceNameHistory(walletId: string, name: string): Promise<
  * Each token on the wallet's list (this build's shortlist for the
  * network, then the user's) with `identity`'s proved balance.
  */
-export function tokenBalances(walletId: string, identity: string): Promise<Array<TokenBalance>> {
+export function tokenBalances(walletId: string, identity: string | null): Promise<Array<TokenBalance>> {
   return invoke<Array<TokenBalance>>("token_balances", { walletId, identity });
 }
 
@@ -2501,6 +2503,20 @@ export function tokenAddCancel(walletId: string, token: string, addId: string): 
  */
 export function tokenRemove(walletId: string, token: string): Promise<null> {
   return invoke<null>("token_remove", { walletId, token });
+}
+
+/**
+ * The credit pool fee for a transfer within a shielded token pool.
+ */
+export function shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote> {
+  return invoke<ShieldedSpendQuote>("shielded_token_quote", { walletId, token, amount, recipient });
+}
+
+/**
+ * Sends a listed token. A pending payment must not be retried automatically.
+ */
+export function tokenTransfer(walletId: string, identity: string | null, token: string, amount: string, recipient: string, source: TokenTransferSource, note: string | null, grant: string): Promise<TokenTransferOutcome> {
+  return invoke<TokenTransferOutcome>("token_transfer", { walletId, identity, token, amount, recipient, source, note, grant });
 }
 
 /**
@@ -3761,6 +3777,14 @@ export function deviceCopySecret(text: string): Promise<null> {
  */
 export function deviceOpenAppSettings(): Promise<null> {
   return invoke<null>("device_open_app_settings");
+}
+
+/**
+ * Opens the system's location switch (location off for the whole
+ * phone). Android only.
+ */
+export function deviceOpenLocationSettings(): Promise<null> {
+  return invoke<null>("device_open_location_settings");
 }
 
 /**
@@ -5616,11 +5640,13 @@ export type CommandArgs = {
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
-  token_balances: { walletId: string; identity: string };
+  token_balances: { walletId: string; identity: string | null };
   token_history: { walletId: string; identity: string; token: string };
   token_add: { walletId: string; token: string; addId: string };
   token_add_cancel: { walletId: string; token: string; addId: string };
   token_remove: { walletId: string; token: string };
+  shielded_token_quote: { walletId: string; token: string; amount: string; recipient: string };
+  token_transfer: { walletId: string; identity: string | null; token: string; amount: string; recipient: string; source: TokenTransferSource; note: string | null; grant: string };
   marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
@@ -5778,6 +5804,7 @@ export type CommandArgs = {
   device_paste_button: { place: PastePlace | null };
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
+  device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
   device_uncover: {  };
@@ -6232,6 +6259,8 @@ export type CommandResults = {
   token_add: TokenInfo;
   token_add_cancel: null;
   token_remove: null;
+  shielded_token_quote: ShieldedSpendQuote;
+  token_transfer: TokenTransferOutcome;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
@@ -6389,6 +6418,7 @@ export type CommandResults = {
   device_paste_button: boolean;
   device_copy_secret: null;
   device_open_app_settings: null;
+  device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
   device_uncover: null;
@@ -6845,6 +6875,8 @@ export const COMMANDS: Record<CommandName, string> = {
   token_add: "identity",
   token_add_cancel: "identity",
   token_remove: "identity",
+  shielded_token_quote: "identity",
+  token_transfer: "identity",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
@@ -7002,6 +7034,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_paste_button: "device",
   device_copy_secret: "device",
   device_open_app_settings: "device",
+  device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
   device_uncover: "device",

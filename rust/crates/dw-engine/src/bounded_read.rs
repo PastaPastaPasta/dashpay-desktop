@@ -85,34 +85,46 @@ pub(crate) fn read_handles_for(rounds: u32) -> (ReadCancel, ReadStart) {
 
 /// `read`, or `platform.timeout` once `budget` passes, `cancel` then leaving
 /// it ([`abortable`]).
-pub(crate) async fn bounded<T, E, Fut>(
+/// What a wrapper here runs is boxed as it is wrapped, in [`bounded`],
+/// [`bounded_unaborted`], [`abortable`] and [`interactive`], so a caller's
+/// future holds a pointer, not the read (tests/future_sizes.rs).
+pub(crate) fn bounded<T, E, Fut>(
     budget: Duration,
     cancel: &ReadCancel,
     read: Fut,
-) -> Result<T, E>
+) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    tokio::time::timeout(budget, read)
-        .await
-        .unwrap_or_else(|_| {
-            cancel.cancel();
-            Err(PlatformError::Timeout.into())
-        })
+    let read = Box::pin(read);
+    async move {
+        tokio::time::timeout(budget, read)
+            .await
+            .unwrap_or_else(|_| {
+                cancel.cancel();
+                Err(PlatformError::Timeout.into())
+            })
+    }
 }
 
 /// `read`, or `platform.timeout` once `budget` passes. Nothing is aborted:
 /// a task the read started runs on to its end (for work that must, such as
 /// a first bind of the shielded accounts).
-pub(crate) async fn bounded_unaborted<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
+pub(crate) fn bounded_unaborted<T, E, Fut>(
+    budget: Duration,
+    read: Fut,
+) -> impl Future<Output = Result<T, E>>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    tokio::time::timeout(budget, read)
-        .await
-        .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
+    let read = Box::pin(read);
+    async move {
+        tokio::time::timeout(budget, read)
+            .await
+            .unwrap_or_else(|_| Err(PlatformError::Timeout.into()))
+    }
 }
 
 /// `body` under its read's quorum-wait bound, on the task that polls it:
@@ -133,7 +145,7 @@ where
     } = start;
     under(
         waits,
-        Abortable::new(body, registration)
+        Abortable::new(Box::pin(body), registration)
             .map(|ended| ended.unwrap_or_else(|_| Err(PlatformError::Cancelled.into()))),
     )
 }
@@ -175,26 +187,22 @@ impl Drop for Left<'_> {
     }
 }
 
-/// `body` under `waits`, ended as soon as they are. Boxed, so a read's
-/// future does not hold its body again.
-fn under<T, E, Fut>(waits: Arc<WaitBound>, body: Fut) -> impl Future<Output = Result<T, E>>
+/// `body` under `waits`, ended as soon as they are.
+async fn under<T, E, Fut>(waits: Arc<WaitBound>, body: Fut) -> Result<T, E>
 where
     Fut: Future<Output = Result<T, E>>,
     E: From<PlatformError>,
 {
-    let body = Box::pin(body);
-    async move {
-        let watch = Arc::clone(&waits);
-        let refused = |cut: Option<Cut>, otherwise: E| match cut {
-            Some(Cut::Deadline) => PlatformError::Timeout.into(),
-            Some(Cut::Cancel) => PlatformError::Cancelled.into(),
-            None => otherwise,
-        };
-        tokio::select! {
-            biased;
-            ended = WaitBound::scope(waits, body) => ended.map_err(|e| refused(watch.cut(), e)),
-            cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
-        }
+    let watch = Arc::clone(&waits);
+    let refused = |cut: Option<Cut>, otherwise: E| match cut {
+        Some(Cut::Deadline) => PlatformError::Timeout.into(),
+        Some(Cut::Cancel) => PlatformError::Cancelled.into(),
+        None => otherwise,
+    };
+    tokio::select! {
+        biased;
+        ended = WaitBound::scope(waits, body) => ended.map_err(|e| refused(watch.cut(), e)),
+        cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
     }
 }
 

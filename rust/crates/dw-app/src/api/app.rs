@@ -15,8 +15,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(crate) const RELEASES_URL: &str =
     "https://github.com/PastaPastaPasta/dashwallet-desktop/releases";
 
-/// The project pages Settings ▸ About links to. The renderer names one; the
-/// URL is fixed here, so it cannot open anything else (`open_project_link`).
+/// The project pages Settings ▸ About links to, and the Play Store page the
+/// Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+/// The renderer names one; the URL is fixed here, so it cannot open anything
+/// else (`open_project_link`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ProjectLinkName {
@@ -26,6 +28,10 @@ pub enum ProjectLinkName {
     Issues,
     /// Dash's website.
     Website,
+    /// Android System WebView in the Play Store (the app's Android WebView is
+    /// too old to run it). The Play Store app takes the link where it is
+    /// installed; elsewhere it opens in the browser.
+    WebViewUpdate,
 }
 
 impl ProjectLinkName {
@@ -34,6 +40,9 @@ impl ProjectLinkName {
             Self::SourceCode => "https://github.com/PastaPastaPasta/dashwallet-desktop",
             Self::Issues => "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
             Self::Website => "https://www.dash.org",
+            Self::WebViewUpdate => {
+                "https://play.google.com/store/apps/details?id=com.google.android.webview"
+            }
         }
     }
 }
@@ -187,6 +196,7 @@ mod tests {
             ("sourceCode", ProjectLinkName::SourceCode),
             ("issues", ProjectLinkName::Issues),
             ("website", ProjectLinkName::Website),
+            ("webViewUpdate", ProjectLinkName::WebViewUpdate),
         ] {
             let line = format!("{name}: \"{}\",", link.url());
             assert!(

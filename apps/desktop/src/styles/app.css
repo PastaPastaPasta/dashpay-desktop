@@ -3440,6 +3440,27 @@ select.verbatim,
   gap: var(--dw-space-xs);
 }
 
+/* While a read that may name the move has not answered (a moment at most), the icon and name are skeletons
+ * of their own size and the price line keeps its place, so nothing moves and no wrong name shows first. */
+.tx-detail-icon-skeleton {
+  display: block;
+  inline-size: 50px;
+  block-size: 50px;
+  border-radius: 50%;
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-title-skeleton {
+  display: inline-block;
+  inline-size: 120px;
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-separator);
+}
+
+.tx-detail-summary.is-settling .tx-detail-fiat-then {
+  visibility: hidden;
+}
+
 /* A transaction's heading: its type on one line, and what it was with (a contact, a label, an address)
  * on one secondary line directly under it. */
 .tx-detail-heading {
@@ -9413,6 +9434,30 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.tokens-balances {
+  display: grid;
+  text-align: end;
+  gap: var(--dw-space-xxs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  overflow-wrap: anywhere;
+}
+
+.tokens-balances bdi {
+  margin-inline-start: var(--dw-space-xs);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-primary);
+}
+
+.token-review .mono {
+  overflow-wrap: anywhere;
+}
+
+.token-send-problem {
+  min-block-size: var(--dw-type-footnote-line);
+}
+
 .tokens-row-balance {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -12228,6 +12273,10 @@ button.hero-amount {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: var(--dw-space-s);
+}
+
+.qr-sources.is-settling {
+  visibility: hidden;
 }
 
 .qr-sources.is-fill {

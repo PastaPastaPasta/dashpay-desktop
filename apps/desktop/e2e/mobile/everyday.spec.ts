@@ -161,8 +161,9 @@ test.describe("Scan to pay from the lock screen", () => {
   });
 });
 
-// Reading a code needs the canvas camera's frames, which WebKit's iPhone emulation never plays (the
-// video stays empty); an iPhone build reads codes with the OS scanner. Chromium covers the reading.
+// Reading a code needs the canvas camera's frames, which WebKit's iPhone emulation never plays here (the
+// video stays empty), so Chromium covers the reading. A real iPhone build reads codes through this same
+// preview (the shell's `native_scan` is false on phones).
 test.describe("Scan to pay reads the code", () => {
   test.describe.configure({ timeout: 90_000 });
   test.skip(({ browserName }) => browserName === "webkit", "WebKit's emulated iPhone plays no canvas camera");

@@ -23,7 +23,7 @@ use super::registration_flow::b58;
 use super::runtime::guard;
 use super::tokens::{
     ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, TokenUnreadable, balances,
-    cap_refused, history, resolve, watch_list,
+    cap_refused, history, resolve, transfer_plan, transfer_receipt, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 use crate::{Engine, NetworkSession, WalletId};
@@ -42,6 +42,8 @@ fn config(decimals: u8, kept: bool) -> TokenConfig {
         plural: "Gems".into(),
         decimals,
         keeps_transfer_history: kept,
+        has_shielded_pool: false,
+        transferable: true,
     }
 }
 
@@ -184,6 +186,82 @@ fn watch_list_puts_defaults_first_then_added_by_time_without_repeats() {
 }
 
 #[tokio::test]
+async fn transfer_requires_a_listed_token_and_a_proved_sufficient_balance() {
+    let contract = id(3);
+    let token = token_of(contract, 1);
+    let list = [(token, TokenSource::Added)];
+    let mut net = FakeNet::default().with_token(contract, 1, config(8, true));
+    let sender = id(4);
+    assert!(transfer_plan(&net, &[], token, sender, 1).await.is_err());
+    assert!(net.asked_balances.lock().unwrap().is_empty());
+    assert_eq!(
+        transfer_plan(&net, &list, token, sender, 1).await,
+        Err(PlatformError::ProofInvalid)
+    );
+    net.balances.insert(token, None);
+    assert!(transfer_plan(&net, &list, token, sender, 1).await.is_err());
+    net.balances.insert(token, Some(5));
+    for amount in [0, 6] {
+        assert!(
+            transfer_plan(&net, &list, token, sender, amount)
+                .await
+                .is_err()
+        );
+    }
+    let plan = transfer_plan(&net, &list, token, sender, 5).await.unwrap();
+    assert_eq!((plan.contract_id, plan.position), (b58(&contract), 1));
+    net.bad_proofs.push(token);
+    assert_eq!(
+        transfer_plan(&net, &list, token, sender, 5).await,
+        Err(PlatformError::ProofInvalid)
+    );
+}
+
+#[test]
+fn only_a_transfer_document_matching_the_payment_confirms_it() {
+    use dash_sdk::platform::tokens::transitions::TransferResult;
+    use dpp::document::{Document, DocumentV0};
+    use dpp::platform_value::Value;
+
+    let (token, sender, recipient) = (id(1), id(2), id(3));
+    let receipt = TransferResult::HistoricalDocument(Document::V0(DocumentV0 {
+        id: id(4),
+        owner_id: sender,
+        properties: BTreeMap::from([
+            ("tokenId".into(), Value::Identifier(token.to_buffer())),
+            (
+                "toIdentityId".into(),
+                Value::Identifier(recipient.to_buffer()),
+            ),
+            ("amount".into(), Value::U64(10)),
+        ]),
+        ..Default::default()
+    }));
+    assert_eq!(
+        transfer_receipt(&receipt, token, sender, recipient, 10),
+        Some(b58(&id(4)))
+    );
+    assert_eq!(
+        transfer_receipt(&receipt, id(5), sender, recipient, 10),
+        None
+    );
+    assert_eq!(
+        transfer_receipt(&receipt, token, id(5), recipient, 10),
+        None
+    );
+    assert_eq!(transfer_receipt(&receipt, token, sender, id(5), 10), None);
+    assert_eq!(
+        transfer_receipt(&receipt, token, sender, recipient, 11),
+        None
+    );
+    let snapshot = TransferResult::IdentitiesBalances(BTreeMap::from([(recipient, 10)]));
+    assert_eq!(
+        transfer_receipt(&snapshot, token, sender, recipient, 10),
+        None
+    );
+}
+
+#[tokio::test]
 async fn resolve_reads_the_contract_and_carries_its_decimals() {
     let contract = id(7);
     let net = FakeNet::default().with_token(contract, 2, config(8, true));
@@ -234,7 +312,7 @@ async fn balances_are_proved_answers_absence_zero_and_unanswered_none() {
         (t2, TokenSource::Added),
         (t3, TokenSource::Added),
     ];
-    let rows = balances(&net, id(50), &list).await.unwrap();
+    let rows = balances(&net, Some(id(50)), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
         .map(|r| {
@@ -273,7 +351,7 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
         (mismatched, TokenSource::Added),
         (unverified, TokenSource::Added),
     ];
-    let rows = balances(&net, id(50), &list).await.unwrap();
+    let rows = balances(&net, Some(id(50)), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
         .map(|r| {
@@ -296,7 +374,7 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
     );
     assert_eq!(*net.asked_balances.lock().unwrap(), vec![vec![t1]]);
 
-    let only_missing = balances(&net, id(50), &[(missing, TokenSource::Added)]).await;
+    let only_missing = balances(&net, Some(id(50)), &[(missing, TokenSource::Added)]).await;
     assert_eq!(only_missing.unwrap()[0].token, None);
     assert_eq!(net.asked_balances.lock().unwrap().len(), 1);
 }
@@ -304,14 +382,14 @@ async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
 #[tokio::test]
 async fn balances_of_an_empty_list_ask_nothing_and_a_failed_read_fails() {
     let net = FakeNet::default();
-    assert!(balances(&net, id(50), &[]).await.unwrap().is_empty());
+    assert!(balances(&net, Some(id(50)), &[]).await.unwrap().is_empty());
     assert!(net.asked_balances.lock().unwrap().is_empty());
 
     let net = FakeNet {
         unavailable: true,
         ..FakeNet::default()
     };
-    let err = (balances(&net, id(50), &[(id(1), TokenSource::Added)]).await).unwrap_err();
+    let err = (balances(&net, Some(id(50)), &[(id(1), TokenSource::Added)]).await).unwrap_err();
     assert_eq!(err.code(), PlatformError::Unavailable.code());
 }
 
@@ -843,5 +921,20 @@ fn a_cancel_after_the_claim_deletes_the_row_the_add_created() {
         cancel.join().unwrap();
         assert_eq!(a.join().unwrap(), Err(PlatformError::Cancelled));
     });
+    assert!(t.stored().is_empty());
+}
+
+/// Removing an added token needs only the app database: with the Shielded
+/// store unable to open, the token still comes off the list.
+#[test]
+fn a_token_comes_off_the_list_while_the_shielded_store_cannot_open() {
+    use super::unfinished::{LockKindId, open_fails};
+    let (token, net) = gem();
+    let t = Adds::new(net, Duration::from_secs(30));
+    t.add(token).unwrap();
+    assert_eq!(t.stored().len(), 1);
+    open_fails::set(&t.session, LockKindId::Shielded, true);
+    t.engine.block_on(t.dp.remove_token(b58(&token))).unwrap();
+    open_fails::set(&t.session, LockKindId::Shielded, false);
     assert!(t.stored().is_empty());
 }
