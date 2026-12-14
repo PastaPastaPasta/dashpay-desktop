@@ -11,7 +11,7 @@ import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
-import { contactName, isProblem, TxTitle } from "../format/tx";
+import { contactName, figureType, isProblem, shownAmount, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -30,6 +30,14 @@ export type ActivityRow = TxRow & {
   /** Credits that came to less than one duff: the row's amount is 0 only because duffs cannot hold it. */
   belowDuff?: true;
 };
+
+/** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
+ * and the table. A row worth less than one duff reads "< " one duff (its value "< $0.01"), never a zero. */
+export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => string): { text: string; duffs: number; below: boolean } {
+  if ((row as ActivityRow).belowDuff) return { text: `< ${fmt(1, false)}`, duffs: 1, below: true };
+  const shown = shownAmount(row.amount, figureType(row));
+  return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
+}
 
 export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
 

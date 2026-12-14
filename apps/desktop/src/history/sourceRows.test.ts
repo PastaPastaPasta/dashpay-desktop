@@ -12,7 +12,7 @@ import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowFigure, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { detailWhat, shownAmount, TxTitle, txTitle } from "../format/tx";
@@ -254,6 +254,12 @@ describe("platform activity rows", () => {
     expect(platformRow(act("d-7", { kind: "moveToCore", credits: "5000000", expectedDuffs: 0 }))).not.toHaveProperty("belowDuff");
     expect(shieldedRow({ ...shield("d-5"), credits: "999" })).toMatchObject({ amount: 0, belowDuff: true });
     expect(shieldedRow({ ...shield("d-6"), credits: "1000" })).not.toHaveProperty("belowDuff");
+  });
+
+  it("gives the list and the table one figure: a row worth less than a duff reads '< ' one duff, valued at one duff", () => {
+    const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${(duffs / 1e8).toFixed(8)}`;
+    expect(rowFigure(platformRow(act("d-1", { credits: "420" })), fmt)).toEqual({ text: "< 0.00000001", duffs: 1, below: true });
+    expect(rowFigure(platformRow(act("d-2", { credits: "90000000" })), fmt)).toEqual({ text: "+0.00090000", duffs: 90_000, below: false });
   });
 
   it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {
