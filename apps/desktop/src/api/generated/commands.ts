@@ -3780,6 +3780,14 @@ export function deviceOpenAppSettings(): Promise<null> {
 }
 
 /**
+ * Opens the system's location switch (location off for the whole
+ * phone). Android only.
+ */
+export function deviceOpenLocationSettings(): Promise<null> {
+  return invoke<null>("device_open_location_settings");
+}
+
+/**
  * Full screen brightness, and the screen kept on, while `on` (a gift
  * card's code at a till). The user's brightness returns with `off` and
  * whenever the app leaves the front, and comes back on return. `on`
@@ -5796,6 +5804,7 @@ export type CommandArgs = {
   device_paste_button: { place: PastePlace | null };
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
+  device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
   device_uncover: {  };
@@ -6409,6 +6418,7 @@ export type CommandResults = {
   device_paste_button: boolean;
   device_copy_secret: null;
   device_open_app_settings: null;
+  device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
   device_uncover: null;
@@ -7024,6 +7034,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_paste_button: "device",
   device_copy_secret: "device",
   device_open_app_settings: "device",
+  device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
   device_uncover: "device",
