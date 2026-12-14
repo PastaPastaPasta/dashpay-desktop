@@ -3,6 +3,7 @@ import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations, settleAnimations } from "../axe";
 import { fromMore, horizontalOverflow, openPhone } from "./phone";
+import { enterPin } from "./pin";
 
 // A phone that can't keep an app PIN (no secure hardware, as the Android emulator: `pin=noHardware`)
 // is never shown the PIN pad: first run goes straight to the passphrase and says why in one line,
@@ -193,6 +194,19 @@ const releaseStatus = (page: Page) => page.evaluate(() => (window as unknown as 
 
 const PIN_OFFERS = ['[data-testid="settings-protection-advanced"]', '[data-testid="settings-use-pin"]', '[data-testid="settings-set-pin"]'];
 
+test("no secure hardware, the first status read held from the start: Security draws no Advanced row on any frame", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase&pin=noHardware&hold=device_unlock_status");
+  await watchFor(page, [...PIN_OFFERS, '[data-testid="settings-change-passphrase"]']);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("page-settings").waitFor();
+  await page.waitForTimeout(800);
+  expect(await seen(page), "nothing of the protection card while the phone has not answered").toEqual([]);
+  await page.evaluate(() => window.__dwFixture!.release("device_unlock_status"));
+  await expect(page.getByTestId("settings-change-passphrase")).toBeVisible();
+  await page.waitForTimeout(800);
+  expect((await seen(page)).filter((s) => PIN_OFFERS.includes(s))).toEqual([]);
+});
+
 for (const phone of ["noHardware", "capable"] as const)
   test(`Security waits for the phone's answer and only then offers what it can keep (${phone === "noHardware" ? "no secure hardware" : "a phone that can keep a PIN"})`, async ({ page }) => {
     await openPhone(page, "locked", "light", `&unlock=passphrase${phone === "noHardware" ? "&pin=noHardware" : ""}`);
@@ -220,25 +234,35 @@ for (const phone of ["noHardware", "capable"] as const)
     }
   });
 
-test("no secure hardware: a status read again during the reset never turns it into a PIN reset", async ({ page }) => {
-  await openPhone(page, "locked", "light", "&prompt=cancel&unlock=pin-nobio&pin=noHardware");
-  await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
-  await page.getByTestId("lock-forgot").tap();
-  await page.getByTestId("forgot-passphrase").waitFor();
-  await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
-  if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
-  if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
-  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
-  await watchFor(page, ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-pin-advanced"]']);
-  await page.getByTestId("forgot-continue").tap();
-  await page.getByTestId("forgot-new-new").fill("a new long passphrase");
-  await page.getByTestId("forgot-new-repeat").fill("a new long passphrase");
-  // The reset opens the vault: its status is read again, and held.
-  await holdStatus(page);
-  await page.getByTestId("forgot-new-submit").tap();
-  await expect(page.getByTestId("forgot-done")).toBeVisible({ timeout: 15_000 });
-  await page.waitForTimeout(800);
-  await releaseStatus(page);
-  await page.waitForTimeout(500);
-  expect(await seen(page)).toEqual([]);
-});
+for (const phone of ["noHardware", "capable"] as const)
+  test(`a PIN wallet's reset with the status read held as its new step mounts: ${phone === "noHardware" ? "a passphrase, never a PIN on any frame" : "a new PIN, never a passphrase on any frame"}`, async ({ page }) => {
+    await openPhone(page, "locked", "light", `&prompt=cancel&unlock=pin-nobio${phone === "noHardware" ? "&pin=noHardware" : ""}`);
+    await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
+    await page.getByTestId("lock-forgot").tap();
+    await page.getByTestId("forgot-passphrase").waitFor();
+    await page.locator('[data-testid="forgot-wallet"], [data-testid="forgot-accept"], [data-testid="forgot-phrase-input"]').first().waitFor();
+    if (await page.getByTestId("forgot-wallet").count()) await page.getByTestId("forgot-wallet").first().tap();
+    if (await page.getByTestId("forgot-accept").count()) await page.getByTestId("forgot-accept").tap();
+    await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+    const wrong = phone === "noHardware" ? ['[data-testid="forgot-pin-keys"]', '[data-testid="forgot-pin-advanced"]'] : ['[data-testid="forgot-new-new"]'];
+    await watchFor(page, wrong);
+    // Held from the moment the new step would mount, through the reset (which reads the status again).
+    await holdStatus(page);
+    await page.getByTestId("forgot-continue").tap();
+    if (phone === "noHardware") {
+      await page.getByTestId("forgot-new-new").fill("a new long passphrase");
+      await page.getByTestId("forgot-new-repeat").fill("a new long passphrase");
+      await page.getByTestId("forgot-new-submit").tap();
+    } else {
+      await expect(page.getByTestId("forgot-pin-keys")).toBeVisible();
+      await enterPin(page, "forgot-pin", "246810");
+      await enterPin(page, "forgot-pin", "246810");
+    }
+    await expect(page.getByTestId("forgot-done")).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+    await releaseStatus(page);
+    await page.waitForTimeout(500);
+    const names = await seen(page);
+    if (phone === "noHardware") expect(names).toEqual([]);
+    else expect(names.filter((n) => n !== "title names a PIN")).toEqual([]);
+  });

@@ -53,6 +53,10 @@ const mount = (b: Backend) =>
 
 /** Lets an answer already given reach the render. */
 const settled = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+/** Until the last render no longer waits (an answer given has reached it), at most 50 turns. */
+async function answered() {
+  for (let i = 0; i < 50 && frames.at(-1)?.offer === "waiting"; i++) await settled();
+}
 
 const phone = () => installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
 
@@ -80,6 +84,7 @@ it("a phone whose status has not answered offers no PIN and waits; once it answe
   expect(frames.every((f) => !f.available && f.offer === "waiting")).toBe(true);
   const before = frames.length;
   await act(async () => status.answer(STATUS));
+  await answered();
   expect(frames.length).toBeGreaterThan(before);
   expect(frames.at(-1)).toEqual({ available: true, offer: true });
 });
@@ -89,6 +94,7 @@ it("a phone that answers it can't keep a PIN never offers one, before or after t
   const status = held();
   await mount(backend(() => status.promise));
   await act(async () => status.answer({ ...STATUS, available: false, reason: "noHardware", pinReason: "noHardware" }));
+  await answered();
   expect(frames.some((f) => f.available || f.offer === true)).toBe(false);
   expect(frames.at(-1)).toEqual({ available: false, offer: false });
 });
@@ -103,6 +109,6 @@ it("a computer offers no PIN and never waits", async () => {
 it("a build that makes no PIN wallets offers none on a phone that could keep one", async () => {
   phone();
   await mount(backend(async () => STATUS, false));
-  await settled();
+  await answered();
   expect(frames.at(-1)).toEqual({ available: false, offer: false });
 });
