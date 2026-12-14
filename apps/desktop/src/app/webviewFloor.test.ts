@@ -107,9 +107,11 @@ describe("public/webview-floor.js", () => {
     expect(r.invoked.at(-1)).toEqual(["open_project_link", { link: "webViewUpdate" }]);
   });
 
-  it("sets the system bars' icons to match the page", () => {
-    expect(run({ ua: ANDROID, syntax: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }]]);
-    expect(run({ ua: ANDROID, syntax: false, dark: true }).invoked).toEqual([["device_set_status_bar", { style: "light" }]]);
+  it("sets the system bars' icons to match the page, and marks it ready (iOS lifts its launch cover)", () => {
+    const ready = ["startup_mark", { mark: "ready" }];
+    expect(run({ ua: ANDROID, syntax: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }], ready]);
+    expect(run({ ua: ANDROID, syntax: false, dark: true }).invoked).toEqual([["device_set_status_bar", { style: "light" }], ready]);
+    expect(run({ ua: IPHONE, toSorted: false }).invoked).toEqual([["device_set_status_bar", { style: "dark" }], ready]);
     expect(run({ ua: ANDROID }).invoked).toEqual([]);
   });
 

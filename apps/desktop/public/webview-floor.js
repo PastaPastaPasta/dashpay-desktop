@@ -90,6 +90,8 @@
     // The system bars' icons to match the page: a web view this old may answer light to
     // prefers-color-scheme while the phone, and so its bars, are dark.
     call("device_set_status_bar", { style: dark ? "light" : "dark" });
+    // The first frame worth showing: iOS lifts its launch cover now, not after its 8 s limit.
+    call("startup_mark", { mark: "ready" });
   }
 
   function update() {
