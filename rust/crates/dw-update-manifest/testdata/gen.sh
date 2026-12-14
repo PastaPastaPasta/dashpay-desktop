@@ -81,9 +81,7 @@ variant url-query '.platforms["linux-x86_64-appimage"].url = "'$base'/v1.0.1/das
 variant url-http '.platforms["linux-x86_64-appimage"].url = "http://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v1.0.1/dashpay-desktop-1.0.1-linux-x86_64.AppImage"'
 variant platform-missing 'del(.platforms["linux-x86_64-appimage"])'
 variant size-zero '.platforms["linux-x86_64-appimage"].size = 0'
-max_payload_mib=$(sed -nE 's/^pub const MAX_PAYLOAD: u64 = ([0-9]+) \* 1024 \* 1024;$/\1/p' ../src/lib.rs)
-[[ -n "$max_payload_mib" ]] || { echo 'gen.sh: could not read MAX_PAYLOAD' >&2; exit 1; }
-variant size-huge ".platforms[\"linux-x86_64-appimage\"].size = $((max_payload_mib * 1024 * 1024 + 1))"
+variant size-huge '.platforms["linux-x86_64-appimage"].size = 1073741825'
 variant sha-uppercase '.platforms["linux-x86_64-appimage"].sha256 |= ascii_upcase'
 variant sha-short '.platforms["linux-x86_64-appimage"].sha256 = "2c26b46b"'
 
