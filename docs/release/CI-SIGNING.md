@@ -38,14 +38,14 @@ One dispatch, two jobs:
 | Windows installer: Authenticode, SHA-256, RFC 3161 timestamp | the code-signing certificate's key | on the release signer's YubiKey, never in GitHub: the signer signs, CI attaches the signature and checks it against the pinned certificate |
 | `SHA256SUMS.asc` | a PGP key of CI's own, accepted for candidates only | secrets `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE` |
 | Release-candidate update feed (`latest.json`, minisign) | CI's candidate updater key `62E35E5FD661FA21`, never a stable key ([`updater.md`](updater.md#the-release-candidate-track)) | secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY`, `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD` |
-| Release-candidate Android APK (APK Signature Scheme v2 and v3) | CI's candidate Android key, the same for every candidate so that each installs over the last ([`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)) | secrets `ANDROID_RC_KEYSTORE_B64`, `ANDROID_RC_KEYSTORE_PASSWORD`, `ANDROID_RC_KEY_ALIAS`, `ANDROID_RC_KEY_PASSWORD`; its certificate's SHA-256 optionally pinned in the repository variable `DW_ANDROID_RC_CERT_SHA256` |
+| Release-candidate Android APK (APK Signature Scheme v2 and v3) | CI's candidate Android key, the same for every candidate so that each installs over the last ([`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)) | secrets `ANDROID_RC_KEYSTORE_B64`, `ANDROID_RC_KEYSTORE_PASSWORD`, `ANDROID_RC_KEY_ALIAS`, `ANDROID_RC_KEY_PASSWORD`; its certificate's SHA-256 pinned (required) in the repository variable `DW_ANDROID_RC_CERT_SHA256` |
 
 That last key is used in `release.yml`, not here: its `android-sign` job is the third job there in `release-signing`,
 beside `macos-sign` and `dashpay-desktop-rc-feed`, and like them it builds nothing. It fetches the pinned Android
 build tools and checks the APK the `android` job built before any secret is in reach. Only its `zipalign` and
-`apksigner sign` step gets the four secrets. A later step without them verifies the signature and refuses a
-certificate other than `DW_ANDROID_RC_CERT_SHA256` or, when that is unset, the last published candidate APK's.
-Without the secrets the candidate publishes no APK and its notes say why. No iOS key is in CI: the candidate's IPA is
+`apksigner sign` step gets the four secrets. A later step without them verifies the signature and refuses any
+certificate other than the one `DW_ANDROID_RC_CERT_SHA256` pins. Without the secrets, or without the pin, the
+candidate publishes no APK and its notes say the key is not configured. No iOS key is in CI: the candidate's IPA is
 unsigned.
 
 ## One-time setup
@@ -193,8 +193,8 @@ branch `detached-sigs/<tag>`. Two things from that file, each done once:
 
 Without it, candidates publish no APK and say so. With it, every candidate carries an APK that testers can install
 over the previous one. Create the PKCS12 keystore and back it up offline before anything else: a lost key forces every
-tester to uninstall, which deletes their wallets. Then set the four secrets in `release-signing` and, recommended, pin
-its certificate. The commands are in [`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md#the-candidate-android-key-owner-once).
+tester to uninstall, which deletes their wallets. Then set the four secrets in `release-signing` and pin its
+certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: without it no candidate is signed). The commands are in [`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md#the-candidate-android-key-owner-once).
 
 ## Each candidate
 

@@ -17,24 +17,27 @@ and show the pre-release test-build warning, as every candidate does.
 A missing phone file never holds a candidate back, the same way a missing Flatpak does not. The candidate publishes
 everything else, the run shows a `::warning::`, and the notes name the missing file and the reason:
 
-- **No APK because the candidate key is not configured.** None of the four secrets below is set. That is the
-  state until the owner adds them. There is no fallback key on purpose. An APK signed with any other key cannot be
+- **No APK because the candidate key is not configured.** None of the four secrets below is set, or they are set but
+  the certificate pin `DW_ANDROID_RC_CERT_SHA256` is not (then `android-sign` also fails, saying how to set it). That
+  is the state until the owner adds them. There is no fallback key on purpose. An APK signed with any other key cannot be
   installed over the candidates before it, and a tester who uninstalls to get it loses the wallet on the phone.
 - **No APK because a job failed.** The `android` build failed, or `android-sign` failed: only some of the four
-  secrets are set, or the key is not the candidate key (see below).
+  secrets are set, or the key's certificate is not the pinned one (see below).
 - **No IPA because the `ios` job failed.**
 
 A stable tag `vX.Y.Z` builds no phone app, and neither does a candidate signed through `DW_SIGN_RC=1`. Their assets
-are unchanged. A push to `main`, the nightly schedule, `workflow_dispatch` and dry-run tags (`v0.0.0-rel<N>`) build both
-apps, so a breakage shows before a tag, and publish nothing. The unsigned APK and its SBOM are then the run's
-`android-unsigned-apk` artifact, and the IPA is in `release-v<version>`. Pull requests build neither.
+are unchanged. The nightly schedule (on `main`), `workflow_dispatch`, dry-run tags (`v0.0.0-rel<N>`) and
+`-signcheck.N` rehearsals build both apps, so a breakage shows before a tag, and publish nothing. The unsigned APK and
+its SBOM are then the run's `android-unsigned-apk` artifact, and the IPA is in `release-v<version>`. Pull requests
+build neither. A push to `main` starts no Release run (`release.yml` triggers on tags, the schedule and dispatch); were
+one to start, it would build no phone app (decide: `mobile`), so `continuous` never takes one.
 
 ## The jobs (`.github/workflows/release.yml`)
 
 | Job | Runner | Holds a key | What it does |
 | --- | --- | --- | --- |
-| `android` | `ubuntu-24.04` | no | The pinned SDK (`ci/github/android-sdk.sh`), then `ci/github/android-release-build.sh`: `apps/desktop/scripts/android-build.sh release aarch64` with the version from the tag. It produces an **unsigned** release APK (arm64-v8a only) and its Gradle SBOM, both in the artifact `android-unsigned-apk`. |
-| `android-sign` | `ubuntu-24.04`, environment `release-signing` | the candidate Android key | Runs on candidates and `-signcheck.N` rehearsals only (decide: `sign_android`). Before any secret is in reach it fetches the pinned build tools and checks that the APK is the android job's unsigned one. Only the next step gets the four secrets, and it only runs `zipalign -P 16 4` and `apksigner sign` (`ci/github/android-sign.sh sign`). A step without them then runs `apksigner verify --print-certs` and checks the certificate (`android-sign.sh verify`, below). The certificate's SHA-256 is printed in the run and goes into the release notes. The signed APK and the SBOM go to `dist-android`. It builds nothing and runs no Gradle, cargo or npm. |
+| `android` | `ubuntu-24.04` | no | The pinned SDK (`ci/github/android-sdk.sh`), then `ci/github/android-release-build.sh`. That script repeats what `apps/desktop/scripts/android-build.sh release aarch64` sets up (the NDK sysroot for C code, symbols stripped from the library, `pnpm install --frozen-lockfile`) and runs `tauri android build --apk --target aarch64` itself, adding `--config` with the version from the tag: the CLI ignores a `TAURI_CONFIG` environment variable for the APK's version. It produces an **unsigned** release APK (arm64-v8a only) and its Gradle SBOM, both in the artifact `android-unsigned-apk`. |
+| `android-sign` | `ubuntu-24.04`, environment `release-signing` | the candidate Android key and its certificate pin | Runs on candidates and `-signcheck.N` rehearsals only (decide: `sign_android`). Before any secret is in reach it fetches the pinned build tools and checks that the APK is the android job's unsigned one. Only the next step gets the four secrets and the certificate pin, and in it only `zipalign -P 16 4` and `apksigner sign` read the APK (`ci/github/android-sign.sh sign`); without all four secrets and the pin it signs nothing. A step without the secrets then runs `apksigner verify --print-certs` and checks the certificate against the pin (`android-sign.sh verify`, below). The certificate's SHA-256 is printed in the run and goes into the release notes. The signed APK and the SBOM go to `dist-android`. It builds nothing and runs no Gradle, cargo or npm. |
 | `ios` | `macos-26` | no | `ci/github/ios-release-build.sh`: `xcodebuild archive` of `gen/apple` for `iphoneos` with code signing off, then stamps the versions into `Info.plist` and zips the `.app` under `Payload/` (`dist-ios`). |
 
 Like the desktop jobs, `android` and `ios` hold no secret and restore no Actions cache. `ci/github/workflow-lint.py`
@@ -93,12 +96,12 @@ adds the Maven libraries packed into the APK. Tauri's own Swift and Kotlin code 
 The four secrets live in the `release-signing` environment beside the Apple credentials. Only `android-sign` can read
 them, and only its signing step gets them ([`CI-SIGNING.md`](CI-SIGNING.md) describes the environment).
 
-**The same key, checked.** `android-sign.sh verify` refuses an APK whose certificate is not the candidate key's.
-That certificate is `DW_ANDROID_RC_CERT_SHA256` when the repository variable is set. Otherwise it is the certificate of
-the newest APK already published on a candidate release, so the first signed candidate sets it. A replaced or test
-keystore therefore yields "no APK: its signing job failed", never an APK that testers cannot install over the last one.
-To change the key on purpose (for example after a loss), set `DW_ANDROID_RC_CERT_SHA256` to the new certificate and
-tell the testers that they must reinstall.
+**The same key, checked.** The repository variable `DW_ANDROID_RC_CERT_SHA256` pins the candidate key's certificate
+SHA-256, and it is required: without it `android-sign` signs nothing. `android-sign.sh verify` refuses an APK whose
+certificate is not the pinned one. A replaced or test keystore therefore yields "no APK: its signing job failed", never
+an APK that testers cannot install over the last one. Nothing is read from earlier releases. To change the key on
+purpose (for example after a loss), set the variable to the new certificate and tell the testers that they must
+reinstall.
 
 **Back the key up before you set the secrets.** Every candidate must be signed with this same key: Android installs an
 update only when it is signed like the installed app. If the key is lost, the next candidate needs a new key, and
@@ -115,7 +118,7 @@ an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read b
    keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc | grep 'SHA256:'
    ```
 
-2. Set the four secrets, and pin the certificate so that CI refuses any other key:
+2. Set the four secrets:
 
    ```sh
    R=PastaPastaPasta/dashwallet-desktop
@@ -123,12 +126,20 @@ an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read b
    gh secret set ANDROID_RC_KEYSTORE_PASSWORD --env release-signing --repo "$R"   # prompts: the keystore password
    gh secret set ANDROID_RC_KEY_PASSWORD --env release-signing --repo "$R"        # prompts: the same password
    gh secret set ANDROID_RC_KEY_ALIAS --env release-signing --repo "$R" --body dashpay-mobile-rc
-   cert=$(keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc |
-     sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
-   gh variable set DW_ANDROID_RC_CERT_SHA256 --repo "$R" --body "$cert"           # optional: pins it before rc 1
    ```
 
-3. Rehearse it without publishing: push a tag `vX.Y.Z-signcheck.N` on a commit of `main`, as for the macOS signing
+3. Pin the key's certificate (required: without the pin no candidate is signed). Print its SHA-256 from the keystore
+   and set the repository variable:
+
+   ```sh
+   R=PastaPastaPasta/dashwallet-desktop
+   cert=$(keytool -list -v -storetype PKCS12 -keystore dashpay-mobile-rc.p12 -alias dashpay-mobile-rc |
+     sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+   echo "$cert"                                                                  # 64 hex digits
+   gh variable set DW_ANDROID_RC_CERT_SHA256 --repo "$R" --body "$cert"
+   ```
+
+4. Rehearse it without publishing: push a tag `vX.Y.Z-signcheck.N` on a commit of `main`, as for the macOS signing
    ([`RC-SIGNING.md`](RC-SIGNING.md)). The run's `android-sign` job prints `certificate SHA-256 …`, which must equal
    `$cert`, and its `dist-android` artifact holds the signed APK. Delete the tag afterwards. `release-signing` has no
    required reviewer (RC-SIGNING.md); if one is ever added, each candidate waits for one more approval
