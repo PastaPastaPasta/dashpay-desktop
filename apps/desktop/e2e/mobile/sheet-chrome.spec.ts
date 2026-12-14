@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fakeKeyboard, fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
+import { fromMore, keyboardHeight, openActivity, openPhone, raiseKeyboard, settle } from "./phone";
 import { expectIdentifiersOneLine, firstHeight, footerState, grabbersShown, identifierLines, osOf, sheetFades, targetMisses, targetSize, watchFirstHeight } from "./sheetGeometry";
 
 // The design audit's sheet findings, each held by its own measurement: sheets slide in opaque at
@@ -329,7 +329,6 @@ test("D-57: an empty history has one title on Home and in Activity", async ({ pa
 
 test("B-91: a question sheet's Cancel is its ×; the × is a whole target, and stays on screen with the keyboard up", async ({ page }, info) => {
   const os = osOf(info);
-  await fakeKeyboard(page);
   await openPhone(page, "coinjoin-mixing", "light", "&coinjoin=on", os);
   await fromMore(page, "coinJoin");
   await page.getByTestId("coinjoin-action").tap();
