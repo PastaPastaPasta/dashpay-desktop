@@ -399,7 +399,7 @@ function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow
       ) : (
         <>
           <p className="sheet-text topup-platform-message" data-testid="topup-shielded-message">
-            {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, creditsAmount(q.feeCredits))}
+            {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, amount(feeDuffs))}
           </p>
           <div className="review-summary">
             <dl className="detail-list card-l1 review-summary-rows topup-quote" data-testid="topup-quote">
