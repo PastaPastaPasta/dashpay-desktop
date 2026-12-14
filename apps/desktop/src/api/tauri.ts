@@ -303,6 +303,7 @@ export class IpcBackend implements Backend {
   ctxGiftCardDraft = cmd.ctxGiftCardDraft;
   ctxGiftCardOpenRequest = cmd.ctxGiftCardOpenRequest;
   ctxGiftCardRequestBroadcast = cmd.ctxGiftCardRequestBroadcast;
+  ctxGiftCardPostDue = cmd.ctxGiftCardPostDue;
   ctxGiftCardBroadcast = cmd.ctxGiftCardBroadcast;
   bitrefillGiftCardAccount = cmd.bitrefillGiftCardAccount;
   bitrefillGiftCardResume = cmd.bitrefillGiftCardResume;
