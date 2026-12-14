@@ -69,6 +69,7 @@ type Api = Pick<
   | "checkNewPhrase"
   | "confirmPhraseBackup"
   | "dropPhraseCheck"
+  | "setHomePools"
 >;
 
 export class FakeWorld implements Api {
@@ -209,6 +210,13 @@ export class FakeWorld implements Api {
       language: known ? "english" : null,
       checksum: known && RESTORE_COUNTS.has(words.length) ? "valid" : "invalid",
     };
+  };
+
+  /** What `setHomePools` kept, in order. */
+  homePools: { walletId: string; pools: { shielded: number | null; platform: number | null } }[] = [];
+  setHomePools = async (walletId: string, pools: { shielded: number | null; platform: number | null }) => {
+    this.homePools.push({ walletId, pools });
+    return null;
   };
 
   importWallet = async (mnemonic: string, bip39Passphrase: string | null, options: ImportOptions) => {
