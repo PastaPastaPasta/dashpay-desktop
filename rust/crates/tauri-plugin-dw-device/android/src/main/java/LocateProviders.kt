@@ -29,6 +29,21 @@ internal fun locatePlan(sdk: Int, fine: Boolean, fused: Boolean, network: Boolea
   return LocatePlan(first, highAccuracy = fine && sdk >= 31, gpsAfterMs = if (alsoGps) GPS_AFTER_MS else null)
 }
 
+/**
+ * The plan from the phone's providers. A provider the phone does not have is off: Android throws
+ * for it (a Wi-Fi-only tablet has no GPS), and the press then answers "unavailable", never hangs.
+ */
+internal fun locatePlan(sdk: Int, fine: Boolean, has: (String) -> Boolean, enabled: (String) -> Boolean): LocatePlan? {
+  fun on(read: () -> Boolean) = runCatching(read).getOrDefault(false)
+  return locatePlan(
+    sdk,
+    fine,
+    fused = sdk >= 31 && on { has(FUSED) },
+    network = on { enabled(NETWORK) },
+    gps = on { enabled(GPS) },
+  )
+}
+
 /** What the request does after a provider answers with no fix. */
 internal enum class AfterNone { WAIT, ASK_GPS_NOW, UNAVAILABLE }
 

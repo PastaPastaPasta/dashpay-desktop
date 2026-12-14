@@ -51,6 +51,34 @@ class LocateProvidersTest {
     )
   }
 
+  /** A phone without `missing`: Android throws for it, as LocationManager does for an unknown name. */
+  private fun phone(vararg missing: String): Pair<(String) -> Boolean, (String) -> Boolean> {
+    val read = { name: String -> if (name in missing) throw IllegalArgumentException("provider \"$name\" does not exist") else true }
+    return read to read
+  }
+
+  @Test
+  fun aPhoneWithoutGpsAsksItsOtherProviders() {
+    val (has, enabled) = phone(GPS)
+    assertEquals(LocatePlan(FUSED, highAccuracy = true, gpsAfterMs = null), locatePlan(34, fine = true, has, enabled))
+    assertEquals(LocatePlan(NETWORK, highAccuracy = false, gpsAfterMs = null), locatePlan(30, fine = true, has, enabled))
+  }
+
+  @Test
+  fun aPhoneWithoutNetworkAsksGps() {
+    val (has, enabled) = phone(NETWORK, FUSED)
+    assertEquals(LocatePlan(GPS, highAccuracy = true, gpsAfterMs = null), locatePlan(34, fine = true, has, enabled))
+    assertEquals(LocatePlan(GPS, highAccuracy = false, gpsAfterMs = null), locatePlan(30, fine = true, has, enabled))
+  }
+
+  @Test
+  fun aPhoneWithNeitherHasNoPlanSoThePressAnswersUnavailable() {
+    val (has, enabled) = phone(NETWORK, GPS, FUSED)
+    assertNull(locatePlan(34, fine = true, has, enabled))
+    assertNull(locatePlan(30, fine = true, has, enabled))
+    assertNull(locatePlan(30, fine = false, phone(NETWORK).first, phone(NETWORK).second))
+  }
+
   @Test
   fun noProviderNoPlan() {
     assertNull(locatePlan(sdk = 30, fine = false, fused = false, network = false, gps = true))

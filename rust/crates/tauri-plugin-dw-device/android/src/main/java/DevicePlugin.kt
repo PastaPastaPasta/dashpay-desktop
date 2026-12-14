@@ -570,9 +570,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       locatePlan(
         Build.VERSION.SDK_INT,
         fine = granted(Manifest.permission.ACCESS_FINE_LOCATION),
-        fused = Build.VERSION.SDK_INT >= 31 && LocationManagerCompat.hasProvider(manager, LocationManager.FUSED_PROVIDER),
-        network = manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER),
-        gps = manager.isProviderEnabled(LocationManager.GPS_PROVIDER),
+        has = { LocationManagerCompat.hasProvider(manager, it) },
+        enabled = manager::isProviderEnabled,
       )
     }
     if (manager == null || plan == null) {
@@ -619,9 +618,10 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
           }
         }
       }
+      // A refused or missing provider is an answer with no fix, never a press left waiting.
       try {
         currentLocation(manager, provider, highAccuracy, cancel, heard)
-      } catch (e: SecurityException) {
+      } catch (e: RuntimeException) {
         heard(null)
       }
     }
