@@ -1,0 +1,124 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openPhone, settle, tab } from "./phone";
+
+// Home's band while a wallet's balances are read for the first time, at the OS text size and at 1.3:
+// each balance has a row-sized slot of its own from the first frame (a skeleton until it answers), a
+// row that arrives takes its slot's place, a zero answer is a zero row, a failed read a row with "—";
+// nothing in or under the band moves while Home is shown. (funded: Dash 30.39, Shielded 1.25,
+// Platform 0.40.)
+
+type Look = { total: number; card: number; history: number; band: number; rows: { id: string; y: number; h: number }[] };
+
+function look(page: Page): Promise<Look> {
+  return page.evaluate(() => {
+    const top = (sel: string) => Math.round((document.querySelector(sel)?.getBoundingClientRect().top ?? -1) * 10) / 10;
+    const band = document.querySelector(".page-overview .hero-band")!.getBoundingClientRect();
+    return {
+      total: top('[data-testid="hero-amount"]'),
+      card: top('[data-testid="shortcut-card"]'),
+      history: top(".page-overview .tx-row"),
+      band: Math.round(band.height * 10) / 10,
+      rows: [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => {
+        const r = c.getBoundingClientRect();
+        return { id: c.dataset.testid ?? "", y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 };
+      }),
+    };
+  });
+}
+
+async function open(page: Page, scenario: string, scale: string, extra: string) {
+  await openPhone(page, scenario, "light", `&textScale=${scale}${extra}`);
+  await page.getByTestId("hero-amount").waitFor();
+  await page.locator(".page-overview .tx-row").first().waitFor();
+  await settle(page);
+}
+
+const release = (page: Page, hold: "shielded_status" | "platform_addresses") => page.evaluate((h) => window.__dwFixture!.release(h), hold);
+
+/** Nothing moved between two looks: the total, the card, History's first row, the band, and every slot. */
+function still(a: Look, b: Look, what: string) {
+  expect({ total: b.total, card: b.card, history: b.history, band: b.band }, what).toEqual({ total: a.total, card: a.card, history: a.history, band: a.band });
+  expect(b.rows.map((r) => [r.y, r.h]), `${what}: every slot`).toEqual(a.rows.map((r) => [r.y, r.h]));
+}
+
+for (const scale of ["1", "1.3"]) {
+  test(`text ${scale}: Platform reads, then Shielded: each fills its own slot and nothing moves`, async ({ page }) => {
+    await open(page, "funded", scale, "&hold=shielded_status&hold=platform_addresses");
+    const pending = await look(page);
+    expect(pending.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform-pending"]);
+    await release(page, "platform_addresses");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
+    await settle(page);
+    const first = await look(page);
+    expect(first.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded-pending", "breakdown-platform"]);
+    still(pending, first, "Platform read");
+    await release(page, "shielded_status");
+    await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+    await settle(page);
+    const all = await look(page);
+    expect(all.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    still(pending, all, "Shielded read");
+  });
+
+  test(`text ${scale}: a held read that answers zero is a zero row in its slot; nothing moves`, async ({ page }) => {
+    await open(page, "funded-shielded-zero", scale, "&hold=shielded_status&hold=platform_addresses");
+    const pending = await look(page);
+    await release(page, "platform_addresses");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
+    await release(page, "shielded_status");
+    await expect(page.getByTestId("breakdown-shielded")).toContainText(/0\b/);
+    await expect(page.getByTestId("breakdown-shielded-pending")).toHaveCount(0);
+    await settle(page);
+    const done = await look(page);
+    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    still(pending, done, "Shielded read zero");
+  });
+
+  test(`text ${scale}: a first read that failed keeps its slot as a row with "—"; nothing moves`, async ({ page }) => {
+    await open(page, "funded", scale, "&fail=platform_addresses:none&hold=shielded_status");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    const before = await look(page);
+    await release(page, "shielded_status");
+    await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+    await settle(page);
+    still(before, await look(page), "Shielded read beside a failed Platform");
+  });
+
+  test(`text ${scale}: one balance holds its slots as rows on the view that read them, nothing moves, and none once Home is shown again`, async ({ page }) => {
+    await open(page, "fiat-testnet-shielded-only", scale, "&hold=shielded_status&hold=platform_addresses");
+    const pending = await look(page);
+    await release(page, "shielded_status");
+    await release(page, "platform_addresses");
+    await expect(page.getByTestId("breakdown-shielded")).toContainText("17.04");
+    await settle(page);
+    const done = await look(page);
+    expect(done.rows.map((r) => r.id)).toEqual(["breakdown-core", "breakdown-shielded", "breakdown-platform"]);
+    still(pending, done, "both read");
+    await expect(page.getByTestId("hero-room")).toHaveCount(0);
+    await tab(page, "activity");
+    await page.getByTestId("page-activity").waitFor();
+    await tab(page, "home");
+    await page.getByTestId("hero-amount").waitFor();
+    await settle(page);
+    await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+    await expect(page.getByTestId("hero-room")).toHaveCount(0);
+  });
+}
+
+test("a wallet whose Shielded turns out unreadable after Dash has read gives up its Shielded slot", async ({ page }) => {
+  await open(page, "shielded-watch-only", "1", "&hold=shielded_status");
+  await release(page, "shielded_status");
+  await settle(page);
+  await expect(page.getByTestId("breakdown-shielded-pending")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
+  await expect(page.getByTestId("hero-room")).toHaveCount(0);
+  const held = await look(page);
+  // Shown again, Home holds nothing: the band it drew after the status read had no room in it either.
+  await tab(page, "activity");
+  await page.getByTestId("page-activity").waitFor();
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  const fresh = await look(page);
+  expect({ band: held.band, rows: held.rows.map((r) => r.id) }).toEqual({ band: fresh.band, rows: fresh.rows.map((r) => r.id) });
+});

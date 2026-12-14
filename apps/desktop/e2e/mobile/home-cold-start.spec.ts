@@ -54,13 +54,15 @@ const storageKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
 const historyBox = async (page: Page) => (await page.locator(".page-overview .history-header").first().boundingBox())!;
 
-test("Shielded never read: no row and no placeholder for it; the total and the rows with figures show at once, and its row arrives without moving the cards", async ({ page }) => {
+test("Shielded never read: a skeleton row in its slot, no figure; the total and the rows with figures show at once, and its row takes the slot without moving the cards", async ({ page }) => {
   await openPhone(page, "funded", "light", "&hold=shielded_status");
   const first = await heroAtDash(page);
   expect(first.settling).toBe(false);
   expect(first.text).toMatch(/30\.79/);
   await expect(page.getByTestId("breakdown-platform")).toBeVisible();
   await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
+  await expect(page.getByTestId("breakdown-shielded-pending")).toHaveAttribute("data-pending", "true");
+  await expect(page.getByTestId("breakdown-shielded-pending")).not.toContainText(/\d/);
   await expect(page.getByTestId("hero")).not.toContainText("…");
   const before = { hero: await box(page, "hero-amount"), platform: await box(page, "breakdown-platform"), card: await box(page, "shortcut-card"), history: await historyBox(page) };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));

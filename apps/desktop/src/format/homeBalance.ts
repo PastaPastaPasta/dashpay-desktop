@@ -317,19 +317,37 @@ export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
   return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "failed");
 }
 
+/** What a slot of Home's band shows: a balance's row; a zero row for a held balance that read zero
+ * (drawn only, never counted as a balance); a skeleton row while its first read is out; a row with
+ * "—" while that read has failed. */
+export type BandSlotKind = "row" | "zero" | "pending" | "failed";
+
 /** A phone's band under the total, slot by slot in `POOL_ROWS` order. While Home is on screen, a
  * balance that has awaited a figure or shown a row (`held`) keeps its own slot, and so does Dash, so a
- * row that arrives fills its slot and moves no row already shown, and the band never holds fewer
- * slots than it kept (`kept`): it gives no height back. The strip runs to the last row with a figure;
- * a held slot before it with a figure is a row, at zero too, so no gap opens between rows, and one
- * still awaiting its figure is room, drawn as nothing. Slots after the strip are room under it. One
- * balance (`single`) draws no strip: its slots are room while any are held, and none otherwise. */
-export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number): { strip: { pool: Pool; room: boolean }[]; room: number; slots: number } {
+ * row that arrives takes the place of its slot's skeleton and moves no row already shown. Every slot
+ * is a row of one size, so the band never gives height back while Home is shown (`kept`: slots it
+ * held already). With nothing held the strip is its rows, and one balance (`single`) draws none. */
+export function bandLayout(rowPools: readonly Pool[], held: ReadonlySet<Pool>, pools: HomeBalance["pools"], single: boolean, kept: number): { strip: { pool: Pool; kind: BandSlotKind }[]; room: number; slots: number } {
   const rows = new Set(rowPools);
-  const slots = POOL_ROWS.map(({ pool }) => pool).filter((pool) => rows.has(pool) || held.has(pool) || (pool === "core" && held.size > 0));
-  const total = held.size > 0 ? Math.max(slots.length, kept) : single ? 0 : slots.length;
-  const last = single ? -1 : slots.findLastIndex((pool) => rows.has(pool));
-  const strip = slots.slice(0, last + 1).map((pool) => ({ pool, room: !rows.has(pool) && !known(pools[pool]) }));
+  if (held.size === 0) {
+    if (single) return { strip: [], room: 0, slots: 0 };
+    return { strip: rowPools.map((pool) => ({ pool, kind: "row" as const })), room: 0, slots: rowPools.length };
+  }
+  const kind = (pool: Pool): BandSlotKind | null => {
+    if (rows.has(pool)) return "row";
+    const reading = pools[pool];
+    if (known(reading)) return "zero";
+    if (reading === "loading") return "pending";
+    if (reading === "failed") return "failed";
+    return null;
+  };
+  const strip = POOL_ROWS.map(({ pool }) => pool)
+    .filter((pool) => rows.has(pool) || held.has(pool) || pool === "core")
+    .flatMap((pool) => {
+      const k = kind(pool);
+      return k ? [{ pool, kind: k }] : [];
+    });
+  const total = Math.max(strip.length, kept);
   return { strip, room: total - strip.length, slots: total };
 }
 

@@ -1740,8 +1740,12 @@
   margin-top: var(--dw-space-s);
 }
 
+/* Every balance row is one box at every text size, its label alone or with a caption, its figure
+   alone or with its value, a skeleton too: a row that arrives in a slot moves nothing. Whole pixels,
+   so no row's content tips the box by a fraction. */
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
-  min-height: 44px;
+  min-height: max(44px, calc(var(--ph-subhead-line) + var(--ph-caption-line) + 2 * var(--dw-space-xxxs)));
+  min-height: max(44px, round(up, var(--ph-subhead-line) + var(--ph-caption-line) + 2 * var(--dw-space-xxxs), 1px));
   padding-block: var(--dw-space-xxxs);
 }
 
@@ -1996,8 +2000,18 @@
 }
 
 /* Room for the balance rows still to come: the band keeps their height and shows nothing there. */
-[data-layout="compact"] .page-overview .hero-band :is(.hero-room, .hero-breakdown > .breakdown-room) {
+[data-layout="compact"] .page-overview .hero-band .hero-room {
   visibility: hidden;
+}
+
+/* A balance's first read still out: its row, with a skeleton where its figure will be. */
+[data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell[data-pending] .breakdown-amount > [aria-hidden="true"] {
+  display: inline-block;
+  inline-size: 4.5em;
+  border-radius: var(--dw-radius-standard);
+  block-size: 0.9em;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--dw-role-text-on-hero) 22%, transparent);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-breakdown + .hero-room {
@@ -2282,7 +2296,8 @@
 }
 
 /* Under the balance, one line that is always there: the price and, for Dash alone, what is pending
-   beside it; the pending button keeps its 44 pt target without making the line taller. */
+   beside it; the pending button keeps its 44 pt target without making the line taller. The line is
+   whole pixels, so the pending button coming or going moves nothing by a fraction. */
 [data-layout="compact"] .page-overview .hero-band .hero-sub {
   display: flex;
   flex-wrap: wrap;
@@ -2290,6 +2305,7 @@
   justify-content: center;
   column-gap: var(--dw-space-s);
   min-block-size: var(--dw-type-callout-line);
+  min-block-size: round(up, var(--dw-type-callout-line), 1px);
 }
 
 [data-layout="compact"] .page-overview .hero-band .hero-sub > .hero-fiat {

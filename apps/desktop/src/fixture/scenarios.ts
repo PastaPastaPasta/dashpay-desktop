@@ -2725,6 +2725,16 @@ const SCENARIOS = {
     if (w.pending.shielded) w.pending.shielded.balance = String(1_704_000_000 * 1000);
     return w;
   },
+  /** `funded` with Shielded at zero (used before, so it is no new pool): a held Shielded read answers 0
+   * between Dash and Platform. */
+  "funded-shielded-zero": (t): World => {
+    const w = base(t);
+    if (w.pending.shielded) {
+      w.pending.shielded.balance = "0";
+      w.pending.shielded.notes = [];
+    }
+    return w;
+  },
   /** `fiat-testnet-shielded-only` with a DashPay name and today's rows: Dash added to Shielded, and three
    * Platform receipts (0.00006843, a fraction of a duff, 0.0009). */
   "fiat-testnet-home-rows": (t): World => {
