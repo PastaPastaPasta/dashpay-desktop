@@ -110,13 +110,28 @@ fn the_engine_calls_futures_stay_small() {
         "DashPay::platform_receive_address",
         dp.platform_receive_address()
     );
-    z!("DashPay::token_balances", dp.token_balances("i".into()));
+    z!(
+        "DashPay::token_balances",
+        dp.token_balances(Some("i".into()))
+    );
     z!(
         "DashPay::token_history",
         dp.token_history("i".into(), "t".into())
     );
     z!("DashPay::add_token", dp.add_token("t".into(), "a".into()));
     z!("DashPay::tip_balance", dp.tip_balance("i".into()));
+    z!(
+        "DashPay::shielded_token_quote",
+        dp.shielded_token_quote("t".into(), 1, "r".into())
+    );
+    z!(
+        "DashPay::shielded_token_transfer",
+        dp.shielded_token_transfer("t".into(), 1, "r".into(), "g".into())
+    );
+    z!(
+        "DashPay::token_transfer",
+        dp.token_transfer("i".into(), "t".into(), 1, "r".into(), None, "g".into())
+    );
     z!(
         "NetworkSession::import_wallet",
         session.import_wallet(
