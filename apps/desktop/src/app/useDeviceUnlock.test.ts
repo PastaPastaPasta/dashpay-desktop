@@ -3,13 +3,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Backend } from "../api/backend";
-import type { DeviceUnlockStatus } from "../api/generated/types";
+import type { DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
 import { BackendContext } from "../api/queries";
 import { device, installDeviceBridge, webDeviceInfo } from "./device";
-import { ONBOARDING_PIN_WAIT_MS, PIN_OFFER_WAIT_MS, usePinAvailable, usePinOffer, usePinOfferDecided } from "./useDeviceUnlock";
+import { ONBOARDING_PIN_WAIT_MS, PIN_OFFER_WAIT_MS, useDeviceUnlock, usePinAvailable, usePinOffer, usePinOfferDecided } from "./useDeviceUnlock";
 
-// Whether a new PIN is offered: only once the engine has answered (a status read, its probe in),
-// and only where it can be kept; after a bounded wait with no answer, none. Every render is
+// Whether a new PIN is offered: only once the PIN probe has answered (its own request, never a
+// status), and only where it can be kept; after a bounded wait with no answer, none. Every render is
 // recorded, so no frame may offer a PIN before the answer.
 
 type Frame = { available: boolean; offer: boolean | "waiting" | "gaveUp"; decided: boolean | "gaveUp" | null };
@@ -19,7 +19,11 @@ let client: QueryClient;
 let waitMs = PIN_OFFER_WAIT_MS;
 const desktop = device.info;
 
-const STATUS: DeviceUnlockStatus = {
+const STATUS: PinProbeStatus = { pinUnknown: false };
+const CANNOT: PinProbeStatus = { pinReason: "noHardware", pinUnknown: false };
+const UNKNOWN: PinProbeStatus = { pinUnknown: true };
+/** A status that says nothing of a new PIN yet, as every status before the probe has answered. */
+const PROMPT_STATUS: DeviceUnlockStatus = {
   available: true,
   reason: null,
   biometrics: false,
@@ -29,26 +33,31 @@ const STATUS: DeviceUnlockStatus = {
   pin: false,
   pinWaitSecs: null,
   pinAttemptsLeft: null,
-  pinUnknown: false,
+  pinUnknown: true,
 };
-const CANNOT: DeviceUnlockStatus = { ...STATUS, available: false, reason: "noHardware", pinReason: "noHardware" };
-const UNKNOWN: DeviceUnlockStatus = { ...STATUS, pinUnknown: true };
 
-function held() {
-  let answer!: (status: DeviceUnlockStatus) => void;
-  const promise = new Promise<DeviceUnlockStatus>((resolve) => (answer = resolve));
+function held<T = PinProbeStatus>() {
+  let answer!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (answer = resolve));
   return { promise, answer };
 }
 
-function backend(status: (() => Promise<DeviceUnlockStatus>) | undefined, pinSupported = true): Backend {
+function backend(
+  probe: (() => Promise<PinProbeStatus>) | undefined,
+  pinSupported = true,
+  status: () => Promise<DeviceUnlockStatus> = async () => PROMPT_STATUS,
+): Backend {
   return {
     pinSupported,
     lockStatus: async () => ({ state: "unlocked", encrypted: true, walletsWithSecrets: [] }),
-    deviceUnlockStatus: status,
+    deviceUnlockStatus: probe ? status : undefined,
+    deviceUnlockPinProbe: probe,
   } as unknown as Backend;
 }
 
 function Probe() {
+  // As Security does: the status read beside the offer.
+  useDeviceUnlock();
   frames.push({ available: usePinAvailable(), offer: usePinOffer(waitMs), decided: usePinOfferDecided(waitMs) });
   return null;
 }
@@ -87,7 +96,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("a phone whose status has not answered offers no PIN and waits; once it answers that it can, the PIN is offered", async () => {
+it("a phone whose probe has not answered offers no PIN and waits; once it answers that it can, the PIN is offered", async () => {
   phone();
   const status = held();
   await mount(backend(() => status.promise));
@@ -118,7 +127,7 @@ it("a probe still out (`pinUnknown`) is neither can nor cannot: the phone waits,
   for (let i = 0; i < 5; i++) await settled();
   for (let i = 0; i < 4 && frames.at(-1)?.offer === "waiting"; i++) {
     expect(frames.at(-1)).toEqual({ available: false, offer: "waiting", decided: null });
-    await act(async () => void (await client.refetchQueries({ queryKey: ["deviceUnlock"] })));
+    await act(async () => void (await client.refetchQueries({ queryKey: ["pinProbe"] })));
     for (let j = 0; j < 5; j++) await settled();
   }
   const first = frames.findIndex((f) => f.offer !== "waiting");
@@ -172,4 +181,45 @@ it("a build that makes no PIN wallets offers none on a phone that could keep one
   await mount(backend(async () => STATUS, false));
   await answered();
   expect(frames.at(-1)).toEqual({ available: false, offer: false, decided: false });
+});
+
+it("only the probe's own answer offers a PIN: a status, prompt or held, never does", async () => {
+  phone();
+  const probe = held();
+  const status = held<DeviceUnlockStatus>();
+  await mount(backend(() => probe.promise, true, () => status.promise));
+  await act(async () => status.answer({ ...PROMPT_STATUS, pinUnknown: false }));
+  for (let i = 0; i < 5; i++) await settled();
+  expect(frames.every((f) => !f.available && f.offer === "waiting" && f.decided === null)).toBe(true);
+  await act(async () => probe.answer(STATUS));
+  await answered();
+  expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
+});
+
+it("a status that never answers holds up no PIN offer: the probe's answer alone decides it", async () => {
+  phone();
+  await mount(backend(async () => STATUS, true, () => new Promise<DeviceUnlockStatus>(() => {})));
+  await answered();
+  expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
+});
+
+it("a status read again for a new vault state (a credential change, a lock), and held, never takes the offer back to waiting", async () => {
+  phone();
+  let wallets: string[] = [];
+  let statuses = 0;
+  const b = {
+    pinSupported: true,
+    lockStatus: async () => ({ state: "unlocked", encrypted: true, walletsWithSecrets: wallets }),
+    deviceUnlockStatus: () => (++statuses === 1 ? Promise.resolve(PROMPT_STATUS) : new Promise<DeviceUnlockStatus>(() => {})),
+    deviceUnlockPinProbe: async () => STATUS,
+  } as unknown as Backend;
+  await mount(b);
+  await answered();
+  expect(frames.at(-1)).toEqual({ available: true, offer: true, decided: true });
+  const from = frames.length;
+  wallets = ["a"];
+  await act(async () => void (await client.refetchQueries({ queryKey: ["lockStatus"] })));
+  for (let i = 0; i < 5; i++) await settled();
+  expect(statuses).toBeGreaterThan(1);
+  expect(frames.slice(from).every((f) => f.offer === true && f.available)).toBe(true);
 });

@@ -792,7 +792,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
         onEdit={() => model.passphraseEdited()}
         onSubmit={(text, confirmation) => model.submitPassphrase(text, confirmation)}
       >
-        {phone && (pinSupported || unlock.available) && (
+        {phone && decided !== "gaveUp" && (pinSupported || unlock.available) && (
           <DashButton variant="tintedBlue" data-testid="onboarding-use-pin" onClick={() => setPassphrase(false)}>
             {pinSupported ? t("onboarding.pin.usePin") : t("onboarding.device.useWith", { method: methodName })}
           </DashButton>

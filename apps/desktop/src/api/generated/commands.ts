@@ -212,6 +212,7 @@ import type {
   PendingTopUp,
   PhraseBackupEntry,
   PhraseCheck,
+  PinProbeStatus,
   Place,
   PlatformActivity,
   PlatformAddressBalance,
@@ -919,6 +920,16 @@ export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
  */
 export function deviceUnlockStatus(): Promise<DeviceUnlockStatus> {
   return invoke<DeviceUnlockStatus>("device_unlock_status");
+}
+
+/**
+ * Whether this phone can keep a new app PIN, asked only by a screen about to offer one
+ * (docs/design/MOBILE-UNLOCK.md). It answers at once: the probe, a throwaway device-bound
+ * item written and deleted on the store's own worker, runs in the background, and until it
+ * answers this says `pinUnknown`. No prompt; on the desktop, `pinReason: notSupported`.
+ */
+export function deviceUnlockPinProbe(): Promise<PinProbeStatus> {
+  return invoke<PinProbeStatus>("device_unlock_pin_probe");
 }
 
 /**
@@ -5467,6 +5478,7 @@ export type CommandArgs = {
   recover_with_mnemonic: { walletId: string; mnemonic: string; bip39Passphrase: string; newPassphrase: string };
   destroy_vault: { credential: CredentialSpec };
   device_unlock_status: {  };
+  device_unlock_pin_probe: {  };
   create_vault_with_device: { prompt: DevicePrompt };
   unlock_with_device: { mixingOnly: boolean; prompt: DevicePrompt };
   add_passphrase: { newPassphrase: string; prompt: DevicePrompt };
@@ -6082,6 +6094,7 @@ export type CommandResults = {
   recover_with_mnemonic: VaultRecovery;
   destroy_vault: LockStatus;
   device_unlock_status: DeviceUnlockStatus;
+  device_unlock_pin_probe: PinProbeStatus;
   create_vault_with_device: LockStatus;
   unlock_with_device: LockStatus;
   add_passphrase: LockStatus;
@@ -6699,6 +6712,7 @@ export const COMMANDS: Record<CommandName, string> = {
   recover_with_mnemonic: "vault",
   destroy_vault: "vault",
   device_unlock_status: "vault",
+  device_unlock_pin_probe: "vault",
   create_vault_with_device: "vault",
   unlock_with_device: "vault",
   add_passphrase: "vault",

@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DeviceUnlockStatus } from "../api/generated/types";
+import type { DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
@@ -19,9 +19,27 @@ export function useDeviceUnlockQuery(enabled = true) {
     staleTime: 0,
     // Back in the app the PIN's wait is read again: the time away counted there, not here.
     refetchOnWindowFocus: "always",
-    // The phone has not said yet whether it can keep a PIN (its probe is out): asked again.
-    refetchInterval: (query) => (query.state.data?.pinUnknown === true ? 1_000 : false),
     enabled,
+  });
+}
+
+/** Whether this phone can keep a new app PIN, for a screen about to offer one only (onboarding's
+ * protect step, Security's move to a PIN, Forgot's new credential): never the lock screen or the
+ * shell, whose statuses never wait on the probe. Asked again each second while the probe is out. A
+ * lasting "cannot" is read into the status too (no "set a screen lock" where that would not help). */
+export function usePinProbeQuery() {
+  const backend = useBackend();
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: keys.pinProbe,
+    queryFn: async (): Promise<PinProbeStatus | null> => {
+      const answer = backend.deviceUnlockPinProbe ? await backend.deviceUnlockPinProbe() : null;
+      if (answer?.pinReason != null) void queryClient.invalidateQueries({ queryKey: keys.deviceUnlock });
+      return answer;
+    },
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.pinUnknown === true ? 1_000 : false),
+    enabled: device.info.mobile,
   });
 }
 
@@ -38,14 +56,14 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
 }
 
 /** A new app PIN can be asked for: the build makes PIN wallets, and this device can keep one. The
- * engine says why not (`pinReason`, e.g. no secure hardware on the Android emulator) before any PIN
+ * probe says why not (`pinReason`, e.g. no secure hardware on the Android emulator) before any PIN
  * pad shows, so nobody types a PIN twice to learn it was never possible. */
 export function usePinAvailable(): boolean {
   const supported = useBackend().pinSupported === true;
-  const status = useDeviceUnlock();
-  // Only an answer offers a PIN: a status not yet read, or one whose probe has not answered
-  // (`pinUnknown`), is not one this device can keep.
-  return supported && status !== null && status.pinUnknown !== true && status.pinReason == null;
+  const probe = usePinProbeQuery().data;
+  // Only the probe's own answer offers a PIN: one not yet read, or still out (`pinUnknown`), is not
+  // one this device can keep. A status's cached fields never do.
+  return supported && probe != null && probe.pinUnknown !== true && probe.pinReason == null;
 }
 
 /** How long a screen waits for the phone's answer before it draws without a PIN offer: a status
@@ -55,13 +73,13 @@ export const PIN_OFFER_WAIT_MS = 5_000;
  * inside this. */
 export const ONBOARDING_PIN_WAIT_MS = 15_000;
 
-/** On a phone, whether a new PIN is offered: `"waiting"` until the engine has said (a status not
- * yet read, or one whose probe has not answered), so a screen never shows a PIN pad and then takes
+/** On a phone, whether a new PIN is offered: `"waiting"` until the probe has answered (not yet
+ * read, or still out), so a screen never shows a PIN pad and then takes
  * it back; `"gaveUp"` once `waitMs` passed with no answer: no PIN offered, which is always possible
  * (a later answer may still offer one). A computer offers none and never waits. */
 export function usePinOffer(waitMs = PIN_OFFER_WAIT_MS): boolean | "waiting" | "gaveUp" {
   const available = usePinAvailable();
-  const query = useDeviceUnlockQuery();
+  const query = usePinProbeQuery();
   const unknown = query.isPending || query.data?.pinUnknown === true;
   const waiting = device.info.mobile && unknown;
   const [gaveUp, setGaveUp] = useState(false);

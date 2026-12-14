@@ -195,8 +195,12 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const pinWallet = isPinWallet(deviceUnlock);
   // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one; a phone
   // shows the page once it knows, so no row is offered and then taken back.
+  // Only the first answer gates the page: once drawn it stays (an open sheet keeps its form) when
+  // a credential change or a lock-state change reads the status again.
   const pinOffer = usePinOffer();
-  const pinSupported = pinOffer === true;
+  const lastOffer = useRef<boolean | "gaveUp" | null>(null);
+  if (pinOffer !== "waiting") lastOffer.current = pinOffer;
+  const pinSupported = lastOffer.current === true;
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();
@@ -205,7 +209,7 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
   const choices = autoLockChoices(mobile);
-  if (pinOffer === "waiting") return null;
+  if (lastOffer.current === null) return null;
   return (
     <>
       <SettingsCard title={t("settings.security.encryption")} testId="settings-encryption">

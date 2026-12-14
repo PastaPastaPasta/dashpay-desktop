@@ -1575,14 +1575,14 @@ pinWaitSecs: number | null,
 pinAttemptsLeft: number | null,
 /**
  * Why this device can't keep a new app PIN (no secure hardware for its
- * items, an OS too old, not a phone); absent when it can, so a PIN is
- * asked for only where it can be kept ([`DeviceUnlock::pin_probe`]).
+ * items, an OS too old, not a phone), as the PIN probe already answered
+ * ([`DeviceUnlock::pin_probe`]); a status never asks it. A PIN is
+ * offered only from the probe's own answer (`deviceUnlockPinProbe`).
  */
 pinReason?: DeviceUnavailableReason,
 /**
- * The device has not said yet whether it can keep a new app PIN (its
- * probe is still out): neither "can" nor "cannot". A screen that offers
- * a PIN waits and reads the status again.
+ * The PIN probe has not answered yet (or was never asked): neither
+ * "can" nor "cannot".
  */
 pinUnknown: boolean, };
 
@@ -3444,6 +3444,19 @@ export type PhraseBackupEntry = { walletId: string, state: PhraseBackup, };
  * A check to ask: the words at `positions` (0-based, ascending), answered with `ticket`.
  */
 export type PhraseCheck = { ticket: string, positions: Array<number>, };
+
+/**
+ * `deviceUnlockPinProbe`: whether this device can keep a new app PIN, as far as is known.
+ */
+export type PinProbeStatus = {
+/**
+ * It can't, for this lasting reason.
+ */
+pinReason?: DeviceUnavailableReason,
+/**
+ * The probe has not answered yet: ask again.
+ */
+pinUnknown: boolean, };
 
 /**
  * A city (or the area of a ZIP code) to measure distances from.
