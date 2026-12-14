@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { fixtureUrl, openToolsTab, THEMES, trackPageErrors } from "./helpers";
+import { fixtureUrl, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { seriousAxeViolations } from "./axe";
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme));
     await page.getByTestId("onboarding-trezor").click();

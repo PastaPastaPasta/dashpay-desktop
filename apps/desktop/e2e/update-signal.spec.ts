@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES } from "./helpers";
+import { fixtureUrl, FUNCTIONAL_THEMES } from "./helpers";
 
 test("an automatic update offer outlasts its toast without interrupting Home", async ({ page }) => {
   await page.clock.install();
@@ -20,7 +20,7 @@ test("an automatic update offer outlasts its toast without interrupting Home", a
   await expect(page.getByTestId("sidebar-update")).toHaveText("Update available");
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`a found update stays reachable from the sidebar until restart (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 620 });
     await page.goto(fixtureUrl("funded", theme, "&updates=available&update=1.2.3"));

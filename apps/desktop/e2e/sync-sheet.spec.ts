@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { artifactPath, fixtureUrl, fontsReady, THEMES } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES } from "./helpers";
 
 // Sync progress (IOS-023): the status bar's sync item opens a sheet with each phase's own progress.
 
@@ -27,7 +27,7 @@ test("the open sheet waits for a stall reading and clears the warning on recover
   await expect(warning).toHaveCount(0);
 });
 
-for (const theme of THEMES)
+for (const theme of FUNCTIONAL_THEMES)
   test(`the status bar's sync item shows each phase, ${theme}`, async ({ page }, info) => {
     await page.goto(fixtureUrl("empty-syncing", theme));
     await page.getByTestId("toolbar").waitFor();

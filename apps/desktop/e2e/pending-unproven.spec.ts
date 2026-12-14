@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { en } from "../src/i18n/en";
 import { seriousAxeViolations } from "./axe";
 import { PAYEE } from "./wallet";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // A coin withheld while the payment that sent it may never confirm: Home shows it pending, Coin
 // Selection says why it can't be picked, and the payment's details show the line and Abandon's hint.
@@ -21,7 +21,7 @@ async function shot(page: Page, name: string, theme: Theme) {
 }
 
 test.describe("A withheld coin", () => {
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`Home shows it pending, Coin Selection says why, and the payment's details explain it (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("pending-unproven", theme));
@@ -59,7 +59,7 @@ test.describe("A withheld coin", () => {
     });
   }
 
-  for (const theme of THEMES) {
+  for (const theme of FUNCTIONAL_THEMES) {
     test(`an abandoned payment's details say while a coin it spent is being checked (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("abandon-checking", theme));
