@@ -2488,7 +2488,12 @@ export type ListedMasternode = { proTxHash: string, facts: ListFacts, tracked: b
 /**
  * What `device_locate` answers (`Located` in app/device.ts).
  */
-export type Located = { "kind": "found", at: GeoPoint, } | { "kind": "denied" } | { "kind": "unavailable" };
+export type Located = { "kind": "found", at: GeoPoint,
+/**
+ * The OS's last fix, a few minutes old at most, answered at once:
+ * `device_locate(fresh)` brings a newer one.
+ */
+recent: boolean, } | { "kind": "denied" } | { "kind": "dismissed" } | { "kind": "unavailable" };
 
 /**
  * How finishing one transfer ended.

@@ -3767,12 +3767,14 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
 }
 
 /**
- * Where the device is, once, behind the OS's when-in-use permission
- * (asked the first time). `denied` leads to Settings, `unavailable` to
- * the manual place entry.
+ * Where the device is, asked of the OS on every call, its permission
+ * prompt included. Not `fresh`: the OS's last fix at once when it is a
+ * few minutes old at most (`recent`); `fresh`: only a newer one.
+ * `denied` leads to Settings, `dismissed` to nothing (the next call asks
+ * again), `unavailable` to the manual place entry.
  */
-export function deviceLocate(): Promise<Located> {
-  return invoke<Located>("device_locate");
+export function deviceLocate(fresh: boolean): Promise<Located> {
+  return invoke<Located>("device_locate", { fresh });
 }
 
 /**
@@ -5779,7 +5781,7 @@ export type CommandArgs = {
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
   device_set_screen_bright: { on: boolean };
-  device_locate: {  };
+  device_locate: { fresh: boolean };
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };

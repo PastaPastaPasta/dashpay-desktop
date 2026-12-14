@@ -2267,6 +2267,8 @@ mod tests {
 
     /// A listener that records whether anything connected, and what the
     /// first line was.
+    /// A listener keeping the first request line it is sent, stored before
+    /// the connection closes: a client sees the close only once it is kept.
     fn watch() -> (u16, std::sync::Arc<std::sync::Mutex<Option<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -2274,13 +2276,30 @@ mod tests {
         let log = std::sync::Arc::clone(&seen);
         thread::spawn(move || {
             if let Ok((stream, _)) = listener.accept() {
+                let mut reader = BufReader::new(stream);
                 let mut line = String::new();
-                let _ = BufReader::new(stream).read_line(&mut line);
-                *log.lock().unwrap() = Some(line.trim_end().to_owned());
+                let _ = reader.read_line(&mut line);
+                *log.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(line.trim_end().to_owned());
+                drop(reader);
             }
         });
         (port, seen)
     }
+
+    /// What `watch` was sent, waited for up to `WATCHED_WITHIN`: none means
+    /// nothing arrived in that time.
+    fn watched(seen: &std::sync::Mutex<Option<String>>) -> Option<String> {
+        let deadline = std::time::Instant::now() + WATCHED_WITHIN;
+        loop {
+            let line = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            if line.is_some() || std::time::Instant::now() >= deadline {
+                return line;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    const WATCHED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
     /// Through the real guard (https only, CTX's domains): a CTX name that
     /// resolves to a private address is never connected to.
@@ -2292,8 +2311,7 @@ mod tests {
         let url = Url::parse(&format!("https://pay.ctx.com:{port}/pr/1")).unwrap();
         let fetched = tauri::async_runtime::block_on(transport.fetch_request(&url));
         assert_eq!(fetched.unwrap_err(), FetchFailure::Unreachable);
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        assert_eq!(*seen.lock().unwrap(), None, "nothing connects");
+        assert_eq!(watched(&seen), None, "nothing connects");
     }
 
     /// With a proxy configured, the guard goes through it as CTX's other
@@ -2309,7 +2327,7 @@ mod tests {
         let _ = tauri::async_runtime::block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(2), transport.fetch_request(&url)).await
         });
-        assert_eq!(seen.lock().unwrap().as_deref(), Some("CONNECT pay.ctx.com:443 HTTP/1.1"));
+        assert_eq!(watched(&seen).as_deref(), Some("CONNECT pay.ctx.com:443 HTTP/1.1"));
     }
 
     /// A request paid once is not opened again (refused before anything is

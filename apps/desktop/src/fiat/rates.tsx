@@ -5,7 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { RatesView } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
-import { fiatText } from "../format/fiat";
+import { fiatText, formatMinor } from "../format/fiat";
 import { messageTable, t } from "../i18n";
 import { en } from "../i18n/en";
 
@@ -45,6 +45,8 @@ export interface Fiat {
   view: RatesView | undefined;
   /** "Price from 14:05, may be out of date" while stale. */
   staleTitle: string | undefined;
+  /** Zero in the currency ("$0.00"), while a price is shown. */
+  zero?: string;
 }
 
 export function useFiat(): Fiat {
@@ -58,13 +60,14 @@ export function useFiat(): Fiat {
     stale: rate?.stale ?? false,
     staleTitle: rate?.stale ? t("rates.staleTitle", { time }) : undefined,
     text: (duffs) => (rate && typeof duffs === "number" ? fiatText(duffs, rate.price, rate.currency, b.locale) : null),
+    zero: rate ? formatMinor(0n, rate.currency, b.locale) : undefined,
   };
 }
 
 /** The fiat line under an amount. Renders nothing when `hidden` (the amount is masked) or when no
  * price may be shown. */
-export function FiatLine({ fiat, duffs, hidden, className, testId }: { fiat: Fiat; duffs: number | null | undefined; hidden?: boolean; className?: string; testId: string }) {
-  const text = hidden ? null : fiat.text(duffs);
+export function FiatLine({ fiat, duffs, hidden, className, testId, orZero }: { fiat: Fiat; duffs: number | null | undefined; hidden?: boolean; className?: string; testId: string; orZero?: boolean }) {
+  const text = hidden ? null : (fiat.text(duffs) ?? (orZero && duffs === 0 ? (fiat.zero ?? null) : null));
   if (text === null) return null;
   return (
     <span className={`fiat-line${fiat.stale ? " is-stale" : ""}${className ? ` ${className}` : ""}`} data-testid={testId} title={fiat.staleTitle}>
