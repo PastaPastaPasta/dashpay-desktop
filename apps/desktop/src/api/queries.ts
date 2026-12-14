@@ -91,6 +91,9 @@ export const keys = {
    * change invalidates it by name. */
   droppedNotices: (walletId: string) => ["droppedNotices", walletId] as const,
   history: (walletId: string, filter: HistoryFilter, limit: number) => ["history", walletId, filter, limit] as const,
+  /** Every Core asset unlock that pays the wallet, read once: what a payout's name is checked against
+   * (history/payoutNames.ts). Under `historyAll`, so a history change reads it again. */
+  payoutUnlocks: (walletId: string) => ["history", walletId, "payoutUnlocks"] as const,
   txDetailAll: (walletId: string) => ["txDetail", walletId] as const,
   txDetail: (walletId: string, txid: string) => ["txDetail", walletId, txid] as const,
   /** Under the detail's key, so `historyChanged` refreshes the actions with the facts. */

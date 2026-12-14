@@ -9,10 +9,10 @@ vi.mock("../onboarding/model", async (importOriginal) => {
   return { ...actual, useModel: <M,>(model: M) => model };
 });
 import type { Backend } from "../api/backend";
-import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
+import type { NetworkInfo, TxPurpose, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withPayoutName, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, detailRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, payoutNames, withPayoutNames, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
 import { detailWhat, figureType, shownAmount, txIcon, TxTitle, txTitle } from "../format/tx";
@@ -592,34 +592,80 @@ describe("merging into Activity", () => {
     expect(ids(rows)).toContain("shielded:withdrawal:H:mayland");
   });
 
-  it("names a payout the engine has no record of by the Platform or Shielded withdrawal it hides, never Received", () => {
-    const payout = (addr: string): TxRow => ({ ...core(`p-${addr}`, 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: addr, label: null });
-    const moved = act("m", { kind: "moveToCore", state: "done", to: "Xmove", address: null, expectedDuffs: 10_000_000, credits: "10000000000", at: 1000 });
-    const withdrawn = shieldedRow(shield("w", { kind: "withdrawal", direction: "selfTransfer", credits: "10000000000", counterparty: "Xunshield", createdAt: 1000 }));
-    const rows = mergeActivity([payout("Xmove"), payout("Xunshield"), payout("Xother")], false, [platformRow(moved), withdrawn]);
-    expect(rows.map((r) => [r.txid, txTitle(r)])).toEqual([
-      ["p-Xmove", "Withdraw"],
-      ["p-Xunshield", "Unshield"],
-      ["p-Xother", "Received"],
-    ]);
-    expect(withPayoutName(payout("Xmove"), [platformRow(moved)]).purpose).toEqual({ kind: "fromPlatform" });
-    expect(withPayoutName({ ...payout("Xmove"), purpose: { kind: "fromShielded" } }, [platformRow(moved)]).purpose).toEqual({ kind: "fromShielded" });
+  describe("a payout named by the withdrawal it pays out (payoutNames)", () => {
+    const H = 3_600;
+    const unlock = (txid: string, addr: string, amount: number, timestamp: number | null, purpose?: TxPurpose): TxRow => ({ ...core(txid, timestamp ?? 0, amount), timestamp, txType: "platformTransfer", category: "platform", address: addr, label: null, ...(purpose ? { purpose } : {}) });
+    const move = (id: string, to: string, at: number) => act(id, { kind: "moveToCore", state: "done", to, address: null, expectedDuffs: 10_000_000, credits: "10000000000", at });
+    const withdrawal = (id: string, to: string, at: number, coreTxid?: string) => ({ ...shield(id, { kind: "withdrawal", direction: "selfTransfer", credits: "10000000000", counterparty: to, createdAt: at }), ...(coreTxid ? { coreTxid } : {}) });
+    const names = (unlocks: TxRow[], platform: PlatformActivity[], shielded: ShieldedActivity[] = [], complete = true) => Object.fromEntries(payoutNames(unlocks, complete, platform, shielded));
+
+    it("names the one payout of the one withdrawal that could have paid it", () => {
+      expect(names([unlock("own", "Xa", 9_999_810, 1100)], [move("m", "Xa", 1000)])).toEqual({ own: { kind: "fromPlatform" } });
+      expect(names([unlock("own", "Xs", 9_999_810, 1100)], [], [withdrawal("w", "Xs", 1000)])).toEqual({ own: { kind: "fromShielded" } });
+    });
+
+    it("names neither when another payment to that address could be the payout, whichever is closer in time", () => {
+      // The reviewer's case: a payer's 0.095 lands closer to the withdrawal than the user's own payout.
+      const both = [unlock("own", "Xa", 9_999_810, 1100), unlock("payer", "Xa", 9_500_000, 1050)];
+      expect(names(both, [move("m", "Xa", 1000)])).toEqual({});
+      expect(names([unlock("own", "Xa", 9_999_810, 1100), unlock("named", "Xa", 9_999_810, 1200, { kind: "fromPlatform" })], [move("m", "Xa", 1000)])).toEqual({});
+    });
+
+    it("names neither when two withdrawals could have paid the one payout", () => {
+      expect(names([unlock("own", "Xa", 9_999_810, 1100)], [move("m1", "Xa", 1000), move("m2", "Xa", 1050)])).toEqual({});
+    });
+
+    it("never names a payment a day or more after the withdrawal, or long before it", () => {
+      expect(names([unlock("later", "Xa", 9_200_000, 1000 + 30 * 24 * H)], [move("m", "Xa", 1000)])).toEqual({});
+      expect(names([unlock("next-day", "Xa", 9_999_810, 1000 + 25 * H)], [move("m", "Xa", 1000)])).toEqual({});
+      expect(names([unlock("before", "Xa", 9_999_810, 1000 - 3 * H)], [move("m", "Xa", 1000)])).toEqual({});
+      expect(names([unlock("delayed", "Xa", 9_999_810, 1000 + 23 * H)], [move("m", "Xa", 1000)])).toEqual({ delayed: { kind: "fromPlatform" } });
+    });
+
+    it("never names a payment with no time, and one with no time wins no match", () => {
+      expect(names([unlock("untimed", "Xa", 9_999_810, null)], [move("m", "Xa", 1000)])).toEqual({});
+      expect(names([unlock("own", "Xa", 9_999_810, 1100), unlock("untimed", "Xa", 9_999_810, null)], [move("m", "Xa", 1000)])).toEqual({ own: { kind: "fromPlatform" } });
+    });
+
+    it("names nothing when the read of the wallet's payouts stopped short: a rival could be on a page not read", () => {
+      expect(names([unlock("own", "Xa", 9_999_810, 1100)], [move("m", "Xa", 1000)], [], false)).toEqual({});
+    });
+
+    it("leaves a Shielded withdrawal with a recorded Dash txid to that exact link", () => {
+      expect(names([unlock("own", "Xs", 9_999_810, 1100)], [], [withdrawal("w", "Xs", 1000, "own")])).toEqual({});
+      expect(withShieldedLegs([unlock("own", "Xs", 9_999_810, 1100)], [withdrawal("w", "Xs", 1000, "own")])[0].purpose).toEqual({ kind: "fromShielded" });
+    });
+
+    it("names the row the same in every list and in its details sheet", () => {
+      const read = payoutNames([unlock("own", "Xa", 9_999_810, 1100)], true, [move("m", "Xa", 1000)], []);
+      const [listed] = withPayoutNames([unlock("own", "Xa", 9_999_810, 1100)], read);
+      expect(txTitle(listed)).toBe("Withdraw");
+      const done = <T,>(data: T) => ({ data, isPending: false });
+      const sheet = detailRow(unlock("own", "Xa", 9_999_810, 1100), { shielded: done([] as ShieldedActivity[]), status: done(null), names: done(read) });
+      expect(sheet).toEqual({ row: listed, settling: false });
+      // An engine-named row keeps its name.
+      expect(withPayoutNames([unlock("own", "Xa", 9_999_810, 1100, { kind: "fromShielded" })], read)[0].purpose).toEqual({ kind: "fromShielded" });
+      // Hiding the withdrawal row beside its payout names nothing by itself.
+      const [row] = mergeActivity([unlock("own", "Xa", 9_999_810, 1100)], false, [platformRow(move("m", "Xa", 1000))]);
+      expect(txTitle(row)).toBe("Received");
+    });
   });
 
-  it("names the details sheet's payout as its row, and holds the heading until the reads that may name it answer", () => {
+  it("holds the details sheet's name until the reads that may name it answer, a lock only for Shielded's", () => {
     const payout: TxRow = { ...core("p", 1100), txType: "platformTransfer", category: "platform", amount: 9_999_810, address: "Xmove", label: null };
-    const moved = act("m", { kind: "moveToCore", state: "done", to: "Xmove", address: null, expectedDuffs: 10_000_000, credits: "10000000000", at: 1000 });
+    const lock: TxRow = { ...core("l", 1100, -1_000), txType: "assetLock", category: "platform" };
     const done = <T,>(data: T) => ({ data, isPending: false });
     const waiting = { data: undefined, isPending: true };
-    const settled = { shielded: done([] as ShieldedActivity[]), status: done(null), platform: done([moved]) };
-    expect(detailRow(payout, settled)).toEqual({ row: { ...payout, purpose: { kind: "fromPlatform" } }, settling: false });
-    expect(detailRow(payout, { ...settled, platform: done([] as PlatformActivity[]) }).row?.purpose).toBeUndefined();
-    for (const pending of ["shielded", "status", "platform"] as const) expect(detailRow(payout, { ...settled, [pending]: waiting }).settling).toBe(true);
+    const settled = { shielded: done([] as ShieldedActivity[]), status: done(null), names: done(new Map() as ReadonlyMap<string, TxPurpose>) };
+    expect(detailRow(payout, settled)).toEqual({ row: payout, settling: false });
+    for (const pending of ["shielded", "status", "names"] as const) expect(detailRow(payout, { ...settled, [pending]: waiting }).settling).toBe(true);
+    expect(detailRow(lock, { ...settled, names: waiting }).settling).toBe(false);
+    expect(detailRow(lock, { ...settled, shielded: waiting }).settling).toBe(true);
     // A read that failed has answered: the sheet shows what it knows.
-    expect(detailRow(payout, { ...settled, platform: { data: undefined, isPending: false } }).settling).toBe(false);
+    expect(detailRow(payout, { ...settled, names: { data: undefined, isPending: false } })).toEqual({ row: payout, settling: false });
     // A row the engine names, or one that is no lock or unlock, never waits.
-    expect(detailRow({ ...payout, purpose: { kind: "fromShielded" } }, { shielded: waiting, status: waiting, platform: waiting }).settling).toBe(false);
-    expect(detailRow(core("x", 1), { shielded: waiting, status: waiting, platform: waiting }).settling).toBe(false);
+    expect(detailRow({ ...payout, purpose: { kind: "fromShielded" } }, { shielded: waiting, status: waiting, names: waiting }).settling).toBe(false);
+    expect(detailRow(core("x", 1), { shielded: waiting, status: waiting, names: waiting }).settling).toBe(false);
   });
 
   it("never folds a held move: next to a Platform move and its cancel whose outcome is unknown", () => {

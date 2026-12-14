@@ -290,7 +290,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       // history in the engine, and during sync events arrive up to 4 times a second (contacts
       // events in bursts, one per identity and landing name).
       client.setQueriesData<InfiniteData<HistoryRows, string | null>>({ queryKey: keys.historyAll(event.walletId) }, (d) =>
-        d && d.pages.length > 1 ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : d,
+        d?.pages && d.pages.length > 1 ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : d,
       );
     }
     // A wallet that comes (a restore, a re-import) or goes keeps none of its receive reads: the
