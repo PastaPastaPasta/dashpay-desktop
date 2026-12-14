@@ -18,7 +18,7 @@ import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { CameraMessage } from "./CameraScanSheet";
 import { showShellToast } from "./toast";
-import { CameraScanModel, cameraSupported, grabFrame } from "./cameraScan";
+import { CameraScanModel, cameraSupported, grabFrame, showStream } from "./cameraScan";
 import { ownSurfaceUntilReturn } from "../app/appPresence";
 import { PasteButton } from "./PasteButton";
 
@@ -153,10 +153,8 @@ function WebScan({ onCodes, onClose, testId }: { onCodes: ScanHandler; onClose: 
   const stream = camera.stream;
   useEffect(() => {
     const el = video.current;
-    if (!el) return;
-    el.srcObject = stream;
-    if (stream) void el.play().catch(() => undefined);
-  }, [stream]);
+    return el ? showStream(el, stream, () => model.stalled()) : undefined;
+  }, [stream, model]);
   const torch = useTorch(stream);
 
   const state = supported ? camera.state : { kind: "unsupported" as const };

@@ -43,7 +43,8 @@ wherever a passphrase is accepted.
   reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
 - **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
   in one row above the keys; the keys on the page colour below. The biometric asks by itself once
-  per appearance; cancelled or failed, the pad is there, and its biometric key asks again. A wrong
+  per appearance, except after a lock the user asked for (below); cancelled, failed or not asked,
+  the pad is there, and its biometric key asks. A wrong
   PIN shakes and clears and says the tries left from the first wrong one ("Wrong PIN · 7 tries
   left"; for the last three, what the last does: "2 tries, then you need your phrase"); before a
   try the line says only the last three; beside a wait only the count; a wait is a countdown; after
@@ -72,7 +73,16 @@ wherever a passphrase is accepted.
 - **Lock screen.** A device-protected wallet, or a passphrase wallet with biometric unlock on, asks
   for the phone's prompt by itself once each time the lock screen appears, and only while the app
   is on screen; after a cancel or a failure it waits for the Unlock button and says the wallet is
-  still locked. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
+  still locked. After a lock the user asked for (More ▸ Lock wallet, the header's lock, the lock
+  shortcut or the shell's lock command) it does not ask by itself: the lock screen waits for a tap
+  on its unlock control, so a face or a finger at the phone does not open the wallet again at once.
+  It asks by itself as before at app start, after an automatic lock, and once the user has left
+  the app and come back (the shell's `presence: away`; without a shell, the page hidden other than
+  by a surface of ours). The wait ends when the wallet opens, by any path, or when a lock fails.
+  `app/lockPromptWait.ts` holds this in memory only (a restart asks); it
+  only ever holds back a prompt, and a tap asks exactly as the automatic prompt would, under the
+  same attempts and waits. A computer's Touch ID or Windows Hello never asks by itself, after any
+  lock: it is a button. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
   lock). A passphrase wallet shows the field with Unlock right under it. Quick Receive (a receive
   address, read while locked) and Scan to pay (app/lockScan.ts: the scanned payment request waits,
   alone, for the unlock, which lands on Pay filled in) sit in the thumb zone. "For mixing only" is not on a
@@ -598,10 +608,28 @@ deletable), its entry kept as the only key to an earlier copy of the vault, and 
 for its passphrase, so the vault's own answer to a typed one decides. A device-lock wallet's lock
 screen has no passphrase field otherwise. When the vault file is damaged rather than changed, no
 passphrase opens it: the message also points to restoring with the recovery phrase, which the
-lock screen offers. Wipe (`destroy_vault`), every new vault and every recovery delete each
-set-aside entry, then its file (kept while an entry could not be deleted, for the next one to
-try), so no secret of an earlier vault outlives them; an earlier build's
-`device-unlock.refused.json` goes the same way.
+lock screen offers.
+
+Wipe (`destroy_vault`), every new vault and every recovery try to delete each set-aside entry, then
+its file; an earlier build's `device-unlock.refused.json` goes the same way. They carry on past a
+failure:
+
+- An entry the secure store refuses to delete stays, and so does its file, which names it. The
+  wipe, new vault or recovery itself still went through and answers success (an error would read
+  as "the vault was kept"); the refusal is logged.
+- The next new vault or recovery tries again, and so does every start on a vault (opening the
+  network): it deletes the set-aside slots recorded for another vault. A start with no vault id
+  deletes nothing, as a vault file that can't be read may be the one an entry still opens.
+- A file that can't be read is named after its label (`device-unlock.refused.<label>.json`), so
+  its entry is deleted and then the file goes. An earlier build's unreadable
+  `device-unlock.refused.json` names no label and stays.
+
+So after a wipe whose store refused, the entry outlives it until the next vault is made.
+
+The index files are written one at a time (`device_unlock::replace_file`, which every index write,
+the install mark and the phrase-backup file use, and `remove_index` share a lock): they share each
+file's temporary name, and the unmark's re-read of the PIN index and its rename are one step for
+every other writer.
 
 ## Lifecycle
 

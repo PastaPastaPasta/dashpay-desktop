@@ -80,6 +80,7 @@ import type {
   CtxMerchant,
   CtxOrder,
   CtxOrderDetails,
+  CtxPaymentRetry,
   CurrencyRate,
   CurrentVoteRow,
   DashPayEventPage,
@@ -304,6 +305,8 @@ import type {
   TokenBalance,
   TokenHistory,
   TokenInfo,
+  TokenTransferOutcome,
+  TokenTransferSource,
   TopUpFromPlatformOutcome,
   TopUpFromPlatformQuote,
   TopUpOutcome,
@@ -2469,7 +2472,7 @@ export function marketplaceNameHistory(walletId: string, name: string): Promise<
  * Each token on the wallet's list (this build's shortlist for the
  * network, then the user's) with `identity`'s proved balance.
  */
-export function tokenBalances(walletId: string, identity: string): Promise<Array<TokenBalance>> {
+export function tokenBalances(walletId: string, identity: string | null): Promise<Array<TokenBalance>> {
   return invoke<Array<TokenBalance>>("token_balances", { walletId, identity });
 }
 
@@ -2501,6 +2504,20 @@ export function tokenAddCancel(walletId: string, token: string, addId: string): 
  */
 export function tokenRemove(walletId: string, token: string): Promise<null> {
   return invoke<null>("token_remove", { walletId, token });
+}
+
+/**
+ * The credit pool fee for a transfer within a shielded token pool.
+ */
+export function shieldedTokenQuote(walletId: string, token: string, amount: string, recipient: string): Promise<ShieldedSpendQuote> {
+  return invoke<ShieldedSpendQuote>("shielded_token_quote", { walletId, token, amount, recipient });
+}
+
+/**
+ * Sends a listed token. A pending payment must not be retried automatically.
+ */
+export function tokenTransfer(walletId: string, identity: string | null, token: string, amount: string, recipient: string, source: TokenTransferSource, note: string | null, grant: string): Promise<TokenTransferOutcome> {
+  return invoke<TokenTransferOutcome>("token_transfer", { walletId, identity, token, amount, recipient, source, note, grant });
 }
 
 /**
@@ -3764,6 +3781,14 @@ export function deviceOpenAppSettings(): Promise<null> {
 }
 
 /**
+ * Opens the system's location switch (location off for the whole
+ * phone). Android only.
+ */
+export function deviceOpenLocationSettings(): Promise<null> {
+  return invoke<null>("device_open_location_settings");
+}
+
+/**
  * Full screen brightness, and the screen kept on, while `on` (a gift
  * card's code at a till). The user's brightness returns with `off` and
  * whenever the app leaves the front, and comes back on return. `on`
@@ -4726,6 +4751,18 @@ export function ctxGiftCardOrders(walletId: string): Promise<Array<CtxOrder>> {
 }
 
 /**
+ * Posts this wallet's CTX `Payment`s that are due, and says when the next
+ * one is. The wallet's kept orders are read first: with none due, nothing
+ * is contacted (no sign-in refresh, no lookup). A due one has its order
+ * read from CTX first, as Order Details does (a paid, fulfilled or
+ * refunded order forgets it), then goes to its payment URL. One run per
+ * wallet at a time; another call meanwhile does nothing.
+ */
+export function ctxGiftCardPostDue(walletId: string): Promise<CtxPaymentRetry> {
+  return invoke<CtxPaymentRetry>("ctx_gift_card_post_due", { walletId });
+}
+
+/**
  * Opens a Pay draft bound to a CTX order.
  */
 export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<number> {
@@ -5616,11 +5653,13 @@ export type CommandArgs = {
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
-  token_balances: { walletId: string; identity: string };
+  token_balances: { walletId: string; identity: string | null };
   token_history: { walletId: string; identity: string; token: string };
   token_add: { walletId: string; token: string; addId: string };
   token_add_cancel: { walletId: string; token: string; addId: string };
   token_remove: { walletId: string; token: string };
+  shielded_token_quote: { walletId: string; token: string; amount: string; recipient: string };
+  token_transfer: { walletId: string; identity: string | null; token: string; amount: string; recipient: string; source: TokenTransferSource; note: string | null; grant: string };
   marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
@@ -5778,6 +5817,7 @@ export type CommandArgs = {
   device_paste_button: { place: PastePlace | null };
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
+  device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
   device_uncover: {  };
@@ -5899,6 +5939,7 @@ export type CommandArgs = {
   ctx_gift_card_delete_order: { walletId: string; orderId: string };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
+  ctx_gift_card_post_due: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_open_request: { walletId: string; orderId: string };
   ctx_gift_card_request_broadcast: { orderId: string; requestId: string; draft: number; prepared: number };
@@ -6232,6 +6273,8 @@ export type CommandResults = {
   token_add: TokenInfo;
   token_add_cancel: null;
   token_remove: null;
+  shielded_token_quote: ShieldedSpendQuote;
+  token_transfer: TokenTransferOutcome;
   marketplace_set_price: MarketplaceName;
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
@@ -6389,6 +6432,7 @@ export type CommandResults = {
   device_paste_button: boolean;
   device_copy_secret: null;
   device_open_app_settings: null;
+  device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
   device_uncover: null;
@@ -6510,6 +6554,7 @@ export type CommandResults = {
   ctx_gift_card_delete_order: null;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
+  ctx_gift_card_post_due: CtxPaymentRetry;
   ctx_gift_card_draft: number;
   ctx_gift_card_open_request: Bip70Open;
   ctx_gift_card_request_broadcast: Bip70Payment;
@@ -6845,6 +6890,8 @@ export const COMMANDS: Record<CommandName, string> = {
   token_add: "identity",
   token_add_cancel: "identity",
   token_remove: "identity",
+  shielded_token_quote: "identity",
+  token_transfer: "identity",
   marketplace_set_price: "identity",
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
@@ -7002,6 +7049,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_paste_button: "device",
   device_copy_secret: "device",
   device_open_app_settings: "device",
+  device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
   device_uncover: "device",
@@ -7123,6 +7171,7 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_delete_order: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
+  ctx_gift_card_post_due: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_open_request: "gift_cards",
   ctx_gift_card_request_broadcast: "gift_cards",

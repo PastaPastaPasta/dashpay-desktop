@@ -183,6 +183,18 @@ export function transferScenarios(base: Base) {
       w.pending.shielded!.next = "refused";
       return w;
     },
+    /** Add to Shielded is refused while an unresumed/restored lock row (txid artifact) is still being sent. */
+    "transfer-shielded-will-be-sent": (t: ThemeName | null) => {
+      const w = base(t);
+      w.pending.shielded!.shieldWillBeSent = "row";
+      return w;
+    },
+    /** Add to Shielded is refused while this install's recorded funding step (`shield/1/funding`) is still being sent. */
+    "transfer-shielded-will-be-sent-step": (t: ThemeName | null) => {
+      const w = base(t);
+      w.pending.shielded!.shieldWillBeSent = "step";
+      return w;
+    },
     /** The next add to Platform locks, and Platform does not apply it. */
     "transfer-fund-not-applied": (t: ThemeName | null) => {
       const w = base(t);

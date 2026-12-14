@@ -554,6 +554,7 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
           onCodes={(texts) => void model.codes(texts)}
           onImage={() => void model.openImage()}
           screen={mode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+          screenPending={mode.isPending}
         />
         {mode.data === "copyShortcut" && (
           <p className="placeholder-note" data-testid="add-contact-screen-shortcut">

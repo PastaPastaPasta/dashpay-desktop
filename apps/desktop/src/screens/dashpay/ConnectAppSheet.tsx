@@ -121,6 +121,7 @@ export function ConnectAppSheet({
             onCodes={(texts) => void model.codes(texts)}
             onImage={() => void model.openImage()}
             screen={scanMode.data === "picker" ? { capturing: model.scan === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+            screenPending={scanMode.isPending}
           />
           {scanMode.data === "copyShortcut" && (
             <p className="field-hint" data-testid="connect-app-scan-shortcut">

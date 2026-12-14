@@ -39,19 +39,170 @@ fn bundled_roots() -> Option<rustls::ClientConfig> {
 
 #[cfg(test)]
 mod tests {
-    /// How an HTTP client is made without [`super::client_builder`].
+    /// How an HTTP client is made without [`super::client_builder`], as whole
+    /// paths: a call, or the function itself handed to a helper.
     const BARE: &[&str] = &[
-        "Client::builder()",
-        "Client::new()",
-        "Client::default(",
-        "ClientBuilder::new(",
-        "ClientBuilder::default(",
-        "reqwest::get(",
-        "reqwest::blocking::get(",
-        // An alias hides the builder from the names above.
-        "Client as ",
-        "ClientBuilder as ",
+        "Client::builder",
+        "Client::new",
+        "Client::default",
+        "ClientBuilder::new",
+        "ClientBuilder::default",
+        "reqwest::get",
+        "reqwest::blocking",
     ];
+
+    /// An alias hides the builder from [`BARE`]; only counted in a file that
+    /// uses reqwest.
+    const ALIASED: &[&str] = &["Client as", "ClientBuilder as"];
+
+    /// The code of a Rust file without its comments, strings and character
+    /// literals, with no space around `::`.
+    fn code_of(text: &str) -> String {
+        let b = text.as_bytes();
+        let mut out = String::with_capacity(text.len());
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'/' if b.get(i + 1) == Some(&b'/') => {
+                    while i < b.len() && b[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+                b'/' if b.get(i + 1) == Some(&b'*') => {
+                    let mut depth = 0;
+                    while i < b.len() {
+                        if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                            depth += 1;
+                            i += 2;
+                        } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                            depth -= 1;
+                            i += 2;
+                            if depth == 0 {
+                                break;
+                            }
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    out.push(' ');
+                }
+                b'r' if matches!(b.get(i + 1), Some(b'"' | b'#'))
+                    && !out.ends_with(|c: char| c.is_alphanumeric() || c == '_') =>
+                {
+                    let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
+                    if b.get(i + 1 + hashes) != Some(&b'"') {
+                        out.push('r');
+                        i += 1;
+                        continue;
+                    }
+                    let close = format!("\"{}", "#".repeat(hashes));
+                    let body = i + 2 + hashes;
+                    i = text[body..]
+                        .find(&close)
+                        .map_or(b.len(), |e| body + e + close.len());
+                    out.push_str("\"\"");
+                }
+                b'"' => {
+                    i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        i += if b[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i += 1;
+                    out.push_str("\"\"");
+                }
+                b'\'' if b.get(i + 2) == Some(&b'\'') || b.get(i + 1) == Some(&b'\\') => {
+                    i += 1;
+                    while i < b.len() && b[i] != b'\'' {
+                        i += if b[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i += 1;
+                    out.push_str("' '");
+                }
+                c => {
+                    out.push(c as char);
+                    i += 1;
+                }
+            }
+        }
+        let mut code = out;
+        while code.contains(" ::")
+            || code.contains(":: ")
+            || code.contains("\n::")
+            || code.contains("::\n")
+        {
+            code = code
+                .replace(" ::", "::")
+                .replace(":: ", "::")
+                .replace("\n::", "::")
+                .replace("::\n", "::");
+        }
+        code
+    }
+
+    /// Whether `word` stands whole in `code`: no identifier character on
+    /// either side (a `WalletConnectClient::new` is not a `Client::new`).
+    fn has_word(code: &str, word: &str) -> bool {
+        let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        code.match_indices(word).any(|(at, _)| {
+            !ident(code[..at].chars().next_back()) && !ident(code[at + word.len()..].chars().next())
+        })
+    }
+
+    /// The ways `text` makes a client without [`super::client_builder`].
+    fn bare_clients(text: &str) -> Vec<&'static str> {
+        let code = code_of(text);
+        let reqwest = has_word(&code, "reqwest");
+        BARE.iter()
+            .chain(ALIASED.iter().filter(|_| reqwest))
+            .copied()
+            .filter(|word| has_word(&code, word))
+            .collect()
+    }
+
+    #[test]
+    fn the_scan_reads_code_not_comments_strings_or_longer_names() {
+        for quiet in [
+            "let (c, e) = WalletConnectClient::new(cfg, None);",
+            "// a bare reqwest::Client::builder() would panic on Android",
+            "/* Client::new() */ fn f() {}",
+            "let s = \"reqwest::get(url)\";",
+            "let s = r#\"Client::builder()\"#;",
+            "use dapi::DapiClient as Dapi;",
+            "let b = crate::https::client_builder().build();",
+        ] {
+            assert_eq!(bare_clients(quiet), Vec::<&str>::new(), "{quiet}");
+        }
+        for (loud, how) in [
+            (
+                "let c = reqwest::Client::builder().build();",
+                "Client::builder",
+            ),
+            (
+                "let make = reqwest::Client::builder; make()",
+                "Client::builder",
+            ),
+            (
+                "urls.map(|_| ()).map(|_| reqwest::Client::new())",
+                "Client::new",
+            ),
+            (
+                "let b = reqwest::ClientBuilder :: default ();",
+                "ClientBuilder::default",
+            ),
+            (
+                "let r = reqwest::blocking::Client::new();",
+                "reqwest::blocking",
+            ),
+            ("use reqwest::{ClientBuilder as Http};", "ClientBuilder as"),
+            ("let x = '\"'; let c = reqwest::get(u);", "reqwest::get"),
+        ] {
+            assert!(
+                bare_clients(loud).contains(&how),
+                "{loud}: {:?}",
+                bare_clients(loud)
+            );
+        }
+    }
 
     /// What may make its own client, and why it never verifies through the OS on a phone.
     const ALLOWED: &[(&str, &str)] = &[
@@ -95,7 +246,7 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
-                if BARE.iter().any(|bare| text.contains(bare)) {
+                if !bare_clients(&text).is_empty() {
                     found.push(at);
                 }
             }

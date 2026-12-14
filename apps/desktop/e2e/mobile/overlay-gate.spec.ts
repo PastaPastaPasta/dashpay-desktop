@@ -192,6 +192,12 @@ for (const size of SIZES)
           const bad = await misplaced(page, o);
           if (bad.length) failures.push(`${screen.name} › ${names[i]} › ${o.label}: ${bad.join(", ")}`);
         }
+        // Lock wallet's lock screen stays, waiting for a tap: no prompt opens the wallet again by itself.
+        if (names[i] === "more-lock") {
+          await page.waitForTimeout(1_500);
+          await expect(page.getByTestId("lock-screen")).toBeVisible();
+          expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("locked");
+        }
         // One level down: what the sheet that opened opens in turn (its menus, pickers, tips).
         const sheet = opened.find((o) => o.sheet);
         if (sheet) {
@@ -230,6 +236,7 @@ for (const size of SIZES)
       }
       if (process.env.DW_GATE_LOG) console.log(`${size.name} ${screen.name}: ${checked.length} overlays\n  ${checked.join("\n  ")}`);
       expect(checked.length, "overlays checked").toBeGreaterThan(0);
+      if (screen.root === "page-more") expect(checked).toContain("more-lock › lock-screen");
       expect(failures, failures.join("\n")).toEqual([]);
     });
 
