@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAppError } from "../api/backend";
 import { pinCredential } from "../app/pin";
+import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
 import type { HistoryRequest, RegistrationFunding, UserRelation, ChannelStateName } from "../api/generated/types";
@@ -415,6 +416,8 @@ describe("fixture backend", () => {
     const { b } = backend(opts);
     expect(await b.deviceUnlockStatus()).toMatchObject({ available: false, reason: "noHardware", pinReason: "noHardware" });
     await expect(b.createVault(pinCredential("123456"))).rejects.toMatchObject({ code: "app.pin_unavailable" });
+    // As dw-app maps the store's `unavailable: noHardware`.
+    await expect(b.createVault(DEVICE_CREDENTIAL)).rejects.toMatchObject({ code: "app.device_unlock_unsupported" });
     expect((await b.lockStatus()).state).toBe("noVault");
     const able = backend(fixtureOptionsFromUrl("?scenario=no-wallet&device=android")).b;
     expect(await able.deviceUnlockStatus()).not.toHaveProperty("pinReason");

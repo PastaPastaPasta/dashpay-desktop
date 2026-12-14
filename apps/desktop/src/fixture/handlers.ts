@@ -996,7 +996,8 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
     if (!world.phone || world.phone.lock === "none") throw noScreenLock();
-    if (world.phone.noHardware) throw fail("app.device_unlock_unavailable", "fixture: no secure hardware");
+    // As dw-app maps the store's `unavailable: noHardware` (`app.device_unlock_unsupported`).
+    if (world.phone.noHardware) throw fail("app.device_unlock_unsupported", "fixture: no secure hardware");
     world.phone.protected = true;
     world.phone.keyLost = false;
     world.passphrase = DEVICE_SECRET;
