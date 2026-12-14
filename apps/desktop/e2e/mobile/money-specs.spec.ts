@@ -71,15 +71,20 @@ test(`an amount past the track shows its end while typed and its start once the 
   expect(typing.field.scrollWidth, "too long to fit").toBeGreaterThan(typing.field.clientWidth);
   // Focused: the digit just typed is in view.
   expect(typing.field.scrollLeft, "the end in view").toBeGreaterThanOrEqual(typing.field.scrollWidth - typing.field.clientWidth - 1);
-  expectAmountInTrack(typing);
-  expectSameAmountFrame(empty, typing);
+  // The row's left-to-right geometry (the unit after the digits, Max after the track); Arabic mirrors the row.
+  if (lang === "en") {
+    expectAmountInTrack(typing);
+    expectSameAmountFrame(empty, typing);
+  }
   // Not focused: the leading digits.
   await page.getByTestId("transfer-amount").evaluate((el) => (el as HTMLInputElement).blur());
   await settle(page);
   const left = await amountRowBoxes(row(page));
   expect(left.field.scrollLeft, "the start in view").toBe(0);
-  expectAmountInTrack(left);
-  expectSameAmountFrame(empty, left);
+  if (lang === "en") {
+    expectAmountInTrack(left);
+    expectSameAmountFrame(empty, left);
+  }
 });
 
 test("Send's amount takes the same two steps on one box, and the longest amount stays whole", async ({ page }) => {
