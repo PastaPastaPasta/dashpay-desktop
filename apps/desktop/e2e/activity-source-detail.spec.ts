@@ -253,8 +253,8 @@ for (const theme of FUNCTIONAL_THEMES)
   test(`a receipt worth less than a duff never reads as zero: the list says "< 0.00000001", and the table, Core's columns, does not list it (${theme})`, async ({ page }) => {
     const errors = await activity(page, "fiat-testnet-home-rows", theme);
     const listed = page.locator('.tx-row[data-txid$=":pa-dust-2"]');
-    await expect(listed.locator(".tx-row-amount")).toContainText("< 0.00000001");
-    await expect(listed.locator(".tx-row-fiat")).toHaveText("< $0.01");
+    await expect(listed.locator(".tx-row-amount")).toHaveText(/^\u2066< 0\.00000001\u2069/);
+    await expect(listed.locator(".tx-row-fiat")).toHaveText("\u2066< $0.01\u2069");
     await page.getByTestId("tx-mode-table").click();
     const table = page.getByTestId("tx-table");
     await expect(table.locator("tbody tr").first()).toBeVisible();
