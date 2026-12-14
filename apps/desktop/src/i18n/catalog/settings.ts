@@ -50,7 +50,7 @@ export const settings = {
     resetDone: "The options were reset.",
     wallet: "Wallet",
     spendUnconfirmedChange: "Spend unconfirmed funds",
-    "spendUnconfirmedChange@mobile": "Spend unconfirmed",
+    "spendUnconfirmedChange@mobile": "Spend unconfirmed change",
     dust: "Dust attack protection",
     dustOn: "Hide small received coins",
     dustThreshold: "Threshold (duffs)",
