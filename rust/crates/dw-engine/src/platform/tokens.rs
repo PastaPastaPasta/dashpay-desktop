@@ -601,8 +601,9 @@ impl DashPay {
     /// `identity`, when given, must be one of the wallet's (`identity.not_found`).
     /// The list is read first, within [`READ_BUDGET`](crate::bounded_read::READ_BUDGET);
     /// the tokens and balances then within that for each `RESOLVE_AT_ONCE` tokens and
-    /// once more, else `platform.timeout`; each round's quorum waits end at
-    /// [`INTERACTIVE_QUORUM_WAIT`](super::trust::INTERACTIVE_QUORUM_WAIT).
+    /// once more, else `platform.timeout`. Each read's quorum waits share one
+    /// deadline, [`INTERACTIVE_QUORUM_WAIT`](super::trust::INTERACTIVE_QUORUM_WAIT)
+    /// per round counted from that read's start.
     pub async fn token_balances(
         &self,
         identity: Option<String>,
