@@ -5,7 +5,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
-import { errorMessage } from "../../api/backend";
+import { errorMessage, hasCode } from "../../api/backend";
 import { useBackend, useDashPayShell, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -396,6 +396,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
           {found !== "off" && !nobody && !(found === "done" && hits.count === 0) && (
             <NetworkResults
               state={found}
+              slow={hasCode(net.error, "platform.timeout")}
               shown={hits.shown}
               more={hits.more}
               onRetry={() => void net.refetch()}

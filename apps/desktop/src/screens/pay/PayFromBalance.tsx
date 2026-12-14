@@ -6,6 +6,7 @@ import { leaveFinishedFlow } from "../../app/navigation";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
+import { hasCode } from "../../api/backend";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
@@ -15,7 +16,7 @@ import { DetailsPanel } from "../../components/ReviewSummary";
 import { Sheet } from "../../components/sheet";
 import type { Display as Shown } from "../../format/display";
 import { FiatSecondary, FiatToggle } from "../../fiat/entry";
-import { useT } from "../../i18n";
+import { t as tNow, useT } from "../../i18n";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { GrantSheet } from "../tools/common";
 import { FoldOnPhone } from "../../components/adaptive";
@@ -250,7 +251,7 @@ export function useBalancePay({
     retry: false,
   });
   const hold = shieldedHold(useShieldedStatus(walletId).data);
-  const problem = !active ? null : (blocked ?? (credits !== null && quote.isError ? (platformHoldText(quote.error, false) ?? fromErrorText(quote.error, credits, credit, source === "shielded" ? hold : null)) : null));
+  const problem = !active ? null : (blocked ?? (credits !== null && quote.isError ? (hasCode(quote.error, "platform.timeout") ? tNow("common.tookTooLong") : platformHoldText(quote.error, false) ?? fromErrorText(quote.error, credits, credit, source === "shielded" ? hold : null)) : null));
   const q = quote.data && quote.data.credits === credits && quote.data.source === source ? quote.data : null;
   const close = () => {
     setConfirmed(null);
