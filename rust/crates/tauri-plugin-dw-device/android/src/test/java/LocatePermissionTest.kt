@@ -27,9 +27,9 @@ class LocatePermissionTest {
 
   private var clock = 0L
   private val memory = object : RefusalMemory {
-    override var refusedOnce = false
+    override var askAgainSeen = false
   }
-  private val request = LocationRequest({ clock }, memory)
+  private val request = LocationAsks({ clock }, memory)
 
   /** One request, answered `ms` later: refused, the OS then asking again or not. */
   private fun refused(askedAgainBefore: Boolean, askAgainAfter: Boolean, ms: Long): Boolean {
@@ -50,8 +50,8 @@ class LocatePermissionTest {
 
   @Test
   fun aSlowRefusalForGoodIsRememberedAcrossLaunches() {
-    memory.refusedOnce = true
-    val relaunched = LocationRequest({ clock }, memory)
+    memory.askAgainSeen = true
+    val relaunched = LocationAsks({ clock }, memory)
     relaunched.start(askAgain = false)
     clock += 1_000
     assertTrue(relaunched.refusedForGood(askAgain = false))
@@ -60,7 +60,7 @@ class LocatePermissionTest {
   @Test
   fun aFirstDialogClosedWithoutAChoiceIsNoRefusal() {
     assertFalse(refused(askedAgainBefore = false, askAgainAfter = false, ms = 1_000))
-    assertFalse(memory.refusedOnce)
+    assertFalse(memory.askAgainSeen)
   }
 
   @Test
@@ -79,8 +79,16 @@ class LocatePermissionTest {
   fun aGrantStartsOver() {
     assertFalse(refused(askedAgainBefore = false, askAgainAfter = true, ms = 2_000))
     request.granted()
-    assertFalse(memory.refusedOnce)
+    assertFalse(memory.askAgainSeen)
     // Granted, then reset to ask: a dialog closed without a choice is no refusal again.
     assertFalse(refused(askedAgainBefore = false, askAgainAfter = false, ms = 1_000))
+  }
+
+  @Test
+  fun aDialogClosedAfterAResetToAskOpensSettingsOnce() {
+    // The accepted cost: "Don't allow", then Settings' "Ask every time", then the dialog closed
+    // without a choice reads as for good; the press after Settings asks again.
+    assertFalse(refused(askedAgainBefore = false, askAgainAfter = true, ms = 2_000))
+    assertTrue(refused(askedAgainBefore = false, askAgainAfter = false, ms = 2_000))
   }
 }
