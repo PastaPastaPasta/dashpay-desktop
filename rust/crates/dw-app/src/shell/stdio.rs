@@ -7,12 +7,14 @@
 use std::os::fd::RawFd;
 
 /// Points each of `fds` at a copy of `writer`. A copy of what each pointed at before stays open
-/// as long as the process runs.
+/// as long as the process runs; an fd that cannot be copied is left as it is.
 pub fn redirect(writer: RawFd, fds: &[RawFd]) {
     for &fd in fds {
-        // SAFETY: dup and dup2 only copy descriptors; the copy of the old one is never closed.
+        // SAFETY: fcntl and dup2 only copy descriptors; the copy of the old one is never closed.
         unsafe {
-            libc::dup(fd);
+            if libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) < 0 {
+                continue;
+            }
             libc::dup2(writer, fd);
         }
     }
