@@ -24,8 +24,8 @@ use super::provenance::{Entity, Provenance, contact_request_key, kind};
 use super::reverify::{Held, Refetcher, ShownProfile, confirmed, record_all, reverify};
 use super::startup::QuorumSource;
 use super::trust::{
-    BoxFuture, DEFAULT_MODE, SpvAnswer, SpvQuorums, TrustMode, TrustProvider, TrustedQuorums,
-    WaitBound, is_trust_mismatch, scoped,
+    BoxFuture, DEFAULT_MODE, INTERACTIVE_QUORUM_WAIT, SpvAnswer, SpvQuorums, TrustMode,
+    TrustProvider, TrustedQuorums, WaitBound, is_trust_mismatch, scoped,
 };
 use crate::bounded_read::{
     READ_BUDGET, ReadStart, abortable, bounded, interactive, interactive_with, read_handles,
@@ -2038,8 +2038,9 @@ async fn an_interactive_read_ends_at_its_deadline_and_the_next_has_the_verified_
 /// A background pass (no read's bound on its task: the sync passes, and a
 /// task a read starts with a plain spawn; the engine's runtime helpers carry
 /// a read's bound on purpose, `WaitBound::carry`) keeps its whole wait:
-/// still waiting long after the bound its caller had (already past) would
-/// have ended it, and served once SPV verifies the quorum.
+/// still waiting past the interactive deadline, and served once SPV
+/// verifies the quorum. This one test keeps production's 10 s: what it pins
+/// is that a pass without a bound outlives [`INTERACTIVE_QUORUM_WAIT`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_pass_keeps_its_whole_wait() {
     let r = rig_with(TrustMode::Enforcing, |t| {
@@ -2058,7 +2059,7 @@ async fn a_background_pass_keeps_its_whole_wait() {
     let pass = pass.unwrap();
     let spv = Arc::clone(&r.spv);
     let verify = tokio::spawn(async move {
-        tokio::time::sleep(SHORT_WAIT * 3).await;
+        tokio::time::sleep(INTERACTIVE_QUORUM_WAIT + Duration::from_secs(1)).await;
         spv.set(A, SpvAnswer::Verified(REAL));
     });
     assert_eq!(
@@ -2066,7 +2067,7 @@ async fn a_background_pass_keeps_its_whole_wait() {
         REAL,
         "it waited and was served"
     );
-    assert!(started.elapsed() > SHORT_WAIT * 3);
+    assert!(started.elapsed() > INTERACTIVE_QUORUM_WAIT + Duration::from_secs(1));
     verify.await.unwrap();
 }
 
