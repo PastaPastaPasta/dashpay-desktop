@@ -289,3 +289,20 @@ test("Pay username suggestions and FoundUser send-request line keep the username
   await expect(lineName).toHaveText(USERNAME);
   await keepsOwnCharacters(page, lineName);
 });
+
+test("Rename keeps an x between digits while typing and after saving", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-dpns-two-wallets", "light"));
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-tabs-wallets").click();
+  const row = page.getByTestId("settings-wallet-list").getByRole("listitem").first();
+  const rename = row.getByRole("button", { name: /Rename/ });
+  const field = page.getByTestId("settings-rename-field");
+  await rename.click();
+  await field.fill("Wallet 1x2");
+  await keepsOwnCharacters(page, field);
+  await page.getByTestId("settings-rename-save").click();
+  await expect(row.locator(".settings-wallet-name")).toHaveText("Wallet 1x2");
+  await rename.click();
+  await expect(field).toHaveValue("Wallet 1x2");
+  await keepsOwnCharacters(page, field);
+});
