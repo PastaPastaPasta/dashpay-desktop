@@ -528,14 +528,21 @@ fn write_index_bytes(dir: &Path, kind: SlotKind, bytes: &[u8]) -> std::io::Resul
     replace_file(dir, kind.index_file(), bytes, |_| Ok(()))
 }
 
+/// One [`replace_file`] or [`remove_index`] at a time: they share each file's
+/// temporary name, and a writer that re-reads in `prepare` (the unmark) sees
+/// no other write land before its rename.
+static FILES: Mutex<()> = Mutex::new(());
+
 /// Replaces `dir/name` atomically (owner-only, written through); `prepare`
-/// runs on the new file before it takes the name.
+/// runs on the new file before it takes the name. Writers take turns
+/// ([`FILES`]), so `prepare` and the rename are one step for every other one.
 pub(crate) fn replace_file(
     dir: &Path,
     name: &str,
     bytes: &[u8],
     prepare: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
+    let _one = FILES.lock().unwrap_or_else(|p| p.into_inner());
     let tmp = dir.join(format!("{name}.tmp"));
     match std::fs::remove_file(&tmp) {
         Ok(()) => {}
@@ -620,7 +627,16 @@ fn is_set_aside(name: &str) -> bool {
     name.starts_with(REFUSED_DEVICE_INDEX) && name.ends_with(".json")
 }
 
+/// The label a set-aside file is named after, when it has one: what is left
+/// to delete when the file itself can't be read.
+fn set_aside_label(name: &str) -> Option<&str> {
+    name.strip_prefix(REFUSED_DEVICE_INDEX)?
+        .strip_suffix(".json")
+        .filter(|l| SlotKind::Device.owns(l))
+}
+
 fn remove_index(dir: &Path, kind: SlotKind) -> std::io::Result<()> {
+    let _one = FILES.lock().unwrap_or_else(|p| p.into_inner());
     match std::fs::remove_file(index_path(dir, kind)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -1311,12 +1327,21 @@ impl DeviceUnlock {
         .await
     }
 
-    /// Every device slot set aside ([`Self::retire_refused_device`]) goes: its
-    /// entries, then its index, which stays while an entry could not be
-    /// deleted so a later call tries again. One that can't be read names
-    /// nothing and goes. Wipe, a new vault and a recovery: none keeps a secret
-    /// of an earlier vault. The caller holds [`Self::changes`].
-    pub(crate) async fn forget_set_aside(&self, dir: &Path) -> Result<(), AppError> {
+    /// Device slots set aside ([`Self::retire_refused_device`]) go: each one's
+    /// entries, then its file, which stays while an entry could not be
+    /// deleted or its labels could not be read, so a later call tries again.
+    /// `keep`: `None` deletes every one (a wipe, a new vault, a recovery);
+    /// a vault id deletes only those recorded for another vault (a start
+    /// after one of those could not finish). A file that can't be read still
+    /// names its entry by its file name, or stays. Carries on past a failure
+    /// and answers the first. The
+    /// caller holds [`Self::changes`], or the session slot of a session no
+    /// command has reached yet.
+    pub(crate) async fn forget_set_aside(
+        &self,
+        dir: &Path,
+        keep: Option<Vec<u8>>,
+    ) -> Result<(), AppError> {
         let store = self.store();
         let dir = dir.to_owned();
         blocking(move || {
@@ -1328,39 +1353,66 @@ impl DeviceUnlock {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
                 Err(e) => return Err(failed(e)),
             };
+            let keep = keep.map(hex::encode);
+            let mut first = None;
             for name in names {
-                let path = name.map_err(failed)?.path();
-                if !path
+                let path = match name {
+                    Ok(name) => name.path(),
+                    Err(e) => {
+                        first.get_or_insert(failed(e));
+                        continue;
+                    }
+                };
+                let Some(file) = path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .is_some_and(is_set_aside)
-                {
+                    .filter(|n| is_set_aside(n))
+                else {
                     continue;
-                }
+                };
                 let index = std::fs::read(&path)
                     .ok()
                     .and_then(|b| serde_json::from_slice::<Index>(&b).ok());
-                let mut kept = false;
-                for label in index
+                let doomed = match (&keep, &index) {
+                    (None, _) => true,
+                    (Some(id), Some(i)) => i.vault_id.as_ref().is_some_and(|v| v != id),
+                    (Some(_), None) => false,
+                };
+                if !doomed {
+                    continue;
+                }
+                let mut labels: Vec<&str> = index
                     .iter()
                     .flat_map(Index::labels)
                     .filter(|l| SlotKind::Device.owns(l))
+                    .collect();
+                if let Some(named) = set_aside_label(file)
+                    && !labels.contains(&named)
                 {
+                    labels.push(named);
+                }
+                let mut kept = index.is_none() && labels.is_empty();
+                for label in labels {
                     if let Err(e) = delete_slot(&*store, label) {
                         tracing::warn!(error = %e, "a set-aside device slot was not deleted");
+                        first.get_or_insert(e);
                         kept = true;
                     }
                 }
-                if !kept {
-                    match std::fs::remove_file(&path) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                            return Err(failed(e));
-                        }
-                        _ => {}
+                if kept {
+                    first.get_or_insert_with(|| {
+                        DeviceStoreError::Failed(format!("{file}: unreadable, its entry unknown"))
+                    });
+                    continue;
+                }
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        first.get_or_insert(failed(e));
                     }
+                    _ => {}
                 }
             }
-            Ok(())
+            first.map_or(Ok(()), Err)
         })
         .await
     }
@@ -1914,6 +1966,8 @@ pub(crate) mod fake {
         /// Device-bound items are refused as `noHardware` (the Android emulator's
         /// software KeyMint), whatever the lock screen.
         pub no_bound_hardware: Mutex<bool>,
+        /// Deleting these labels fails, as a store that refuses.
+        pub refuse_delete: Mutex<Vec<String>>,
     }
 
     impl FakeStore {
@@ -2048,6 +2102,17 @@ pub(crate) mod fake {
         }
 
         fn delete(&self, label: &str) -> Result<bool, DeviceStoreError> {
+            if self
+                .refuse_delete
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l == label)
+            {
+                return Err(DeviceStoreError::Failed(
+                    "the store refused the delete".into(),
+                ));
+            }
             self.invalidated.lock().unwrap().retain(|l| l != label);
             Ok(self.entries.lock().unwrap().remove(label).is_some())
         }
@@ -2142,6 +2207,46 @@ mod tests {
 
     fn label(n: u8) -> String {
         format!("dw-unlock-{}", hex::encode([n; 16]))
+    }
+
+    /// Writers of one index at once never tear it or fail on each other's temporary file:
+    /// 200 rounds each of 8 and 16 at the same instant leave one of their indexes whole.
+    #[test]
+    fn writers_of_one_index_at_once_take_turns() {
+        for writers in [8u8, 16] {
+            for round in 0..200 {
+                let dir = tempfile::tempdir().unwrap();
+                let start = std::sync::Arc::new(std::sync::Barrier::new(writers.into()));
+                let threads: Vec<_> = (0..writers)
+                    .map(|n| {
+                        let (dir, start) = (dir.path().to_owned(), std::sync::Arc::clone(&start));
+                        std::thread::spawn(move || {
+                            let index = Index {
+                                version: INDEX_VERSION,
+                                slot: format!("dw-pin-{}", hex::encode([n; 16])),
+                                vault_id: Some("00".repeat(32)),
+                                previous: None,
+                                replaces: None,
+                                superseding: n % 2 == 0,
+                                from_device: false,
+                            };
+                            start.wait();
+                            write_index(&dir, SlotKind::Pin, &index)
+                        })
+                    })
+                    .collect();
+                for (n, t) in threads.into_iter().enumerate() {
+                    t.join().unwrap().unwrap_or_else(|e| {
+                        panic!("{writers} writers, round {round}, writer {n}: {e}")
+                    });
+                }
+                let last = read_index(dir.path(), SlotKind::Pin).unwrap().unwrap();
+                assert!(
+                    SlotKind::Pin.owns(&last.slot),
+                    "{writers}/{round}: {last:?}"
+                );
+            }
+        }
     }
 
     /// An index written between the unmark's read and its rename (PIN recovery's new one) is

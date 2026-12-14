@@ -3912,10 +3912,12 @@ baseline?: ProfileBaselineArgs, };
 export type ProfileFieldName = "displayName" | "publicMessage";
 
 /**
- * The project pages Settings ▸ About links to. The renderer names one; the
- * URL is fixed here, so it cannot open anything else (`open_project_link`).
+ * The project pages Settings ▸ About links to, and the Play Store page the
+ * Android System WebView update screen opens (apps/desktop/public/webview-floor.js).
+ * The renderer names one; the URL is fixed here, so it cannot open anything
+ * else (`open_project_link`).
  */
-export type ProjectLinkName = "sourceCode" | "issues" | "website";
+export type ProjectLinkName = "sourceCode" | "issues" | "website" | "webViewUpdate";
 
 export type ProposalCounts = { passing: number, failing: number, unfunded: number, total: number,
 /**

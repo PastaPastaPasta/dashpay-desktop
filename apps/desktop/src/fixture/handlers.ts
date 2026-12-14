@@ -71,6 +71,7 @@ const PROJECT_LINKS = {
   sourceCode: "https://github.com/PastaPastaPasta/dashwallet-desktop",
   issues: "https://github.com/PastaPastaPasta/dashwallet-desktop/issues",
   website: "https://www.dash.org",
+  webViewUpdate: "https://play.google.com/store/apps/details?id=com.google.android.webview",
 } as const;
 
 const fail = (code: AppError["code"], message: string, data: AppError["data"] = null): AppError => ({ code, message, data });

@@ -1920,6 +1920,256 @@ fn wipe_deletes_every_device_slot_set_aside() {
     );
 }
 
+/// A device slot set aside under `file` in `dir`, with its entry: its index names `label` for the
+/// vault `vault_id`, or the file holds `{not json` when `vault_id` is `None`.
+fn put_set_aside(
+    store: &FakeStore,
+    dir: &std::path::Path,
+    file: &str,
+    label: &str,
+    vault_id: Option<&str>,
+) {
+    let body = match vault_id {
+        Some(id) => json!({ "version": 1, "slot": label, "vaultId": id }).to_string(),
+        None => "{not json".to_owned(),
+    };
+    std::fs::write(dir.join(file), body).unwrap();
+    store
+        .entries
+        .lock()
+        .unwrap()
+        .insert(label.to_owned(), Zeroizing::new(vec![9; 32]));
+}
+
+fn unlock_label(n: u8) -> String {
+    format!("dw-unlock-{}", hex::encode([n; 16]))
+}
+
+/// A wallet an earlier candidate left after a failed "Set a PIN" and "Use a passphrase": its PIN
+/// slot still marked from the device lock, the device slot gone, the vault on the new passphrase.
+/// While attempts are left, the right PIN once lets the passphrase in (the release notes say so).
+#[test]
+fn an_earlier_candidates_wallet_takes_its_passphrase_after_one_right_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, ..) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    let state = demo.handle().state::<AppState>();
+    let session = tauri::async_runtime::block_on(state.session()).unwrap();
+    let pin =
+        tauri::async_runtime::block_on(state.device.pin_slot(&dir, session.vault().vault_id()))
+            .unwrap()
+            .unwrap();
+    let secret = tauri::async_runtime::block_on(state.device.pin_attempt(
+        &pin,
+        Zeroizing::new(PIN.to_owned()),
+        Cap::Waits,
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(
+        session.change_passphrase(secret.passphrase(), Zeroizing::new(b"new words".to_vec())),
+    )
+    .unwrap();
+    tauri::async_runtime::block_on(
+        state
+            .device
+            .forget(&dir, crate::device_unlock::SlotKind::Device),
+    )
+    .unwrap();
+    drop((secret, session));
+    assert_eq!(
+        (
+            &pin_index(&dir)["superseding"],
+            &pin_index(&dir)["fromDevice"]
+        ),
+        (&json!(true), &json!(true))
+    );
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        code(&unlock_pin(&demo, PIN).unwrap_err()),
+        "app.device_unlock_not_protected"
+    );
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// Every recovery keeps no device slot set aside for the vault it replaces, whatever protects
+/// the new one.
+#[test]
+fn a_recovery_keeps_no_device_slot_set_aside() {
+    let label = unlock_label(0xab);
+    for (command, extra) in [
+        (
+            "recover_with_mnemonic",
+            json!({ "newPassphrase": "new words" }),
+        ),
+        ("recover_with_device", json!({ "prompt": prompt() })),
+        ("recover_with_pin", json!({ "pin": PIN })),
+    ] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        demo.ok("create_vault", json!({ "passphrase": "words" }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let dir = session_dir(&demo);
+        put_set_aside(
+            &store,
+            &dir,
+            "device-unlock.refused.json",
+            &label,
+            Some(&"00".repeat(32)),
+        );
+        let mut args = json!({
+            "walletId": created["walletId"],
+            "mnemonic": created["mnemonic"],
+            "bip39Passphrase": "",
+        });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        demo.ok(command, args);
+        assert_eq!(set_aside(&dir), Vec::<String>::new(), "{command}");
+        assert!(
+            !store.entries.lock().unwrap().contains_key(&label),
+            "{command}"
+        );
+    }
+}
+
+/// A set-aside entry the store refuses to delete: Wipe still goes through, and the entry stays
+/// named in its file until the next new vault deletes it.
+#[test]
+fn a_set_aside_entry_the_store_refuses_stays_named_for_the_next_vault() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": "words" }));
+    let dir = session_dir(&demo);
+    let label = unlock_label(1);
+    put_set_aside(
+        &store,
+        &dir,
+        "device-unlock.refused.json",
+        &label,
+        Some(&"00".repeat(32)),
+    );
+    store.refuse_delete.lock().unwrap().push(label.clone());
+    let status = demo.ok(
+        "destroy_vault",
+        json!({ "credential": { "kind": "passphrase", "passphrase": "words" } }),
+    );
+    assert_eq!(status["state"], "noVault", "{status}");
+    assert_eq!(set_aside(&dir), ["device-unlock.refused.json"]);
+    assert!(store.entries.lock().unwrap().contains_key(&label));
+    store.refuse_delete.lock().unwrap().clear();
+    demo.ok("create_vault", json!({ "passphrase": "words" }));
+    assert_eq!(set_aside(&dir), Vec::<String>::new());
+    assert!(!store.entries.lock().unwrap().contains_key(&label));
+}
+
+/// A start on a vault deletes the device slots set aside for another vault (what an earlier
+/// wipe, new vault or recovery could not delete) and keeps the one set aside for this vault.
+#[test]
+fn a_start_deletes_the_device_slots_set_aside_for_another_vault() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": "words" }));
+    let dir = session_dir(&demo);
+    let state = demo.handle().state::<AppState>();
+    let ours = hex::encode(
+        tauri::async_runtime::block_on(state.session())
+            .unwrap()
+            .vault()
+            .vault_id()
+            .unwrap(),
+    );
+    let (other, kept) = (unlock_label(2), unlock_label(3));
+    put_set_aside(
+        &store,
+        &dir,
+        &format!("device-unlock.refused.{other}.json"),
+        &other,
+        Some(&"00".repeat(32)),
+    );
+    put_set_aside(
+        &store,
+        &dir,
+        &format!("device-unlock.refused.{kept}.json"),
+        &kept,
+        Some(&ours),
+    );
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(
+        set_aside(&dir),
+        [format!("device-unlock.refused.{kept}.json")]
+    );
+    let entries = store.entries.lock().unwrap();
+    assert!(!entries.contains_key(&other) && entries.contains_key(&kept));
+}
+
+/// A set-aside file that can't be read goes only with its entry: one named after its label has
+/// that entry deleted, then goes; one that names no label (an earlier build's) stays.
+#[test]
+fn an_unreadable_set_aside_file_goes_only_with_its_entry() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let dir = session_dir(&demo);
+    let (named, refused) = (unlock_label(4), unlock_label(5));
+    put_set_aside(
+        &store,
+        &dir,
+        &format!("device-unlock.refused.{named}.json"),
+        &named,
+        None,
+    );
+    put_set_aside(
+        &store,
+        &dir,
+        &format!("device-unlock.refused.{refused}.json"),
+        &refused,
+        None,
+    );
+    std::fs::write(dir.join("device-unlock.refused.json"), "{not json").unwrap();
+    store.refuse_delete.lock().unwrap().push(refused.clone());
+    demo.ok("create_vault", json!({ "passphrase": "words" }));
+    assert_eq!(
+        set_aside(&dir),
+        [
+            format!("device-unlock.refused.{refused}.json"),
+            "device-unlock.refused.json".to_owned()
+        ]
+    );
+    let entries = store.entries.lock().unwrap();
+    assert!(!entries.contains_key(&named) && entries.contains_key(&refused));
+}
+
+/// A set-aside file that can't be removed does not stop the others: every one after it goes too.
+#[test]
+fn a_set_aside_file_that_cannot_go_leaves_the_rest_going() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    let dir = session_dir(&demo);
+    let stuck = unlock_label(0x80);
+    std::fs::create_dir(dir.join(format!("device-unlock.refused.{stuck}.json"))).unwrap();
+    let labels: Vec<String> = (0..30u8).map(|n| unlock_label(0x10 + n)).collect();
+    for label in &labels {
+        put_set_aside(
+            &store,
+            &dir,
+            &format!("device-unlock.refused.{label}.json"),
+            label,
+            Some(&"00".repeat(32)),
+        );
+    }
+    demo.ok("create_vault", json!({ "passphrase": "words" }));
+    assert_eq!(
+        set_aside(&dir),
+        [format!("device-unlock.refused.{stuck}.json")]
+    );
+    let entries = store.entries.lock().unwrap();
+    assert!(labels.iter().all(|l| !entries.contains_key(l)));
+}
+
 /// A new vault keeps no device slot set aside for an earlier one, whatever protects it; a file an
 /// earlier build named `device-unlock.refused.json` goes too.
 #[test]
