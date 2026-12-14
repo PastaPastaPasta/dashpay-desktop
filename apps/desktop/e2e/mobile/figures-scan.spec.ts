@@ -85,3 +85,30 @@ test("a proposal's review states its payments exactly", async ({ page }) => {
   await expect(payments).toContainText("12.34567891");
   await expect(payments).toContainText("37.03703673");
 });
+
+test("a vote's sheet states the proposal's payment exactly", async ({ page }) => {
+  await openPhone(page, "governance", "light", "", os(test.info().project.name));
+  // 1500.12345678 per payment: a short form would read 1500.12.
+  await page.evaluate(() => {
+    const p = window.__dwFixture!.world.governance.proposals.find((x) => x.row.name === "dash-incubator-nov")!;
+    p.row.paymentAmount = 150_012_345_678;
+  });
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("proposal-row-dash-incubator-nov").tap();
+  await page.getByTestId("proposal-vote").tap();
+  const vote = page.getByTestId("vote-sheet");
+  await expect(vote.locator(".mg-sheet-body > p").first()).toContainText("1500.12345678");
+});
+
+test("Repair's question about a possibly sent move states its coins and fee exactly", async ({ page }) => {
+  await openPhone(page, "coinjoin-move", "light", "", os(test.info().project.name));
+  await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.drainUnknown = "stuck"));
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-resolve-shield/0/funding").tap();
+  const sheet = page.getByTestId("repair-confirm");
+  // 0.300003 of mixed coins and a 0.00000488 fee: a short form would read 0.30 and <0.0001.
+  await expect(sheet).toContainText("0.300003");
+  await expect(sheet).toContainText("0.00000488");
+  await expect(page.getByTestId("repair-confirm-ok")).toContainText("0.00000488");
+});
