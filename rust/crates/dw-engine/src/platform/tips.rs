@@ -247,7 +247,7 @@ impl DashPay {
         let id = self.wallet_id();
         match kind {
             TipKind::Shielded => {
-                pool::on_pool_keyset(&self.session, id, move |_, lib| async move {
+                pool::on_pool_keyset(&self.session, id, move |_, mut lib| async move {
                     lib.tip_address(&identity).await
                 })
                 .await

@@ -3271,10 +3271,7 @@ impl PwShielded {
             .map_err(spend_error)
     }
 
-    pub(super) async fn tip_address(
-        &mut self,
-        identity: &str,
-    ) -> Result<String, ShieldedError> {
+    pub(super) async fn tip_address(&mut self, identity: &str) -> Result<String, ShieldedError> {
         let id = super::contacts_model::identifier(identity).map_err(super::profiles::platform)?;
         let (index, me) = {
             let info = crate::wallet_read::info_of(&self.pw.wallet)
@@ -3665,21 +3662,18 @@ impl PwShielded {
             .map_err(store_error)?;
         // A spend the library saved and the engine never sent has no
         // artifact: held while its record stands (#1716).
-        let unsent: HashSet<[u8; 32]> =
-            if outstanding.iter().any(|(_, id)| !eligible.contains_key(id)) {
-                (super::shielded_unsent::holds(
-                    &self.pw.session,
-                    &self.coordinator,
-                    self.pw.wallet_id,
-                    self.account,
-                )
+        let unsent: HashSet<[u8; 32]> = if outstanding
+            .iter()
+            .any(|(_, id)| !eligible.contains_key(id))
+        {
+            (super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
                 .await
                 .into_iter())
-                .map(|h| h.activity)
-                .collect()
-            } else {
-                HashSet::new()
-            };
+            .map(|h| h.activity)
+            .collect()
+        } else {
+            HashSet::new()
+        };
         let store = self.coordinator.store().read().await;
         let subwallet = self.subwallet();
         use dw_appdb::dispatch::ShieldedHistoryRefusal as Evidence;
@@ -5695,13 +5689,8 @@ impl ShieldedLib for PwShielded {
             });
         }
         holds.extend(
-            super::shielded_unsent::holds(
-                &self.pw.session,
-                &self.coordinator,
-                self.pw.wallet_id,
-                self.account,
-            )
-            .await,
+            super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
+                .await,
         );
         Ok(holds)
     }
