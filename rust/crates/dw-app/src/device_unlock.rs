@@ -808,29 +808,41 @@ impl DeviceUnlock {
     /// (a restart): every status answers `Unknown` in time.
     pub(crate) async fn pin_probe(&self) -> PinProbe {
         let wait = *self.probe_wait.lock().unwrap_or_else(|p| p.into_inner());
-        let (generation, answer) = {
+        // Under the cache's lock, never across an await: what is known, or the probe to wait on.
+        enum Next {
+            Known(Option<DeviceUnavailableReason>, bool),
+            Wait(
+                tokio::sync::watch::Receiver<Option<ProbeOutcome>>,
+                tokio::time::Instant,
+            ),
+        }
+        let (generation, next) = {
             let mut cache = self.pin_probe.lock().unwrap_or_else(|p| p.into_inner());
             let generation = cache.generation;
-            if let Some(answer) = cache.answer {
-                let left = cache.item_left;
-                drop(cache);
+            let next = if let Some(answer) = cache.answer {
+                Next::Known(answer, cache.item_left)
+            } else {
+                match &cache.in_flight {
+                    Some((rx, until)) => Next::Wait(rx.clone(), *until),
+                    None => {
+                        let rx = self.start_probe(generation);
+                        let until = tokio::time::Instant::now() + wait;
+                        cache.in_flight = Some((rx.clone(), until));
+                        Next::Wait(rx, until)
+                    }
+                }
+            };
+            (generation, next)
+        };
+        let (mut answer, until) = match next {
+            Next::Known(answer, left) => {
                 if left {
                     self.delete_left_probe(generation).await;
                 }
                 return answer.map_or(PinProbe::Can, PinProbe::Cannot);
             }
-            let (rx, until) = match &cache.in_flight {
-                Some((rx, until)) => (rx.clone(), *until),
-                None => {
-                    let rx = self.start_probe(generation);
-                    let until = tokio::time::Instant::now() + wait;
-                    cache.in_flight = Some((rx.clone(), until));
-                    (rx, until)
-                }
-            };
-            (generation, (rx, until))
+            Next::Wait(rx, until) => (rx, until),
         };
-        let (mut answer, until) = answer;
         let outcome = match tokio::time::timeout_at(until, answer.wait_for(Option::is_some)).await {
             Ok(Ok(outcome)) => (*outcome).unwrap_or(ProbeOutcome::NoAnswer),
             Ok(Err(_)) | Err(_) => return PinProbe::Unknown,

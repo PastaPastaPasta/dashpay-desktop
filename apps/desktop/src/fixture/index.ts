@@ -501,7 +501,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
 
 const PIN_OPTIONS = ["unsupported", "noHardware"] as const;
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported|noHardware&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported|noHardware&pinUnknown=<n>&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -573,6 +573,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
     noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
+    pinUnknownReads: p.has("pinUnknown") ? Math.max(0, Math.min(20, Math.trunc(Number(p.get("pinUnknown"))) || 0)) : undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {

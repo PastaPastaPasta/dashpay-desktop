@@ -356,3 +356,12 @@ test("onboarding, the status released before 15 s: the PIN step, never the passp
   await expect(page.getByTestId("onboarding-pin-keys")).toBeVisible();
   expect(await seen(page)).toEqual([]);
 });
+
+test("a probe still out (`pinUnknown`) is read again each second: onboarding waits on its loading line, then offers the PIN, never the passphrase", async ({ page }) => {
+  await openPhone(page, "no-wallet", "light", "&pinUnknown=4");
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-protect-waiting")).toBeVisible();
+  await watchFor(page, ['[data-testid="onboarding-passphrase-new"]']);
+  await expect(page.getByTestId("onboarding-pin-keys")).toBeVisible({ timeout: 10_000 });
+  expect(await seen(page)).toEqual([]);
+});

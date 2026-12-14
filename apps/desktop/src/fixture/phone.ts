@@ -46,6 +46,8 @@ export interface PhoneOptions {
   pinInvalidated?: boolean;
   /** `pin=noHardware`: no secure hardware for a PIN's items or the lock's keys (the Android emulator). */
   noHardware?: boolean;
+  /** `pinUnknown=<n>`: the first n status reads find the PIN probe still out (`pinUnknown`). */
+  pinUnknownReads?: number;
 }
 
 export interface PhoneWorld {
@@ -67,6 +69,8 @@ export interface PhoneWorld {
   keyLost: boolean;
   /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
   noHardware?: boolean;
+  /** Status reads left that find the PIN probe still out (`pinUnknown=<n>`). */
+  pinUnknownReads?: number;
   /** How the next prompts end; the last one stays. */
   answers: PromptAnswer[];
   /** System prompts shown so far, for e2e. */
@@ -99,6 +103,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
     pinInvalidated: pin && options.pinInvalidated === true,
     keyLost: false,
     noHardware: options.noHardware,
+    pinUnknownReads: options.pinUnknownReads,
     answers: options.answers.length > 0 ? options.answers : ["ok"],
     prompts: 0,
     promptMs: options.promptMs ?? PROMPT_MS,
@@ -110,6 +115,13 @@ export function applyPhone(world: World, options: PhoneOptions) {
   if (world.settings.ui.autoLockSecs === DEFAULT_UI_SETTINGS.autoLockSecs) world.settings.ui = { ...world.settings.ui, autoLockSecs: defaultAutoLockSecs(true) };
   // Slot B is the phone's biometric unlock: on only for the wallet that asks for it.
   world.lock = { ...world.lock, quickUnlockEnrolled: encrypted && (wallet === "biometric" || wallet === "pin") && options.lock === "biometric" && !world.phone.pinDestroyed };
+}
+
+/** Whether this status read still finds the PIN probe out: counts the reads `pinUnknown=<n>` allows. */
+function unknownRead(phone: PhoneWorld): boolean {
+  if (!phone.pinUnknownReads) return false;
+  phone.pinUnknownReads -= 1;
+  return true;
 }
 
 /** `device_unlock_status`: on the desktop, no device-protected wallets. */
@@ -131,7 +143,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
-    pinUnknown: false,
+    pinUnknown: unknownRead(phone),
     ...(phone.noHardware ? { pinReason: "noHardware" as const } : {}),
   };
 }
