@@ -103,10 +103,12 @@ export function installKeyboardInset(win: Window = window) {
   /** The window's height with no keyboard, for each width it has had (turned, split). */
   const full = new Map<number, number>([[width, height]]);
   // iOS's `data-keyboard` can come before the resize, and the layout it brings may clamp a
-  // scroller: the keyboard is coming, so that is no longer where things go back to.
+  // scroller: the keyboard is coming, so that is no longer where things go back to. Every box around
+  // the field is kept, a scroller yet or not: a sheet still filling in when the field took focus
+  // overflows only later, and goes back to its top.
   const remember = (field: Element | null) => {
     if (!keyboardUp && !root.hasAttribute("data-keyboard") && raisesKeyboard(field))
-      saved = { field, at: scrollersOf(field).map((el) => ({ el, top: el.scrollTop })) };
+      saved = { field, at: boxesAround(field).map((el) => ({ el, top: el.scrollTop })) };
   };
   win.addEventListener("resize", () => {
     if (!phone() || (win.innerHeight === height && win.innerWidth === width)) return;
@@ -203,10 +205,14 @@ let handScrolled = false;
 /** The scrollers being put back, while it lasts. */
 let restoring: { el: Element; top: number }[] | null = null;
 
-function scrollersOf(el: Element): Element[] {
+function boxesAround(el: Element): Element[] {
   const out: Element[] = [];
-  for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight) out.push(p);
+  for (let p = el.parentElement; p; p = p.parentElement) out.push(p);
   return out;
+}
+
+function scrollersOf(el: Element): Element[] {
+  return boxesAround(el).filter((p) => p.scrollHeight > p.clientHeight);
 }
 
 /** The keyboard went: the scrollers go back where they were, unless the user scrolled meanwhile or
@@ -270,7 +276,13 @@ function revealFocus(doc: Document) {
     for (const p of pinned) {
       if (p.contains(el)) continue;
       const r = p.getBoundingClientRect();
-      if (r.height > 0 && r.top < foot) foot = Math.min(foot, r.top - 8);
+      if (r.height <= 0) continue;
+      // WebKit keeps a bar stuck to the scroller's foot where it was before the scroller shrank until a
+      // frame later: it sits no lower than where it sticks, so the field comes into view in one step.
+      const ps = view.getComputedStyle(p);
+      const sticks = ps.position === "sticky" && ps.bottom.endsWith("px") ? box.bottom - pad(style.borderBottomWidth) - pad(style.paddingBottom) - parseFloat(ps.bottom) - r.height : Infinity;
+      const at = Math.min(r.top, sticks);
+      if (at < foot) foot = Math.min(foot, at - 8);
     }
     const top = Math.max(box.top + pad(style.scrollPaddingTop), 0);
     const bottom = Math.min(foot, view.innerHeight);
