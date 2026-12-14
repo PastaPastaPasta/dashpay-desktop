@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl } from "../helpers";
 import { openPhone, settle } from "./phone";
 
 // A cold start: Home's total and the Dash row show with the Dash balance, whatever Shielded, Platform
@@ -162,16 +163,21 @@ test("Shielded and Platform both held: the total is the Dash balance plus their 
 });
 
 test("what is on its way between balances is waited for one second at most", async ({ page }) => {
-  await page.clock.install();
-  await openPhone(page, "funded", "light", "&hold=incoming_transfers");
+  // The page's clock stands still from its first frame and moves only as the test moves it, so the
+  // one-second wait is measured on it whatever the load.
+  const start = new Date("2026-06-01T09:00:00Z").getTime();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 10);
+  await page.goto(fixtureUrl("funded", "light", "&device=ios&hold=incoming_transfers"));
   const hero = page.getByTestId("hero-amount");
-  await page.getByTestId("breakdown-core").waitFor();
-  // On the page's own clock, read again when one round trip outlasts the 100 ms: a pause cannot go back.
-  for (let tries = 1; ; tries++) {
-    const error = await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100).then(() => null, (e: Error) => e);
-    if (!error) break;
-    if (tries === 3 || !error.message.includes("to the past")) throw error;
+  const core = page.getByTestId("breakdown-core");
+  let stepped = 0;
+  while (!(await core.isVisible()) && stepped < 900) {
+    await page.clock.runFor(16);
+    stepped += 16;
   }
+  await expect(core).toBeVisible();
+  expect(stepped, "page time before the Dash row shows").toBeLessThan(900);
   await expect(hero).toHaveAttribute("data-settling", "");
   await page.clock.runFor(1_100);
   await expect(hero).not.toHaveAttribute("data-settling");
