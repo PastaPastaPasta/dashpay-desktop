@@ -129,6 +129,16 @@ export class BackupModel extends Model {
     this.changed();
   }
 
+  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  get unsure(): boolean {
+    return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user says the backup left the phone: the backup reminder is done. */
+  savedIt() {
+    if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
+  }
+
   /** `passphrase` and `confirmation` are `null` on an encrypted vault. */
   async backup(walletId: string, name: string, passphrase: string | null, confirmation: string | null) {
     if (this.working) return;
@@ -142,7 +152,8 @@ export class BackupModel extends Model {
     this.changed();
     try {
       this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      const shared = this.done.shared;
+      if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }
@@ -529,8 +540,12 @@ export class ExportModel extends Model {
     this.step = "working";
     this.changed();
     try {
-      this.done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
-      this.step = "done";
+      const done = await this.api.exportForCore(this.walletId, format, fileName(this.name, this.now(), format), grant);
+      if (done.shared === false) this.step = "confirm";
+      else {
+        this.done = done;
+        this.step = "done";
+      }
     } catch (e) {
       this.api.revokeGrant(grant).catch(() => {});
       this.error = failureText(e);

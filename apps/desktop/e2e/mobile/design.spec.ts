@@ -31,14 +31,19 @@ test("an iPhone's tab bar floats as a capsule over the home indicator; Android's
 test("an iPhone's pages end clear of the floating bar, and pinned bars reach the screen's foot", async ({ page }) => {
   await open(page, "fiat", "&device=ios&safeTop=62&safeBottom=34");
   const bar = await box(page, "tab-bar");
-  // Home's parts may still arrive after the first scroll: scroll to the end again each look.
+  // Home has settled once History's rows are drawn (its loading card gives way to them). Later parts
+  // may still arrive, so each look scrolls to the end again and measures the last block in the same
+  // step it finds it.
+  await page.locator(".page-overview .tx-row").first().waitFor();
   await expect
-    .poll(async () => {
-      await page.getByTestId("page-home").evaluate((el) => el.scrollTo(0, el.scrollHeight));
-      const last = (await page.getByTestId("page-home").locator(".page-column > :visible").last().boundingBox())!;
-      return last.y + last.height <= bar.y;
-    })
-    .toBe(true);
+    .poll(() =>
+      page.getByTestId("page-home").evaluate((el) => {
+        el.scrollTo(0, el.scrollHeight);
+        const blocks = [...el.querySelectorAll(".page-column > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+        return blocks.at(-1)!.bottom;
+      }),
+    )
+    .toBeLessThanOrEqual(bar.y);
   await page.getByTestId("tab-contacts").tap();
   const action = page.locator(".action-bar").first();
   if (await action.count()) {
@@ -203,12 +208,16 @@ test("a pushed page's bar is native to each OS: a round back on iOS, Material's 
 
 const ids = (page: Page, list: string) => page.getByTestId(list).locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
 
-test("the money sheet moves your Dash first, then spends and buys it; titles only", async ({ page }) => {
+test("the money sheet moves your Dash first, as Home's shortcuts do, then spends and buys it; titles only", async ({ page }) => {
   await open(page, "funded", "&device=ios&network=mainnet");
+  const discs = (root: string) => page.locator(`${root} .vbadge`).evaluateAll((els) => els.slice(0, 4).map((e) => [...e.classList].filter((c) => c.startsWith("is-")).sort().join(" ")));
+  await page.locator('[data-testid="shortcut-card"] .vbadge').first().waitFor();
+  const shortcuts = await discs('[data-testid="shortcut-card"]');
   await page.getByTestId("tab-money").tap();
   const sheet = page.getByTestId("money-sheet");
   await sheet.waitFor();
-  expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-send", "money-receive", "money-scan", "money-transfer"]);
+  expect(await sheet.locator(".money-actions button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual(["money-receive", "money-send", "money-scan", "money-transfer"]);
+  expect(await discs('[data-testid="money-sheet"] .money-actions')).toEqual(shortcuts);
   expect(await ids(page, "money-products")).toEqual(["money-stores", "money-atms", "money-buy", "money-swap"]);
   await expect(page.getByTestId("money-scan")).toHaveText("Scan");
   await expect(page.getByTestId("money-transfer")).toHaveText("Transfer");

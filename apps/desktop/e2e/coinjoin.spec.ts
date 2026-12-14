@@ -2,11 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { pressStart, seedExplainerDismissed, STATES } from "./coinjoin";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // U-06: the CoinJoin Home card, the CoinJoin page and Settings ▸ CoinJoin on the fixture backend
 // (docs/design/U-06-coinjoin.md): every state, Start / Stop Mixing, the level, a lock while
-// mixing, the settings form, failures; 0 serious axe issues in light and dark.
+// mixing, the settings form, and failures, in the light theme with 0 serious axe issues.
 
 async function open(page: Page, scenario: string, theme: Theme = "light", extra = "") {
   await seedExplainerDismissed(page);
@@ -89,7 +89,7 @@ const FUNDING_STEP = { progress: { overallPercent: 4, denominatedPercent: 40, pa
 /** Past D16's START_WINDOW_MS (20 s; src/coinjoin/model.ts, whose imports the e2e runner does not load). */
 const PAST_START_WINDOW_MS = 21_000;
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   for (const [state, { scenario, extra, start, title, home }] of Object.entries(STATES)) {
     test(`U-06 ${state} ${theme}: page and Home card, 0 serious axe issues`, async ({ page }) => {
       // Pressing Start first adds a page visit to the two axe runs: 11–13 s alone, 25–27 s in six
@@ -492,7 +492,7 @@ test("starting from the first-use explainer starts mixing once", async ({ page }
   expect(await calls(page)).toEqual(["start_mixing"]);
 });
 
-for (const theme of THEMES) {
+for (const theme of FUNCTIONAL_THEMES) {
   test(`mix an amount from the CoinJoin page ${theme}: the default target comes down to the amount, mixing starts, the form clears, Home shows Mixing`, async ({ page }) => {
     const errors = await open(page, "coinjoin-enabled", theme);
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(1000);

@@ -299,6 +299,33 @@ const poolRow = (pool: Pool) => ({
 
 export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixing"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
+/** A phone shows no row for a balance with no figure to show: not read yet with nothing kept from an
+ * earlier session, or a read that failed. Its row appears when its figure does. */
+export function rowsWithFigures<T extends { pool: Pool }>(rows: readonly T[], pools: HomeBalance["pools"]): T[] {
+  return rows.filter(({ pool }) => known(pools[pool]));
+}
+
+/** The balances under the total still being read for the first time: they may get a row soon. A
+ * read that failed gets none until it is read again; the total says it is not final meanwhile. */
+export function poolsAwaitingFigure(pools: HomeBalance["pools"]): Pool[] {
+  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "loading");
+}
+
+/** A balance under the total whose read failed with no figure to show. */
+export function poolsUnread(pools: HomeBalance["pools"]): Pool[] {
+  return POOL_ROWS.map(({ pool }) => pool).filter((pool) => pool !== "core" && pools[pool] === "failed");
+}
+
+/** How many rows of room Home's band keeps under the total. While balances are awaited: what the
+ * strip would hold were each to get its row (Dash's own row joins the first other), and never fewer
+ * than it kept already (`kept`), so a row that arrives fills room the band has. Once nothing is
+ * awaited: the strip's own rows, so a balance that read zero leaves no blank room. `shown`: the
+ * strip's rows now (0 with no strip). */
+export function roomRows(shown: number, awaited: number, kept: number): number {
+  if (awaited === 0) return shown;
+  return Math.max(Math.max(shown, 1) + awaited, kept);
+}
+
 /** The pools Home's breakdown shows (UX-SPEC C5): none the wallet lacks, none at zero unless `busy`
  * says it has something pending or held, and no strip for Core alone with nothing to say. Discreet
  * mode shows every pool the wallet has. */

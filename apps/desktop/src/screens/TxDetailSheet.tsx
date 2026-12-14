@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, WalletSummary, TxFiat } from "../api/generated/types";
-import { keys, useBackend, useDexOrders, usePlatformActivity, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
@@ -24,7 +24,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { isPlatformFund, platformFundId } from "../history/sourceRows";
+import { isPlatformFund, platformFundId, withShieldedLegs } from "../history/sourceRows";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
 import { importLegacyNotes, legacyNote, noteFits, forgetLegacyNote, MAX_NOTE_CHARS } from "../history/notes";
@@ -36,7 +36,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon, type TxIcon } from "../format/tx";
 import { currentPage } from "../app/currentPage";
 
 const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
@@ -676,6 +676,15 @@ function ContactFact({
   );
 }
 
+const DETAIL_ICON: Record<TxIcon, UsedIcon> = {
+  received: "txDetailReceived",
+  sent: "txDetailSent",
+  internalTransfer: "txInternalTransfer",
+  mixing: "txMixing",
+  mining: "txMining",
+  error: "txDetailError",
+};
+
 /** `text` split as Home's balance draws it, the smaller decimals without trailing zeros. */
 function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: NetworkInfo; walletId: string; onViewContact: () => void }) {
   const t = useT();
@@ -686,16 +695,23 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const fund = fundId ? platform.data?.find((record) => record.id === fundId && isPlatformFund(record)) : undefined;
   const pendingFund = fund?.state === "pending" && !isProblem(d.status) && !d.status.dropped;
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
+  // A lock or unlock the engine has no record of reads as Shielded names it, as its History row does.
+  const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
+  const shieldedLegs = useShieldedHistory(walletId, unnamed).data;
+  const pendingShields = useShieldedStatus(walletId, false, unnamed).data?.pendingShields;
+  const named = row && unnamed ? withShieldedLegs([row], shieldedLegs, pendingShields)[0] : row;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
-  const icon = row ? txIcon(row.txType, d.status, amount) : "received";
-  const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : fund ? "txInternalTransfer" : amount < 0 ? "txDetailSent" : "txDetailReceived";
+  // The icon and sign follow the row's, one per move (A-25).
+  const type = named ? figureType(named) : "other";
+  const iconKind = txIcon(type, d.status, amount, named?.purpose);
+  const headerIcon = DETAIL_ICON[iconKind];
   const date = rowDate(d);
   // The row's address; else, received: our own output, sent: the first output that is not ours.
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
-  const shown = shownAmount(amount, fund ? "platformTransfer" : row?.txType ?? "other");
+  const shown = shownAmount(amount, type);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();
@@ -704,7 +720,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const contact = contactName(row?.counterparty);
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
-    : dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
+    : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -721,7 +737,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
   return (
     <>
-      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
+      <div className="tx-detail-summary" data-testid="tx-detail-summary" data-icon={dexOrder && !isProblem(d.status) ? undefined : iconKind} data-direction={amount < 0 ? "sent" : isProblem(d.status) ? undefined : "received"}>
         {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         <div className="tx-detail-heading">
           <h3 className="tx-detail-title" title={what} data-testid="tx-detail-title">

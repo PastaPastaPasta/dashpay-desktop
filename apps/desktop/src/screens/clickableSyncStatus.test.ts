@@ -187,7 +187,7 @@ describe("clickable sync status controls", () => {
       onAction: (kind) => defaultCardAction(kind, () => {}, () => {}),
     });
     expect(html).toContain('<button type="button" class="dashpay-card-note" data-testid="dashpay-card-note"');
-    expect(html).toContain('aria-label="Available after sync finishes · 65.0% — Show sync progress"');
+    expect(html).toContain('aria-label="Available after sync finishes · 65% — Show sync progress"');
 
     const pill = findByTestId(tree, "dashpay-card-note");
     expect(pill).not.toBeNull();
@@ -213,7 +213,7 @@ describe("clickable sync status controls", () => {
     expect(trigger).not.toBeNull();
     expect(trigger!.type).toBe("button");
     expect(trigger!.props.type).toBe("button");
-    expect(trigger!.props["aria-label"]).toBe("Synchronizing with network… 65.0% — Show sync progress");
+    expect(trigger!.props["aria-label"]).toBe("Synchronizing with network… 65% — Show sync progress");
 
     expect(ui.get().dialog).toBeNull();
     (trigger!.props.onClick as () => void)();
@@ -222,7 +222,7 @@ describe("clickable sync status controls", () => {
     expect(html).toContain('data-testid="status-sync-trigger"');
     expect(html).toContain('data-testid="status-state"');
     expect(html).toContain("Synchronizing with network…");
-    expect(html).toContain("65.0%");
+    expect(html).toContain(">65%<");
   });
 });
 

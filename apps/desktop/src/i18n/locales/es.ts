@@ -19,7 +19,7 @@ export const es: Record<string, Message> = {
   "transfer.outcome.platformFeePaid": "Comisión de Platform pagada: {fee}",
   "transfer.outcome.withdrawalMined": "Dash Platform confirmó la transferencia. Los fondos llegan cuando se mina el retiro.",
   "transfer.outcome.addedToShielded": "Se añadieron aproximadamente {amount} a Shielded.",
-  "transfer.outcome.movedToPlatform": "Transferido a Platform",
+  "transfer.outcome.movedToPlatform": "Recarga",
   "transfer.outcome.addedToPlatform": "Se añadieron {amount} a tu saldo de Platform.",
   "transfer.outcome.balance": "Nuevo saldo: {balance}",
   "transfer.outcome.refreshing": "El saldo se está actualizando en segundo plano.",
