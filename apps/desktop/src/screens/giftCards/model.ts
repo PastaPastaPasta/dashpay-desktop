@@ -1027,7 +1027,7 @@ export function piggyPlaceholder(order: GiftOrder): GiftOrderDetails {
 
 /** A listed CTX order shown until its first read returns; Pay and Delete wait for that read. */
 export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
-  return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null, barcode: null, extras: [], invoiceProblem: null };
+  return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null, barcode: null, extras: [], invoiceProblem: null, paymentUnacknowledged: false };
 }
 
 /** A listed CardsRelay order shown until its first read returns; Pay and Delete wait for that read. */
@@ -1168,9 +1168,11 @@ export function combineOrders(
           ? "processing"
           : o.status === "fulfilled"
             ? "complete"
-            : o.status === "rejected"
-              ? "cancelled"
-              : "unknown";
+            : o.txid !== null
+              ? "paymentSubmitted"
+              : o.status === "rejected" && !o.paymentUnknown
+                ? "cancelled"
+                : "unknown";
     out.push({
       key: `ctx:${o.id}`,
       provider: "ctx",

@@ -2,6 +2,7 @@
 import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount } from "../api/generated/types";
 import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Handlers } from "./handlers";
+import { isProviderRequest, openProviderRequest, paymentRequestHandlers } from "./paymentRequests";
 import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
@@ -170,7 +171,7 @@ function checkAffordable(world: World, walletId: string, duffs: number): void {
 }
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
-type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
+type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null; unacknowledged?: boolean })[]; drafts: Map<number, string>; nextOrderId: number };
 /** CTX's account and orders as the app's store keeps them, so a relaunch finds them again. */
 export type CtxSaved = Omit<CtxState, "drafts">;
 type BitrefillState = {
@@ -424,7 +425,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         merchantName: m.name,
         cents,
         status: "unpaid",
-        invoice: { address: ADDRESS, duffs: 12_345_678 },
+        invoice: world.ctxPaymentRequest ? null : { address: ADDRESS, duffs: 12_345_678 },
+        request: world.ctxPaymentRequest ? { duffs: 12_345_678, host: "pay.ctx.com" } : null,
         txid: null,
         paymentUnknown: false,
         createdAt,
@@ -453,7 +455,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("CTX order unavailable.");
       return {
         order,
-        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed && !world.ctxInvoiceProblem,
+        invoiceVerifiable: order.status === "unpaid" && (order.invoice !== null || order.request !== null) && !world.giftCardQuoteUnconfirmed && !world.ctxInvoiceProblem,
         finished: order.status === "fulfilled" || order.status === "rejected",
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
@@ -461,7 +463,35 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         barcode: order.paid ? { format: "qr", content: "FIXTURE-CTX-CODE" } : null,
         extras: [],
         invoiceProblem: order.status === "unpaid" && !order.paid ? world.ctxInvoiceProblem ?? null : null,
+        paymentUnacknowledged: order.unacknowledged === true && order.status === "unpaid",
       };
+    },
+    ctx_gift_card_open_request: ({ walletId, orderId }, { world }) => {
+      const s = ctxSignedIn(world);
+      const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
+      if (!order?.request || order.status !== "unpaid") throw fail("The CTX invoice is unavailable.");
+      if (order.txid) throw { code: "uri.payment_request_paid", message: "this payment request already has a payment", data: null } as AppError;
+      const failure = world.ctxInvoiceProblem === "changed" ? { kind: "invalidAmount" as const } : world.ctxRequestFailure;
+      if (failure) return { kind: "failed", reason: failure, fallback: null };
+      const ack = world.ctxPaymentRequest === "acknowledged" || world.ctxPaymentRequest === undefined ? "acknowledged" : "notAcknowledged";
+      const request = openProviderRequest(world, `ctx:${orderId}`, order.request.host, null, [{ address: ADDRESS, amount: order.request.duffs }], ack, world.ctxRequestValidSecs);
+      return { kind: "ready", request };
+    },
+    ctx_gift_card_request_broadcast: ({ orderId, requestId, draft, prepared }, ctx) => {
+      const { world } = ctx;
+      const s = ctxSignedIn(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      if (!order?.request || !isProviderRequest(world, requestId, `ctx:${orderId}`)) throw fail("The CTX invoice is unavailable.");
+      const txid = world.send.prepared[prepared]?.summary.txid ?? null;
+      const payment = paymentRequestHandlers(send).bip70_broadcast!({ requestId, draft, prepared }, ctx);
+      order.txid = txid;
+      if (payment.ack.kind === "acknowledged") {
+        order.paid = true;
+        order.status = "paid";
+      } else if (world.ctxPaymentRequest !== "notYetAcknowledged") {
+        order.unacknowledged = true;
+      }
+      return payment;
     },
     ctx_gift_card_orders: ({ walletId }, { world }) =>
       ctxSignedIn(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),

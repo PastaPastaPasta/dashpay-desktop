@@ -18,6 +18,11 @@
 	<string>DashPay uses Face ID to unlock your wallet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>To show stores near you.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>StoresNearby</key>
+		<string>To show stores near you.</string>
+	</dict>
 	<!-- tauri-plugin-dw-device sets the status bar's style itself (device.statusBar). -->
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>

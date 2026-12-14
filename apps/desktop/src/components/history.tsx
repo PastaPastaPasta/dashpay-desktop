@@ -4,6 +4,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
+import type { ActivityRow } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
 import type { HistorySortName } from "../api/generated/types";
 import { FiatLine, useFiat, type Fiat } from "../fiat/rates";
@@ -26,6 +27,7 @@ import {
   isProblem,
   rowDate,
   rowParty,
+  figureType,
   shownAmount,
   tableTypeTitle,
   timeOfDay,
@@ -79,7 +81,6 @@ export const rowTestId = (row: TxRow) => `tx-row-${row.txid.slice(0, 10)}-${row.
 /** What a row shows beyond its record (U-03 D14). Counterparty attribution (DP3-02) names the
  * contact through `txTitle`, and a named contact's avatar leads the row (DP3-07 D1). */
 export interface RowDecor {
-  internalTransfer?: boolean;
   title?: string;
   /** Drawn in place of `title`. */
   titleNode?: ReactNode;
@@ -102,15 +103,17 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const chip = decor?.note ?? txChip(row.status);
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
-  const type = decor?.internalTransfer ? "platformTransfer" : row.txType;
+  const type = figureType(row);
   const shown = shownAmount(row.amount, type);
-  const amount = ctx.display.brief(shown.duffs, shown.signed);
+  const belowDuff = (row as ActivityRow).belowDuff === true;
+  const amount = belowDuff ? `< ${ctx.display.brief(1, false)}` : ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
+  const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
-    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(type, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
+    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[icon]} size={30} className="tx-row-icon" />);
   const body = (
     <>
       <span className="tx-row-lead">
@@ -127,6 +130,11 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         <span className="tx-row-subtitle">
           {decor?.party && <span className="tx-row-party">{decor.party}</span>}
           {noteLine && <span className="tx-row-note">{noteLine}</span>}
+          {(decor?.party || noteLine) && date && (
+            <span className="tx-row-sep" aria-hidden="true">
+              ·
+            </span>
+          )}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (
@@ -139,13 +147,13 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
         {!decor?.hideAmount && <AmountText className="tx-row-amount" text={amount} unitName={ctx.display.name} />}
-        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} />}
+        {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={belowDuff ? 1 : ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
   );
   return (
     <li className="tx-row-item">
-      <button type="button" className="tx-row" data-testid={rowTestId(row)} data-txid={row.txid} onClick={() => onOpen(row)}>
+      <button type="button" className="tx-row" data-testid={rowTestId(row)} data-txid={row.txid} data-icon={decor?.leading || letters !== null ? undefined : icon} onClick={() => onOpen(row)}>
         {body}
       </button>
     </li>
@@ -184,7 +192,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           {shown && (
             <span className="tx-row-trailing">
               <AmountText className="tx-row-amount" text={ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
-              <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} />
+              <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} orZero />
             </span>
           )}
         </button>
@@ -339,7 +347,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const shown = shownAmount(row.amount, row.txType);
+            const shown = shownAmount(row.amount, figureType(row));
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>

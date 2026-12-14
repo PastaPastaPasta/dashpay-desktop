@@ -11,6 +11,27 @@ const CONTROLS = new Set(["button", "link", "textbox", "searchbox", "combobox", 
 
 const SHEETS: Case[] = [
   {
+    name: "home while its balances are read (room kept for their rows)",
+    scenario: "catching-up-nothing-yet",
+    extra: "&hold=shielded_status&hold=platform_addresses",
+    open: async (p) => {
+      await p.getByTestId("hero-amount").waitFor();
+    },
+  },
+  {
+    name: "home scrolled, its total in the bar",
+    open: async (p) => {
+      await p.getByTestId("hero-amount").waitFor();
+      // Home's parts may still be arriving: scroll again until the total is under the bar.
+      await expect
+        .poll(async () => {
+          await p.getByTestId("page-home").evaluate((el) => el.scrollTo(0, 200));
+          return p.locator('[data-testid="compact-topbar"][data-mini]').count();
+        })
+        .toBe(1);
+    },
+  },
+  {
     name: "activity filters",
     open: async (p) => {
       await openActivity(p);

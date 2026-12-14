@@ -91,9 +91,9 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("shielded-bounded", theme));
       await page.getByTestId("toolbar").waitFor();
-      await expect(page.getByTestId("overview-group-0")).toContainText("October 4, 2026");
-      await expect(page.getByTestId("overview-group-0")).toContainText("Added to Shielded");
-      await expect(page.getByTestId("overview-group-1")).toContainText("September 26, 2026");
+      await expect(page.getByTestId("overview-group-0")).toContainText("October 4");
+      await expect(page.getByTestId("overview-group-0").locator(".tx-row-title").filter({ hasText: /^Shield$/ })).not.toHaveCount(0);
+      await expect(page.getByTestId("overview-group-1")).toContainText("September 26");
       const unknown = page.getByTestId("overview-group-2");
       await expect(unknown).toHaveAccessibleName("Date unknown");
       await expect(unknown).toContainText("Sent from Shielded");
@@ -132,14 +132,14 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
   test("a move to the Dash wallet shows its Core address and fee; the one it replaced has no amount", async ({ page }) => {
     await activity(page, "platform-replaced");
     await page.locator('button[data-txid="platform:moveToCore:pm-retry"]').click();
-    await expect(page.getByTestId("source-detail-title")).toHaveText("Moved to Dash wallet");
+    await expect(page.getByTestId("source-detail-title")).toHaveText("Withdraw");
     await expect(page.getByTestId("source-detail-amount")).toContainText("0.29998");
     await expect(page.getByTestId("source-detail-to")).toContainText("tdash1");
     await expect(page.getByTestId("source-detail-fee")).toContainText("0.00002");
     await page.keyboard.press("Escape");
 
     await page.locator('button[data-txid="platform:moveToCore:pm-old:replaced"]').click();
-    await expect(page.getByTestId("source-detail-title")).toHaveText("Moved to Dash wallet");
+    await expect(page.getByTestId("source-detail-title")).toHaveText("Withdraw");
     await expect(page.getByTestId("source-detail-status")).toHaveText("Replaced by a retry");
     await expect(page.getByTestId("source-detail-status")).not.toHaveClass(/is-problem/);
     await expect(page.getByTestId("source-detail-amount")).toHaveCount(0);
@@ -160,7 +160,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       for (const [id, shown] of [["pm-exit2", 1], ["pm-exit1", 0], ["pm-move", 1], ["pm-old", 0]] as const)
         await expect(page.locator(`button[data-txid="platform:moveToCore:${id}:unknown"] .tx-row-amount`)).toHaveCount(shown);
       // The top-up that did not land is not part of the doubt.
-      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Identity balance top-up");
+      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Top Up");
       await page.screenshot({ path: test.info().outputPath(`${theme}-activity-settled-unknown.png`), animations: "disabled", caret: "hide" });
 
       await page.locator('button[data-txid="platform:moveToCore:pm-old:unknown"]').click();

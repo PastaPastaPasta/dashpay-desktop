@@ -11,7 +11,9 @@ signed with a Developer ID Application certificate, notarized by Apple and stapl
 `macos-sign` job ([`RC-SIGNING.md`](RC-SIGNING.md)). There is no `SHA256SUMS.asc`. The Windows installer is
 unsigned. Linux bundles are unsigned. Every file, including `SHA256SUMS`, is attested by `release.yml`. The
 same candidate can also publish a release-candidate update feed (`latest.json` and a notarized macOS app
-archive); only copies that turned on Get release candidates are offered it.
+archive); only copies that turned on Get release candidates are offered it. It can also carry the phone test builds:
+an Android APK signed with CI's candidate Android key, its Gradle SBOM, and an unsigned iOS IPA (see "Check a
+phone test build" below).
 
 Two other candidate shapes exist, and neither is the default:
 
@@ -212,6 +214,35 @@ release: compare the commit `--format json` prints for the SBOM and for a bundle
 complete; it lists what Cargo and the pnpm lockfile resolve, not code vendored by hand. To read one:
 `jq -r '.components[] | "\(.name) \(.version)"' <file>`.
 
+## Check a phone test build
+
+A default release candidate can carry `dashpay-mobile-<version>-android-arm64.apk`, its
+`dashpay-mobile-<version>-android-sbom-gradle.cdx.json` and `dashpay-mobile-<version>-ios-arm64.ipa`
+([`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)). All three are in `SHA256SUMS` and attested by `release.yml`, so the
+two checks above apply to them as they are:
+
+```sh
+gh attestation verify dashpay-mobile-1.0.0-rc.12-android-arm64.apk --repo PastaPastaPasta/dashwallet-desktop \
+  --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.0.0-rc.12
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+The APK is also signed, with the candidate key. Its certificate's SHA-256 is printed in the release notes, and it is
+the same on every candidate. Android checks it for you on an update: a phone refuses to install an APK over the
+candidate it has unless both carry the same certificate. To check one yourself, use `apksigner` from the Android SDK
+build tools (36.0.0 is the version CI uses):
+
+```sh
+apksigner verify --print-certs dashpay-mobile-1.0.0-rc.12-android-arm64.apk | grep 'certificate SHA-256'
+```
+
+It prints `Signer #1 certificate SHA-256 digest: <64 hex>`, which must equal the release notes' value. A candidate
+that says "no APK" has none to check; it was not signed with another key instead.
+
+The IPA is not signed: the re-signing tool signs it with your own Apple ID, so only the attestation and `SHA256SUMS`
+say where it came from. Check them before you re-sign it.
+
 ## What you are getting
 
 - **Per-build releases** are named `v<version>-dev.<run>+<short commit>`: one for each push to `main` (a burst of
@@ -225,7 +256,8 @@ complete; it lists what Cargo and the pnpm lockfile resolve, not code vendored b
   Windows Authenticode, plus GitHub build attestations) once detached signatures are attached (enforced by
   default — stable tags fail closed). Release candidates (`-rc.N`) are prereleases. A default candidate's
   `.dmg` is Developer ID signed, notarized and stapled; its Windows installer is unsigned, and it has no
-  `SHA256SUMS.asc`. A candidate signed by the release signer (`docs/release/RC-SIGNING.md`, `DW_SIGN_RC=1`)
+  `SHA256SUMS.asc`. It may also carry the phone test builds (a candidate-key APK and an unsigned IPA; see
+  above). A candidate signed by the release signer (`docs/release/RC-SIGNING.md`, `DW_SIGN_RC=1`)
   adds `SHA256SUMS.asc` and an Authenticode installer. A candidate with `DW_RC_MACOS_SIGNING=0` is ad-hoc
   signed on macOS. `main` builds and `continuous` are prereleases and stay ad-hoc signed on macOS and unsigned
   on Windows. They are not the release-candidate disk image.

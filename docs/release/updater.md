@@ -140,7 +140,8 @@ the owner.
   library only, `ci/release/minisign-sign.py`; each signature names the version, `requireSignedVersion`), writes
   `latest.json` and verifies it against the pinned public key. The key is in the environment of that one step only.
 - **Publishing.** `release-publish.sh` verifies the feed again against the pinned candidate key and the candidate's
-  exact asset URLs, adds `latest.json` and the app archive to the candidate's release (10 assets), then points the
+  exact asset URLs, adds `latest.json` and the app archive to the candidate's release (10 desktop assets; with the phone test builds, which
+  the feed does not name, up to 13: [`MOBILE-CANDIDATES.md`](MOBILE-CANDIDATES.md)), then points the
   rolling `dashpay-desktop-rc-feed` release at it: only when its version is newer than the one there, so a re-run of
   an older tag never moves the track back. A re-run over a candidate release that is already complete re-signs
   rebuilt files, so the rolling feed then takes that release's own `latest.json`, whose signatures match the files it
