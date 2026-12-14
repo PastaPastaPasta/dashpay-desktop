@@ -20,7 +20,7 @@ use super::shielded::move_progress;
 use super::shielded_pool;
 use super::unfinished::UnfinishedState;
 use crate::MoveProgressStatus;
-use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
+use crate::bounded_read::{abortable, bounded, interactive, read_budget, read_handles};
 
 /// The wallet's Platform addresses (payment account 0), as the last sync
 /// pass left them; no network read.
@@ -658,15 +658,15 @@ impl DashPay {
         retry_of: Option<String>,
     ) -> Result<PlatformSendQuote, CreditsError> {
         let wallet_id = self.wallet_id;
-        self.on_wallet(move |session, manager, wallet| async move {
+        let read = self.on_wallet(move |session, manager, wallet| async move {
             let net = platform_moves::SdkMoves {
                 sdk: manager.sdk_arc(),
                 wallet: Arc::clone(&wallet),
             };
             let ask = (to.as_str(), amount, retry_of.as_deref());
             platform_moves::send_quote(&net, &session, &wallet, wallet_id, ask).await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     /// The grant the quoted send `operation` takes: no duffs, and its

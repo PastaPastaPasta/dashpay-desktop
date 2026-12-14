@@ -19,7 +19,7 @@ use super::requests::{RequestNet, SdkRequests};
 use super::shielded::{ShieldedSpendOutcome, ShieldedSpendQuote};
 use super::shielded_pool as pool;
 use super::{platform_moves, trust};
-use crate::bounded_read::{bounded, read_budget, read_handles};
+use crate::bounded_read::{bounded, interactive, read_budget, read_handles};
 use crate::{NetworkSession, WalletId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,12 +219,12 @@ impl DashPay {
         identity: String,
         username: Option<String>,
     ) -> Result<TipAddresses, PlatformError> {
-        self.on_wallet(move |session, manager, _| async move {
+        let read = self.on_wallet(move |session, manager, _| async move {
             TipBinding { identity, username }
                 .resolve(&session, &SdkRequests(manager.sdk_arc()))
                 .await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     pub async fn update_tip_address(

@@ -27,7 +27,7 @@ use super::trust::{
     BoxFuture, DEFAULT_MODE, INTERACTIVE_QUORUM_WAIT, SpvAnswer, SpvQuorums, TrustMode,
     TrustProvider, TrustedQuorums, WaitBound, is_trust_mismatch, scoped,
 };
-use crate::bounded_read::{ReadStart, abortable, bounded, read_handles};
+use crate::bounded_read::{READ_BUDGET, ReadStart, abortable, bounded, interactive, read_handles};
 use crate::gate::OpGate;
 use crate::{DashNetwork, EngineEvent, EventSink, NoticeCode};
 
@@ -2103,5 +2103,85 @@ async fn an_ended_bound_never_serves_an_unverified_key() {
         refused.is_err(),
         "a bound past its deadline refuses at once"
     );
+    assert_eq!(r.trusted.calls(), 0);
+}
+
+/// A read the engine runs on its runtime (`on_runtime`, `on_wallet`,
+/// `on_lib`): the task it spawns for the read.
+fn on_runtime_lookup(
+    trust: &Arc<TrustProvider>,
+    inside: &Arc<AtomicUsize>,
+) -> impl std::future::Future<Output = Result<[u8; 48], PlatformError>> + use<> {
+    let (trust, inside) = (Arc::clone(trust), Arc::clone(inside));
+    let task = tokio::spawn(WaitBound::carry(async move {
+        inside.fetch_add(1, Ordering::SeqCst);
+        let key = trust.quorum_public_key(A.0, A.1, 1000);
+        inside.fetch_sub(1, Ordering::SeqCst);
+        key.map_err(|_| PlatformError::ContextUnavailable)
+    }));
+    async move { task.await.unwrap() }
+}
+
+/// An interactive read ([`interactive`]) whose proof runs in the runtime
+/// task the engine spawns for it ends `platform.timeout` at
+/// [`INTERACTIVE_QUORUM_WAIT`], within its 30 s budget and the 25 s wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interactive_read_carries_its_deadline_into_the_runtime_task() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(25), Duration::from_millis(50))
+    });
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let inside = Arc::new(AtomicUsize::new(0));
+    let started = Instant::now();
+    let read = interactive(READ_BUDGET, async {
+        on_runtime_lookup(&r.trust, &inside).await
+    });
+    let ended = tokio::time::timeout(Duration::from_secs(15), read)
+        .await
+        .expect("the read waited past its deadline");
+    let took = started.elapsed();
+    assert_eq!(ended, Err(PlatformError::Timeout));
+    assert!(
+        took < INTERACTIVE_QUORUM_WAIT + Duration::from_millis(500),
+        "{took:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while inside.load(Ordering::SeqCst) > 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the runtime task held its worker"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(r.trusted.calls(), 0);
+}
+
+/// A caller that drops an interactive read (the command's future is gone)
+/// ends the wait in the runtime task within 500 ms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_interactive_read_ends_its_runtime_tasks_wait() {
+    let r = rig_with(TrustMode::Enforcing, |t| {
+        t.with_waits(Duration::from_secs(20), Duration::from_millis(20))
+    });
+    r.spv.set(A, SpvAnswer::Held(REAL));
+    let inside = Arc::new(AtomicUsize::new(0));
+    let (trust, seen) = (Arc::clone(&r.trust), Arc::clone(&inside));
+    let caller = tokio::spawn(async move {
+        interactive(READ_BUDGET, async move {
+            on_runtime_lookup(&trust, &seen).await
+        })
+        .await
+    });
+    until_calls(&r.spv, 2).await;
+    assert_eq!(inside.load(Ordering::SeqCst), 1);
+    let left = Instant::now();
+    caller.abort();
+    while inside.load(Ordering::SeqCst) > 0 {
+        assert!(
+            left.elapsed() < Duration::from_millis(500),
+            "the wait outlived its caller"
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     assert_eq!(r.trusted.calls(), 0);
 }

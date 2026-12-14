@@ -14,6 +14,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 
 use crate::NetworkSession;
@@ -111,23 +112,54 @@ where
         registration,
         waits,
     } = start;
+    under(
+        waits,
+        Abortable::new(body, registration)
+            .map(|ended| ended.unwrap_or_else(|_| Err(PlatformError::Cancelled.into()))),
+    )
+}
+
+/// `read`, one the user waits on, as such reads run by default: ended
+/// `platform.timeout` at `budget`, its quorum waits at
+/// [`INTERACTIVE_QUORUM_WAIT`] (also in the runtime task the engine starts
+/// for it, `WaitBound::carry`), and those waits ended at once when the
+/// caller drops it. Its own steps are never aborted: what it writes after
+/// its proof (a balance stored, keys folded) completes or never starts.
+pub(crate) async fn interactive<T, E, Fut>(budget: Duration, read: Fut) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
+    let (cancel, start) = read_handles();
+    let _left = Left(&cancel);
+    bounded(budget, &cancel, under(start.waits, read)).await
+}
+
+/// Ends a read's quorum waits once its caller is done with it.
+struct Left<'a>(&'a ReadCancel);
+
+impl Drop for Left<'_> {
+    fn drop(&mut self) {
+        self.0.waits.cancel();
+    }
+}
+
+/// `body` under `waits`, ended as soon as they are.
+async fn under<T, E, Fut>(waits: Arc<WaitBound>, body: Fut) -> Result<T, E>
+where
+    Fut: Future<Output = Result<T, E>>,
+    E: From<PlatformError>,
+{
     let watch = Arc::clone(&waits);
-    async move {
-        let run = WaitBound::scope(waits, Abortable::new(body, registration));
-        let refused = |cut: Option<Cut>, otherwise: E| match cut {
-            Some(Cut::Deadline) => PlatformError::Timeout.into(),
-            Some(Cut::Cancel) => PlatformError::Cancelled.into(),
-            None => otherwise,
-        };
-        tokio::select! {
-            biased;
-            ended = run => match ended {
-                Ok(Ok(answer)) => Ok(answer),
-                Ok(Err(e)) => Err(refused(watch.cut(), e)),
-                Err(_) => Err(refused(watch.cut(), PlatformError::Cancelled.into())),
-            },
-            cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
-        }
+    let refused = |cut: Option<Cut>, otherwise: E| match cut {
+        Some(Cut::Deadline) => PlatformError::Timeout.into(),
+        Some(Cut::Cancel) => PlatformError::Cancelled.into(),
+        None => otherwise,
+    };
+    tokio::select! {
+        biased;
+        ended = WaitBound::scope(waits, body) => ended.map_err(|e| refused(watch.cut(), e)),
+        cut = watch.ended() => Err(refused(Some(cut), PlatformError::Cancelled.into())),
     }
 }
 

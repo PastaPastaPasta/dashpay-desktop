@@ -1529,7 +1529,9 @@ impl NetworkSession {
             }
             fut
         };
-        self.rt.spawn(fut).await?
+        (self.rt)
+            .spawn(crate::platform::trust::WaitBound::carry(fut))
+            .await?
     }
 
     /// Sets whether subsequent scans keep the cached filters above an older wallet's birth.

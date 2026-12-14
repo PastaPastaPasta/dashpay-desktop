@@ -10,7 +10,7 @@ use super::errors::PlatformError;
 use super::profile::Profile;
 use super::registration_flow::parse_identity;
 use super::topup;
-use crate::bounded_read::{abortable, bounded, read_budget, read_handles};
+use crate::bounded_read::{abortable, bounded, interactive, read_budget, read_handles};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentitySummary {
@@ -190,9 +190,12 @@ impl DashPay {
         identity: String,
     ) -> Result<IdentityDetail, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
-        self.session
-            .on_runtime(async move { Ok(session.refresh_identity_of(id, identity).await) })
-            .await?
+        let read = async {
+            (self.session)
+                .on_runtime(async move { Ok(session.refresh_identity_of(id, identity).await) })
+                .await?
+        };
+        interactive(read_budget(&self.session), read).await
     }
 
     /// `refresh_identity` for each of the wallet's identities in index
@@ -232,10 +235,10 @@ impl DashPay {
     /// Needs no key, so it runs with the vault locked.
     pub async fn refresh_balance(&self, identity: String) -> Result<Option<u64>, PlatformError> {
         let wallet = self.wallet_id;
-        topup::on_lib(&self.session, wallet, move |session, _| async move {
+        let read = topup::on_lib(&self.session, wallet, move |session, _| async move {
             (session.refresh_balance_of(wallet, parse_identity(&identity)?)).await
-        })
-        .await
+        });
+        interactive(read_budget(&self.session), read).await
     }
 
     /// Same-seed discovery past the highest identity index on file (DP1-05,

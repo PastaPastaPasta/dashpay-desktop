@@ -835,6 +835,18 @@ impl WaitBound {
         WAIT.try_with(Arc::clone).ok()
     }
 
+    /// `fut` under the bound of the task that calls this, if any: for the
+    /// runtime task the engine starts for a read, which would not inherit it.
+    pub(crate) fn carry<F: Future>(fut: F) -> impl Future<Output = F::Output> {
+        let bound = Self::current();
+        async move {
+            match bound {
+                Some(bound) => WAIT.scope(bound, fut).await,
+                None => fut.await,
+            }
+        }
+    }
+
     /// Ends the read's waits now: the read was left.
     pub(crate) fn cancel(&self) {
         self.end(Cut::Cancel);
