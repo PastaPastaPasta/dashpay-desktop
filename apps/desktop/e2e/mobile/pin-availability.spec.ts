@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { seriousAxeViolations, settleAnimations } from "../axe";
 import { fromMore, horizontalOverflow, openPhone } from "./phone";
 
 // A phone that can't keep an app PIN (no secure hardware, as the Android emulator: `pin=noHardware`)
@@ -48,14 +49,49 @@ async function advancedIsTheSheet(page: Page, prefix: "onboarding" | "forgot", n
   await expect(page.getByTestId(newPassphrase)).toBeVisible();
 }
 
-test("Set a PIN's Advanced opens its sheet every time, and its one choice is the passphrase", async ({ page }) => {
-  await openPhone(page, "no-wallet");
-  await page.getByTestId("onboarding-create").tap();
-  await page.getByTestId("onboarding-pin-keys").waitFor();
-  await advancedIsTheSheet(page, "onboarding", "onboarding-passphrase-new");
-});
+/** What a screen reader can reach, as `role "name"` lines. Chromium: the browser's own accessibility
+ * tree, whose `inert` and `aria-hidden` content is ignored (Playwright's aria snapshot keeps it).
+ * WebKit: the same rule read from the page. */
+async function reachable(page: Page): Promise<string[]> {
+  if (test.info().project.name.includes("chromium")) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Accessibility.enable");
+    const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
+    await cdp.detach();
+    return nodes.filter((n) => !n.ignored && n.role && n.name?.value).map((n) => `${n.role!.value} "${n.name!.value}"`);
+  }
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('button, h1, h2, h3, [role="dialog"], [role="group"]')]
+      .filter((el) => !el.closest('[inert], [aria-hidden="true"]') && el.getClientRects().length > 0)
+      .map((el) => {
+        const role = el.getAttribute("role") ?? (el.tagName === "BUTTON" ? "button" : "heading");
+        const name = el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
+        return `${role} "${name}"`;
+      }),
+  );
+}
 
-test("the new PIN after a reset with the recovery phrase has the same Advanced: a sheet", async ({ page }) => {
+/** With the step's Advanced open, a screen reader reaches the sheet (its title, Close and its one
+ * choice) and nothing of the step under it: the sheet is not drawn inside the step, and the app
+ * under it is inert. Closed, the step is all there again. */
+async function onlyTheSheetIsExposed(page: Page, prefix: "onboarding" | "forgot") {
+  await page.getByTestId(`${prefix}-pin-advanced`).tap();
+  const sheet = page.getByTestId(`${prefix}-pin-advanced-sheet`);
+  await expect(sheet).toBeVisible();
+  await settleAnimations(page);
+  const open = await reachable(page);
+  for (const shown of ['dialog "Advanced options"', 'heading "Advanced options"', 'button "Close"', 'button "Use a passphrase instead"']) expect(open, shown).toContain(shown);
+  for (const hidden of ['group "PIN pad"', 'button "1"', 'button "0"', 'button "Delete"', 'button "Advanced options"', 'button "Back"']) expect(open, hidden).not.toContain(hidden);
+  expect(open.filter((line) => line === 'button "Close"'), "only the sheet's Close").toHaveLength(1);
+  expect(await sheet.evaluate((el) => el.closest(".pin-step") === null && el.closest("#root") === null)).toBe(true);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await sheet.getByRole("button", { name: "Close" }).tap();
+  await expect(sheet).toHaveCount(0);
+  const closed = await reachable(page);
+  for (const back of ['group "PIN pad"', 'button "1"', 'button "Advanced options"']) expect(closed, back).toContain(back);
+}
+
+async function toResetNewPin(page: Page) {
   await openPhone(page, "funded", "light", "&prompt=cancel&unlock=pin-nobio");
   await fromMore(page, "lock");
   await expect(page.getByTestId("lock-pin-keys")).toBeVisible();
@@ -67,5 +103,30 @@ test("the new PIN after a reset with the recovery phrase has the same Advanced: 
   await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
   await page.getByTestId("forgot-continue").tap();
   await expect(page.getByTestId("forgot-pin-keys")).toBeVisible();
+}
+
+async function toSetPin(page: Page) {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-create").tap();
+  await page.getByTestId("onboarding-pin-keys").waitFor();
+}
+
+test("Set a PIN's Advanced opens its sheet every time, and its one choice is the passphrase", async ({ page }) => {
+  await toSetPin(page);
+  await advancedIsTheSheet(page, "onboarding", "onboarding-passphrase-new");
+});
+
+test("the new PIN after a reset with the recovery phrase has the same Advanced: a sheet", async ({ page }) => {
+  await toResetNewPin(page);
   await advancedIsTheSheet(page, "forgot", "forgot-new-new");
+});
+
+test("Set a PIN's Advanced sheet is what a screen reader reaches, and the pad under it is not", async ({ page }) => {
+  await toSetPin(page);
+  await onlyTheSheetIsExposed(page, "onboarding");
+});
+
+test("the reset's new PIN: its Advanced sheet is what a screen reader reaches, and the pad under it is not", async ({ page }) => {
+  await toResetNewPin(page);
+  await onlyTheSheetIsExposed(page, "forgot");
 });
