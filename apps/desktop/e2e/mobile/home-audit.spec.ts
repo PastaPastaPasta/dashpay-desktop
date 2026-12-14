@@ -264,10 +264,16 @@ for (const [scenario, testId] of [
     expect(lines).toBeLessThanOrEqual(2);
     if (lines === 1) expect(m.height).toBe(offer);
     expect(m.badge).toBe(true);
-    // Only the title is announced: the row's buttons are not in a live region.
+    // Only the title is announced, from a live region outside the row's buttons (a button's contents
+    // are presentational), and the button that opens the notice is named by that title.
     expect(await notice.getAttribute("role")).toBeNull();
-    await expect(notice.getByRole("status")).toHaveCount(1);
-    await expect(notice.getByRole("status")).toHaveClass(/home-join-title/);
+    const title = ((await notice.locator(".home-join-title").textContent()) ?? "").trim();
+    const tree = await notice.ariaSnapshot();
+    expect(tree).toContain(`- status: ${title}`);
+    expect(tree.match(/- status/g)).toHaveLength(1);
+    expect(tree).not.toMatch(/- button[^\n]*\n\s+- status/);
+    const open = notice.locator(".home-join-open");
+    if ((await open.evaluate((el) => el.tagName)) === "BUTTON") await expect(open).toHaveAccessibleName(title);
     const centres = await rowCentres(page.locator("body"), `[data-testid="${testId}"]`, { lead: ".vbadge", text: ".home-notice-text" });
     expect(centres).toHaveLength(1);
     expectRowsCentred(centres);
