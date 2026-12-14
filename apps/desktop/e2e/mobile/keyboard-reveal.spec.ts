@@ -79,3 +79,44 @@ test("a sheet that overflows only after its field took focus goes back to its to
   await expect.poll(async () => (await bodyOf(page)).top).toBe(0);
   expect(await page.getByTestId("recovery-passphrase-field").boundingBox()).toEqual(before);
 });
+
+test("a scroller Android's keyboard inset pulls up a frame before the resize goes back to where it was", async ({ page }, info) => {
+  test.skip(info.project.name !== "android-chromium", "iOS marks the keyboard (data-keyboard) before its layout changes");
+  const s = SIZES["android-chromium"];
+  const full = { width: s.width, height: s.height };
+  await page.setViewportSize(full);
+  await openPhone(page, "fiat-contacts", "light", s.insets, s.os);
+  await settle(page);
+  await page.getByTestId("tab-activity").tap();
+  await page.getByTestId("page-activity").waitFor();
+  await page.getByTestId("tx-filter-open").tap();
+  await settle(page);
+  const field = page.getByTestId("tx-filter-min");
+  await field.tap();
+  await settle(page);
+  const scroller = () =>
+    page.evaluate(() => {
+      let el = document.querySelector('[data-testid="tx-filter-min"]')!.parentElement;
+      while (el && !(el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+      return el ? { top: el.scrollTop, end: el.scrollHeight - el.clientHeight } : null;
+    });
+  const before = await scroller();
+  // Scrolled to its end when the field took focus, so a shorter layout pulls it up.
+  expect(before && before.top > 0 && before.top >= before.end - 1).toBe(true);
+  const at = await field.boundingBox();
+  // The inset goes first, on its own frame, as a loaded phone can draw it; then the window shrinks.
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const w = window as { __dwSafeBottom?: string };
+    w.__dwSafeBottom ??= root.style.getPropertyValue("--native-safe-bottom");
+    root.style.setProperty("--native-safe-bottom", "0px");
+    return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  expect((await scroller())!.top).toBeLessThan(before!.top);
+  await raiseKeyboard(page, s.os, keyboardHeight(s.os, s.height), full);
+  await settle(page);
+  await raiseKeyboard(page, s.os, 0, full);
+  await settle(page);
+  await expect.poll(async () => (await scroller())!.top).toBe(before!.top);
+  expect(await field.boundingBox()).toEqual(at);
+});

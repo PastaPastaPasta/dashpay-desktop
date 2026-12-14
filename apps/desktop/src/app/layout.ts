@@ -103,12 +103,21 @@ export function installKeyboardInset(win: Window = window) {
   /** The window's height with no keyboard, for each width it has had (turned, split). */
   const full = new Map<number, number>([[width, height]]);
   // iOS's `data-keyboard` can come before the resize, and the layout it brings may clamp a
-  // scroller: the keyboard is coming, so that is no longer where things go back to. Every box around
-  // the field is kept, a scroller yet or not: a sheet still filling in when the field took focus
-  // overflows only later, and goes back to its top.
+  // scroller: the keyboard is coming, so that is no longer where things go back to. Android marks
+  // nothing, and its inset can go a frame before the resize: a scroller the shorter layout pulled up
+  // to its end keeps the place it had. Every box around the field is kept, a scroller yet or not: a
+  // sheet still filling in when the field took focus overflows only later, and goes back to its top.
   const remember = (field: Element | null) => {
-    if (!keyboardUp && !root.hasAttribute("data-keyboard") && raisesKeyboard(field))
-      saved = { field, at: boxesAround(field).map((el) => ({ el, top: el.scrollTop })) };
+    if (keyboardUp || root.hasAttribute("data-keyboard") || !raisesKeyboard(field)) return;
+    const had = saved?.field === field ? new Map(saved.at.map(({ el, top }) => [el, top])) : null;
+    saved = {
+      field,
+      at: boxesAround(field).map((el) => {
+        const was = had?.get(el);
+        const clamped = was !== undefined && el.scrollTop < was && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+        return { el, top: clamped ? was : el.scrollTop };
+      }),
+    };
   };
   win.addEventListener("resize", () => {
     if (!phone() || (win.innerHeight === height && win.innerWidth === width)) return;
