@@ -1907,6 +1907,7 @@ select.verbatim,
 .dash-button-slot {
   display: inline-grid;
   justify-items: center;
+  align-items: center;
 }
 
 .dash-button-slot > span,
