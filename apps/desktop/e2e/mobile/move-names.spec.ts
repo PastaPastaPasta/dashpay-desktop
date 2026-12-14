@@ -60,3 +60,21 @@ test("someone else's payment to a done move's address, before its payout is mine
     await expect(page.getByTestId("tx-detail-title")).toHaveCount(0);
   }
 });
+
+test("the details sheet's held heading has the size of the one it settles to: nothing under it moves", async ({ page }) => {
+  // Platform's activity read never answers: the heading holds, then settles at the cap.
+  await openPhone(page, "move-names", "light", "&hold=platform_activity");
+  await openActivity(page);
+  await page.locator(`button.tx-row[data-txid="${"19".repeat(32)}"]`).tap();
+  await settle(page);
+  const summary = page.getByTestId("tx-detail-summary");
+  const place = async () => ({
+    amount: (await page.getByTestId("tx-detail-amount").boundingBox())?.y,
+    facts: (await page.getByTestId("tx-detail-facts").boundingBox())?.y,
+  });
+  await expect(summary).toHaveAttribute("aria-busy", "true");
+  const held = await place();
+  await expect(page.getByTestId("tx-detail-title")).toHaveText("Received", { timeout: 4_000 });
+  await expect(summary).not.toHaveAttribute("aria-busy", "true");
+  expect(await place()).toEqual(held);
+});
