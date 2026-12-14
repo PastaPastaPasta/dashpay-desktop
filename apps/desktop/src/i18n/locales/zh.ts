@@ -20,6 +20,7 @@ export const zh: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "Dash Platform 已确认转账。提现交易打包后，款项将到账。",
   "transfer.outcome.addedToShielded": "已向 Shielded 转入约 {amount}。",
   "transfer.outcome.movedToPlatform": "充值",
+  "transfer.shielded.done.toPlatform.title": "已从 Shielded 转出",
   "transfer.outcome.addedToPlatform": "您的 Platform 余额已增加 {amount}。",
   "transfer.outcome.balance": "新余额：{balance}",
   "transfer.outcome.refreshing": "余额正在后台更新。",

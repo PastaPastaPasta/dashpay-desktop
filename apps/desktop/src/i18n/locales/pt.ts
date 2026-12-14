@@ -20,6 +20,7 @@ export const pt: Record<string, Message> = {
   "transfer.outcome.withdrawalMined": "A Dash Platform confirmou a transferência. Os fundos chegam quando o saque é minerado.",
   "transfer.outcome.addedToShielded": "Cerca de {amount} foram adicionados a Shielded.",
   "transfer.outcome.movedToPlatform": "Recarga",
+  "transfer.shielded.done.toPlatform.title": "Retirado do Shielded",
   "transfer.outcome.addedToPlatform": "{amount} foram adicionados ao seu saldo da Platform.",
   "transfer.outcome.balance": "Novo saldo: {balance}",
   "transfer.outcome.refreshing": "Seu saldo está sendo atualizado em segundo plano.",
