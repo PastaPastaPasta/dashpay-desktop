@@ -3,8 +3,9 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, unlockMethod, useDeviceProtected, useDeviceUnlock, useDeviceUnlockPending, usePinAvailable, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
+import { PinAdvanced } from "../components/PinAdvanced";
 import { PinDots, PinKeys, useNewPin } from "../components/PinPad";
 import { useBackHandler, useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
@@ -32,7 +33,6 @@ import { useStatusBarOver } from "../app/statusBar";
 import { DateField, dayText } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
-import { Sheet } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
 import { SwitchInput } from "../components/adaptive";
 
@@ -181,7 +181,7 @@ function StepProgress({ flow, step, newVault, pinRoute }: { flow: string | null;
   const t = useT();
   // As the PIN step offers it (`ChoosePassphrase`).
   const unlock = useDeviceUnlock();
-  const pinSupported = useBackend().pinSupported === true;
+  const pinSupported = usePinAvailable();
   const biometric = step === "biometricOffer" || (pinRoute && pinSupported && (unlock?.biometrics === true || device.info.capabilities.biometrics));
   const steps = flowSteps(flow, newVault, biometric);
   const at = steps.indexOf(step === "biometricOffer" && !steps.includes(step) ? "choosePassphrase" : step === "backupOffer" ? "showPhrase" : step) + 1;
@@ -728,8 +728,8 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
   // passphrase is under Advanced. A computer chooses a passphrase, as before.
   const unlock = useDeviceUnlock();
   const phone = unlock !== null && unlock.reason !== "notSupported";
-  // Until this build makes PIN wallets (the native lane's commands), the phone's lock stands in.
-  const pinSupported = useBackend().pinSupported === true;
+  // Where the phone can't keep a PIN (no secure hardware), its lock or a passphrase.
+  const pinSupported = usePinAvailable();
   const methodName = useUnlockMethodName();
   const [passphrase, setPassphrase] = useState(false);
   useLayoutEffect(() => model.setPassphraseRoute(passphrase), [model, passphrase]);
@@ -828,38 +828,8 @@ function SetPin({ model, offerBiometric, onPassphrase }: { model: OnboardingMode
         {mismatch ? t("lock.pin.mismatch") : model.passphraseError}
       </p>
       <PinKeys entry={entry} disabled={model.busy} testId="onboarding-pin" />
-      <PinAdvanced disabled={model.busy} onPassphrase={onPassphrase} />
+      <PinAdvanced testId="onboarding" disabled={model.busy} onPassphrase={onPassphrase} />
     </div>
-  );
-}
-
-/** Set PIN's foot: a quiet Advanced, its one choice (a passphrase) in a sheet, so nothing on the
- * step moves when it opens. */
-function PinAdvanced({ disabled, onPassphrase }: { disabled: boolean; onPassphrase: () => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="pin-step-foot" disabled={disabled} data-testid="onboarding-pin-advanced" onClick={() => setOpen(true)}>
-        {t("onboarding.advanced")}
-      </button>
-      {open && (
-        <Sheet title={t("onboarding.advanced")} width="small" testId="onboarding-pin-advanced-sheet" onClose={() => setOpen(false)}>
-          <DashButton
-            variant="tintedBlue"
-            size="large"
-            fill
-            data-testid="onboarding-use-passphrase"
-            onClick={() => {
-              setOpen(false);
-              onPassphrase();
-            }}
-          >
-            {t("onboarding.device.usePassphrase")}
-          </DashButton>
-        </Sheet>
-      )}
-    </>
   );
 }
 

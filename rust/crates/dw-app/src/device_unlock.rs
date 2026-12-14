@@ -297,6 +297,10 @@ pub fn valid_label(label: &str) -> bool {
 
 const PIN_RECORD_PREFIX: &str = "dw-pinstate-";
 
+/// The throwaway device-bound item [`DeviceUnlock::pin_reason`] writes and
+/// deletes: an attempt record's label no PIN slot has.
+const PIN_PROBE: &str = "dw-pinstate-ffffffffffffffffffffffffffffffff";
+
 /// The attempt record's label of a PIN slot.
 pub(crate) fn pin_record_label(pin_label: &str) -> String {
     let hex = pin_label
@@ -633,6 +637,8 @@ pub struct DeviceUnlock {
     prompt: tokio::sync::Mutex<()>,
     changes: tokio::sync::Mutex<()>,
     unsettled: Mutex<Weak<NetworkSession>>,
+    /// [`Self::pin_reason`]'s answer, once the store gave one.
+    pin_probe: Mutex<Option<Option<DeviceUnavailableReason>>>,
     /// Tests: forgetting this kind fails, as a process that stopped before it.
     #[cfg(test)]
     pub(crate) forget_fails: Mutex<Option<SlotKind>>,
@@ -646,6 +652,7 @@ impl Default for DeviceUnlock {
             prompt: tokio::sync::Mutex::new(()),
             changes: tokio::sync::Mutex::new(()),
             unsettled: Mutex::new(Weak::new()),
+            pin_probe: Mutex::new(None),
             #[cfg(test)]
             forget_fails: Mutex::new(None),
         }
@@ -683,6 +690,12 @@ pub struct DeviceUnlockStatus {
     /// from the first wrong one; `None` before any, and while the last
     /// attempt destroys nothing (its phrase is not backed up).
     pub pin_attempts_left: Option<u32>,
+    /// Why this device can't keep a new app PIN (no secure hardware for its
+    /// items, an OS too old, not a phone); absent when it can, so a PIN is
+    /// asked for only where it can be kept ([`DeviceUnlock::pin_reason`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pin_reason: Option<DeviceUnavailableReason>,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -707,6 +720,42 @@ impl DeviceUnlock {
     /// Puts the platform's store in place (the mobile shell, at start; tests).
     pub fn install(&self, store: Arc<dyn DeviceSecretStore>) {
         *self.store.write().unwrap_or_else(|p| p.into_inner()) = store;
+        *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Why this device can't keep a new app PIN, `None` when it can: a
+    /// throwaway device-bound item ([`PIN_PROBE`]) is written and deleted, as
+    /// a PIN's seal and attempt record are, and the store's `unavailable`
+    /// answer (no secure hardware, an OS too old, not a phone) is kept for the
+    /// process. Any other failure is not an answer: the PIN is offered, and
+    /// the next call asks again.
+    pub(crate) async fn pin_reason(&self) -> Option<DeviceUnavailableReason> {
+        if let Some(known) = *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) {
+            return known;
+        }
+        let store = self.store();
+        let probed = blocking(move || {
+            Ok(match store.put_bound(PIN_PROBE, &[0; 32]) {
+                Ok(()) => {
+                    if let Err(e) = store.delete(PIN_PROBE) {
+                        tracing::warn!(error = %e, "the PIN probe item was not deleted");
+                    }
+                    Some(None)
+                }
+                Err(DeviceStoreError::Unavailable(reason)) => Some(Some(reason)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the PIN probe did not answer");
+                    None
+                }
+            })
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(known) = probed {
+            *self.pin_probe.lock().unwrap_or_else(|p| p.into_inner()) = Some(known);
+        }
+        probed.flatten()
     }
 
     /// Held across every change of which vault a slot belongs to (create,
@@ -826,11 +875,19 @@ impl DeviceUnlock {
         cap: Cap,
     ) -> Result<DeviceUnlockStatus, AppError> {
         let store = self.store();
-        let availability = blocking({
+        let mut availability = blocking({
             let store = Arc::clone(&store);
             move || Ok(store.availability())
         })
         .await?;
+        // Without the secure hardware (or the OS) a PIN's items need, the device lock's keys can't
+        // be made either: that is why, whatever the lock screen, and a screen lock would not help.
+        let pin_reason = self.pin_reason().await;
+        if let Some(r @ (DeviceUnavailableReason::NoHardware | DeviceUnavailableReason::OsTooOld)) =
+            pin_reason
+        {
+            availability.reason = Some(r);
+        }
         // Whether the slot's key is there; `unknown` answers a state that
         // can't be read, other than a key the store says is lost.
         let present = |slot: Option<&Slot>, unknown: bool| {
@@ -882,6 +939,7 @@ impl DeviceUnlock {
                     pin: true,
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
+                    pin_reason,
                 });
             }
         }
@@ -916,6 +974,7 @@ impl DeviceUnlock {
             pin: false,
             pin_wait_secs: None,
             pin_attempts_left: None,
+            pin_reason,
         })
     }
 
@@ -1852,6 +1911,9 @@ pub(crate) mod fake {
         pub after_bound_write: Mutex<Option<(usize, Box<dyn FnOnce() + Send>)>>,
         /// Becomes `state_error` once a device-bound write has gone through.
         pub state_error_after_put_bound: Mutex<Option<DeviceStoreError>>,
+        /// Device-bound items are refused as `noHardware` (the Android emulator's
+        /// software KeyMint), whatever the lock screen.
+        pub no_bound_hardware: Mutex<bool>,
     }
 
     impl FakeStore {
@@ -1996,11 +2058,24 @@ pub(crate) mod fake {
 
         fn put_bound(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
             assert!(valid_label(label), "{label}");
+            if *self.no_bound_hardware.lock().unwrap() {
+                return Err(DeviceStoreError::Unavailable(
+                    DeviceUnavailableReason::NoHardware,
+                ));
+            }
             if let Some(reason) = *self.reason.lock().unwrap()
                 && reason != DeviceUnavailableReason::NoSecureLockScreen
                 && reason != DeviceUnavailableReason::NoBiometrics
             {
                 return Err(DeviceStoreError::Unavailable(reason));
+            }
+            // The PIN probe is not one of a flow's writes: the hooks below count those.
+            if label == super::PIN_PROBE {
+                self.entries
+                    .lock()
+                    .unwrap()
+                    .insert(label.to_owned(), Zeroizing::new(bytes.to_vec()));
+                return Ok(());
             }
             {
                 let mut stop = self.stop_at_bound_write.lock().unwrap();

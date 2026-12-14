@@ -12,7 +12,7 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, PhoneRowIcon, SwitchRow } from "../../components/adaptive";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
@@ -192,8 +192,8 @@ export function SecurityTab({ walletId = null }: { walletId?: string | null }) {
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const deviceUnlock = useDeviceUnlock();
   const pinWallet = isPinWallet(deviceUnlock);
-  // Moving to a PIN needs a build that makes PIN wallets (the native lane's commands).
-  const pinSupported = useBackend().pinSupported === true;
+  // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one.
+  const pinSupported = usePinAvailable();
   const deviceLock = useDeviceProtected() && !pinWallet;
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();

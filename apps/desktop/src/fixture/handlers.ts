@@ -995,6 +995,7 @@ export const HANDLERS: Handlers = {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
     if (!world.phone || world.phone.lock === "none") throw noScreenLock();
+    if (world.phone.noHardware) throw fail("app.device_unlock_unavailable", "fixture: no secure hardware");
     world.phone.protected = true;
     world.phone.keyLost = false;
     world.passphrase = DEVICE_SECRET;
@@ -1047,6 +1048,7 @@ export const HANDLERS: Handlers = {
   create_vault: ({ passphrase }, ctx) => {
     const { world } = ctx;
     if (world.lock.state !== "noVault") throw fail("vault.already_exists", "vault already exists");
+    if (isPinCredential(passphrase) && world.phone?.noHardware) throw fail("app.pin_unavailable", "fixture: this phone can't keep an app PIN");
     if (passphrase !== null) world.passphrase = passphrase;
     if (world.phone) {
       world.phone.protected = false;

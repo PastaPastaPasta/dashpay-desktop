@@ -2336,6 +2336,84 @@ fn a_seal_from_a_newer_build_is_kept_and_its_biometric_item_too() {
     }
 }
 
+/// A phone whose store can't keep a PIN's items (no secure hardware, as the Android emulator) says
+/// so before any PIN is asked for, whatever its lock screen: a screen lock would not help, and the
+/// device lock can't be offered either. The probe leaves nothing behind.
+#[test]
+fn a_phone_without_secure_hardware_says_so_before_a_pin_is_asked() {
+    for lock in [None, Some(DeviceUnavailableReason::NoSecureLockScreen)] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = phone(&store, &clock);
+        store.set_unavailable(lock);
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(status.get("pinReason"), None, "{lock:?}: {status}");
+        *store.no_bound_hardware.lock().unwrap() = true;
+        demo.handle()
+            .state::<AppState>()
+            .device
+            .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
+        let status = demo.ok("device_unlock_status", json!({}));
+        assert_eq!(
+            (
+                &status["pinReason"],
+                &status["reason"],
+                &status["available"]
+            ),
+            (&json!("noHardware"), &json!("noHardware"), &json!(false)),
+            "{lock:?}: {status}"
+        );
+        assert!(store.entries.lock().unwrap().is_empty(), "{lock:?}");
+    }
+}
+
+/// A PIN the store refuses to keep (no secure hardware): no vault is made, and nothing the PIN made
+/// is left, neither the index nor a temporary file nor a store item, and no file holds the PIN.
+/// The device lock refused for want of a screen lock leaves nothing either.
+#[test]
+fn a_pin_the_store_cannot_keep_leaves_nothing_behind() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    *store.no_bound_hardware.lock().unwrap() = true;
+    demo.err(
+        "create_vault_with_pin",
+        json!({ "pin": PIN }),
+        "app.pin_unavailable",
+    );
+    store.set_unavailable(Some(DeviceUnavailableReason::NoSecureLockScreen));
+    demo.err(
+        "create_vault_with_device",
+        json!({ "prompt": prompt() }),
+        "app.device_unlock_unavailable",
+    );
+    assert_eq!(demo.ok("lock_status", json!({}))["state"], "noVault");
+    assert!(store.entries.lock().unwrap().is_empty());
+    let dir = session_dir(&demo);
+    let mut files = vec![dir.clone()];
+    while let Some(at) = files.pop() {
+        for entry in std::fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(
+                !name.starts_with("pin-unlock.")
+                    && !name.starts_with("device-unlock.")
+                    && !name.ends_with(".tmp"),
+                "{}",
+                path.display()
+            );
+            if path.is_dir() {
+                files.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                assert!(
+                    !bytes.windows(PIN.len()).any(|w| w == PIN.as_bytes()),
+                    "{} holds the PIN",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn wipe_takes_the_pin_and_forgets_every_item() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());

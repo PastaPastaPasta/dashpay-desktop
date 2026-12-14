@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { walletNamesForRecovery } from "../api/lockGate";
 import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
-import { useDeviceUnlock } from "../app/useDeviceUnlock";
+import { useDeviceUnlock, usePinAvailable } from "../app/useDeviceUnlock";
 import { device } from "../app/device";
+import { PinAdvanced } from "../components/PinAdvanced";
 import { NewPin } from "../components/PinPad";
 import { DashButton } from "../components/basics";
 import { NewPassphraseForm } from "../components/passphrase";
@@ -37,7 +38,7 @@ export function ForgotPassphraseSheet({ onClose }: { onClose: () => void }) {
   }, [model]);
   const [phrase, setPhrase] = useState("");
   const [bip39, setBip39] = useState("");
-  const pinSupported = backend.pinSupported === true && device.info.mobile;
+  const pinSupported = usePinAvailable() && device.info.mobile;
   const [usePassphrase, setUsePassphrase] = useState(false);
   const pinFlow = pinSupported && !usePassphrase;
   // The fields go once the phrase and the new credential are behind: Back from the new PIN or
@@ -176,12 +177,7 @@ function ForgotStep({
         return (
           <>
             <NewPin testId="forgot-pin" error={model.error} onPin={(pin) => model.usePin(pin, biometrics)} />
-            <details className="onboarding-advanced" data-testid="forgot-pin-advanced">
-              <summary>{t("onboarding.advanced")}</summary>
-              <DashButton variant="tintedGray" data-testid="forgot-use-passphrase" onClick={() => setUsePassphrase(true)}>
-                {t("onboarding.device.usePassphrase")}
-              </DashButton>
-            </details>
+            <PinAdvanced testId="forgot" onPassphrase={() => setUsePassphrase(true)} />
             <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
             </DashButton>

@@ -44,6 +44,8 @@ export interface PhoneOptions {
   pinFailed?: number;
   /** The phone invalidated the PIN's store key for good (`pinInvalidated=1`). */
   pinInvalidated?: boolean;
+  /** `pin=noHardware`: no secure hardware for a PIN's items or the lock's keys (the Android emulator). */
+  noHardware?: boolean;
 }
 
 export interface PhoneWorld {
@@ -63,6 +65,8 @@ export interface PhoneWorld {
   pinInvalidated?: boolean;
   /** The phone lost the secret (its screen lock was removed). */
   keyLost: boolean;
+  /** No secure hardware: no app PIN and no device lock can be kept (`pin=noHardware`). */
+  noHardware?: boolean;
   /** How the next prompts end; the last one stays. */
   answers: PromptAnswer[];
   /** System prompts shown so far, for e2e. */
@@ -94,6 +98,7 @@ export function applyPhone(world: World, options: PhoneOptions) {
     pinDestroyed: false,
     pinInvalidated: pin && options.pinInvalidated === true,
     keyLost: false,
+    noHardware: options.noHardware,
     answers: options.answers.length > 0 ? options.answers : ["ok"],
     prompts: 0,
     promptMs: options.promptMs ?? PROMPT_MS,
@@ -112,13 +117,13 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   const phone = world.phone;
   const biometricUnlock = world.lock.encrypted && world.lock.quickUnlockEnrolled;
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null };
-  const secure = phone.lock !== "none";
+  const secure = phone.lock !== "none" && !phone.noHardware;
   const pin = phone.pin && world.lock.encrypted;
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
     available: secure,
-    reason: secure ? null : "noSecureLockScreen",
+    reason: phone.noHardware ? "noHardware" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
     keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),
@@ -126,6 +131,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
     pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
+    ...(phone.noHardware ? { pinReason: "noHardware" as const } : {}),
   };
 }
 

@@ -386,6 +386,15 @@ PIN item and its attempt counter is in "App PIN (design)" below.
   sets a new PIN behind the biometric prompt (see "Flows").
 - `pinSupported` (`IpcBackend`): the fixture's choice in the fixture build; in the app, a phone.
   On a computer every PIN flow answers `app.pin_unavailable`.
+- `pinReason` (status): why this device can't keep a new PIN, before any PIN pad shows. dw-app
+  writes and deletes one throwaway device-bound item (`dw-pinstate-ff…`) once a process, as a PIN's
+  seal and record are written; the store's `unavailable` answer is the reason (`noHardware` on the
+  Android emulator, whose KeyMint is software; `osTooOld`; `notSupported`). A PIN's items need no
+  screen lock, so a missing one is never the reason. `usePinAvailable()` offers a PIN only without
+  a reason: first run goes straight to the passphrase, and Security and the reset offer no PIN.
+  `noHardware` and `osTooOld` also become the status's `reason`, since the device lock's keys need
+  the same hardware: a screen lock would not help, and the step says the phone can't protect the
+  wallet with its lock. Any other probe failure answers nothing and asks again next time.
 - A grant asked with no credential (`unencrypted`, as `GrantModel.obtainQuietly` asks) follows the
   vault's policy alone, exactly as on a passphrase wallet: nothing of a PIN outlives the call it
   was sent with.
@@ -708,9 +717,10 @@ Two limits are disclosed:
   `app.device_unlock_unavailable`; one it would not (`noHardware`, `osTooOld`,
   `notSupported`) is `app.device_unlock_unsupported`, which says to choose a
   passphrase.
-- `availability` can't tell a key outside secure hardware before one is made,
-  so such a phone offers its lock and then refuses at `put` with `noHardware`
-  (logged with the level it saw). Nothing is stored and no vault is written.
+- `availability` can't tell a key outside secure hardware before one is made;
+  the status's PIN probe makes one (`pinReason`, above), so such a phone
+  offers neither a PIN nor its lock. A `put` refused with `noHardware` anyway
+  (logged with the level it saw) stores nothing and writes no vault.
 - The emulator's KeyMint is software, so the rule above refuses every key
   there. For testing only, a debuggable build on the emulator accepts a
   software key when `debug.dw.secure_store.software` is `1`

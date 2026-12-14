@@ -35,6 +35,14 @@ export function useDeviceUnlock(enabled = true): DeviceUnlockStatus | null {
   return useDeviceUnlockQuery(enabled).data ?? null;
 }
 
+/** A new app PIN can be asked for: the build makes PIN wallets, and this device can keep one. The
+ * engine says why not (`pinReason`, e.g. no secure hardware on the Android emulator) before any PIN
+ * pad shows, so nobody types a PIN twice to learn it was never possible. */
+export function usePinAvailable(): boolean {
+  const supported = useBackend().pinSupported === true;
+  return supported && useDeviceUnlock()?.pinReason == null;
+}
+
 /** When a PIN wallet's wait (`pinWaitSecs`) ends, on [`monotonicMs`] (never the wall clock), timed
  * from the status read that reported it: every read (each refusal, each return to the app) starts
  * it afresh. `null`: no wait, or one an older read reported that is over by now. */

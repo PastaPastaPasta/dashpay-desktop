@@ -1548,7 +1548,13 @@ pinWaitSecs: number | null,
  * from the first wrong one; `None` before any, and while the last
  * attempt destroys nothing (its phrase is not backed up).
  */
-pinAttemptsLeft: number | null, };
+pinAttemptsLeft: number | null,
+/**
+ * Why this device can't keep a new app PIN (no secure hardware for its
+ * items, an OS too old, not a phone); absent when it can, so a PIN is
+ * asked for only where it can be kept ([`DeviceUnlock::pin_reason`]).
+ */
+pinReason?: DeviceUnavailableReason, };
 
 export type DexAsset = {
 /**

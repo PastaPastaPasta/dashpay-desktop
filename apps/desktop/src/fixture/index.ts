@@ -96,7 +96,8 @@ export interface FixtureOptions {
   notPrivate?: NotPrivateReason;
   /** `capture=unavailable`: the shell cannot keep a shown secret out of screenshots (iOS, Linux). */
   captureUnavailable?: boolean;
-  /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today. */
+  /** `pin=unsupported`: no PIN flow is offered and the PIN commands refuse, as in the app today.
+   * `pin=noHardware` is a phone's: the build offers PINs, the device can't keep one (PhoneOptions). */
   pinUnsupported?: boolean;
   /** `backup=pending`: the open wallet was made with "Later" (its phrase not yet backed up). */
   backupPending?: boolean;
@@ -498,7 +499,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+const PIN_OPTIONS = ["unsupported", "noHardware"] as const;
+
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&capture=unavailable&pin=unsupported|noHardware&backup=pending&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -569,6 +572,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     answers,
     pinFailed: p.has("pinFailed") ? Math.max(0, Math.min(10, Math.trunc(Number(p.get("pinFailed"))) || 0)) : undefined,
     pinInvalidated: p.get("pinInvalidated") === "1" || undefined,
+    noHardware: oneOf(p, "pin", PIN_OPTIONS) === "noHardware" || undefined,
     promptMs: promptMs !== undefined && Number.isFinite(promptMs) && promptMs >= 0 ? promptMs : undefined,
   };
   return {
@@ -589,7 +593,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     openRefused,
     notPrivate,
     captureUnavailable,
-    pinUnsupported: oneOf(p, "pin", ["unsupported"] as const) === "unsupported" || undefined,
+    pinUnsupported: oneOf(p, "pin", PIN_OPTIONS) === "unsupported" || undefined,
     backupPending: oneOf(p, "backup", ["pending"] as const) === "pending" || undefined,
     storageInUse,
     openRestore,
