@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { HERO_FIRST_READ_MS } from "../src/format/homeBalance";
 import { authorize, fixtureUrl, openTransfer } from "./helpers";
 import { run } from "./transfer";
 
@@ -95,6 +96,42 @@ test("while the Dash balance itself is read, the total holds its place, never sa
   await expect(amount).toHaveAttribute("data-first", "");
   const shown = (await amount.boundingBox())!;
   expect([shown.x, shown.y, shown.height]).toEqual([held.x, held.y, held.height]);
+});
+
+test("a Dash balance read still out after HERO_FIRST_READ_MS says unavailable, not loading for ever; the late answer still shows", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  const amount = page.getByTestId("hero-amount");
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await page.clock.runFor(2_000);
+  await expect(amount).toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+  await page.clock.runFor(HERO_FIRST_READ_MS);
+  await expect(amount).toHaveClass(/hero-unknown/);
+  await expect(amount).toContainText("Balance unavailable");
+  await expect(amount).not.toHaveAttribute("data-settling", "");
+  await expect(page.getByTestId("hero").getByRole("img", { name: "Loading" })).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  await page.clock.resume();
+  await expect(amount).toHaveAccessibleName(FUNDED);
+  await expect(page.getByTestId("hero")).not.toContainText("unavailable");
+});
+
+test("a Dash balance read that answers within HERO_FIRST_READ_MS never shows unavailable", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl("funded", "light", "&hold=balance"));
+  await page.getByTestId("hero").waitFor();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => window.__dwFixture!.release("balance"));
+  for (let step = 0; step < 40; step++) {
+    await expect(page.getByTestId("hero-amount")).not.toHaveClass(/hero-unknown/, { timeout: 1_000 });
+    await page.clock.runFor(100);
+  }
+  await page.clock.resume();
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(FUNDED);
 });
 
 test("a slow reading of what is on its way holds the total one second, no more", async ({ page }) => {
