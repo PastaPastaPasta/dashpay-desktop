@@ -281,8 +281,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(row).toContainText("—");
     await expect(row).toContainText("not available");
     await expect(page.getByTestId("breakdown-platform-fiat")).toHaveCount(0);
-    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.64698287 tDASH");
+    // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25, and
+    // says it is not final while Platform is not in it.
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64698287 tDASH\s*syncing$/);
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
@@ -469,3 +470,12 @@ for (const [pool, scenario, route, go, resume] of [
     expect(await page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, resume)).toBe(1);
   });
 }
+
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a balance whose first read failed leaves the window's total not final, with the treatment a catching-up total has (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&fail=platform_addresses:none"));
+    await expect(page.getByTestId("breakdown-platform")).toContainText("—");
+    await expect(page.getByTestId("hero-amount")).toHaveAttribute("data-provisional", "true");
+    await expect(page.getByTestId("hero-amount")).toContainText("syncing");
+    await expect(page.getByText("Not in the total yet")).toHaveCount(0);
+  });

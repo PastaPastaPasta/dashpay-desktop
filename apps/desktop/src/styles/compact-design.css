@@ -1996,7 +1996,7 @@
 }
 
 /* Room for the balance rows still to come: the band keeps their height and shows nothing there. */
-[data-layout="compact"] .page-overview .hero-band .hero-room {
+[data-layout="compact"] .page-overview .hero-band :is(.hero-room, .hero-breakdown > .breakdown-room) {
   visibility: hidden;
 }
 

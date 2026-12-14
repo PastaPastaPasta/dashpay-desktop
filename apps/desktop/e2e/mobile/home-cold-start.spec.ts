@@ -45,6 +45,7 @@ async function seedLastPools(page: Page, last: { shielded?: number; platform?: n
 const storageKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage));
 
 const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
+const historyBox = async (page: Page) => (await page.locator(".page-overview .history-header").first().boundingBox())!;
 
 test("Shielded never read: no row and no placeholder for it; the total and the rows with figures show at once, and its row arrives without moving the cards", async ({ page }) => {
   await openPhone(page, "funded", "light", "&hold=shielded_status");
@@ -54,14 +55,43 @@ test("Shielded never read: no row and no placeholder for it; the total and the r
   await expect(page.getByTestId("breakdown-platform")).toBeVisible();
   await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
   await expect(page.getByTestId("hero")).not.toContainText("…");
-  const before = { hero: await box(page, "hero-amount"), card: await box(page, "shortcut-card") };
+  const before = { hero: await box(page, "hero-amount"), platform: await box(page, "breakdown-platform"), card: await box(page, "shortcut-card"), history: await historyBox(page) };
   await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
   await expect(page.getByTestId("hero-amount")).toHaveText(/32\.04/);
   await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   await settle(page);
-  const after = { hero: await box(page, "hero-amount"), card: await box(page, "shortcut-card") };
+  const after = { hero: await box(page, "hero-amount"), platform: await box(page, "breakdown-platform"), card: await box(page, "shortcut-card"), history: await historyBox(page) };
   expect(after.hero.y).toBe(before.hero.y);
+  expect(after.platform.y, "a row already shown stays where it is").toBe(before.platform.y);
   expect(after.card.y).toBe(before.card.y);
+  expect(after.history.y).toBe(before.history.y);
+});
+
+test("a balance read for the first time keeps the total not final until it is read", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&hold=shielded_status");
+  const hero = page.getByTestId("hero-amount");
+  await expect(hero).toHaveText(/30\.79/);
+  await expect(hero).toHaveAttribute("data-provisional", "true");
+  await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
+  await expect(hero).toHaveText(/32\.04/);
+  await expect(hero).not.toHaveAttribute("data-provisional");
+});
+
+test("balances that read zero give back no room while Home is shown: the band, the action card and History stay put", async ({ page }) => {
+  await openPhone(page, "fiat-testnet-dash-only", "light", "&hold=shielded_status&hold=platform_addresses");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+  const before = { band: await box(page, "hero-band"), card: await box(page, "shortcut-card"), history: await historyBox(page) };
+  await page.evaluate(() => {
+    window.__dwFixture!.release("shielded_status");
+    window.__dwFixture!.release("platform_addresses");
+  });
+  await expect(page.getByTestId("hero-amount")).not.toHaveAttribute("data-provisional");
+  await settle(page);
+  const after = { band: await box(page, "hero-band"), card: await box(page, "shortcut-card"), history: await historyBox(page) };
+  expect(after.band.height).toBe(before.band.height);
+  expect(after.card.y).toBe(before.card.y);
+  expect(after.history.y).toBe(before.history.y);
 });
 
 test("Shielded read before: its last figure counts, with a syncing mark, and the fresh one replaces it in place", async ({ page }) => {
@@ -153,6 +183,10 @@ test("a Shielded account that cannot be read until a full unlock (or ever, watch
     await settle(page);
     await expect(page.getByTestId("hero-amount"), scenario).toHaveText(/\d/);
     await expect(page.getByTestId("breakdown-shielded"), scenario).toHaveCount(0);
+    if (scenario === "shielded-watch-only") {
+      await expect(page.getByTestId("hero-room"), "no room kept for a balance that cannot be read").toHaveCount(0);
+      await expect(page.getByTestId("hero-amount"), scenario).not.toHaveAttribute("data-provisional");
+    }
   }
 });
 

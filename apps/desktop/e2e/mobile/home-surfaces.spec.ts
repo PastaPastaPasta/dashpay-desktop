@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { longPress, openPhone, settle } from "./phone";
+import { longPress, openPhone, settle, tab } from "./phone";
 
 // Home as a designer reads it: one balance draws no row that repeats the total; the day starts where
 // History's title does; the header's three controls are one size on one centre line; every card is
@@ -16,14 +16,34 @@ async function home(page: Page, scenario: string, theme: "light" | "dark" = "lig
 
 const top = (page: Page, testId: string) => page.getByTestId(testId).evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
+/** Home shown again (a tab away and back): its band fits the balances it has now. */
+async function homeAgain(page: Page) {
+  await tab(page, "activity");
+  await page.getByTestId("page-activity").waitFor();
+  await tab(page, "home");
+  await page.getByTestId("hero-amount").waitFor();
+  await settle(page);
+}
+
 test("a wallet with one balance draws no row under its total, and keeps no room for one", async ({ page }) => {
   await home(page, "fiat-testnet-dash-only");
+  await homeAgain(page);
   const alone = await top(page, "shortcut-card");
   await home(page, "fiat-testnet-shielded-only");
+  await homeAgain(page);
   await expect(page.getByTestId("hero-amount")).toContainText("17.04");
   await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
   await expect(page.getByTestId("hero-room")).toHaveCount(0);
   expect(await top(page, "shortcut-card")).toBe(alone);
+});
+
+test("on the view that first read them, a wallet with one balance keeps the band's height as blank room, and gives it back once Home is shown again", async ({ page }) => {
+  await home(page, "fiat-testnet-shielded-only");
+  await expect(page.getByTestId("hero-amount")).toContainText("17.04");
+  await expect(page.getByTestId("hero-breakdown")).toHaveCount(0);
+  await expect(page.getByTestId("hero-room").locator(".breakdown-cell")).toHaveCount(3);
+  await homeAgain(page);
+  await expect(page.getByTestId("hero-room")).toHaveCount(0);
 });
 
 test("a long press on the total of a wallet with one balance opens that balance's sheet", async ({ page }) => {

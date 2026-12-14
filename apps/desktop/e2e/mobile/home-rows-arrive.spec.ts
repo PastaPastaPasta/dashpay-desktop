@@ -10,7 +10,7 @@ import { openPhone, settle } from "./phone";
 function look(page: Page) {
   return page.evaluate(() => {
     const top = (sel: string) => Math.round(document.querySelector(sel)?.getBoundingClientRect().top ?? -1);
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => c.dataset.testid);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="hero-breakdown"] .breakdown-cell')].map((c) => (c.classList.contains("breakdown-room") ? "room" : c.dataset.testid));
     const digits = (t: string | null | undefined) => (t ?? "").replace(/[^\d.]/g, "");
     return {
       card: top('[data-testid="shortcut-card"]'),
@@ -46,7 +46,8 @@ for (const size of [
     await expect(page.getByTestId("breakdown-platform")).toBeVisible();
     await settle(page);
     const first = await look(page);
-    expect(first.rows).toEqual(["breakdown-core", "breakdown-platform"]);
+    // Shielded's slot stays between them, as room, so its row arrives without moving Platform's.
+    expect(first.rows).toEqual(["breakdown-core", "room", "breakdown-platform"]);
     expect(first.shown.reduce((n, d) => n + steps(d), 0)).toBe(steps(first.total));
 
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));

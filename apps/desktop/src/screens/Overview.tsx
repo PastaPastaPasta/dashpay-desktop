@@ -4,6 +4,7 @@ import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/genera
 import { device } from "../app/device";
 import { launchReady, mark } from "../app/startup";
 import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
+import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
@@ -29,7 +30,7 @@ import { ExactBalances } from "./ExactBalances";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
-import { breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, roomRows, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type Pool, type PoolReading } from "../format/homeBalance";
+import { bandLayout, breakdownRows, coreDetails, corePending, coreSubtitle, HERO_SETTLE_MS, HERO_SYNC, heroDigits, heroSyncLine, homeBalance, known, platformBusy, platformSubtitle, poolsAwaitingFigure, poolsUnread, POOL_ROWS, rowFigures, rowsWithFigures, shieldedDetails, type HeroSync, type HomeBalance, type Pool, type PoolReading } from "../format/homeBalance";
 import { useQuietPools } from "../format/quietPools";
 import { isSyncing, syncPercent, wholePercent } from "../format/sync";
 import { useShownPools } from "../app/lastPools";
@@ -245,8 +246,10 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const settling = useSettling(walletId, !!home && !hero.offline && (incomingRead.isPending || pools.pending));
   // A balance still showing its figure from an earlier session (another device may have moved money
   // since): the total holds it too, so the total and that row read as not final, and the line above
-  // the balance says it is syncing, for as long as that lasts.
-  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || (shown.phone && poolsUnread(home.pools).length > 0));
+  // the balance says it is syncing, for as long as that lasts. A balance not in the total yet (still
+  // read for the first time on a phone, or a read that failed) makes it not final too.
+  const awaitedPools = home && shown.phone ? poolsAwaitingFigure(home.pools, shieldedReadable) : [];
+  const provisional = !!home && (pools.lastKnown.shielded || pools.lastKnown.platform || !!balances?.catchingUp || poolsUnread(home.pools).length > 0 || awaitedPools.length > 0);
   const toggleLabel = discreet ? tr("home.hero.show") : tr("home.hero.hide");
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const endPress = () => {
@@ -269,14 +272,26 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
         )
       : [];
   const listed = listedFor(discreet);
-  // A phone shows no row for a balance with no figure yet; the band keeps room for the rows still to
-  // come, so one arriving moves nothing.
-  const rows = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
-  const awaited = home && shown.phone ? poolsAwaitingFigure(home.pools).length : 0;
+  // A phone shows no row for a balance with no figure yet; the band keeps a slot for each row still to
+  // come, so one arriving moves nothing (`bandLayout`).
+  const withFigures = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
   // A phone's rows hold the whole total, each with what is on its way to it (its caption names it),
   // shown rounded half up so that they add up to the total shown. A window's rows show each balance
   // whole, as its sheet does.
   const extra = { core: arriving.core, shielded: inFlightTo.shielded + arriving.shielded, platform: inFlightTo.platform + arriving.platform };
+  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
+  // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
+  // under the total and opens its sheet. A Resume button keeps its row.
+  // Whether the wallet holds one balance is read with the balances shown, so hiding them (which lists
+  // every pool) does not bring a strip in and out.
+  const unmasked = home && shown.phone && discreet ? rowsWithFigures(listedFor(false), home.pools) : withFigures;
+  const single = shown.phone && unmasked.length <= 1 && !(unmasked[0]?.pool === "mixing" && resume.resume);
+  const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
+  // Each time Home is shown (a tab away and back, a page closed over it), the stack is a new one.
+  const visit = usePageStack();
+  const band = useBand(home && balances && shown.phone ? { walletId, rows: withFigures.map((row) => row.pool), awaited: awaitedPools, pools: home.pools, single, discreet, visit } : null);
+  const rows = band && !single ? band.strip.filter((slot) => !slot.room).map((slot) => POOL_ROWS.find((row) => row.pool === slot.pool)!) : withFigures;
+  const slots = band && !single ? band.strip : rows.map((row) => ({ pool: row.pool, room: false }));
   const placed = home && shown.phone ? rowFigures(home, rows.map((row) => row.pool), extra) : null;
   const figured = home ? rows.filter((row) => (placed ? placed.figures[row.pool] !== undefined : known(home.pools[row.pool]))) : [];
   const split = home && placed && figured.length > 0 ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : null;
@@ -287,16 +302,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
   const barTotal = heroShown && !settling ? heroShown.text : "";
   useEffect(() => setHomeTotal(barTotal, unit), [barTotal, unit]);
   const partOf = new Map(figured.map((row, i) => [row.pool, parts[i]]));
-  const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
-  // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
-  // under the total and opens its sheet. A Resume button keeps its row.
-  // Whether the wallet holds one balance is read with the balances shown, so hiding them (which lists
-  // every pool) does not bring a strip in and out.
-  const unmasked = home && shown.phone && discreet ? rowsWithFigures(listedFor(false), home.pools) : rows;
-  const single = shown.phone && unmasked.length <= 1 && !(unmasked[0]?.pool === "mixing" && resume.resume);
-  const lone: Pool = single && unmasked.length === 1 ? unmasked[0].pool : "core";
-  const room = useRoomRows(home && balances && !single ? rows.length : 0, awaited);
-  const roomLeft = home && balances ? room - (single ? 0 : rows.length) : 0;
+  const roomLeft = band ? band.room : 0;
   const fiat = useFiat();
   const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
@@ -417,7 +423,15 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       </div>
       {home && balances && !single && rows.length > 0 && (
         <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
-          {rows.map((row, i) => {
+          {slots.map((slot, i) => {
+            if (slot.room)
+              return (
+                <Fragment key={slot.pool}>
+                  {i > 0 && <span className="breakdown-divider" aria-hidden="true" />}
+                  <RoomCell className="breakdown-room" />
+                </Fragment>
+              );
+            const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
             const reading = home.pools[row.pool];
             const maskedCoinJoin = discreet && (row.pool === "mixing" || row.pool === "mixed");
             const { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending } = describe(row.pool, fmt);
@@ -448,14 +462,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedFresh, shieldedPend
       {roomLeft > 0 && (
         <div className="hero-breakdown hero-room" data-testid="hero-room" aria-hidden="true">
           {Array.from({ length: roomLeft }, (_, i) => (
-            <div key={i} className="breakdown-cell">
-              <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
-              <span className="breakdown-title">{"\u00a0"}</span>
-              <span className="breakdown-amounts">
-                <span className="breakdown-amount">{"\u00a0"}</span>
-              </span>
-              <span className="breakdown-subtitle">{"\u00a0"}</span>
-            </div>
+            <RoomCell key={i} />
           ))}
         </div>
       )}
@@ -489,20 +496,57 @@ function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platfor
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
-/** The rows of room Home's band keeps (`roomRows`): it grows as balances come to await a figure, and
- * fits the strip once none is awaited or Home is shown again (a tab away and back). */
-function useRoomRows(shown: number, awaited: number): number {
+/** A row's room in Home's band: a row's own build with nothing in it, so it holds a row's height. */
+function RoomCell({ className }: { className?: string }) {
+  return (
+    <div className={className ? `breakdown-cell ${className}` : "breakdown-cell"} aria-hidden="true">
+      <VectorIcon name={POOL_ICON.core} size={22} className="compact-only breakdown-icon" />
+      <span className="breakdown-title">{"\u00a0"}</span>
+      <span className="breakdown-amounts">
+        <span className="breakdown-amount">{"\u00a0"}</span>
+      </span>
+      <span className="breakdown-subtitle">{"\u00a0"}</span>
+    </div>
+  );
+}
+
+/** The balances that have had a figure on Home in this run of the app, by wallet. */
+const figuresSeen = new Map<string, Set<Pool>>();
+
+/** Home's band on a phone (`bandLayout`): the balances that have awaited a figure or shown a row keep
+ * their slots, and the band its height, while Home is on screen; shown again (a new `visit`: a tab
+ * away and back, a page closed over it), it fits its rows anew. Hiding the balances (which lists
+ * every one) neither takes nor leaves room. */
+function useBand(input: { walletId: string; rows: Pool[]; awaited: Pool[]; pools: HomeBalance["pools"]; single: boolean; discreet: boolean; visit: unknown } | null) {
+  const held = useRef(new Set<Pool>());
   const kept = useRef(0);
+  const visited = useRef<unknown>(null);
   const [, refit] = useState(0);
   useLayoutEffect(
     () => () => {
+      held.current = new Set();
       kept.current = 0;
       refit((n) => n + 1);
     },
     [],
   );
-  kept.current = roomRows(shown, awaited, kept.current);
-  return kept.current;
+  if (!input) return null;
+  if (input.visit !== visited.current) {
+    visited.current = input.visit;
+    held.current = new Set();
+    kept.current = 0;
+  }
+  // Room is kept for a balance's first read in this run of the app: one that has had a figure here
+  // already and is briefly read again (Home drawn anew) holds no slot.
+  const had = figuresSeen.get(input.walletId) ?? new Set<Pool>();
+  figuresSeen.set(input.walletId, had);
+  for (const pool of input.awaited) if ((pool === "shielded" || pool === "platform") && !had.has(pool)) held.current.add(pool);
+  for (const pool of POOL_ROWS.map((row) => row.pool)) if (known(input.pools[pool])) had.add(pool);
+  // A row drawn holds its slot; one balance draws none.
+  if (!input.discreet && !input.single) for (const pool of input.rows) if (pool === "shielded" || pool === "platform") held.current.add(pool);
+  const layout = bandLayout(input.rows, held.current, input.pools, input.single, input.discreet ? 0 : kept.current);
+  if (!input.discreet) kept.current = layout.slots;
+  return layout;
 }
 
 /** What of Home's band a phone fades as it reaches the bar: each part on its own, so none is ever
