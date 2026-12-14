@@ -33,7 +33,7 @@
   text-size-adjust: 100%;
 }
 
-/* The app ends at the keyboard's top edge while it is open (app/layout.ts). */
+/* The app ends at the app's own amount keypad while it is open (app/layout.ts); the shells end the page at the system keyboard. */
 [data-layout="compact"] .app {
   height: calc(100% - var(--keyboard-inset, 0px));
 }
@@ -464,7 +464,8 @@
   /* A toast over an open sheet is a banner on the header row (compact-design.css): a sheet starts where its last
      12px are, so the banner covers the grabber at most, and follows it down as the OS text size grows. */
   padding: calc(var(--safe-top) + max(var(--dw-layout-compact-top-bar-height), var(--ph-subhead-line) + 2 * var(--dw-space-xs)) - 12px) 0 0;
-  animation: compact-fade var(--dw-motion-overlay) ease-out;
+  /* Only the dimming fades in: the sheet itself is opaque from its first frame and slides. */
+  animation: compact-scrim-in var(--dw-motion-overlay) ease-out;
   /* A sheet dragged down shows this much of the backdrop (components/sheetDrag.ts). */
   background: color-mix(in srgb, var(--dw-role-overlay) calc(var(--sheet-shown, 1) * 100%), transparent);
 }
@@ -480,6 +481,8 @@
 
 [data-layout="compact"] .sheet-header {
   position: relative;
+  /* Above the body's own raised content, so the ×'s press is never under a scrolled row. */
+  z-index: var(--z-raised);
   height: 56px; /* 44 close target + the grabber above it */
   padding: var(--dw-space-s) var(--dw-space-xs) 0;
 }
@@ -573,6 +576,16 @@
   }
 }
 
+/* A footer button that only closes the sheet (Cancel, Later, Close) is the header's × again: a phone
+   shows the × alone. */
+[data-layout="compact"] .sheet-actions > [data-dismiss] {
+  display: none;
+}
+
+[data-layout="compact"] .sheet-actions:not(:has(> :not([data-dismiss]))) {
+  display: none;
+}
+
 [data-layout="compact"] .sheet-actions-fit .dash-button {
   white-space: normal;
 }
@@ -587,6 +600,35 @@
   from {
     opacity: 0;
   }
+}
+
+@keyframes compact-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+/* A sheet with another opened over it keeps its edge in view under the dimming but loses its
+   grabber: only the sheet on top offers one. (No scale-back: a sheet opened from inside another is
+   drawn inside it, and would shrink and move with it.) */
+[data-layout="compact"] .sheet[data-covered] > .sheet-header::before {
+  visibility: hidden;
+}
+
+/* A footer pinned over content that goes on under it draws its top edge, so the content does not
+   look as if it ends there; scrolled to the end it covers nothing and draws none. */
+[data-layout="compact"] :where(.sheet-body:has(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [inputmode="none"], [readonly]), textarea:not([readonly])):not(:has(.confirm))) .sheet-actions[data-covers] {
+  box-shadow:
+    0 calc(-1 * var(--dw-space-s)) 0 var(--ph-sheet-surface),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--ph-sheet-surface),
+    0 calc(-1 * var(--dw-space-s) - 1px) 0 var(--dw-role-separator);
+}
+
+[data-layout="compact"] :where(.sheet-body:has(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="file"], [inputmode="none"], [readonly]), textarea:not([readonly])):not(:has(.confirm))) form > .dash-button[type="submit"][data-covers] {
+  box-shadow:
+    0 0 0 var(--dw-space-s) var(--ph-sheet-surface),
+    0 calc(var(--dw-space-l) + var(--safe-bottom)) 0 var(--dw-space-s) var(--ph-sheet-surface),
+    0 -1px 0 var(--dw-space-s) var(--dw-role-separator);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -745,32 +787,8 @@
   margin-bottom: var(--dw-space-xl);
 }
 
-[data-layout="compact"] .more-search-icon {
-  position: absolute;
-  top: 50%;
-  inset-inline-start: var(--dw-space-m);
-  width: 18px;
-  height: 18px;
-  color: var(--dw-role-text-tertiary);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
 
-[data-layout="compact"] .more-search-field {
-  width: 100%;
-  height: var(--compact-tap);
-  padding-block: 0;
-  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
-  border: 0;
-  border-radius: var(--dw-radius-search-field);
-  background: var(--dw-role-neutral-tint);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-}
 
-[data-layout="compact"] .more-search-field::placeholder {
-  color: var(--dw-role-text-tertiary);
-}
 
 [data-layout="compact"] .more-section + .more-section {
   margin-top: var(--dw-space-xl);
@@ -791,14 +809,6 @@
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card);
   list-style: none;
-}
-
-[data-layout="compact"] .more-group > li + li .more-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: calc(var(--dw-space-l) + 30px + var(--dw-space-m)) 0;
-  border-top: 1px solid var(--dw-role-separator);
 }
 
 [data-layout="compact"] .more-row {
@@ -1739,32 +1749,8 @@
   background: var(--dw-role-card);
 }
 
-[data-layout="compact"] .sheet-search-icon {
-  position: absolute;
-  top: calc((var(--compact-tap)) / 2);
-  inset-inline-start: calc(var(--dw-space-m) + var(--dw-space-xxs));
-  width: 18px;
-  height: 18px;
-  color: var(--dw-role-text-tertiary);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
 
-[data-layout="compact"] .sheet-search-field {
-  width: 100%;
-  height: var(--compact-tap);
-  padding-block: 0;
-  padding-inline: calc(var(--dw-space-m) + 18px + var(--dw-space-s)) var(--dw-space-m);
-  border: 0;
-  border-radius: var(--dw-radius-search-field);
-  background: var(--dw-role-neutral-tint);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-}
 
-[data-layout="compact"] .sheet-search-field::placeholder {
-  color: var(--dw-role-text-tertiary);
-}
 
 [data-layout="compact"] .choice-empty {
   margin: var(--dw-space-l) 0;

@@ -215,7 +215,7 @@ function MyMasternodesBody({
   const visible = all.flatMap((g) => (g.id === "retired" && !retiredOpen ? [] : g.rows));
   const current = visible.find((r) => r.proTxHash === selected) ?? visible[0] ?? null;
   const s = summary(o);
-  const amount = (duffs: number) => <AmountText text={shown.compact(duffs)} unitName={shown.name} />;
+  const amount = (duffs: number) => <AmountText text={shown.brief(duffs)} unitName={shown.name} />;
   return (
     <>
       {watchNotice}
@@ -500,9 +500,9 @@ function Facts({ row, detail, shown }: { row: MasternodeRow; detail: MasternodeD
           last.unattributed ? (
             last.timestamp !== null && shortDate(last.timestamp)
           ) : last.timestamp !== null ? (
-            t.rich("masternodes.myMasternodes.fact.lastPayoutValue", { amount: <AmountText text={shown.compact(last.amount)} unitName={shown.name} />, date: shortDate(last.timestamp) })
+            t.rich("masternodes.myMasternodes.fact.lastPayoutValue", { amount: <AmountText text={shown.brief(last.amount)} unitName={shown.name} />, date: shortDate(last.timestamp) })
           ) : (
-            <AmountText text={shown.compact(last.amount)} unitName={shown.name} />
+            <AmountText text={shown.brief(last.amount)} unitName={shown.name} />
           ),
         )}
       {fact("pose", t("masternodes.myMasternodes.fact.pose"), <>
@@ -538,7 +538,7 @@ function Payouts({ payouts, row, rows, name, shown }: { payouts: ReturnType<type
         <div key={g.heading} data-testid={g.flagged ? "mn-payouts-flagged" : "mn-payouts-attributed"}>
           <h3 className="mg-section-title">{g.heading}</h3>
           <p className="mg-small">
-            {t.rich("masternodes.myMasternodes.payoutsIn", { amount: <AmountText text={shown.compact(g.total)} unitName={shown.name} />, count: g.count })} ·{" "}
+            {t.rich("masternodes.myMasternodes.payoutsIn", { amount: <AmountText text={shown.brief(g.total)} unitName={shown.name} />, count: g.count })} ·{" "}
             <DashButton
               variant="tintedBlue"
               size="small"

@@ -80,6 +80,7 @@ import type {
   CtxMerchant,
   CtxOrder,
   CtxOrderDetails,
+  CtxPaymentRetry,
   CurrencyRate,
   CurrentVoteRow,
   DashPayEventPage,
@@ -3780,6 +3781,14 @@ export function deviceOpenAppSettings(): Promise<null> {
 }
 
 /**
+ * Opens the system's location switch (location off for the whole
+ * phone). Android only.
+ */
+export function deviceOpenLocationSettings(): Promise<null> {
+  return invoke<null>("device_open_location_settings");
+}
+
+/**
  * Full screen brightness, and the screen kept on, while `on` (a gift
  * card's code at a till). The user's brightness returns with `off` and
  * whenever the app leaves the front, and comes back on return. `on`
@@ -4739,6 +4748,18 @@ export function ctxGiftCardDetails(walletId: string, orderId: string): Promise<C
  */
 export function ctxGiftCardOrders(walletId: string): Promise<Array<CtxOrder>> {
   return invoke<Array<CtxOrder>>("ctx_gift_card_orders", { walletId });
+}
+
+/**
+ * Posts this wallet's CTX `Payment`s that are due, and says when the next
+ * one is. The wallet's kept orders are read first: with none due, nothing
+ * is contacted (no sign-in refresh, no lookup). A due one has its order
+ * read from CTX first, as Order Details does (a paid, fulfilled or
+ * refunded order forgets it), then goes to its payment URL. One run per
+ * wallet at a time; another call meanwhile does nothing.
+ */
+export function ctxGiftCardPostDue(walletId: string): Promise<CtxPaymentRetry> {
+  return invoke<CtxPaymentRetry>("ctx_gift_card_post_due", { walletId });
 }
 
 /**
@@ -5796,6 +5817,7 @@ export type CommandArgs = {
   device_paste_button: { place: PastePlace | null };
   device_copy_secret: { text: string };
   device_open_app_settings: {  };
+  device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
   device_uncover: {  };
@@ -5917,6 +5939,7 @@ export type CommandArgs = {
   ctx_gift_card_delete_order: { walletId: string; orderId: string };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
+  ctx_gift_card_post_due: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_open_request: { walletId: string; orderId: string };
   ctx_gift_card_request_broadcast: { orderId: string; requestId: string; draft: number; prepared: number };
@@ -6409,6 +6432,7 @@ export type CommandResults = {
   device_paste_button: boolean;
   device_copy_secret: null;
   device_open_app_settings: null;
+  device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
   device_uncover: null;
@@ -6530,6 +6554,7 @@ export type CommandResults = {
   ctx_gift_card_delete_order: null;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
+  ctx_gift_card_post_due: CtxPaymentRetry;
   ctx_gift_card_draft: number;
   ctx_gift_card_open_request: Bip70Open;
   ctx_gift_card_request_broadcast: Bip70Payment;
@@ -7024,6 +7049,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_paste_button: "device",
   device_copy_secret: "device",
   device_open_app_settings: "device",
+  device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
   device_uncover: "device",
@@ -7145,6 +7171,7 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_delete_order: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
+  ctx_gift_card_post_due: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_open_request: "gift_cards",
   ctx_gift_card_request_broadcast: "gift_cards",
@@ -7560,6 +7587,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "shielded.too_many_notes",
   "shielded.unrecorded_spend",
   "shielded.tip_pending",
+  "shielded.spend_pending",
   "shielded.spend_refused",
   "shielded.mixing_active",
   "shielded.nothing_to_move",

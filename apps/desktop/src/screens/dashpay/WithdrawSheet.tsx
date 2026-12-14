@@ -142,8 +142,9 @@ function FormStep({ flow, walletId, identity, costs, network }: { flow: Withdraw
 }
 
 /** W2: the quote and Confirm & withdraw under its grant. */
-/** An identity withdrawal's review of `q` to `destination`. */
-export function WithdrawReview({ quote: q, destination, amount, remember }: { quote: WithdrawQuote; destination: string | null; amount: (duffs: number) => string; remember?: { owner: object; key: unknown } }) {
+/** An identity withdrawal's review of `q` to `destination`. Its Total never reads above the identity's credit
+ * balance it is taken from (`balance`). */
+export function WithdrawReview({ quote: q, destination, amount, remember, balance }: { quote: WithdrawQuote; destination: string | null; amount: (duffs: number) => string; remember?: { owner: object; key: unknown }; balance?: string }) {
   const t = useT();
   const payoutFee = payoutFeeCredits(q.credits, q.expectedDuffs);
   return (
@@ -159,6 +160,7 @@ export function WithdrawReview({ quote: q, destination, amount, remember }: { qu
       taken={BigInt(q.credits) + BigInt(q.feeCredits)}
       takenId="withdraw-quote-total"
       takenBound="atMost"
+      takenFrom={balance !== undefined ? BigInt(balance) : undefined}
       duffs={amount}
       fees={[
         { label: t("transfer.review.platformFeeAtMost"), credits: BigInt(q.feeCredits), testId: "withdraw-quote-fee", bound: "atMost" },
@@ -168,7 +170,7 @@ export function WithdrawReview({ quote: q, destination, amount, remember }: { qu
   );
 }
 
-function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string }) {
+function ConfirmStep({ flow, walletId, credits, amount, balance }: { flow: WithdrawFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string; balance?: IdentityBalance }) {
   useT();
   const quote = useWithdrawQuote(walletId, flow.identity, flow.amount);
   const q = quote.data;
@@ -184,7 +186,7 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
           {C.confirm.quoting}
         </p>
       ) : (
-        <WithdrawReview quote={q} destination={flow.destination} amount={amount} remember={{ owner: flow, key: flow.amount }} />
+        <WithdrawReview quote={q} destination={flow.destination} amount={amount} remember={{ owner: flow, key: flow.amount }} balance={balance && balance.identity === flow.identity && balance.credits !== null ? balance.credits : undefined} />
       )}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="withdraw-back" disabled={flow.running} onClick={() => flow.back()}>
@@ -198,7 +200,10 @@ function ConfirmStep({ flow, walletId, credits, amount }: { flow: WithdrawFlow; 
   );
 }
 
-export function WithdrawSheet({ flow, walletId, network, costs }: { flow: WithdrawFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined }) {
+/** An identity's credit balance, as My Profile reads it. */
+type IdentityBalance = { identity: string; credits: string | null };
+
+export function WithdrawSheet({ flow, walletId, network, costs, balance }: { flow: WithdrawFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined; balance?: IdentityBalance }) {
   const t = useT();
   useModel(flow);
   const shown = useDisplay(network);
@@ -217,7 +222,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
       <Sheet title={C.title} width="small" testId="withdraw-sheet" grants={flow.grants} onClose={() => flow.close()}>
         <div className="move-body" data-testid="withdraw-body" data-step={step}>
           {step === "form" && flow.identity !== null && <FormStep flow={flow} walletId={walletId} identity={flow.identity} costs={costs} network={network} />}
-          {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} />}
+          {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} balance={balance} />}
           {step === "running" && (
             <div role="status" className="topup-running">
               <p className="topup-title">

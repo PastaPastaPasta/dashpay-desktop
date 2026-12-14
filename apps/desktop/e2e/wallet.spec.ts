@@ -882,7 +882,7 @@ test.describe("Activity", () => {
     await expect(table.locator("th[aria-sort]")).toHaveAttribute("aria-sort", "descending");
     await expect(table.locator("tbody tr").first()).toContainText("+3.76941262");
     await page.getByTestId("tx-sort-amount").click();
-    await expect(table.locator("tbody tr").first()).toContainText("-");
+    await expect(table.locator("tbody tr").first()).toContainText("\u2212");
     await table.locator(".table-open").first().click();
     await expect(page.getByTestId("tx-detail-facts")).toBeVisible();
     expect(errors).toEqual([]);

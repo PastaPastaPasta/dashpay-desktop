@@ -711,6 +711,53 @@ test("a CTX request payment CTX has not acknowledged yet reads as sent, never as
   await expect(page.getByTestId("gift-order-delete")).toHaveCount(0);
 });
 
+test("a CTX sign-in gone before signing reads as a sign-in, not as CTX out of reach, and nothing is paid", async ({ page }) => {
+  await ctxRequestOrder(page, "acknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    world.ctxPrepareRefusal = "Sign in to CTX first.";
+    world.ctxGiftCards!.account = { kind: "signedOut" };
+  });
+  await send(page);
+  // The account is read again: signed out, the order closes and CTX's sign-in is what is offered.
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByText("Can't reach CTX")).toHaveCount(0);
+  await openAccounts(page);
+  await expect(page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true })).toBeVisible();
+  const order = await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0]);
+  expect([order.status, order.txid]).toEqual(["unpaid", null]);
+});
+
+test("a sent CTX order CTX was not told of yet moves on when My gift cards is read: the retry, not the list, tells CTX", async ({ page }) => {
+  await page.clock.install();
+  await ctxRequestOrder(page, "notYetAcknowledged");
+  await page.getByTestId("ctx-request-checkout").getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+  await page.clock.runFor(31_000);
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted", { timeout: 200 });
+  }).toPass({ timeout: 10_000 });
+  const before = await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0);
+  await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
+  // Back to My gift cards from the order, well before the next timed retry (30 s): showing the list
+  // runs the retry once, which alone moves the order on.
+  await openMyCards(page);
+  const row = page.getByTestId("gift-order-ctx-order-1");
+  await expect(row).not.toContainText("Awaiting payment");
+  const start = await page.evaluate(() => Date.now());
+  await expect(async () => {
+    await page.clock.runFor(200);
+    await expect(row).toContainText("Processing", { timeout: 200 });
+  }).toPass({ timeout: 15_000 });
+  expect(await page.evaluate((t) => Date.now() - t, start)).toBeLessThan(25_000);
+  await expect(row).not.toContainText("Awaiting payment");
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxRetryCalls ?? 0)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
 test("a CTX request that expires before it is paid needs a new price", async ({ page }) => {
   await page.clock.install();
   await signIn(page, "light");

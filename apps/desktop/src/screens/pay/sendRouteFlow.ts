@@ -15,6 +15,7 @@ import { failureText, Model } from "../../onboarding/model";
 import { moveErrorText } from "../../platform/move";
 import { shieldedErrorText } from "../../shielded/flow";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
+import { takenDuffs } from "../../components/ReviewSummary";
 import { sendErrorText } from "./model";
 
 export type SendRouteApi = Pick<Backend, "authorizeSet" | "shieldPayment" | "sendRouteStart" | "sendRouteFinish" | "sendRouteCancel" | "sendRouteDismiss" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
@@ -35,7 +36,9 @@ export type PaymentQuote = SendRouteQuote | {
   grant: SendRouteQuote["grant"];
 };
 
-export const paymentTotal = (quote: PaymentQuote) => quote.source === "core" ? quote.totalDuffs : Number((BigInt(quote.step1Credits) + 999n) / 1000n);
+/** What the payment takes in all, in duffs: a route's step 1 rounds up to the duff (never below what its grant
+ * binds), and reads the source's balance shown when it takes all of it (`balance`, credits). */
+export const paymentTotal = (quote: PaymentQuote, balance?: bigint) => quote.source === "core" ? quote.totalDuffs : Number(takenDuffs(BigInt(quote.step1Credits), balance));
 
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";

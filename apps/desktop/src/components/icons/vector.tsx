@@ -11,7 +11,7 @@ import type { CSSProperties, ReactNode } from "react";
 const dot = (x: number, y: number) => <circle className="is-fill" cx={x} cy={y} r="1.15" />;
 const tile = (x: number, y: number, fill?: boolean) => <rect className={fill ? "is-fill" : undefined} x={x} y={y} width="6.5" height="6.5" rx="1.75" />;
 
-const GEAR =
+export const GEAR =
   "M12.82 4.75 14.08 2.83 17.01 4.05 16.55 6.29 17.71 7.45 19.95 6.99 21.17 9.92 19.25 11.18 19.25 12.82 21.17 14.08 19.95 17.01 17.71 16.55 16.55 17.71 17.01 19.95 14.08 21.17 12.82 19.25 11.18 19.25 9.92 21.17 6.99 19.95 7.45 17.71 6.29 16.55 4.05 17.01 2.83 14.08 4.75 12.82 4.75 11.18 2.83 9.92 4.05 6.99 6.29 7.45 7.45 6.29 6.99 4.05 9.92 2.83 11.18 4.75Z";
 const HOUSE = "M4 10.6 12 4l8 6.6v8.4a1.5 1.5 0 0 1-1.5 1.5H15v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5H5.5A1.5 1.5 0 0 1 4 19Z";
 const PERSON_BODY = "M5 20c.7-3.7 3.4-5.6 7-5.6s6.3 1.9 7 5.6";
@@ -284,6 +284,20 @@ export const GLYPHS = {
     <>
       <ellipse cx="12" cy="7" rx="6.5" ry="2.5" />
       <path d="M5.5 7v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V7M5.5 12v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" />
+    </>
+  ),
+  /** The generic currency sign (¤): Settings ▸ Currency. */
+  currency: (
+    <>
+      <circle cx="12" cy="12" r="5" />
+      <path d="M5.5 5.5l2.9 2.9m7.2 7.2 2.9 2.9M18.5 5.5l-2.9 2.9m-7.2 7.2-2.9 2.9" />
+    </>
+  ),
+  /** An adhesive bandage: Tools ▸ Repair, apart from Tools' wrench. */
+  bandage: (
+    <>
+      <path d="M3.9 15.3 15.3 3.9a3.3 3.3 0 0 1 4.8 4.8L8.7 20.1a3.3 3.3 0 0 1-4.8-4.8Z" />
+      <path d="M10.5 12h.01M12 10.5h.01M13.5 12h.01M12 13.5h.01" />
     </>
   ),
 } satisfies Record<string, ReactNode>;

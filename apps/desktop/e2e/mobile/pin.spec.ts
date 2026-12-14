@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
-import { backUpNow, fromMore, openActivity, openPhone, settle, tab } from "./phone";
+import { backUpNow, fromMore, leaveAndReturn, openActivity, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
 
 // The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
@@ -13,16 +13,21 @@ const prompts = (page: Page) => world<number>(page, "phone.prompts");
 const lockState = (page: Page) => world<string>(page, "lock.state");
 const answer = (page: Page, a: "ok" | "cancel") => page.evaluate((x) => window.__dwFixture!.setPromptAnswers([x]), a);
 
+/** Locks, then leaves the app and comes back: the lock screen asks Face ID by itself (lock-waits.spec.ts
+ * has Lock wallet alone, which waits for a tap). */
 async function lock(page: Page) {
   await fromMore(page, "lock");
   await page.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(page);
 }
 
-/** Locks from a page without the tab bar (Settings ▸ Security), as the auto-lock would. */
+/** Locks from a page without the tab bar (Settings ▸ Security), then leaves and comes back, as after
+ * the auto-lock. */
 async function lockedOrLock(page: Page) {
   await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
   await page.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(page);
 }
 
 /** The lock screen with the Face ID prompt cancelled: the pad is what is left. */
@@ -961,7 +966,7 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     // Finish opens its transfer: the pad is that sheet's step, not a sheet of its own.
     await expect(page.getByTestId("grant-sheet-pin-keys")).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "Transfer" }).getByTestId("grant-sheet")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Shield" }).getByTestId("grant-sheet")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
     await enterPin(page, "grant-sheet-pin", "000000");
     await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);

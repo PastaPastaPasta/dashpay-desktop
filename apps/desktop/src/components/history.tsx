@@ -32,6 +32,7 @@ import {
   tableTypeTitle,
   timeOfDay,
   trailingStatus,
+  phoneChip,
   txChip,
   txIcon,
   txNoteLine,
@@ -47,6 +48,7 @@ import { AmountText, Chip, Icon, VisuallyHidden } from "./basics";
 import { VectorIcon } from "./icons/vector";
 import { EmptyArt, type EmptyArtId } from "./emptyArt";
 import type { UsedIcon } from "./icons";
+import { isolated } from "../format/amount";
 
 const TX_ICON: Record<TxIcon, UsedIcon> = {
   received: "txReceived",
@@ -100,13 +102,13 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const compact = useCompact();
   const title = decor?.title ?? txTitle(row, compact);
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
-  const chip = decor?.note ?? txChip(row.status);
+  const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
   const trailing = trailingStatus(row.status);
   const date = rowDate(row);
   const type = figureType(row);
   const shown = shownAmount(row.amount, type);
   const belowDuff = (row as ActivityRow).belowDuff === true;
-  const amount = belowDuff ? `< ${ctx.display.brief(1, false)}` : ctx.display.brief(shown.duffs, shown.signed);
+  const amount = belowDuff ? (ctx.display.phone ? ctx.display.brief(1, false) : isolated(`< ${ctx.display.brief(1, false)}`)) : ctx.display.brief(shown.duffs, shown.signed);
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
@@ -165,7 +167,8 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
   const [expanded, setExpanded] = useState(false);
   const membersId = useId();
   const first = group.rows[0];
-  const chip = groupChip(group.rows);
+  const compact = useCompact();
+  const chip = compact ? phoneChip(groupChip(group.rows)) : groupChip(group.rows);
   const amount = groupAmount(group.rows);
   const shown = amount === null ? null : shownAmount(amount, "coinJoinMixing");
   const testId = `tx-mixing-group-${first.txid.slice(0, 10)}-${first.recordIndex}`;
@@ -364,7 +367,7 @@ export function TxTable({
                   {rowParty(row)}
                 </td>
                 <td className="num">
-                  <bdi dir="ltr">{ctx.display.full(shown.duffs, shown.signed)}</bdi>
+                  <bdi dir="ltr">{ctx.display.exact(shown.duffs, shown.signed)}</bdi>
                 </td>
                 {value && (
                   <td className={`num${ctx.fiat.stale ? " is-stale" : ""}`} title={ctx.fiat.staleTitle} data-testid={`table-${rowTestId(row)}-fiat`}>

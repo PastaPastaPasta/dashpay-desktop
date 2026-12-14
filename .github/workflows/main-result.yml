@@ -4,6 +4,8 @@
 # failed jobs and the pull requests merged since that workflow's last green run on main. The next
 # green run closes it. A main CI run is cancelled only by hand or when a newer pending run replaces it; a
 # cancelled run counts as red when one of its jobs had already failed or timed out, and otherwise reports nothing.
+# A green Release run whose SHA256SUMS job was skipped built nothing (decide deferred the nightly to a release tag's
+# run) and reports nothing either: it neither closes the issue nor counts as the last green run.
 name: Main result
 
 on:
@@ -59,10 +61,23 @@ jobs:
           finished=$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?branch=main&status=completed&per_page=100" \
             --jq '.workflow_runs[] | select((.event == "push" or .event == "schedule")
               and (.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled"))' | jq -s 'sort_by(.created_at) | reverse')
+          # built <run> <attempt>: false for a green Release run that skipped SHA256SUMS (a deferred nightly).
+          built() {
+            [[ $NAME == Release ]] || return 0
+            local n
+            n=$(gh api "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "SHA256SUMS" and .conclusion != "skipped")] | length') ||
+              { echo "::error::could not list the jobs of $NAME run $1" >&2; exit 1; }
+            [[ $n -gt 0 ]]
+          }
           # The newest run with a result: a cancelled run counts as failed if a job had already failed or
-          # timed out, and is skipped if not (it was cancelled before finding anything).
+          # timed out, and is skipped if not (it was cancelled before finding anything); a deferred Release
+          # run is skipped too.
           run=
           while read -r r a s c u; do
+            if [[ $c == success ]] && ! built "$r" "$a"; then
+              continue
+            fi
             if [[ $c == cancelled ]]; then
               bad=$(gh api "repos/$GH_REPO/actions/runs/$r/attempts/$a/jobs?per_page=100" \
                 --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length') ||
@@ -82,7 +97,10 @@ jobs:
           failed=$(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"') ||
             failed="(the failed jobs could not be listed)"
-          green=$(jq -r '[.[] | select(.conclusion == "success")][0].head_sha // empty' <<<"$finished")
+          green=
+          while read -r r a s; do
+            if built "$r" "$a"; then green=$s; break; fi
+          done < <(jq -r '.[] | select(.conclusion == "success") | "\(.id) \(.run_attempt) \(.head_sha)"' <<<"$finished")
           if [[ -z $green ]]; then
             batch="(no green $NAME run on main found)"
           else

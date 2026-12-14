@@ -7,8 +7,6 @@
 
 use std::sync::Arc;
 
-use futures_util::future::AbortHandle;
-
 use serde::{Deserialize, Serialize};
 
 use super::TipBinding;
@@ -22,7 +20,9 @@ use super::shielded::move_progress;
 use super::shielded_pool;
 use super::unfinished::UnfinishedState;
 use crate::MoveProgressStatus;
-use crate::bounded_read::{abortable, bounded, read_budget};
+use crate::bounded_read::{
+    abortable, bounded, interactive, quote_budget, read_budget, read_handles,
+};
 
 /// The wallet's Platform addresses (payment account 0), as the last sync
 /// pass left them; no network read.
@@ -625,9 +625,9 @@ impl DashPay {
     /// payment account, the same until a sync pass sees it funded. No
     /// vault, no network.
     pub async fn platform_receive_address(&self) -> Result<PlatformReceiveAddress, CreditsError> {
-        let (abort, registration) = AbortHandle::new_pair();
+        let (cancel, start) = read_handles();
         let read = self.on_wallet(move |session, manager, wallet| {
-            abortable(registration, async move {
+            abortable(start, async move {
                 if !session.platform.enabled() {
                     return Err(PlatformError::FeatureOff {
                         feature: "platform".into(),
@@ -647,7 +647,7 @@ impl DashPay {
                 .await?)
             })
         });
-        bounded(read_budget(&self.session), &abort, read).await
+        bounded(read_budget(&self.session), &cancel, read).await
     }
 
     /// What sending `amount` of the Platform addresses' credits to the
@@ -660,15 +660,15 @@ impl DashPay {
         retry_of: Option<String>,
     ) -> Result<PlatformSendQuote, CreditsError> {
         let wallet_id = self.wallet_id;
-        self.on_wallet(move |session, manager, wallet| async move {
+        let read = self.on_wallet(move |session, manager, wallet| async move {
             let net = platform_moves::SdkMoves {
                 sdk: manager.sdk_arc(),
                 wallet: Arc::clone(&wallet),
             };
             let ask = (to.as_str(), amount, retry_of.as_deref());
             platform_moves::send_quote(&net, &session, &wallet, wallet_id, ask).await
-        })
-        .await
+        });
+        interactive(quote_budget(&self.session), read).await
     }
 
     /// The grant the quoted send `operation` takes: no duffs, and its

@@ -76,7 +76,7 @@ export interface OpenSession {
 
 export function useSharedText(network: NetworkInfo) {
   const shown = useDisplay(network);
-  const dash = (d: number) => shown.withUnit(d);
+  const dash = (d: number) => shown.briefLine(d);
   const t = useT();
   return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }

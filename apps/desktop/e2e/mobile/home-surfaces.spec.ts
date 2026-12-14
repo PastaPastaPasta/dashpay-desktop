@@ -79,13 +79,13 @@ test("every History row keeps its amount and its value; a receipt worth less tha
     expect(r.fiat, r.amount).not.toBeNull();
     expect(r.amount).not.toMatch(/^[+−-]?0\.00\D*$/);
   }
-  expect(rows.map((r) => r.amount)).toContainEqual(expect.stringContaining("< 0.00000001"));
-  expect(rows.find((r) => r.amount.includes("< 0.00000001"))!.fiat).toBe("< $0.01");
+  expect(rows.map((r) => r.amount)).toContainEqual(expect.stringContaining("<0.0001"));
+  expect(rows.find((r) => r.amount.includes("<0.0001"))!.fiat).toBe("\u2066< $0.01\u2069");
 });
 
 test("a move between balances is tinted like the other rows, not grey", async ({ page }) => {
   await home(page, "fiat-testnet-home-rows");
-  const move = page.locator(".page-overview .tx-row", { has: page.locator(".tx-row-title", { hasText: /^Shield$/ }) }).locator(".tx-row-icon");
+  const move = page.locator(".page-overview .tx-row").filter({ has: page.locator(".tx-row-title", { hasText: /^Shield$/ }) }).first().locator(".tx-row-icon");
   await expect(move).toHaveClass(/is-accent/);
   await expect(move).not.toHaveClass(/is-neutral/);
 });

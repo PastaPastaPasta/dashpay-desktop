@@ -139,7 +139,7 @@ function VoteForm({
     >
       <p className="mg-muted mg-small mg-flush">
         {t.rich("masternodes.governance.vote.summary", {
-          amount: <AmountText text={shown.compact(row.paymentAmount)} unitName={shown.name} />,
+          amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} />,
           payments: paymentsSuffix(row.paymentsRequested),
           chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
           votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",

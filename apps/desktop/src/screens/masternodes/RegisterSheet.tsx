@@ -12,7 +12,7 @@ import { lockGeneration, refusedWhileLocked, walletGateClosed } from "../../api/
 import type { CollateralCoin, MnRegistrationPreview, MasternodeTypeName, NetworkInfo, ProTxKeys, ProTxOperation, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { ui } from "../../app/ui";
-import { AmountText, DashButton } from "../../components/basics";
+import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -348,7 +348,7 @@ export function RegisterSheet({
         {errors[f]}
       </span>
     );
-  const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} />;
+  const amount = (duffs: number) => <AmountText text={shown.exact(duffs)} unitName={shown.name} />;
   const dash = collateralDash(d.kind);
   const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false, field?: Field) => (
     <label className="mg-choice" data-testid={testId}>
@@ -652,6 +652,7 @@ export function RegisterSheet({
   const proving = step === "prove";
   const action = finalAction(step, external, sends);
   const sendOff = action === "sendOff";
+  const primaryLabel = busy && (reviewing || proving) ? t(`${R}.registering`) : action !== "continue" ? t(`${R}.register`) : t(`${R}.continue`);
   const notSent = step === "done" && op?.state.kind === "not_sent";
   // Review, Prove and Not sent keep their messages beside the passphrase and the action, in the
   // sticky footer, so a long step can't scroll them out of view.
@@ -751,8 +752,14 @@ export function RegisterSheet({
                       size="medium"
                       data-testid={action === "register" ? "reg-register" : action === "submit" ? "reg-submit" : "reg-continue"}
                       disabled={!readAgain && (busy || (reviewing && !figures) || (action !== "continue" && !credential.ready) || (proving && needsNewMessage) || (step === "keys" && !keys.data))}
+                      arm={reviewing}
+                      armKey={figures}
                     >
-                      {busy && (reviewing || proving) ? t(`${R}.registering`) : action !== "continue" ? t(`${R}.register`) : t(`${R}.continue`)}
+                      {reviewing ? (
+                        <SlotLabel label={readAgain ? t(`${R}.tryAgain`) : primaryLabel} other={readAgain ? primaryLabel : t(`${R}.tryAgain`)} />
+                      ) : (
+                        primaryLabel
+                      )}
                     </DashButton>
                   )}
                 </>

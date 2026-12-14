@@ -14,7 +14,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
 import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
-import { CredentialPlace, Sheet, useLayeredSheet } from "../../components/sheet";
+import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { useCoreGapText } from "../../payments/coreGap";
 import { MAINNET_SOURCES, PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
@@ -181,7 +181,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   useEffect(() => {
     if (layered || focusedOnEntry.current) return;
     focusedOnEntry.current = true;
-    if (lost()) field.current?.focus();
+    if (focusIsLost(field.current)) field.current?.focus();
   }, [layered]);
   const [votingInfo, setVotingInfo] = useState(false);
   const waitingForSync = isWaitingForSync(inputs.status);
@@ -296,8 +296,6 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   );
 }
 
-const lost = () => document.activeElement === null || document.activeElement === document.body;
-
 /** While the wizard runs a call its button is disabled, and once the row shows its progress the
  * button is gone, so focus falls to <body>; a passphrase sheet closing onto a disabled button
  * cannot give it back either. A frame after a render (after the sheet gave focus back itself if it
@@ -356,7 +354,7 @@ function useFocusFallback(wiz: RegistrationWizard, target: () => HTMLElement | n
       const from = p?.from;
       if (!busy && p && p.epoch !== wiz.grants.epoch && from?.isConnected && !from.matches(":disabled") && document.activeElement === t) return from.focus();
       const held = document.activeElement?.matches(":disabled") === true;
-      if (!lost() && !held) return;
+      if (!focusIsLost(t) && !held) return;
       const dropped = last.current !== null && (!last.current.isConnected || last.current.matches(":disabled"));
       if (!(edge || busy || held || dropped)) return;
       parked.current = p ?? { from: last.current, epoch: wiz.grants.epoch };
@@ -1020,7 +1018,7 @@ export function RegistrationScreen({
     // `late`: from a frame, where the text is committed at once, before a sheet can cover it again.
     const announce = (kept: boolean, late = false) => {
       const active = document.activeElement;
-      if (active !== title.current && (lost() || section.current?.contains(active))) title.current?.focus();
+      if (active !== title.current && (focusIsLost(title.current) || section.current?.contains(active))) title.current?.focus();
       else if (active !== title.current || kept) {
         const say = () => setAnnounced(REG_COPY.announced(latest.current.title, latest.current.lines));
         if (late) flushSync(say);

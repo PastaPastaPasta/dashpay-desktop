@@ -67,12 +67,17 @@ pub(crate) struct GiftCards {
     /// mainnet with the owner's switch off.
     #[cfg(test)]
     pub(super) ctx_request_pay_off: AtomicBool,
+    /// Tests: saving a CTX order fails, as on a full or read-only disk.
+    #[cfg(test)]
+    pub(super) ctx_saves_fail: AtomicBool,
     pub(super) ctx_logos: logo::Logos,
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     pub(super) ctx_detail_slots: tokio::sync::Semaphore,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
+    /// Wallets whose due CTX `Payment`s are being posted: one run at a time.
+    pub(super) ctx_posting: Mutex<HashSet<WalletScope>>,
     // --- Bitrefill ---
     pub(super) bitrefill: OnceLock<Result<bitrefill::Bitrefill, AppError>>,
     #[cfg(test)]
@@ -120,11 +125,14 @@ impl Default for GiftCards {
             ctx_test: OnceLock::new(),
             #[cfg(test)]
             ctx_request_pay_off: AtomicBool::new(false),
+            #[cfg(test)]
+            ctx_saves_fail: AtomicBool::new(false),
             ctx_logos: logo::Logos::new(logo::CTX),
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_detail_slots: tokio::sync::Semaphore::new(4),
             ctx_keys: Mutex::new(HashSet::new()),
+            ctx_posting: Mutex::new(HashSet::new()),
             bitrefill: OnceLock::new(),
             #[cfg(test)]
             bitrefill_test: OnceLock::new(),
@@ -897,6 +905,27 @@ pub struct CtxOrderDetails {
     /// The payment was sent but CTX was never told and still shows the
     /// order unpaid, after every try.
     payment_unacknowledged: bool,
+}
+
+/// When the wallet's CTX `Payment`s should be posted again.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxPaymentRetry {
+    /// Due ones whose order was read from CTX this run (and posted when
+    /// still unpaid there).
+    handled: u32,
+    /// UNIX seconds when the next kept `Payment` is due; none when none is
+    /// left to post (or no CTX sign-in to read its order with).
+    next_at: Option<u64>,
+    /// A due `Payment` could not be handled now (CTX out of reach, or one
+    /// still due after this run): try again later.
+    failed: bool,
+}
+
+impl CtxPaymentRetry {
+    pub(super) fn new(handled: u32, next_at: Option<u64>, failed: bool) -> Self {
+        Self { handled, next_at, failed }
+    }
 }
 
 /// What CTX's latest answer for an unpaid order lacked for the wallet to pay.
@@ -1971,6 +2000,17 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payments")]
     fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
         ctx_commands::ctx_orders(&state, &wallet_id).await
+    }
+
+    /// Posts this wallet's CTX `Payment`s that are due, and says when the next
+    /// one is. The wallet's kept orders are read first: with none due, nothing
+    /// is contacted (no sign-in refresh, no lookup). A due one has its order
+    /// read from CTX first, as Order Details does (a paid, fulfilled or
+    /// refunded order forgets it), then goes to its payment URL. One run per
+    /// wallet at a time; another call meanwhile does nothing.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    fn ctx_gift_card_post_due(state, wallet_id: String) -> CtxPaymentRetry {
+        ctx_commands::ctx_post_due(&state, &wallet_id).await
     }
 
     /// Opens a Pay draft bound to a CTX order.

@@ -24,7 +24,7 @@ import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedSheet } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
-import { QuestionSheet, Sheet } from "../../components/sheet";
+import { focusIsLost, QuestionSheet, Sheet } from "../../components/sheet";
 import { middleTruncate } from "../../components/detail";
 import { ActionOnPhone, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
@@ -53,7 +53,7 @@ import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipien
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
-import { RouteConfirmSheet } from "./SendRoute";
+import { RouteConfirmSheet, useRouteSourceBalance } from "./SendRoute";
 import { RouteLines, RouteSheet } from "../RoutePending";
 import { paymentTotal, routeErrorText, type PaymentQuote } from "./sendRouteFlow";
 import { pairRoute } from "./sendMatrix";
@@ -185,7 +185,7 @@ export function Pay({
   const bindAmountField = useCallback((input: HTMLInputElement | null) => {
     if (input === null) restoreAmountFocus.current = document.activeElement === amountField.current;
     else {
-      if (restoreAmountFocus.current && document.activeElement === document.body) input.focus({ preventScroll: true });
+      if (restoreAmountFocus.current && focusIsLost(input)) input.focus({ preventScroll: true });
       restoreAmountFocus.current = false;
     }
     amountField.current = input;
@@ -483,7 +483,8 @@ export function Pay({
   const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs);
   const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
-  const routeTotal = quote ? paymentTotal(quote) : null;
+  const routeBalance = useRouteSourceBalance(walletId, quote?.source);
+  const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
   const [routeConfirm, setRouteConfirm] = useState<PaymentQuote | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
@@ -1153,6 +1154,7 @@ export function Pay({
           text={t("pay.duplicate.text")}
           confirm={t("pay.duplicate.yes")}
           testId="pay-duplicate-confirm"
+          destructive
           confirmTestId="pay-duplicate-yes"
           onConfirm={() => doReview(duplicateAsk)}
           onClose={() => setDuplicateAsk(null)}

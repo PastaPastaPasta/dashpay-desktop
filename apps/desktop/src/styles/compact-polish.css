@@ -21,7 +21,7 @@
 
 /* A status pill's small text on its tint: the link colour a step toward the text colour, so it
    meets AA on the tint in light and in dark. */
-[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"])) {
+[data-layout="compact"] [data-testid="tx-detail"] .tx-detail-state:not(.is-problem):not(:is([data-state="confirmed"], [data-state="confirming"], [data-tone="final"]):not([data-tone="progress"])) {
   color: color-mix(in srgb, var(--dw-role-text-link) 82%, var(--dw-role-text-primary));
 }
 
@@ -148,13 +148,22 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-/* Who is paid reads first and whole: the label over the full address, which wraps at any point. */
-[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--dw-space-xxs);
+/* One reading pattern in the card (B-31): every row is its label at the start and its value at the end on
+   one line; who is paid keeps the label on its first line and the full address wraps under itself, at any
+   point. */
+/* A long figure at a large text size keeps its digits whole and takes its unit to the next line, inside the card. */
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount {
+  white-space: normal;
 }
 
-[data-layout="compact"] .confirm .detail-row:is([data-testid="pay-confirm-address"], [data-testid^="pay-confirm-recipient-"], [data-testid="pay-confirm-change"]) > .detail-value {
+[data-layout="compact"] :is(.confirm, .review-summary) .detail-value .amount-number {
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .confirm .pay-payee {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
   text-align: start;
 }
 
@@ -166,7 +175,7 @@
 }
 
 [data-layout="compact"] .confirm .detail-row[data-testid="pay-confirm-total"] > :is(.detail-label, .detail-value),
-[data-layout="compact"] .review-summary .review-summary-total > :is(.detail-label, .detail-value) {
+[data-layout="compact"] .review-summary :is(.review-summary-total, .review-summary-sum) > :is(.detail-label, .detail-value) {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-headline-weight);
 }
@@ -350,13 +359,15 @@
    below the track's tint there, so the chosen one read as the unchosen). */
 [data-layout="compact"][data-theme="dark"] .segment[aria-pressed="true"],
 [data-layout="compact"][data-theme="dark"] .network-picker .segment[aria-checked="true"] {
-  background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   [data-layout="compact"]:not([data-theme="light"]) .segment[aria-pressed="true"],
   [data-layout="compact"]:not([data-theme="light"]) .network-picker .segment[aria-checked="true"] {
-    background: color-mix(in srgb, var(--dw-role-text-primary) 24%, var(--dw-role-card));
+    background: var(--ph-segment-thumb);
+    box-shadow: var(--ph-segment-thumb-shadow);
   }
 }
 
@@ -576,11 +587,32 @@
 
 /* ------------------------------------------------------------------ the recovery phrase */
 
-/* Revealing the phrase is a screen of its own: the sheet opens to its full height. The warning
-   before it leads with a crossed-out eye, centred; the words sit on one card of their own under a
-   line that says who may see them, the same eye leading it. */
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"]:has(:is([data-testid="recovery-words"], .sheet-warning[role="note"])) {
-  height: 100%;
+/* Revealing the phrase keeps one height from the PIN to Done (the rule for stepped sheets): the
+   words step's, the taller, which the PIN step keeps with an unseen frame of the words
+   (RecoveryPhrase.tsx `WordsGhost`), its PIN pad at the foot. The warning before it leads with a
+   crossed-out eye, centred; the words sit on one card of their own under a line that says who may
+   see them, the same eye leading it. */
+[data-layout="compact"] .sheet-step-stack {
+  display: grid;
+  flex: 1 1 auto;
+  gap: inherit;
+}
+
+[data-layout="compact"] .sheet-step-stack > * {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+
+[data-layout="compact"] .sheet-step-stack > .sheet-step {
+  justify-content: space-between;
+}
+
+[data-layout="compact"] .sheet-step-ghost {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] > .sheet-body {
@@ -610,7 +642,7 @@
 }
 
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-warning[role="note"]::before,
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text::before {
   content: "";
   flex: none;
   width: 32px;
@@ -620,25 +652,25 @@
   mask: var(--polish-eye-off) center / contain no-repeat;
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text {
   display: flex;
   align-items: flex-start;
   gap: var(--dw-space-s);
   color: var(--dw-role-text-primary);
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] .sheet-body:has([data-testid="recovery-words"]) > .sheet-text::before {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is(.sheet-body:has([data-testid="recovery-words"]), .sheet-step-ghost) > .sheet-text::before {
   width: 24px;
   height: 24px;
 }
 
-[data-layout="compact"] .sheet[data-testid="recovery-phrase"] [data-testid="recovery-words"] {
+[data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-words"], [data-testid="recovery-words-ghost"]) {
   padding: var(--dw-space-s);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
 }
 
-/* Done (or the reveal) waits at the foot of the full-height sheet. */
+/* Done (or the reveal) waits at the foot of the sheet. */
 [data-layout="compact"] .sheet[data-testid="recovery-phrase"] :is([data-testid="recovery-done"], [data-testid="recovery-reveal"], [data-testid="recovery-passphrase-submit"]) {
   margin-top: auto;
 }
@@ -665,9 +697,9 @@
   text-align: center;
 }
 
-/* Settings ▸ Backups: the automatic backups' list ends inside its card. */
+/* Settings ▸ Backups: the automatic backups are rows of their group; the rows draw the hairlines. */
 [data-layout="compact"] .page-settings .settings-backup-list {
-  padding-bottom: var(--dw-space-xs);
+  border-top: 0;
 }
 
 /* ------------------------------------------------------------------ text size */
