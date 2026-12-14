@@ -213,10 +213,17 @@ fn a_lost_or_damaged_key_is_reported_and_unlocks_nothing() {
         assert_eq!(lock_state(&demo)["state"], "locked", "{damage}");
         if damage == "wrong" {
             assert!(index(&demo).is_none(), "{damage}");
-            assert!(
-                data_dir(&demo).join("device-unlock.refused.json").exists(),
-                "{damage}"
-            );
+            let set_aside = std::fs::read_dir(data_dir(&demo))
+                .unwrap()
+                .filter(|e| {
+                    e.as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("device-unlock.refused.dw-unlock-")
+                })
+                .count();
+            assert_eq!(set_aside, 1, "{damage}");
             assert!(!store.entries.lock().unwrap().is_empty(), "{damage}");
         }
         if damage != "corrupt" && damage != "wrong" {
@@ -443,8 +450,12 @@ fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
     let e = unlock_device(&demo).expect_err("refused");
     assert_eq!(e["code"], "app.device_unlock_not_protected", "{e}");
     assert!(!path.exists());
+    let label = serde_json::from_slice::<Value>(&kept_index).unwrap()["slot"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(
-        std::fs::read(data_dir(&demo).join("device-unlock.refused.json")).unwrap(),
+        std::fs::read(data_dir(&demo).join(format!("device-unlock.refused.{label}.json"))).unwrap(),
         kept_index
     );
     assert_eq!(*store.entries.lock().unwrap(), kept_entries);
