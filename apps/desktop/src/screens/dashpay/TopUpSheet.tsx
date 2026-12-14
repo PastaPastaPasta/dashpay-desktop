@@ -369,7 +369,7 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
 }
 
 /** Shielded top-up step 1: quote the unshield to Platform, show the quote, Confirm & pay. */
-function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
+export function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
   useT();
   const b = useBackend();
   const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
