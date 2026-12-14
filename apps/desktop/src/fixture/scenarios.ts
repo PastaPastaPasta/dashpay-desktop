@@ -4,11 +4,14 @@
 // `installFixture({ scenario })` (vitest).
 
 import { PORTRAIT_AVATARS } from "./avatarFixtures";
+import type { PhoneWorld } from "./phone";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
-import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
+import type { CtxInvoiceProblem } from "../api/generated/types";
+import type { AppError, AuthGrant, CardsRelayRefund, ChosenNetwork, ContestStatus, DashPayStatus, DexProvider, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxNote, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal, SendRouteSource, SendRouteView } from "../api/generated/types";
 import type { NotPrivateData, StoreRefusedData, StoreRestoreData } from "../api/storeOpen";
 import type { DisconnectFixtureOutcome, FixtureConnect } from "./connect";
+import type { CtxSaved } from "./giftCards";
 import { sampleConnectedApps } from "./connect";
 import { stashRoute, type FixtureStashedLink } from "./links";
 import { contestedRow, coreActivity, IDENTITY, noIdentity, registered, registering, type DashPayWorld } from "./dashpay";
@@ -23,7 +26,7 @@ import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from ".
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
 import { coinjoinScenarios, newCoinJoinWorld, withCoinJoin, type CoinJoinWorld } from "./coinjoin";
-import { newRatesWorld, onMainnet, ratesScenarios, withPrices, type RatesWorld } from "./rates";
+import { newRatesWorld, onMainnet, ratesScenarios, withPrices, withTestnetPrices, type RatesWorld } from "./rates";
 import { newUpdatesWorld, type UpdatesWorld } from "./updates";
 import { governanceScenarios, newGovernanceWorld, type GovernanceWorld } from "./governance";
 import { masternodesScenarios, noMasternodesWorld, type MasternodesWorld } from "./masternodes";
@@ -48,6 +51,14 @@ export interface FixtureWallet {
   scanHeight?: number | null;
   /** Dropped payments whose notice was dismissed. */
   droppedSeen?: string[];
+  /** Private notes and chosen tax categories by txid (`tx_notes` in the wallet's store). */
+  notes?: Record<string, TxNote>;
+}
+
+/** A lock proved on the chain has spent its coins: the Dash wallet's balance no longer holds them. */
+function lockedFromCore(world: World, duffs: number) {
+  const b = world.wallets[0]?.summary.balances;
+  if (b) world.wallets[0].summary = { ...world.wallets[0].summary, balances: { ...b, confirmed: b.confirmed - duffs, total: b.total - duffs } };
 }
 
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
@@ -55,6 +66,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
+  incoming?: import("./incoming").IncomingWorld;
   dexSellProvider?: DexProvider;
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
@@ -82,6 +95,8 @@ export interface World {
   /** `open_network` refuses a data folder others can change, before anything else: every open, a
    * restart's included, until a test clears it (the user changed the folder's permissions). */
   openNotPrivate?: NotPrivateData;
+  /** The shell answers `shell_sync` with `app.screen_capture_unavailable` while a secret is shown. */
+  captureUnavailable?: boolean;
   /** `open_network` fails with StorageInUse: `retryable`, once (Try again opens it); otherwise
    * every open until `restart_app`. */
   storageHeld?: { retryable: boolean };
@@ -115,8 +130,16 @@ export interface World {
   launch: LaunchInfo;
   passphrase: string;
   lock: LockStatus;
+  /** The fixture phone (`?device=ios|android`, fixture/phone.ts); unset on the desktop. */
+  phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
+  /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
+  phraseBackups?: Record<string, "verified" | "pending">;
+  /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
+  phraseBackupsMigrated?: boolean;
+  /** Phrases `generate_mnemonic` gave (true once their check was answered), and the checks handed out. */
+  phraseChecks?: { generated: Record<string, boolean>; tickets: Record<string, { phrase: string; positions: number[]; walletId: string | null }>; next: number };
   wallets: FixtureWallet[];
   sync: SyncStatus;
   /** The first wallet's DashPay state. */
@@ -221,6 +244,14 @@ export interface World {
   sendRouteFinishRefusal?: AppError;
   /** Gift card order reads (PiggyCards, CTX, Bitrefill) don't confirm the stored quote (giftCards.ts); unset: they do. */
   giftCardQuoteUnconfirmed?: boolean;
+  /** CTX's stored account and orders (giftCards.ts), kept across a relaunch. */
+  ctxGiftCards?: CtxSaved;
+  /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
+  ctxInvoiceProblem?: CtxInvoiceProblem;
+  /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
+  bitrefillNoBarcode?: boolean;
+  /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
+  giftCardLongCode?: boolean;
   /** CardsRelay's read of every unpaid order: refunded with this refund (giftCards.ts); unset: as bought. */
   cardsrelayRefund?: CardsRelayRefund;
 }
@@ -1231,6 +1262,8 @@ const SCENARIOS = {
   "funded-signing-window": (t) => ({ ...base(t, "default", true), paymentAuth: false }),
   /** Started in this run: step 2 sends on its own once the funds arrive. */
   "two-step-moving-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "moving" }, { auto: { kind: "armed" } }),
+  /** Step 1 landed and the engine's own step 2 is armed: it sends at the next unlock, and nothing offers Finish. */
+  "two-step-ready-armed": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "armed" } }),
   "two-step-ready-auto": (t) => withRoute({ ...base(t), paymentAuth: false }, "platform", { kind: "ready" }, { auto: { kind: "awaitingPassphrase" } }),
   /** The automatic step 2 was refused (the network rejected it): Finish and Cancel are offered with the reason. */
   "two-step-auto-refused": (t) =>
@@ -1394,7 +1427,7 @@ const SCENARIOS = {
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: "pending", credits: String(50_000_000n * 1000n - 56_000_000n), address: p.receive.address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000) - 600, mayLand: false, estimated: true }, ...p.activity];
     return w;
   },
-  /** The next "Add from Dash wallet" locks, then its approval ends before the apply: "Locked, not applied" offers Finish. */
+  /** The next "Add from Dash wallet" locks, then its approval ends before the apply: "Not added yet" offers Finish. */
   "paddr-fund-approval-ended": (t) => {
     const w = base(t);
     w.pending.platform!.nextFund = "approvalEnded";
@@ -1405,6 +1438,7 @@ const SCENARIOS = {
     const w = base(t);
     const p = w.pending.platform!;
     p.funds = [{ txid: "f0dd".padEnd(64, "d"), duffs: 50_000_000, proved: true, consumptionUnknown: false, state: "ready" }];
+    lockedFromCore(w, 50_000_000);
     p.nextResume = "needsGrant";
     return w;
   },
@@ -1414,6 +1448,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0bb".padEnd(64, "d");
     p.funds = [{ txid, duffs: 50_000_000, proved: true, consumptionUnknown: true, state: "checking" }];
+    lockedFromCore(w, 50_000_000);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: "pending", credits: String(50_000_000n * 1000n - 56_000_000n), address: p.receive.address, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000) - 600, mayLand: false, estimated: true }, ...p.activity];
     return w;
   },
@@ -1423,6 +1458,7 @@ const SCENARIOS = {
     const p = w.pending.platform!;
     const txid = "f0cc".padEnd(64, "d");
     p.funds = [{ txid, duffs: 5_000, proved: true, consumptionUnknown: false, state: "tooSmall" }];
+    lockedFromCore(w, 5_000);
     return w;
   },
   /** A send Platform has not confirmed: Pay from Platform and Move wait for it. */
@@ -1543,13 +1579,15 @@ const SCENARIOS = {
     const w = base(t);
     w.pending.shielded!.ready = false;
     w.pending.shielded!.balance = "0";
-    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A shield lock that may already be applied (`consumption_unknown`): "Checking", and Check again. */
   "shielded-checking": (t) => {
     const w = base(t);
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee01".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: true }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** A spend of unknown result whose record was lost (DEC-1057): sends and moves need a confirmation. */
@@ -1584,8 +1622,8 @@ const SCENARIOS = {
     ];
     return w;
   },
-  /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent:
-   * placed above October 4 under "On or after October 4, 2026". */
+  /** A restored Shielded Max send with no timestamp of its own, matched to the Oct 4 shield it spent (on or after
+   * October 4), and a restored spend that moved only change (its fee not known, Oct 5–7): both under "Date unknown". */
   "shielded-bounded": (t) => {
     const w = base(t);
     const oct4 = Math.floor(new Date(2026, 9, 4, 16, 0).getTime() / 1000);
@@ -1601,6 +1639,7 @@ const SCENARIOS = {
     s.balance = "0";
     s.activity = [
       { id: "sh-bounded-sent", kind: "sent", direction: "out", credits: "1231860000", feeCredits: "211000000", counterparty: "tdash1zxyz9m8n7p6q5r4s3t2u1v0wxyz", memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 },
+      { id: "sh-change-spend", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: oct4 + 86_400, notAfter: oct4 + 3 * 86_400 },
     ];
     return w;
   },
@@ -1644,7 +1683,8 @@ const SCENARIOS = {
   "shielded-spends-off-pending": (t) => {
     const w = base(t);
     w.pending.shielded!.spendsAvailable = false;
-    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+    w.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: false }];
+    lockedFromCore(w, 50_000_000);
     return w;
   },
   /** Shielded has too few notes to withdraw from. */
@@ -2023,6 +2063,16 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     attributeMore(w);
+    return w;
+  },
+  /** `dashpay-history-contacts` with three more contacts paid lately: Home's frequent strip is full. */
+  "dashpay-frequent-many": (t) => {
+    const w = base(t);
+    w.dashpay = registered();
+    attributeMore(w);
+    const row = w.wallets[0].rows.find((r) => r.status.kind === "confirmed")!;
+    const others = w.dashpay.contacts.filter((c) => c.summary.relation === "contact" && !c.summary.hidden && !w.dashpay.activity[c.summary.contact]?.length);
+    others.slice(0, 3).forEach((c, i) => (w.dashpay.activity[c.summary.contact] ??= []).push(coreActivity({ txid: `f${i}`.repeat(32), direction: "sent", amount: 1_000_000, height: row.blockHeight, timestamp: row.timestamp })));
     return w;
   },
   /** "alice" contested: her identity holds the temporary "alice007" while masternodes vote. The
@@ -2405,7 +2455,7 @@ const SCENARIOS = {
     w.dashpay = { ...registered("erin"), unverifiedPrepare: "trustMismatch" };
     return w;
   },
-  /** H-09: Grace's request comes from a profile not yet verified: Accept warns and stays on. */
+  /** H-09: Grace's request comes from a profile not yet verified: Accept stays on, unlabelled. */
   "dashpay-unverified-request": (t) => {
     const w = base(t);
     w.dashpay = registered();
@@ -2562,6 +2612,12 @@ const SCENARIOS = {
   "coinjoin-enabled": (t) => withCoinJoin(base(t, "default", true)),
   "coinjoin-empty": (t) => withCoinJoin(base(t, "empty")),
   ...coinjoinScenarios(base),
+  /** "alice" with her contacts, and coins held on the CoinJoin account after a round. */
+  "coinjoin-held-dashpay": (t) => {
+    const w = coinjoinScenarios(base)["coinjoin-held"](t);
+    w.dashpay = registered();
+    return w;
+  },
   // Governance (MG-09): governance.ts.
   ...governanceScenarios(base),
   // My masternodes (MG-10): masternodes.ts.
@@ -2576,6 +2632,11 @@ const SCENARIOS = {
   "fiat-first-run": (t): World => onMainnet(buildWorld("no-wallet", t)),
   /** `dashpay-registered` with prices: paying a contact with the fiat toggle. */
   "fiat-contacts": (t): World => withPrices(buildWorld("dashpay-registered", t)),
+  /** `dashpay-registered` on Testnet with Mainnet's price: the phone's money flows with fiat. */
+  "fiat-testnet-dashpay": (t): World => withTestnetPrices(buildWorld("dashpay-registered", t)),
+  /** A funded wallet whose Shielded and Platform hold nothing and were never used, with prices: a
+   * phone's Home shows one balance. */
+  "fiat-testnet-dash-only": (t): World => withTestnetPrices(withEmptyPools(base(t))),
   /** Platform protocol version not learned yet (`null`). */
   "protocol-unknown": (t): World => ({ ...base(t, "default", true), protocolCompatibility: { networkVersion: null, supportedVersion: 15 } }),
   /** Platform protocol version equal to this build's supported version (`15`). */

@@ -903,7 +903,7 @@ pub(super) async fn cardsrelay_open_claim(
         .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
     context.check()?;
     let open_failed = || fail("Could not open the gift card redemption link.");
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
         .await
         .map_err(|_| open_failed())?
         .map_err(|_| open_failed())

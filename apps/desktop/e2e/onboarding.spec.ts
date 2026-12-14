@@ -17,6 +17,9 @@ async function open(page: Page, scenario: string, theme: Theme = "light") {
 }
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
+/** The protection ends a frame after a secret view is gone: then "off" is asked. A view opened
+ * before that keeps it on and asks nothing. */
+const protectionEnded = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(() => setTimeout(r)))));
 /** Reads the fixture's world in the page (`read` is sent as source, so it captures nothing). */
 const world = <T>(page: Page, read: (w: World) => T) =>
   page.evaluate(`(${read.toString()})(window.__dwFixture.world)`) as Promise<T>;
@@ -107,10 +110,11 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await expect(page.getByTestId("onboarding-cancel")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-  // The window is content-protected for the whole flow, before any phrase shows (D15, IOS-006).
-  await expect.poll(() => secretShown(page)).toBe(true);
+  // Welcome and the passphrase step hold no phrase: the window can be captured (D15, IOS-006).
+  await expect.poll(() => secretShown(page)).toBe(false);
   await page.getByTestId("onboarding-create").click();
   await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  expect(await secretShown(page)).toBe(false);
   await expect(page.getByTestId("onboarding-passphrase-new")).toBeFocused();
   await page.getByTestId("onboarding-passphrase-submit").click();
   await expect(page.getByTestId("onboarding-passphrase-error")).toHaveText("Enter a passphrase.");
@@ -226,7 +230,7 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(input).toHaveAttribute("autocomplete", "off");
   // A word being typed is not wrong yet; an earlier unknown word is.
   await input.fill("enjoy congxx lay");
-  await expect(page.getByTestId("restore-problem")).toHaveText("Word 2 is not in the word list.");
+  await expect(page.getByTestId("restore-problem")).toHaveText("“congxx” isn't in the word list.");
   await input.fill("enjoy congress lay");
   await expect(page.getByTestId("restore-problem")).toHaveCount(0);
   await expect(page.getByTestId("restore-suggestion").first()).toHaveText("layer");
@@ -304,7 +308,7 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(page.getByTestId("hero")).toBeVisible();
   // Restored with a BIP39 passphrase and caught up with nothing found: a wrong passphrase is a likely cause.
   await expect(page.getByTestId("history-empty-bip39")).toHaveText(
-    "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
+    "This wallet was restored with a BIP39 passphrase. If it's empty but shouldn't be, remove it and restore again with the exact passphrase.",
   );
 });
 
@@ -381,7 +385,7 @@ test("Add Wallet while unlocked for mixing only asks for the passphrase first (D
   await expect(page.getByTestId("onboarding-unlockVault")).toBeVisible();
   await page.getByTestId("onboarding-unlock-field").fill("wrong");
   await page.getByTestId("onboarding-unlock-submit").click();
-  await expect(page.getByTestId("onboarding-unlock-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("onboarding-unlock-error")).toContainText("Wrong passphrase");
   await page.getByTestId("onboarding-unlock-field").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("onboarding-unlock-submit").click();
   await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
@@ -423,14 +427,14 @@ test("lock screen: attempts left, then the wait (IOS-012)", async ({ page }) => 
     await field.fill("wrong");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("lock-error")).toHaveText(
-      `The passphrase entered for the wallet decryption was incorrect. ${left} attempts remaining`,
+      `Wrong passphrase. ${left} attempts remaining`,
     );
     await expect(field).toHaveValue("");
   }
   await field.fill("wrong");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-error")).toHaveText(
-    "The passphrase entered for the wallet decryption was incorrect. Wallet disabled, please try again in 1 minute",
+    "Wrong passphrase. Too many attempts. Try again in 1 minute.",
   );
   await expect(field).toBeDisabled();
   await expect(page.getByTestId("lock-submit")).toBeDisabled();
@@ -439,7 +443,7 @@ test("lock screen: attempts left, then the wait (IOS-012)", async ({ page }) => 
 
 test("lock screen: a wait and the count survive a restart, eight failures leave Forgot passphrase", async ({ page }) => {
   await open(page, "locked-throttled");
-  await expect(page.getByTestId("lock-error")).toHaveText("Wallet disabled, please try again in 1 minute");
+  await expect(page.getByTestId("lock-error")).toHaveText("Too many attempts. Try again in 1 minute.");
   await expect(page.getByTestId("lock-field")).toBeDisabled();
   await open(page, "locked-disabled");
   await expect(page.getByTestId("lock-error")).toHaveText(
@@ -492,13 +496,12 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
   // The phrase was dropped with the attempt.
   await expect(page.getByTestId("forgot-phrase-input")).toHaveValue("");
 
-  // Back from the new passphrase: the phrase is typed again.
+  // Back from the new passphrase keeps the phrase as typed.
   await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
   await page.getByTestId("forgot-continue").click();
   await page.getByTestId("forgot-back").click();
-  await expect(page.getByTestId("forgot-phrase-input")).toHaveValue("");
-  await expect(page.getByTestId("forgot-continue")).toBeDisabled();
-  await page.getByTestId("forgot-phrase-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("forgot-phrase-input")).toHaveValue(MAIN_PHRASE);
+  await expect(page.getByTestId("forgot-continue")).toBeEnabled();
   await page.getByTestId("forgot-continue").click();
   await page.getByTestId("forgot-new-new").fill("brand new");
   await page.getByTestId("forgot-new-repeat").fill("brand new");
@@ -517,7 +520,7 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
   await command(page, { kind: "lock" });
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("lock-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("lock-error")).toContainText("Wrong passphrase");
   await page.getByTestId("lock-field").fill("brand new");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
@@ -526,17 +529,28 @@ test("Forgot passphrase: which wallet, what happens, a mismatch, the new passphr
 test("secret surfaces wait until the window is protected, and stay closed when it cannot be (D27)", async ({ page }) => {
   const errors = await open(page, "funded");
   const hold = () => page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
-  // Add Wallet: nothing to type or read until the native call has answered.
-  let release = await hold();
+  // Add Wallet: Welcome holds no phrase and shows at once; the phrase field waits for the native
+  // call, with Back to leave.
   await command(page, { kind: "addWallet" });
-  await expect(page.getByTestId("protection-pending")).toBeVisible();
-  await expect(page.getByTestId("onboarding-create")).toHaveCount(0);
-  await expect(page.getByTestId("onboarding-restore")).toHaveCount(0);
-  await release.evaluate((r) => r());
   await expect(page.getByTestId("onboarding-create")).toBeVisible();
+  expect(await secretShown(page)).toBe(false);
+  let release = await hold();
+  await page.getByTestId("onboarding-restore").click();
+  await expect(page.getByTestId("protection-pending")).toBeVisible();
+  await expect(page.getByTestId("restore-input")).toHaveCount(0);
+  await page.getByTestId("onboarding-back").click();
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+  await release.evaluate((r) => r());
+  release = await hold();
+  await page.getByTestId("onboarding-restore").click();
+  await expect(page.getByTestId("protection-pending")).toBeVisible();
+  await release.evaluate((r) => r());
+  await expect(page.getByTestId("onboarding-restorePhrase")).toBeVisible();
   await expect(page.getByTestId("protection-pending")).toHaveCount(0);
+  await page.getByTestId("onboarding-back").click();
   await page.getByTestId("onboarding-cancel").click();
   await expect(page.getByTestId("onboarding")).toHaveCount(0);
+  await protectionEnded(page);
 
   // Show Recovery Phrase: no passphrase field until then.
   release = await hold();
@@ -547,6 +561,7 @@ test("secret surfaces wait until the window is protected, and stay closed when i
   await expect(page.getByTestId("recovery-passphrase-field")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
+  await protectionEnded(page);
 
   // A refusal keeps the sheet closed to secrets; Try again asks once more.
   await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
@@ -573,6 +588,7 @@ test("only the latest protection request counts: an older answer opens nothing (
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("recovery-phrase")).toHaveCount(0);
+  await protectionEnded(page);
   await command(page, { kind: "recoveryPhrase" });
   await expect(page.getByTestId("protection-pending")).toBeVisible();
   // The first answer arrives while "off" is still on its way: the sheet keeps waiting.
@@ -655,7 +671,7 @@ test("Show Recovery Phrase: the passphrase, then the words; closing drops them (
   await expect(page.getByTestId("recovery-passphrase-field")).toBeFocused();
   await page.getByTestId("recovery-passphrase-field").fill("wrong");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("recovery-passphrase-error")).toContainText("was incorrect");
+  await expect(page.getByTestId("recovery-passphrase-error")).toContainText("Wrong passphrase");
   await expect(page.getByTestId("recovery-words")).toHaveCount(0);
   await page.getByTestId("recovery-passphrase-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");

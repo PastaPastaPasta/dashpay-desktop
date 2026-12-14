@@ -60,14 +60,17 @@ afterEach(() => {
 });
 
 describe("gift card provider labels", () => {
-  it("names CTX and PiggyCards with their bundled logos, and Bitrefill by name", () => {
+  it("says the seller once: the CTX logo alone, words wherever there is a sentence", () => {
+    const ctxMark = render(createElement(ProviderIdentity, { provider: "ctx" }));
+    expect(ctxMark).toMatch(/<img src="[^"]*ctx\.svg"[^>]*alt="CTX"/);
+    expect(text(ctxMark).trim()).toBe("");
     const ctx = render(createElement(ProviderIdentity, { provider: "ctx", context: "soldBy" }));
     expect(text(ctx)).toContain("Sold by CTX");
-    expect(ctx).toMatch(/<img src="[^"]*ctx\.svg"/);
+    expect(ctx).not.toContain("<img");
     const piggy = render(createElement(ProviderIdentity, { provider: "piggy", context: "paymentGoesTo" }));
     expect(text(piggy)).toContain("Payment goes to PiggyCards");
-    expect(piggy).toMatch(/<img src="[^"]*piggycards\.svg"/);
-    for (const html of [ctx, piggy]) expect(html).not.toMatch(/src="(https?:)?\/\//);
+    expect(piggy).not.toContain("<img");
+    expect(ctxMark).not.toMatch(/src="(https?:)?\/\//);
     const bitrefill = render(createElement(ProviderIdentity, { provider: "bitrefill" }));
     expect(text(bitrefill)).toContain("Bitrefill");
     expect(bitrefill).not.toContain("<img");
@@ -132,7 +135,7 @@ describe("gift card provider offers", () => {
     const html = render(createElement(ProviderOfferPicker, {
       catalogs, offers: [], selected: "ctx", cents: null, currency: "USD", onSelect: () => undefined,
     }));
-    expect(text(html)).toContain("Up to 5% off");
+    expect(text(html)).toContain("Save up to 5%");
     expect(text(html)).toContain("Save 3.5%");
   });
 
@@ -227,7 +230,7 @@ describe("gift card provider offers", () => {
       fee: { kind: "recommended", targetBlocks: 2 },
       change: { kind: "address", address: CHANGE_ADDRESS },
     };
-    const confirmed = confirmedOf(recipient, { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000, totalSent: INVOICE.duffs, leftOver: 0 }, spec.change);
+    const confirmed = confirmedOf(recipient, { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000, totalSent: INVOICE.duffs, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false }, spec.change);
     const coins: Advanced = { coins: "any", selected: [], fee: { kind: "recommended", targetBlocks: 2 }, changeAddress: CHANGE_ADDRESS };
     const draft: DraftApi = { estimate: vi.fn(), prepare: vi.fn(), broadcast: vi.fn(), abandon: vi.fn(), createUnsigned: vi.fn(), close: vi.fn() };
     const html = render(
@@ -245,6 +248,6 @@ describe("gift card provider offers", () => {
       },
     );
     const payTo = html.slice(html.indexOf('data-testid="pay-confirm-address"'));
-    expect(payTo).toMatch(/^[^]*?<span class="confirm-label verbatim">CTX<\/span><span class="address-full">yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c<\/span>/);
+    expect(payTo).toContain('<span class="confirm-label verbatim">CTX</span><span class="address-full">yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c</span>');
   });
 });

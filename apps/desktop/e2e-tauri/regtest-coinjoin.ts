@@ -1,6 +1,6 @@
 // U-06 acceptance (ROADMAP U-06, D12): mixing starts and stops from the UI on the real engine.
 // tauri-driver drives the production renderer on a dashd regtest chain with no masternodes, so a
-// running mixer waits for them (S5 "Paused", Core's "No Masternodes detected."); the rounds
+// running mixer waits for them (S5 "Paused", Core's "Looking for a masternode to mix with…"); the rounds
 // themselves are the regtest `coinjoin` suite's (dwd_coinjoin_client.py), on the same engine calls.
 //
 // Flow: dashd regtest, 101 blocks to its miner → dwcli makes an encrypted vault and a wallet →
@@ -109,11 +109,13 @@ async function main() {
     );
     // The radio follows the settings the write's refetch read back from the engine, and the
     // status's rounds are the engine's.
-    await wd.press(`${tid("coinjoin-details")} summary`);
+    await wd.press(tid("coinjoin-details-open"));
     evidence.amountAndRounds = await poll(TIMEOUT_MS, "8 rounds in the engine's status", async () => {
       const t = await textOf("coinjoin-detail-amount");
       return t.includes("8 Rounds") ? t : undefined;
     });
+    await wd.press(`${tid("coinjoin-details")} .sheet-close`);
+    await wd.waitGone(tid("coinjoin-details"), "Session details to close");
     step(`level: Advanced; the engine's status says "${evidence.amountAndRounds}"`);
 
     // Start: the engine runs a mixer, which waits for masternodes.

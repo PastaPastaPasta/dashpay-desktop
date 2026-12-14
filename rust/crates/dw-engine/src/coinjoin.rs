@@ -5211,6 +5211,10 @@ impl crate::platform::lease::session_tests::Fixture {
 mod sweep_tests;
 
 #[cfg(test)]
+#[path = "coinjoin_denominated_spend_tests.rs"]
+mod denominated_spend_tests;
+
+#[cfg(test)]
 #[path = "coinjoin_lock_tests.rs"]
 mod lock_tests;
 
@@ -5499,6 +5503,7 @@ mod tests {
                 block_time: None,
                 chain_locked: false,
                 foreign_incoming: true,
+                own_unconfirmed: false,
                 user_locked: false,
                 dust_locked: false,
                 reserved: false,

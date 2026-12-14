@@ -84,7 +84,8 @@ for (const theme of THEMES) {
   test(`a filtered activity waits for Platform history before it says nothing matches (${theme})`, async ({ page }) => {
     const errors = await open(page, "empty-activity", theme, "&hold=platform_activity");
     await page.getByTestId("sidebar-activity").click();
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await expect(page.getByTestId("tx-empty-clear")).toHaveCount(0);
     await page.evaluate(() => window.__dwFixture!.release("platform_activity"));
@@ -98,7 +99,8 @@ for (const theme of THEMES) {
     await page.getByTestId("tx-category-sent").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await page.getByTestId("tx-category-all").click();
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-syncing")).toContainText("Your history is still syncing");
     await expect(page.getByTestId("tx-empty")).toHaveCount(0);
     await expect(page.getByTestId("tx-empty-clear")).toHaveCount(0);
@@ -137,7 +139,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "notifications" }));
     const empty = page.getByTestId("notifications-empty");
     await expect(empty).toContainText("No notifications yet");
-    await expect(empty).toContainText("Contact requests and payments from your contacts show up here.");
+    await expect(empty.locator(".empty-state-message")).toHaveCount(0);
     await expect(empty.locator("[data-art=notifications]")).toBeVisible();
     await expect(page.getByTestId("contact-requests-empty")).toHaveCount(0);
     await expect(page.locator("[data-testid=page-notifications] .empty-state")).toHaveCount(1);
@@ -222,7 +224,7 @@ for (const theme of THEMES) {
     const errors = await open(page, "empty", theme);
     await page.getByTestId("sidebar-receive").click();
     const empty = page.getByTestId("requests-empty");
-    await expect(empty).toHaveText("Requests you create show up here.");
+    await expect(empty).toHaveText("Ask for an amount with a code or a link, and see here when it's paid.");
     await expect(empty.locator("[data-art]")).toHaveCount(0);
     await checked(page, errors);
   });
@@ -232,7 +234,7 @@ for (const theme of THEMES) {
     await tools(page, "coinSelection");
     const empty = page.getByTestId("coins-none");
     await expect(empty).toContainText("No coins yet");
-    await expect(empty).toContainText("Coins you receive show up here.");
+    await expect(empty.locator(".empty-state-message")).toHaveCount(0);
     await expect(empty.locator("[data-art=coins]")).toBeVisible();
     await checked(page, errors);
     await page.getByTestId("coins-empty-receive").click();
@@ -350,7 +352,6 @@ for (const theme of THEMES) {
     await tools(page, "coinSelection");
     const empty = page.getByTestId("coins-none");
     await expect(empty).toContainText("Every coin here is a CoinJoin coin");
-    await expect(empty).toContainText("CoinJoin coins are hidden from this list.");
     await page.getByTestId("coins-empty-show").click();
     await expect(page.getByTestId("coins-mode-list")).toBeFocused();
     await expect(page.getByTestId("coin-table")).toBeVisible();
@@ -393,7 +394,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("no-wallet-mainnet", theme));
     await page.getByTestId("onboarding-network-mainnet").click();
     await page.getByTestId("toolbar").waitFor();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     // The first list read succeeded and was empty. The refresh after the save fails.
     await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));
@@ -405,11 +406,10 @@ for (const theme of THEMES) {
     await verifyPhrase(page, CREATED_12);
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
     await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
-    await expect(page.getByTestId("onboarding-rates")).toBeVisible();
     await expect(page.getByTestId("onboarding-list-error")).toContainText("could not be read");
     const retry = page.getByTestId("onboarding-list-retry");
     await expect(retry).toBeEnabled();
-    // The price disclosure's Open path must not leave the button disabled when the read fails again.
+    // Open must not leave the button disabled when the read fails again.
     await retry.click();
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
     await expect(retry).toBeEnabled();
@@ -641,7 +641,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tx-footer")).toHaveCount(0);
     await expect(page.getByText("Nothing matches these filters")).toHaveCount(0);
     await checked(page, errors);
-    await page.getByTestId("tx-date").selectOption("today");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-today").click();
     await expect(page.getByTestId("tx-error")).toBeVisible();
     await expect(page.getByText("Nothing matches these filters")).toHaveCount(0);
     await expect(page.getByTestId("tx-export-why")).toHaveCount(0);
@@ -651,7 +652,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("tx-error")).toHaveCount(0);
     await expect(page.getByTestId("tx-empty")).toContainText("Nothing matches these filters");
     await expect(page.getByTestId("tx-footer")).toHaveText("0 transactions");
-    await page.getByTestId("tx-date").selectOption("all");
+    await page.getByTestId("tx-date").click();
+    await page.getByTestId("tx-date-all").click();
     await expect(page.getByTestId("tx-empty-receive")).toBeVisible();
     expect(errors).toEqual([]);
   });

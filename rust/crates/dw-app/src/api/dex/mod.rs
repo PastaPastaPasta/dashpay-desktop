@@ -482,6 +482,359 @@ async fn open_mainnet(state: &AppState) -> Result<(Arc<NetworkSession>, u64), Ap
     Ok((session, epoch))
 }
 
+/// A valid mainnet Dash address that is no wallet's (hash160 of zeros): it stands in for the
+/// wallet's receiving address in a preview quote, which is dry and never kept.
+const PREVIEW_RECEIVE_ADDRESS: &str = "XagqqFetxiDb9wbartKDrXgnqLah6SqX2S";
+
+/// Quotes a swap for `wallet_receive`; a live (`dry: false`) Buy is kept in `store`, which a preview
+/// does not have.
+async fn quote_swap(
+    state: &AppState,
+    request: DexQuoteRequest,
+    wallet_receive: String,
+    store: Option<DexStore>,
+) -> Result<DexQuote, AppError> {
+    let (catalog, dash_near_id) = load_catalog(state).await?;
+    let asset = catalog
+        .assets
+        .iter()
+        .find(|a| a.id.eq_ignore_ascii_case(&request.asset_id))
+        .cloned()
+        .ok_or_else(|| fail("Selected swap asset is not available."))?;
+
+    let clients = state.dex.clients()?;
+    let now = now_secs();
+    let deadline_ts = now + QUOTE_DEADLINE_SECS;
+    let deadline_iso = format_rfc3339_utc(deadline_ts);
+
+    match request.direction {
+        DexDirection::Buy => {
+            if request.exact_output {
+                return Err(fail("A fixed receive amount requires selling DASH."));
+            }
+            if !asset.supports_buy {
+                return Err(fail("Buying Dash with this asset is not supported (Maya-only asset)."));
+            }
+            let near_origin = asset
+                .near_asset_id
+                .as_deref()
+                .ok_or_else(|| fail("This asset is not routable via NEAR Intents."))?;
+            let near_dash = dash_near_id
+                .as_deref()
+                .ok_or_else(|| fail("DASH is temporarily unavailable on NEAR Intents."))?;
+            let refund_addr = match request.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(addr) => {
+                    validate_external_address(&asset.chain, addr).map_err(fail)?;
+                    addr.to_owned()
+                }
+                None if request.dry => asset
+                    .example_address
+                    .clone()
+                    .ok_or_else(|| fail("Enter a refund address to quote this asset."))?,
+                None => return Err(fail("A refund address is required to buy Dash.")),
+            };
+            let base_amount = human_to_base_units(&request.amount, asset.decimals)?;
+            let body = NearQuoteBody {
+                dry: request.dry,
+                swap_type: "EXACT_INPUT",
+                slippage_tolerance: SLIPPAGE_BPS,
+                origin_asset: near_origin,
+                deposit_type: "ORIGIN_CHAIN",
+                destination_asset: near_dash,
+                amount: &base_amount,
+                refund_to: &refund_addr,
+                refund_type: "ORIGIN_CHAIN",
+                recipient: &wallet_receive,
+                recipient_type: "DESTINATION_CHAIN",
+                deadline: &deadline_iso,
+                deposit_mode: "SIMPLE",
+            };
+            let resp = clients
+                .near_quote(&body)
+                .await
+                .map_err(|e| {
+                    explain_address_refusal(
+                        explain_near_quote_error(e, asset.decimals, &asset.symbol),
+                        DexDirection::Buy,
+                        &asset.chain,
+                    )
+                })?;
+            let expected = resp
+                .quote
+                .amount_out_formatted
+                .clone()
+                .or_else(|| resp.quote.amount_out.as_deref().map(|v| base_units_to_human(v, 8)))
+                .unwrap_or_else(|| "0".into());
+            let min_out = resp
+                .quote
+                .min_amount_out
+                .as_deref()
+                .map(|v| base_units_to_human(v, 8));
+            let from_fmt = resp
+                .quote
+                .amount_in_formatted
+                .clone()
+                .unwrap_or_else(|| request.amount.trim().to_owned());
+
+            let mut order_id = None;
+            if !request.dry {
+                let deposit_address = resp
+                    .quote
+                    .deposit_address
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| fail("NEAR Intents did not return a deposit address."))?;
+                let order = DexOrder {
+                    id: deposit_address.clone(),
+                    direction: DexDirection::Buy,
+                    provider: DexProvider::Near,
+                    asset_id: asset.id.clone(),
+                    symbol: asset.symbol.clone(),
+                    chain: asset.chain.clone(),
+                    from_amount: from_fmt.clone(),
+                    expected_to_amount: expected.clone(),
+                    actual_to_amount: None,
+                    to_address: wallet_receive.clone(),
+                    refund_address: Some(refund_addr),
+                    deposit_address: deposit_address.clone(),
+                    deposit_memo: resp.quote.deposit_memo.clone().filter(|m| !m.is_empty()),
+                    dash_txid: None,
+                    outbound_tx_hash: None,
+                    explorer_url: Some(format!(
+                        "https://explorer.near-intents.org/transactions/{deposit_address}"
+                    )),
+                    refund_reason: None,
+                    status: DexOrderStatus::AwaitingDeposit,
+                    created_at: now,
+                    expires_at: Some(deadline_ts),
+                    updated_at: now,
+                };
+                store
+                    .ok_or_else(|| fail("Dash DEX is available on Mainnet only."))?
+                    .save(&order)
+                    .await?;
+                order_id = Some(order.id);
+            }
+
+            Ok(DexQuote {
+                direction: DexDirection::Buy,
+                provider: DexProvider::Near,
+                asset_id: asset.id,
+                from_amount: from_fmt,
+                expected_to_amount: expected,
+                min_to_amount: min_out,
+                estimated_seconds: resp.quote.time_estimate,
+                fee_summary: None,
+                requires_memo: resp
+                    .quote
+                    .deposit_memo
+                    .as_deref()
+                    .is_some_and(|m| !m.trim().is_empty()),
+                deposit_address: resp.quote.deposit_address,
+                deposit_memo: resp.quote.deposit_memo.filter(|m| !m.trim().is_empty()),
+                expires_at: Some(deadline_ts),
+                order_id,
+            })
+        }
+
+        DexDirection::Sell => {
+            let dest_addr = match request.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(addr) => {
+                    validate_external_address(&asset.chain, addr).map_err(fail)?;
+                    addr.to_owned()
+                }
+                None if request.dry => asset
+                    .example_address
+                    .clone()
+                    .ok_or_else(|| fail("Enter a destination address to quote this asset."))?,
+                None => return Err(fail("Enter a destination address.")),
+            };
+
+            let amount = SellAmount::parse(&request.amount, request.exact_output, asset.decimals)?;
+
+            // Try NEAR Intents when available; fall back or compare with Maya.
+            let near_future = async {
+                let (Some(near_dash), Some(near_dest)) =
+                    (dash_near_id.as_deref(), asset.near_asset_id.as_deref())
+                else {
+                    return None;
+                };
+                let (swap_type, units) = match &amount {
+                    SellAmount::Dash(duffs) => ("EXACT_INPUT", duffs.to_string()),
+                    SellAmount::Receive(target) => ("EXACT_OUTPUT", target.clone()),
+                };
+                let body = NearQuoteBody {
+                    dry: request.dry,
+                    swap_type,
+                    slippage_tolerance: SLIPPAGE_BPS,
+                    origin_asset: near_dash,
+                    deposit_type: "ORIGIN_CHAIN",
+                    destination_asset: near_dest,
+                    amount: &units,
+                    refund_to: &wallet_receive,
+                    refund_type: "ORIGIN_CHAIN",
+                    recipient: &dest_addr,
+                    recipient_type: "DESTINATION_CHAIN",
+                    deadline: &deadline_iso,
+                    deposit_mode: "SIMPLE",
+                };
+                Some(
+                    clients
+                        .near_quote(&body)
+                        .await
+                        .map_err(|err| if request.exact_output {
+                            explain_near_quote_error(err, asset.decimals, &asset.symbol)
+                        } else {
+                            sell_quote_error(err)
+                        }),
+                )
+            };
+
+            let maya_future = async {
+                let SellAmount::Dash(duffs) = amount else { return None };
+                let maya_id = asset.maya_asset_id.as_deref()?;
+                if asset.halted || duffs < MAYA_MIN_DEPOSIT_DUFFS {
+                    return None;
+                }
+                Some(clients.maya_quote_swap(maya_id, duffs, &dest_addr).await)
+            };
+
+            let (near_opt, maya_opt) = tokio::join!(near_future, maya_future);
+
+            let near_ok = near_opt.as_ref().and_then(|r| r.as_ref().ok());
+            let maya_ok = maya_opt.as_ref().and_then(|r| {
+                r.as_ref().ok().filter(|q| {
+                    q.error.is_none()
+                        && q.expected_amount_out.is_some()
+                        && q.expiry.is_some()
+                        && q.memo.as_deref().is_some_and(|m| {
+                            m.len() <= MAX_SWAP_MEMO_BYTES && maya_memo_limit(m).is_some()
+                        })
+                })
+            });
+
+            // Prefer NEAR if it succeeded and either Maya didn't or NEAR pays >= Maya.
+            let near_out_f = near_ok
+                .and_then(|q| q.quote.amount_out_formatted.as_deref())
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let maya_out_human = maya_ok
+                .and_then(|q| q.expected_amount_out.as_deref())
+                .map(|raw| base_units_to_human(raw, 8));
+            let maya_out_f = maya_out_human
+                .as_deref()
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.0);
+
+            if let Some(near) = near_ok
+                && (maya_ok.is_none() || near_out_f >= maya_out_f)
+            {
+                let duffs = amount.deposit(&near.quote)?;
+                if !request.dry && (near.quote.deposit_address.as_deref().is_none_or(|address| address.trim().is_empty())
+                    || near.quote.deposit_memo.as_deref().is_some_and(|memo| !memo.trim().is_empty())) {
+                    return Err(fail("The quote requires an unsupported DASH deposit."));
+                }
+                let expected = near.quote.amount_out.as_deref()
+                    .map(|raw| base_units_to_human(raw, asset.decimals))
+                    .or_else(|| near.quote.amount_out_formatted.clone())
+                    .unwrap_or_else(|| "0".into());
+                let min_out = near
+                    .quote
+                    .min_amount_out
+                    .as_deref()
+                    .map(|v| base_units_to_human(v, asset.decimals));
+                let quote = DexQuote {
+                    direction: DexDirection::Sell,
+                    provider: DexProvider::Near,
+                    asset_id: asset.id.clone(),
+                    from_amount: base_units_to_human(&duffs.to_string(), 8),
+                    expected_to_amount: expected,
+                    min_to_amount: min_out,
+                    estimated_seconds: near.quote.time_estimate,
+                    fee_summary: None,
+                    requires_memo: false,
+                    deposit_address: near.quote.deposit_address.clone(),
+                    deposit_memo: None,
+                    expires_at: Some(deadline_ts),
+                    order_id: None,
+                };
+                if !request.dry {
+                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
+                }
+                return Ok(quote);
+            }
+
+            let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
+            let SellAmount::Dash(duffs) = amount else {
+                return Err(near_opt.and_then(Result::err).map(explain).unwrap_or_else(|| {
+                    fail("Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.")
+                }));
+            };
+            if let Some(maya) = maya_ok {
+                let expected = maya_out_human.unwrap_or_else(|| "0".into());
+                let memo = maya.memo.clone().filter(|m| !m.trim().is_empty());
+                if let Some(m) = &memo
+                    && m.len() > MAX_SWAP_MEMO_BYTES
+                {
+                    return Err(fail("Maya swap memo exceeds the 80-byte OP_RETURN limit."));
+                }
+                let min_out = memo
+                    .as_deref()
+                    .and_then(maya_memo_limit)
+                    .map(|lim| base_units_to_human(&lim.to_string(), 8));
+                let fee_summary = maya.fees.as_ref().and_then(|f| {
+                    f.total
+                        .as_deref()
+                        .or(f.outbound.as_deref())
+                        .map(|raw| format!("{} {}", base_units_to_human(raw, 8), asset.symbol))
+                });
+                let est = maya
+                    .inbound_confirmation_seconds
+                    .unwrap_or(60)
+                    .saturating_add(maya.outbound_delay_seconds.unwrap_or(60));
+                let quote = DexQuote {
+                    direction: DexDirection::Sell,
+                    provider: DexProvider::Maya,
+                    asset_id: asset.id.clone(),
+                    from_amount: base_units_to_human(&duffs.to_string(), 8),
+                    expected_to_amount: expected,
+                    min_to_amount: min_out,
+                    estimated_seconds: Some(est),
+                    fee_summary,
+                    requires_memo: memo.is_some(),
+                    deposit_address: maya.inbound_address.clone(),
+                    deposit_memo: memo,
+                    expires_at: maya.expiry,
+                    order_id: None,
+                };
+                if !request.dry {
+                    state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
+                }
+                return Ok(quote);
+            }
+
+            // Surface the most informative provider error.
+            if let Some(Err(e)) = near_opt {
+                return Err(explain(e));
+            }
+            if let Some(Err(e)) = maya_opt {
+                return Err(explain(sell_quote_error(e)));
+            }
+            if let Some(Ok(q)) = maya_opt
+                && let Some(err) = q.error
+            {
+                return Err(explain(sell_quote_error(fail(err))));
+            }
+            if asset.maya_asset_id.is_some() && !asset.halted && duffs < MAYA_MIN_DEPOSIT_DUFFS {
+                return Err(fail("The amount is below the Maya swap minimum.").with(
+                    ErrorData::DexSellLimit { duffs: MAYA_MIN_DEPOSIT_DUFFS, minimum: true },
+                ));
+            }
+            Err(fail("No swap route is currently available for this amount."))
+        }
+    }
+}
+
 struct NearFold {
     assets: BTreeMap<String, DexAsset>,
     dash_near_id: Option<String>,
@@ -1209,14 +1562,26 @@ async fn sell_capacity(
     address: &str,
     memo: Option<&str>,
 ) -> Result<u64, AppError> {
-    let draft = session.new_tx_draft(wallet_id)?;
-    let quote = SellQuote::new(address, spendable, memo, 0);
-    let mut recipient = deposit_recipient(&quote);
-    recipient.subtract_fee_from_amount = true;
-    draft.set_recipients(vec![recipient])?;
-    draft.set_fee(SELL_FEE_MODE)?;
-    draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
-    Ok(draft.estimate().await?.total_sent)
+    let estimate = |amount: u64| async move {
+        let draft = session.new_tx_draft(wallet_id)?;
+        let quote = SellQuote::new(address, amount, memo, 0);
+        let mut recipient = deposit_recipient(&quote);
+        recipient.subtract_fee_from_amount = true;
+        draft.set_recipients(vec![recipient])?;
+        draft.set_fee(SELL_FEE_MODE)?;
+        draft.set_swap_memo(quote.memo.map(String::into_bytes))?;
+        draft.estimate().await
+    };
+    // A swap deposit never spends the CoinJoin account's denominations,
+    // which an ordinary payment's `spendable` may count: it then pays from
+    // what the deposit reaches.
+    match estimate(spendable).await {
+        Err(EngineError::Send(
+            SendFailure::AmountExceedsBalance { available }
+            | SendFailure::AmountWithFeeExceedsBalance { available, .. },
+        )) if available > 0 && available < spendable => Ok(estimate(available).await?.total_sent),
+        estimated => Ok(estimated?.total_sent),
+    }
 }
 
 /// Refuses a quote whose deposit was already paid by a transaction other
@@ -1273,343 +1638,24 @@ commands! {
     fn dex_quote(state, wallet_id: String, request: DexQuoteRequest) -> DexQuote {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
-        let (catalog, dash_near_id) = load_catalog(&state).await?;
-        let asset = catalog
-            .assets
-            .iter()
-            .find(|a| a.id.eq_ignore_ascii_case(&request.asset_id))
-            .cloned()
-            .ok_or_else(|| fail("Selected swap asset is not available."))?;
-
         let wallet_receive = session.current_receive_address(wid).await?.address;
-        let clients = state.dex.clients()?;
-        let now = now_secs();
-        let deadline_ts = now + QUOTE_DEADLINE_SECS;
-        let deadline_iso = format_rfc3339_utc(deadline_ts);
+        quote_swap(&state, request, wallet_receive, Some(DexStore::new(Arc::clone(&session), wid))).await
+    }
 
-        match request.direction {
-            DexDirection::Buy => {
-                if request.exact_output {
-                    return Err(fail("A fixed receive amount requires selling DASH."));
-                }
-                if !asset.supports_buy {
-                    return Err(fail("Buying Dash with this asset is not supported (Maya-only asset)."));
-                }
-                let near_origin = asset
-                    .near_asset_id
-                    .as_deref()
-                    .ok_or_else(|| fail("This asset is not routable via NEAR Intents."))?;
-                let near_dash = dash_near_id
-                    .as_deref()
-                    .ok_or_else(|| fail("DASH is temporarily unavailable on NEAR Intents."))?;
-                let refund_addr = match request.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(addr) => {
-                        validate_external_address(&asset.chain, addr).map_err(fail)?;
-                        addr.to_owned()
-                    }
-                    None if request.dry => asset
-                        .example_address
-                        .clone()
-                        .ok_or_else(|| fail("Enter a refund address to quote this asset."))?,
-                    None => return Err(fail("A refund address is required to buy Dash.")),
-                };
-                let base_amount = human_to_base_units(&request.amount, asset.decimals)?;
-                let body = NearQuoteBody {
-                    dry: request.dry,
-                    swap_type: "EXACT_INPUT",
-                    slippage_tolerance: SLIPPAGE_BPS,
-                    origin_asset: near_origin,
-                    deposit_type: "ORIGIN_CHAIN",
-                    destination_asset: near_dash,
-                    amount: &base_amount,
-                    refund_to: &refund_addr,
-                    refund_type: "ORIGIN_CHAIN",
-                    recipient: &wallet_receive,
-                    recipient_type: "DESTINATION_CHAIN",
-                    deadline: &deadline_iso,
-                    deposit_mode: "SIMPLE",
-                };
-                let resp = clients
-                    .near_quote(&body)
-                    .await
-                    .map_err(|e| {
-                        explain_address_refusal(
-                            explain_near_quote_error(e, asset.decimals, &asset.symbol),
-                            DexDirection::Buy,
-                            &asset.chain,
-                        )
-                    })?;
-                let expected = resp
-                    .quote
-                    .amount_out_formatted
-                    .clone()
-                    .or_else(|| resp.quote.amount_out.as_deref().map(|v| base_units_to_human(v, 8)))
-                    .unwrap_or_else(|| "0".into());
-                let min_out = resp
-                    .quote
-                    .min_amount_out
-                    .as_deref()
-                    .map(|v| base_units_to_human(v, 8));
-                let from_fmt = resp
-                    .quote
-                    .amount_in_formatted
-                    .clone()
-                    .unwrap_or_else(|| request.amount.trim().to_owned());
+    /// Dash DEX's assets with live prices on a network where swaps don't run (testnet): read only,
+    /// no wallet, so its swap screens can be explored up to the review.
+    #[facade()]
+    fn dex_preview_assets(state) -> DexCatalog {
+        let (catalog, _) = load_catalog(&state).await?;
+        Ok(catalog)
+    }
 
-                let mut order_id = None;
-                if !request.dry {
-                    let deposit_address = resp
-                        .quote
-                        .deposit_address
-                        .clone()
-                        .filter(|s| !s.trim().is_empty())
-                        .ok_or_else(|| fail("NEAR Intents did not return a deposit address."))?;
-                    let order = DexOrder {
-                        id: deposit_address.clone(),
-                        direction: DexDirection::Buy,
-                        provider: DexProvider::Near,
-                        asset_id: asset.id.clone(),
-                        symbol: asset.symbol.clone(),
-                        chain: asset.chain.clone(),
-                        from_amount: from_fmt.clone(),
-                        expected_to_amount: expected.clone(),
-                        actual_to_amount: None,
-                        to_address: wallet_receive.clone(),
-                        refund_address: Some(refund_addr),
-                        deposit_address: deposit_address.clone(),
-                        deposit_memo: resp.quote.deposit_memo.clone().filter(|m| !m.is_empty()),
-                        dash_txid: None,
-                        outbound_tx_hash: None,
-                        explorer_url: Some(format!(
-                            "https://explorer.near-intents.org/transactions/{deposit_address}"
-                        )),
-                        refund_reason: None,
-                        status: DexOrderStatus::AwaitingDeposit,
-                        created_at: now,
-                        expires_at: Some(deadline_ts),
-                        updated_at: now,
-                    };
-                    DexStore::new(Arc::clone(&session), wid).save(&order).await?;
-                    order_id = Some(order.id);
-                }
-
-                Ok(DexQuote {
-                    direction: DexDirection::Buy,
-                    provider: DexProvider::Near,
-                    asset_id: asset.id,
-                    from_amount: from_fmt,
-                    expected_to_amount: expected,
-                    min_to_amount: min_out,
-                    estimated_seconds: resp.quote.time_estimate,
-                    fee_summary: None,
-                    requires_memo: resp
-                        .quote
-                        .deposit_memo
-                        .as_deref()
-                        .is_some_and(|m| !m.trim().is_empty()),
-                    deposit_address: resp.quote.deposit_address,
-                    deposit_memo: resp.quote.deposit_memo.filter(|m| !m.trim().is_empty()),
-                    expires_at: Some(deadline_ts),
-                    order_id,
-                })
-            }
-
-            DexDirection::Sell => {
-                let dest_addr = match request.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    Some(addr) => {
-                        validate_external_address(&asset.chain, addr).map_err(fail)?;
-                        addr.to_owned()
-                    }
-                    None if request.dry => asset
-                        .example_address
-                        .clone()
-                        .ok_or_else(|| fail("Enter a destination address to quote this asset."))?,
-                    None => return Err(fail("Enter a destination address.")),
-                };
-
-                let amount = SellAmount::parse(&request.amount, request.exact_output, asset.decimals)?;
-
-                // Try NEAR Intents when available; fall back or compare with Maya.
-                let near_future = async {
-                    let (Some(near_dash), Some(near_dest)) =
-                        (dash_near_id.as_deref(), asset.near_asset_id.as_deref())
-                    else {
-                        return None;
-                    };
-                    let (swap_type, units) = match &amount {
-                        SellAmount::Dash(duffs) => ("EXACT_INPUT", duffs.to_string()),
-                        SellAmount::Receive(target) => ("EXACT_OUTPUT", target.clone()),
-                    };
-                    let body = NearQuoteBody {
-                        dry: request.dry,
-                        swap_type,
-                        slippage_tolerance: SLIPPAGE_BPS,
-                        origin_asset: near_dash,
-                        deposit_type: "ORIGIN_CHAIN",
-                        destination_asset: near_dest,
-                        amount: &units,
-                        refund_to: &wallet_receive,
-                        refund_type: "ORIGIN_CHAIN",
-                        recipient: &dest_addr,
-                        recipient_type: "DESTINATION_CHAIN",
-                        deadline: &deadline_iso,
-                        deposit_mode: "SIMPLE",
-                    };
-                    Some(
-                        clients
-                            .near_quote(&body)
-                            .await
-                            .map_err(|err| if request.exact_output {
-                                explain_near_quote_error(err, asset.decimals, &asset.symbol)
-                            } else {
-                                sell_quote_error(err)
-                            }),
-                    )
-                };
-
-                let maya_future = async {
-                    let SellAmount::Dash(duffs) = amount else { return None };
-                    let maya_id = asset.maya_asset_id.as_deref()?;
-                    if asset.halted || duffs < MAYA_MIN_DEPOSIT_DUFFS {
-                        return None;
-                    }
-                    Some(clients.maya_quote_swap(maya_id, duffs, &dest_addr).await)
-                };
-
-                let (near_opt, maya_opt) = tokio::join!(near_future, maya_future);
-
-                let near_ok = near_opt.as_ref().and_then(|r| r.as_ref().ok());
-                let maya_ok = maya_opt.as_ref().and_then(|r| {
-                    r.as_ref().ok().filter(|q| {
-                        q.error.is_none()
-                            && q.expected_amount_out.is_some()
-                            && q.expiry.is_some()
-                            && q.memo.as_deref().is_some_and(|m| {
-                                m.len() <= MAX_SWAP_MEMO_BYTES && maya_memo_limit(m).is_some()
-                            })
-                    })
-                });
-
-                // Prefer NEAR if it succeeded and either Maya didn't or NEAR pays >= Maya.
-                let near_out_f = near_ok
-                    .and_then(|q| q.quote.amount_out_formatted.as_deref())
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let maya_out_human = maya_ok
-                    .and_then(|q| q.expected_amount_out.as_deref())
-                    .map(|raw| base_units_to_human(raw, 8));
-                let maya_out_f = maya_out_human
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-
-                if let Some(near) = near_ok
-                    && (maya_ok.is_none() || near_out_f >= maya_out_f)
-                {
-                    let duffs = amount.deposit(&near.quote)?;
-                    if !request.dry && (near.quote.deposit_address.as_deref().is_none_or(|address| address.trim().is_empty())
-                        || near.quote.deposit_memo.as_deref().is_some_and(|memo| !memo.trim().is_empty())) {
-                        return Err(fail("The quote requires an unsupported DASH deposit."));
-                    }
-                    let expected = near.quote.amount_out.as_deref()
-                        .map(|raw| base_units_to_human(raw, asset.decimals))
-                        .or_else(|| near.quote.amount_out_formatted.clone())
-                        .unwrap_or_else(|| "0".into());
-                    let min_out = near
-                        .quote
-                        .min_amount_out
-                        .as_deref()
-                        .map(|v| base_units_to_human(v, asset.decimals));
-                    let quote = DexQuote {
-                        direction: DexDirection::Sell,
-                        provider: DexProvider::Near,
-                        asset_id: asset.id.clone(),
-                        from_amount: base_units_to_human(&duffs.to_string(), 8),
-                        expected_to_amount: expected,
-                        min_to_amount: min_out,
-                        estimated_seconds: near.quote.time_estimate,
-                        fee_summary: None,
-                        requires_memo: false,
-                        deposit_address: near.quote.deposit_address.clone(),
-                        deposit_memo: None,
-                        expires_at: Some(deadline_ts),
-                        order_id: None,
-                    };
-                    if !request.dry {
-                        state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
-                    }
-                    return Ok(quote);
-                }
-
-                let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
-                let SellAmount::Dash(duffs) = amount else {
-                    return Err(near_opt.and_then(Result::err).map(explain).unwrap_or_else(|| {
-                        fail("Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.")
-                    }));
-                };
-                if let Some(maya) = maya_ok {
-                    let expected = maya_out_human.unwrap_or_else(|| "0".into());
-                    let memo = maya.memo.clone().filter(|m| !m.trim().is_empty());
-                    if let Some(m) = &memo
-                        && m.len() > MAX_SWAP_MEMO_BYTES
-                    {
-                        return Err(fail("Maya swap memo exceeds the 80-byte OP_RETURN limit."));
-                    }
-                    let min_out = memo
-                        .as_deref()
-                        .and_then(maya_memo_limit)
-                        .map(|lim| base_units_to_human(&lim.to_string(), 8));
-                    let fee_summary = maya.fees.as_ref().and_then(|f| {
-                        f.total
-                            .as_deref()
-                            .or(f.outbound.as_deref())
-                            .map(|raw| format!("{} {}", base_units_to_human(raw, 8), asset.symbol))
-                    });
-                    let est = maya
-                        .inbound_confirmation_seconds
-                        .unwrap_or(60)
-                        .saturating_add(maya.outbound_delay_seconds.unwrap_or(60));
-                    let quote = DexQuote {
-                        direction: DexDirection::Sell,
-                        provider: DexProvider::Maya,
-                        asset_id: asset.id.clone(),
-                        from_amount: base_units_to_human(&duffs.to_string(), 8),
-                        expected_to_amount: expected,
-                        min_to_amount: min_out,
-                        estimated_seconds: Some(est),
-                        fee_summary,
-                        requires_memo: memo.is_some(),
-                        deposit_address: maya.inbound_address.clone(),
-                        deposit_memo: memo,
-                        expires_at: maya.expiry,
-                        order_id: None,
-                    };
-                    if !request.dry {
-                        state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
-                    }
-                    return Ok(quote);
-                }
-
-                // Surface the most informative provider error.
-                if let Some(Err(e)) = near_opt {
-                    return Err(explain(e));
-                }
-                if let Some(Err(e)) = maya_opt {
-                    return Err(explain(sell_quote_error(e)));
-                }
-                if let Some(Ok(q)) = maya_opt
-                    && let Some(err) = q.error
-                {
-                    return Err(explain(sell_quote_error(fail(err))));
-                }
-                if asset.maya_asset_id.is_some() && !asset.halted && duffs < MAYA_MIN_DEPOSIT_DUFFS {
-                    return Err(fail("The amount is below the Maya swap minimum.").with(
-                        ErrorData::DexSellLimit { duffs: MAYA_MIN_DEPOSIT_DUFFS, minimum: true },
-                    ));
-                }
-                Err(fail("No swap route is currently available for this amount."))
-            }
-        }
+    /// A dry quote for that preview: an example address stands in for the wallet's, and nothing is
+    /// issued, kept or sent.
+    #[facade()]
+    fn dex_preview_quote(state, request: DexQuoteRequest) -> DexQuote {
+        let request = DexQuoteRequest { dry: true, ..request };
+        quote_swap(&state, request, PREVIEW_RECEIVE_ADDRESS.to_owned(), None).await
     }
 
     /// Quotes the largest Sell deposit the wallet can fund, including its network fee.
@@ -1942,7 +1988,7 @@ commands! {
         let parsed = allowed_explorer_url(&url)?;
         let open_failed = || fail("Could not open the swap explorer link.");
         let target = parsed.to_string();
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(&target))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(&target))
             .await
             .map_err(|_| open_failed())?
             .map_err(|_| open_failed())
@@ -2353,6 +2399,8 @@ mod tests {
             total_sent: 150_000_000,
             external_sent: 150_000_000,
             total_debit: 150_000_000 + fee,
+            waits_for_incoming: false,
+            spends_fully_mixed: false,
         }
     }
 

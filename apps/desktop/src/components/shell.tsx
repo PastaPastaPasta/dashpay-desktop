@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { useBackHandler } from "../app/navigation";
+import { useCompact } from "../app/layout";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
@@ -12,6 +14,7 @@ import { useT, type Translate } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { updatesModel } from "../settings/updates";
 import { DashButton, DashLogo, EyeIcon } from "./basics";
+import { VectorIcon } from "./icons/vector";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -100,7 +103,7 @@ export function sidebarItems(joined: boolean, explore: boolean, masternodesShown
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
  * waiting), Activity, CoinJoin and Explore when enabled (DASHPAY §4). */
-const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
+export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 
 export function Sidebar({ joined, requests, masternodes, explore, walletConnect }: { joined: boolean; requests: number; masternodes: { shown: boolean; badge: number }; explore: boolean; walletConnect?: boolean }) {
   const t = useT();
@@ -212,7 +215,7 @@ function SidebarTooltip({ children }: { children: string }) {
   return <span className="sidebar-tooltip" role="tooltip" aria-hidden="true">{children}</span>;
 }
 
-function LockIcon() {
+export function LockIcon() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
       <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
@@ -221,7 +224,7 @@ function LockIcon() {
   );
 }
 
-function BellIcon() {
+export function BellIcon() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
       <path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13L5 14Z" />
@@ -321,7 +324,7 @@ function WalletMenuItem({
   );
 }
 
-function WalletSwitcher({
+export function WalletSwitcher({
   wallets,
   current,
   chip,
@@ -333,6 +336,7 @@ function WalletSwitcher({
   walletDashPay?: ReadonlyMap<string, WalletDashPayInfo>;
 }) {
   const t = useT();
+  const compact = useCompact();
   const [open, setOpen] = useState(false);
   const [focusTarget, setFocusTarget] = useState<MenuFocusTarget>("active");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -349,6 +353,9 @@ function WalletSwitcher({
     setFocusTarget(target);
     setOpen(true);
   }, []);
+
+  // System back (compact layout) folds the menu first.
+  useBackHandler(open, () => close({ refocus: false }));
 
   const currentId = current?.walletId ?? null;
   const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;
@@ -453,6 +460,8 @@ function WalletSwitcher({
         <WalletName className="toolbar-wallet-name" name={displayName} />
         <ChevronIcon open={open} />
       </button>
+      {/* A phone draws the menu as a bottom sheet over this scrim; a tap on it closes the menu. */}
+      {open && <div className="compact-only wallet-menu-scrim" aria-hidden="true" onClick={() => close({ refocus: false })} />}
       {open && (
         <div
           ref={menuRef}
@@ -463,6 +472,10 @@ function WalletSwitcher({
           aria-label={t("shell.toolbar.wallet")}
           onKeyDown={onMenuKeyDown}
         >
+          {/* A phone's menu is a sheet: it names itself, and its actions read as rows (an icon, a chevron). */}
+          <div className="compact-only wallet-menu-title" aria-hidden="true">
+            {t("settings.tabs.wallets")}
+          </div>
           {wallets.map((w) => {
             const selected = w.walletId === current.walletId;
             const info = walletDashPay?.get(w.walletId);
@@ -493,7 +506,9 @@ function WalletSwitcher({
                 navigate("profile");
               }}
             >
+              <VectorIcon name="person" size={20} className="compact-only wallet-menu-action-icon" />
               <span>{chip.kind === "contest" ? chipText(t, chip) : t("shell.toolbar.myProfile")}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
             </button>
           )}
           {chip?.kind === "registering" && (
@@ -507,21 +522,28 @@ function WalletSwitcher({
                 navigate("joinDashPay");
               }}
             >
+              <VectorIcon name="person" size={20} className="compact-only wallet-menu-action-icon" />
               <span>{chipText(t, chip)}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="wallet-menu-item wallet-menu-action"
-            data-testid="toolbar-menu-marketplace"
-            onClick={() => {
-              close({ refocus: false });
-              navigate("marketplace");
-            }}
-          >
-            <span>{t("routes.marketplace")}</span>
-          </button>
+          {/* A phone lists the marketplace under the profile on More. */}
+          {!compact && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wallet-menu-item wallet-menu-action"
+              data-testid="toolbar-menu-marketplace"
+              onClick={() => {
+                close({ refocus: false });
+                navigate("marketplace");
+              }}
+            >
+              <VectorIcon name="marketplace" size={20} className="compact-only wallet-menu-action-icon" />
+              <span>{t("routes.marketplace")}</span>
+              <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -532,7 +554,9 @@ function WalletSwitcher({
               navigate("settings", { settingsTab: "wallets" });
             }}
           >
+            <VectorIcon name="settings" size={20} className="compact-only wallet-menu-action-icon" />
             <span>{t("shell.toolbar.manageWallets")}</span>
+            <VectorIcon name="chevronRight" size={18} className="compact-only wallet-menu-action-chevron" />
           </button>
         </div>
       )}

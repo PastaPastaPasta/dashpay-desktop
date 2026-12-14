@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
 import type { AppEvent } from "../api/generated/commands";
-import type { Recipient } from "../api/generated/types";
+import type { OutPoint, Recipient } from "../api/generated/types";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
 import { registered } from "./dashpay";
@@ -108,11 +108,99 @@ describe("fixture receive username (DP3-03)", () => {
   });
 });
 
+describe("fixture spend of unconfirmed funds (QT-065, owner ruling 2026-12-12)", () => {
+  /** The funded wallet with only its unconfirmed coin left (someone else's payment, or the wallet's
+   * own change with `own`), or with one confirmed coin beside it. */
+  const onlyPending = (keepConfirmed = 0, own = true) => {
+    const w = fixture.world.wallets[0];
+    const pending = w.coins.find((u) => u.confirmations === 0 && !u.instantLocked)!;
+    const confirmed = w.coins.find((u) => u.confirmations > 0)!;
+    pending.isChange = own;
+    w.coins = [pending, ...(keepConfirmed > 0 ? [{ ...confirmed, amount: keepConfirmed }] : [])];
+    return { pending, confirmed };
+  };
+  const max = () => cmd.maxSpendable(W, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 });
+  /** The coins a prepared payment of `amount` spends; their reservation is dropped again. */
+  const inputs = async (amount: number) => {
+    const txids = (await prepared(pay(amount))).p.summary.inputs.map((i) => i.outpoint.txid);
+    for (const u of fixture.world.wallets[0].coins) if (u.reserved) Object.assign(u, { reserved: false, spendable: u.confirmations > 0 || u.instantLocked });
+    return txids;
+  };
+  /** A payment of `amount` from the coin `coin` by coin control. */
+  const picked = async (amount: number, coin: OutPoint) => {
+    const d = await draftFor(pay(amount));
+    await cmd.draftSetSource(d, { kind: "outpoints", outpoints: [coin] });
+    return d;
+  };
+
+  it("spends a wallet whose only coin is its own unconfirmed change, and Max counts it", async () => {
+    const { pending } = onlyPending();
+    expect(await max()).toBe(pending.amount);
+    expect(await inputs(2_000_000)).toEqual([pending.outpoint.txid]);
+  });
+
+  it("takes confirmed coins first and adds its own unconfirmed one when they fall short", async () => {
+    const { pending, confirmed } = onlyPending(5_000_000);
+    expect(await max()).toBe(pending.amount + 5_000_000);
+    expect(await inputs(2_000_000)).toEqual([confirmed.outpoint.txid]);
+    expect((await inputs(10_000_000)).toSorted()).toEqual([confirmed.outpoint.txid, pending.outpoint.txid].toSorted());
+  });
+
+  it("never spends someone else's unconfirmed payment automatically; coin control does, and says it waits", async () => {
+    const { pending } = onlyPending(5_000_000, false);
+    expect(await max()).toBe(5_000_000);
+    const refusal = await cmd.draftEstimate(await draftFor(pay(10_000_000))).catch((e: cmd.AppError) => e);
+    expect(refusal).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 5_000_000 } });
+    const listed = (await cmd.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null })).find((u) => u.outpoint.txid === pending.outpoint.txid);
+    expect(listed).toMatchObject({ receivedUnconfirmed: true, spendable: true });
+    const d = await picked(2_000_000, pending.outpoint);
+    const est = await cmd.draftEstimate(d);
+    expect(est.waitsForIncoming).toBe(true);
+    const grant = await cmd.authorize({ kind: "spend", maxDuffs: est.totalSent + est.fee }, W, PASS);
+    expect((await cmd.draftPrepare(d, grant.id)).summary).toMatchObject({ waitsForIncoming: true });
+  });
+
+  it("refuses a swap deposit or a payment request from someone else's unconfirmed payment", async () => {
+    const { pending } = onlyPending(0, false);
+    const d = await picked(2_000_000, pending.outpoint);
+    fixture.world.send.drafts[d].swapMemo = "=:ETH.ETH:0x0";
+    expect(await cmd.draftEstimate(d).catch((e: cmd.AppError) => e)).toMatchObject({ code: "invalid_argument" });
+    const request = await picked(2_000_000, pending.outpoint);
+    fixture.world.send.drafts[request].instantSend = true;
+    expect(await cmd.draftEstimate(request).catch((e: cmd.AppError) => e)).toMatchObject({ code: "invalid_argument" });
+  });
+
+  it("an estimate from the wallet's own coins does not wait", async () => {
+    const { pending } = onlyPending(0, true);
+    expect((await cmd.draftEstimate(await picked(2_000_000, pending.outpoint))).waitsForIncoming).toBe(false);
+  });
+
+  it("with the setting off spends confirmed coins only and coin control still picks the unconfirmed one", async () => {
+    const { pending } = onlyPending(5_000_000);
+    await cmd.setSpendUnconfirmedChange(false);
+    expect(await max()).toBe(5_000_000);
+    const refusal = await cmd.draftEstimate(await draftFor(pay(10_000_000))).catch((e: cmd.AppError) => e);
+    expect(refusal).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 5_000_000 } });
+    expect(await cmd.maxSpendable(W, { kind: "outpoints", outpoints: [pending.outpoint] }, { kind: "perKb", duffsPerKb: 1000 })).toBe(pending.amount);
+  });
+
+  it("never spends a locked, reserved or excluded unconfirmed coin", async () => {
+    const { pending } = onlyPending();
+    for (const hold of [{ userLocked: true }, { reserved: true }, { excluded: "pendingUnproven" as const }, { pendingUnproven: true }]) {
+      const saved = { ...pending };
+      Object.assign(pending, hold);
+      expect(await max()).toBe(0);
+      Object.assign(pending, saved);
+    }
+    expect(await max()).toBe(pending.amount);
+  });
+});
+
 describe("fixture send engine", () => {
   it("estimates with the largest coin first and a 1 000 duffs/kB fee", async () => {
     const est = await cmd.draftEstimate(await draftFor(pay(50_000_000)));
     // One input, the payment and change: 10 + 148 + 2 × 34 = 226 bytes.
-    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0 });
+    expect(est).toEqual({ fee: 226, sizeBytes: 226, inputCount: 1, change: 2_000_000_000 - 50_000_000 - 226, totalSent: 50_000_000, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false });
     const sub = await cmd.draftEstimate(await draftFor(pay(50_000_000, { subtractFeeFromAmount: true })));
     expect(sub.totalSent).toBe(50_000_000 - 226);
   });
@@ -122,6 +210,7 @@ describe("fixture send engine", () => {
     expect((await refusal(pay(100))).code).toBe("send.dust_amount");
     expect((await refusal({ ...pay(1000), address: "Xnot-base58" })).code).toBe("send.invalid_address");
     expect((await refusal({ ...pay(1000), address: "tdash1kqqqqqqqqqqqq" })).code).toBe("send.platform_address");
+    // The confirmed coins: the payment still confirming was someone else's, which only coin control spends.
     expect(await refusal(pay(5_000_000_000))).toMatchObject({ code: "send.amount_exceeds_balance", data: { kind: "duffs", available: 3_019_698_287 } });
     expect(await refusal(pay(3_019_698_287))).toMatchObject({ code: "send.amount_with_fee_exceeds_balance", data: { kind: "fee" } });
     const mixed = await draftFor(pay(1000));
@@ -140,9 +229,9 @@ describe("fixture send engine", () => {
       return cmd.draftEstimate(d).catch((e: cmd.AppError) => e);
     };
     expect(await mixed(pay(10_000_000))).toMatchObject({ code: "send.absurd_fee", data: { kind: "fee", fee: 10_000_200 } });
-    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0 });
+    expect(await mixed(pay(10_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 192, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_999_908, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: true });
     // A rest that covers the fee pays it: the payee is charged nothing and no change is priced (#464).
-    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908 });
+    expect(await mixed(pay(9_000_000, { subtractFeeFromAmount: true }))).toEqual({ fee: 1_000_100, sizeBytes: 192, inputCount: 1, change: null, totalSent: 9_000_000, leftOver: 999_908, waitsForIncoming: false, spendsFullyMixed: true });
   });
 
   it("names a fully mixed spend's left-over, which its fee already holds (U-06b)", async () => {

@@ -36,7 +36,7 @@ describe("Welcome on a first run (#1867)", () => {
   it("presses no network and holds Create and Restore until the choice", () => {
     const html = renderWelcome(false);
     for (const id of ["onboarding-network-mainnet", "onboarding-network-testnet"]) {
-      expect(button(html, id), id).toContain('aria-pressed="false"');
+      expect(button(html, id), id).toContain('aria-checked="false"');
       expect(button(html, id), id).not.toContain("disabled");
     }
     for (const id of ["onboarding-create", "onboarding-restore"]) expect(button(html, id), id).toContain("disabled");
@@ -44,7 +44,7 @@ describe("Welcome on a first run (#1867)", () => {
 
   it("is as before once a choice is saved: its network pressed, Create and Restore go on", () => {
     const html = renderWelcome(true);
-    expect(button(html, "onboarding-network-mainnet")).toContain('aria-pressed="true"');
+    expect(button(html, "onboarding-network-mainnet")).toContain('aria-checked="true"');
     for (const id of ["onboarding-create", "onboarding-restore"]) expect(button(html, id), id).not.toContain("disabled");
   });
 });

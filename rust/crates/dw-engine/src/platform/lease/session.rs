@@ -693,6 +693,17 @@ impl NetworkSession {
         Ok(self.lock_now())
     }
 
+    /// The host's fail-closed lock, for when [`Self::auto_lock_vault`] fails
+    /// or is held up (a phone's Auto-Lock): [`Self::lock_vault_sync`] without
+    /// admission, so it locks once a close has sealed the session's gate and
+    /// before that close's own lock, as a lock request beside its freeze.
+    /// Revokes the leases, emits the lock and drains in the background, as
+    /// every lock does. A full lock: mixing stops.
+    pub fn lock_vault_unadmitted(&self) -> VaultStatus {
+        self.cancel_relock();
+        self.lock_now()
+    }
+
     /// A lock without admission (the relock timer holds its own).
     pub(crate) fn lock_now(&self) -> VaultStatus {
         // A shielded pass admitted before the freeze ends before `Done`

@@ -52,7 +52,7 @@ const lock = (over: Partial<LockStatus> = {}): LockStatus => ({
 });
 const PAYEE = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
 const recipient = recipientOf({ address: PAYEE, amount: 50_000_000, subtractFee: false, label: "  Alice ", message: " " });
-const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 10, totalSent: 50_000_000, leftOver: 0 };
+const estimate = { fee: 226, sizeBytes: 226, inputCount: 1, change: 10, totalSent: 50_000_000, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
 const confirmed = confirmedOf(recipient, estimate, { kind: "auto" });
 
 const summary = (over: Partial<PreparedTxSummary> = {}): PreparedTxSummary => ({
@@ -68,6 +68,7 @@ const summary = (over: Partial<PreparedTxSummary> = {}): PreparedTxSummary => ({
   totalSent: 50_000_000,
   totalDebit: 50_000_226,
   externalSent: 50_000_000,
+  waitsForIncoming: false, spendsFullyMixed: false,
   ...over,
 });
 
@@ -115,10 +116,10 @@ describe("the engine's refusals", () => {
     // 0.1.x-bal §1: the engine refuses a payment while a replay runs.
     // A replay ends by itself and needs no Repair; a stopped rescan does.
     const running = sendErrorText(err("rescan_in_progress"), "test");
-    expect(running).toEqual({ text: "The wallet is catching up with the network. You can send once it has finished.", field: null });
+    expect(running).toEqual({ text: "The wallet is catching up. You can send once it's done.", field: null });
     expect(running?.text).not.toMatch(/Repair|Rescan/);
     expect(sendErrorText(err("rescan_interrupted"), "test")).toEqual({
-      text: "The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.",
+      text: "The last check was interrupted. Finish it in Repair ▸ Rescan before sending.",
       field: null,
     });
     expect(sendErrorText(err("wallet_not_found"), "test")).toBeNull();
@@ -138,7 +139,7 @@ describe("the engine's refusals", () => {
     const stalledAfterMixing =
       "Denominations this wallet cannot mix use Advanced ▸ Selected coins, which can link your coins.";
     const finishingAlone =
-      "Coins still being mixed stay apart from normal payments; once mixing finishes them, they can be spent with Fully mixed funds only (CoinJoin).";
+      "Coins still mixing can't be sent yet. Once mixed, send them with Fully mixed funds only.";
     const finishingBeside = "Coins still being mixed can be spent that way once mixing finishes.";
     expect(sendErrorText(over, "test", "DASH")?.text).toBe(plain);
     expect(sendErrorText(over, "test", "DASH", none)?.text).toBe(plain);
@@ -183,8 +184,8 @@ describe("the engine's refusals", () => {
   it("says why a fully mixed payment's fee is absurd: no change, the rest is fee (MX-FEE)", () => {
     const mixed = { recipient, source: { kind: "fullyMixedOnly" } } as const;
     const absurd = err("send.absurd_fee", { kind: "fee", fee: 10_000_200, available: null });
-    expect(mixedFeeText(absurd, mixed, "test")).toBe("Fully mixed coins are spent in whole denominations, so the 0.10000200 tDASH left over would go to fees.");
-    expect(mixedFeeText(err("send.absurd_fee"), mixed, "test")).toBe("Fully mixed coins are spent in whole denominations, so what is left over would go to fees.");
+    expect(mixedFeeText(absurd, mixed, "test")).toBe("Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.");
+    expect(mixedFeeText(err("send.absurd_fee"), mixed, "test")).toBe("Mixed coins are spent whole, so what's left over goes to fees.");
     // Not for other coins, a payment already subtracting the fee, or another refusal.
     expect(mixedFeeText(absurd, { ...mixed, source: { kind: "any" } }, "test")).toBeNull();
     expect(mixedFeeText(absurd, { ...mixed, recipient: withSubtractFee(recipient) }, "test")).toBeNull();
@@ -229,7 +230,7 @@ describe("the engine's refusals", () => {
   it("says a payment not sent whose coins stay reserved needs a restart, with no retry", () => {
     const held = { txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
     const text =
-      "The payment was not sent, but its coins stay reserved until you restart DashPay Desktop. After the restart it's listed as pending in Activity; abandon it there to get the coins back.";
+      "Not sent, but its coins stay reserved until you restart DashPay Desktop. Then abandon it in Activity to get them back.";
     expect(sendErrorText(err("send.held_until_restart"), "test")).toEqual({ text, field: null });
     for (const first of [true, false]) expect(broadcastFailure(err("send.held_until_restart"), "test", held, first)).toEqual({ kind: "failed", text });
   });
@@ -244,10 +245,10 @@ describe("the engine's refusals", () => {
 });
 
 describe("a contact payment's refusals over the contact's data (H-09)", () => {
-  const UNCHECKED = "DashPay Desktop can't check this contact's payment details yet. Try again in a few minutes.";
-  const MISMATCH = "DashPay Desktop couldn't confirm this contact's payment details with the Dash network, so nothing was sent. Try again later.";
+  const UNCHECKED = "The wallet is still syncing, so nothing was sent. Try again in a few minutes.";
+  const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
-  it("says the contact's details can't be checked yet, or don't match", () => {
+  it("says the wallet is still syncing, or that the contact's details don't match", () => {
     expect(contactDataText(err("platform.context_unavailable"))).toBe(UNCHECKED);
     expect(contactDataText(err("platform.trust_mismatch"))).toBe(MISMATCH);
     expect(contactDataText(err("platform.unavailable"))).toBeNull();
@@ -263,8 +264,8 @@ describe("a contact payment's refusals over the contact's data (H-09)", () => {
 });
 
 describe("a contact payment waiting for the contacts to be re-checked after a launch (H-09)", () => {
-  const NOTICE = "DashPay Desktop hasn't finished checking this contact's payment details, so nothing was sent. You can pay this contact once it has.";
-  const MISMATCH = "DashPay Desktop couldn't confirm this contact's payment details with the Dash network, so nothing was sent. Try again later.";
+  const NOTICE = "The wallet is still syncing, so nothing was sent. Try again in a moment.";
+  const MISMATCH = "This contact's payment details couldn't be confirmed, so nothing was sent. Try again later.";
 
   it("is a notice with Try again, not an error", () => {
     const notice = { kind: "updating", text: NOTICE };
@@ -272,6 +273,14 @@ describe("a contact payment waiting for the contacts to be re-checked after a la
     expect(estimateRefusal(err("platform.context_unavailable"), true, null)).toEqual({ general: null, notice });
     // An accept that went through first is said first.
     expect(contactsUpdatingNotice(err("platform.context_unavailable"), true, "You and Erin are now contacts.")).toEqual({ kind: "updating", text: `You and Erin are now contacts. ${NOTICE}` });
+  });
+
+  it("says syncing only while the wallet syncs; once caught up it names no cause it cannot know", () => {
+    const UNPAYABLE = "This contact can't be paid right now, so nothing was sent. Try again later.";
+    expect(contactsUpdatingNotice(err("platform.context_unavailable"), true, null, false)).toEqual({ kind: "updating", text: UNPAYABLE });
+    expect(estimateRefusal(err("platform.context_unavailable"), true, null, false)).toEqual({ general: null, notice: { kind: "updating", text: UNPAYABLE } });
+    expect(failureText(err("platform.context_unavailable"), "test", "DASH", true, false)).toBe(UNPAYABLE);
+    expect(failureText(err("platform.context_unavailable"), "test", "DASH", true, true)).toBe("The wallet is still syncing, so nothing was sent. Try again in a few minutes.");
   });
 
   it("keeps a mismatch an error", () => {
@@ -331,10 +340,33 @@ describe("the payment policy (E0-13 D11, U-03 D3)", () => {
     expect(authRefusal(err("vault.throttled", { kind: "retryAfter", secs: 90 }))).toEqual({ kind: "wrongPassphrase", text: "Too many attempts.", waitSecs: 90 });
     expect(authRefusal(err("vault.wrong_passphrase", { kind: "wrongPassphrase", failedAttempts: 1, retryAfterSecs: null }))).toMatchObject({ waitSecs: 0 });
     expect(authRefusal(err("vault.no_vault")).kind).toBe("other");
+    for (const code of ["app.device_unlock_cancelled", "app.device_unlock_locked_out", "app.device_unlock_required"] as const) {
+      expect(authRefusal(err(code))).toMatchObject({ kind: "wrongPassphrase", waitSecs: 0 });
+      expect((authRefusal(err(code)) as { text: string }).text).not.toBe("");
+    }
+  });
+
+  it("a cancelled or failed phone prompt is a refusal the same button retries; a lost key is not", () => {
+    // Nothing was authorized, no attempt counted: the review stays and asks again (docs/design/MOBILE-UNLOCK.md).
+    for (const code of ["app.device_unlock_cancelled", "app.device_unlock_timeout", "app.device_unlock_locked_out", "app.device_unlock_failed"] as const)
+      expect(authRefusal(err(code)), code).toMatchObject({ kind: "wrongPassphrase", waitSecs: 0 });
+    expect(authRefusal(err("app.device_unlock_cancelled"))).toMatchObject({ text: "Cancelled. Nothing changed." });
+    expect(authRefusal(err("app.device_unlock_key_lost")).kind).toBe("other");
+    expect(authRefusal(err("app.device_unlock_not_protected")).kind).toBe("other");
   });
 });
 
 describe("the confirm sheet's promise (U-03 D2)", () => {
+  it("is broken by a signed plan that waits for an incoming payment or spends fully mixed coins the review did not name", () => {
+    expect(keepsPromise(confirmed, summary())).toBe(true);
+    expect(keepsPromise(confirmed, summary({ waitsForIncoming: true }))).toBe(false);
+    expect(keepsPromise(confirmed, summary({ spendsFullyMixed: true }))).toBe(false);
+    const said = confirmedOf(recipient, { ...estimate, waitsForIncoming: true, spendsFullyMixed: true }, { kind: "auto" });
+    expect(keepsPromise(said, summary({ waitsForIncoming: true, spendsFullyMixed: true }))).toBe(true);
+    // Saying more than is then signed keeps it.
+    expect(keepsPromise(said, summary())).toBe(true);
+  });
+
   it("is broken by a payment re-planned with other coins of the same total", () => {
     // Ten 0.100001 denominations make the same total as one 1.00001: Send must not quietly spend
     // ten mixed coins where the sheet showed one.
@@ -557,15 +589,41 @@ describe("mixedSendNotes (U-06b)", () => {
 describe("paysWithUnmixed", () => {
   const status = (state: CoinJoinStatus["state"], fullyMixed: number) =>
     ({ state, balances: { fullyMixed }, amountAndRounds: { rounds: 4 } }) as unknown as CoinJoinStatus;
-  const coin = (vout: number, denominated: boolean, rounds: number | null) =>
-    ({ outpoint: { txid: "aa".repeat(32), vout }, coinjoinDenominated: denominated, coinjoinRounds: rounds }) as unknown as Utxo;
+  const coin = (vout: number, denominated: boolean, rounds: number | null, amount = 100_000_000) =>
+    ({ outpoint: { txid: "aa".repeat(32), vout }, amount, coinjoinDenominated: denominated, coinjoinRounds: rounds, spendable: true, confirmations: 3, assetLockSpendable: !denominated, reserved: false, userLocked: false, excluded: null, pendingUnproven: false, receivedUnconfirmed: false }) as unknown as Utxo;
   const key = (vout: number) => `${"aa".repeat(32)}:${vout}`;
   const coins = [coin(0, false, null), coin(1, true, 4), coin(2, true, 7), coin(3, true, 2), coin(4, true, null)];
   const selected = (...vouts: number[]) => ({ ...DEFAULT_ADVANCED, coins: "selected" as const, selected: vouts.map(key) });
 
-  it("says Any available funds is unmixed while mixing runs or mixed coins are held: it never spends a denomination", () => {
-    expect(paysWithUnmixed(DEFAULT_ADVANCED, undefined, status("mixing", 0))).toBe(true);
-    expect(paysWithUnmixed(DEFAULT_ADVANCED, undefined, status("idle", 1))).toBe(true);
+  it("says Any available funds is unmixed only when the plain coins alone pay it: the engine plans with them first", () => {
+    const est = (totalSent: number, fee = 226, spendsFullyMixed = false, leftOver = 0, sizeBytes = 226) => ({ totalSent, fee, leftOver, sizeBytes, spendsFullyMixed });
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0), est(50_000_000))).toBe(true);
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(50_000_000))).toBe(true);
+    // More than the one plain coin holds: the plan may take denominations alone, so nothing is said.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(150_000_000))).toBe(false);
+    // Only denominations in the wallet: never "not mixed".
+    const denoms = coins.filter((c) => c.coinjoinDenominated);
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, denoms, status("idle", 1), est(1_000))).toBe(false);
+    // A coin a normal payment does not take by itself (a collateral, unconfirmed change) does not count.
+    const held = [{ ...coins[0], assetLockSpendable: false }, ...denoms];
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, held, status("idle", 1), est(1_000))).toBe(false);
+    // A plan that reached the fully mixed coins did not pay with the plain ones alone.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(1_000, 226, true))).toBe(false);
+    // Many small plain coins at a high rate: their own inputs' fee is counted, so nothing is said.
+    const small = Array.from({ length: 20 }, (_, i) => coin(10 + i, false, null, 60_000));
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 2_260))).toBe(false);
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 226))).toBe(true);
+    // A dust rest in the fee is not rate: the same plan with 2_034 of it left over is at 1 duff a byte.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, small, status("idle", 1), est(1_180_000, 2_260, false, 2_034))).toBe(true);
+    // No size, or more plain coins than a payment may carry: unknown.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("idle", 1), est(1_000, 226, false, 0, 0))).toBe(false);
+    const many = Array.from({ length: 501 }, (_, i) => coin(100 + i, false, null, 1_000_000));
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, many, status("idle", 1), est(1_000))).toBe(false);
+    // Unconfirmed plain coins may be held back for their chain: they do not count.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, [{ ...coins[0], confirmations: 0 }, ...denoms], status("idle", 1), est(1_000))).toBe(false);
+    // Unread coins or no estimate: unknown, so nothing.
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, undefined, status("mixing", 0), est(1_000))).toBe(false);
+    expect(paysWithUnmixed(DEFAULT_ADVANCED, coins, status("mixing", 0))).toBe(false);
   });
 
   it("says nothing in a wallet that does not mix, with an unknown status, or for a fully mixed payment", () => {
@@ -593,7 +651,7 @@ describe("a payment to several recipients (QT-052)", () => {
   const bob = recipientOf({ address: BOB, amount: 20_000_000, subtractFee: false, label: "Bob", message: "" });
   const carol = recipientOf({ address: CAROL, amount: 5_000_000, subtractFee: true, label: "", message: "" });
   // Alice 50 000 000, Bob 20 000 000, Carol 5 000 000 less the 300 fee.
-  const est = { fee: 300, sizeBytes: 300, inputCount: 1, change: 10, totalSent: 74_999_700, leftOver: 0 };
+  const est = { fee: 300, sizeBytes: 300, inputCount: 1, change: 10, totalSent: 74_999_700, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
   const many = confirmedOf(recipient, est, { kind: "auto" }, [bob, carol]);
   const outputs = [
     { address: PAYEE, amount: 50_000_000, isChange: false, label: null, isMine: false },

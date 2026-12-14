@@ -25,6 +25,7 @@ const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   assetLockSpendable: true,
   excluded: null,
   pendingUnproven: false,
+  receivedUnconfirmed: false,
 });
 
 const statusCells = (coins: Utxo[]) => {

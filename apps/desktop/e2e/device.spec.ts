@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { fixtureUrl, fontsReady, lockEnrolled, openPaySection, openToolsTab, THEMES, type Theme } from "./helpers";
+import { armed, fixtureUrl, fontsReady, lockEnrolled, openPaySection, openToolsTab, THEMES, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 async function capture(page: Page, theme: Theme, id: string, state = id) {
@@ -50,10 +50,12 @@ test("one stable unlock action, with device prompts only on explicit activation"
   expect(await device.boundingBox()).toEqual(position);
   await field.press("Tab");
   await expect(device).toBeFocused();
-  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("unlock_with_device");
+  // The window's Touch ID / Windows Hello unlock is `quick_unlock` on this branch (`unlock_with_device` is a
+  // phone's device-protected wallet).
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("quick_unlock");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "unlock_with_device"))).toHaveLength(1);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "quick_unlock"))).toHaveLength(1);
 });
 
 async function review(page: Page) {
@@ -187,14 +189,16 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("two-step-ready-auto", theme));
     await lockEnrolled(page);
     await page.getByTestId("lock-device").click();
-    await expect(page.getByTestId("pay-routes")).toContainText("wallet passphrase");
-    await expect(page.getByTestId("pay-route-finish")).toHaveText("Resume");
-    await expect(page.getByTestId("pay-route-finish")).toBeEnabled();
+    // The payment's history row opens its sheet, which says why it waits and offers Finish.
+    await page.locator('[data-txid="route:route-1"]').click();
+    const sheet = page.getByTestId("route-sheet");
+    await expect(sheet.getByTestId("route-sheet-text")).toContainText("wallet passphrase");
+    await expect(sheet.getByTestId("route-sheet-finish")).toBeEnabled();
     await capture(page, theme, "pay-routes");
-    await page.getByTestId("pay-route-finish").click();
+    await sheet.getByTestId("route-sheet-finish").click();
     await page.getByTestId("grant-device").click();
-    await expect(page.getByTestId("pay-route-row")).toHaveAttribute("data-state", "sent");
-    await expect(page.getByTestId("pay-route-finish")).toHaveCount(0);
+    await expect(sheet.getByTestId("route-sheet-facts")).toHaveAttribute("data-state", "sent");
+    await expect(sheet.getByTestId("route-sheet-finish")).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((call) => call === "send_route_finish"))).toHaveLength(1);
   });
 
@@ -224,6 +228,8 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-address").fill(PAYEE);
     await page.getByTestId("pay-from-platform").getByRole("radio").check();
     await page.getByTestId("pay-continue").click();
+    // Send takes no press for its first 600 ms (components/arm.ts).
+    await armed(page.getByTestId("pay-route-go"));
     await page.getByTestId("pay-route-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("device_approval_eligible"))).toBe(true);

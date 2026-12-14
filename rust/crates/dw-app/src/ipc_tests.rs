@@ -27,6 +27,100 @@ pub(crate) struct Demo {
     _dir: tempfile::TempDir,
 }
 
+impl Drop for Demo {
+    /// The test's app ends with it: its engine shuts down and its state leaves the app, which drops
+    /// the engine with its runtime and event thread. Dropping the `App` alone keeps them: the app's
+    /// own threads and tasks hold its handle, and through it `AppState`, for the life of the test
+    /// process, and macOS refuses new threads once a process has a few thousand.
+    fn drop(&mut self) {
+        let handle = self.app.handle().clone();
+        if let Some(state) = handle.try_state::<crate::state::AppState>() {
+            // A test may leave the engine waiting at one of its seams: the drop below closes the
+            // sessions in the background then.
+            let _ = tauri::async_runtime::block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), state.shutdown_engine())
+                    .await
+            });
+        }
+        // The test's commands have all returned and its engine is shut down: nothing holds a
+        // `State<AppState>` across this.
+        #[allow(deprecated)]
+        drop(handle.unmanage::<crate::state::AppState>());
+    }
+}
+
+/// The threads of this process (Linux and macOS; `None` elsewhere).
+fn live_threads() -> Option<usize> {
+    if cfg!(target_os = "linux") {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix("Threads:"))
+            .and_then(|n| n.trim().parse().ok())
+    } else if cfg!(target_os = "macos") {
+        let out = std::process::Command::new("ps")
+            .args(["-M", "-p", &std::process::id().to_string()])
+            .output()
+            .ok()?;
+        Some(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .count()
+                .saturating_sub(1),
+        )
+    } else {
+        None
+    }
+}
+
+const ALONE: &str = "DW_DEMO_THREADS_ALONE";
+
+/// Demos end their engines' threads: six built and dropped leave the process with about the
+/// threads it had after the first (whose runtime starts the app's shared pools). Counted in a
+/// process of its own, where no other test runs.
+#[test]
+fn a_dropped_demo_leaves_no_threads_behind() {
+    if live_threads().is_none() {
+        return;
+    }
+    if std::env::var_os(ALONE).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ipc_tests::a_dropped_demo_leaves_no_threads_behind",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    drop(Demo::new());
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let after_one = live_threads().unwrap();
+    for _ in 0..5 {
+        drop(Demo::new());
+    }
+    // The engines' runtimes shut down on a thread of their own, just after the drop.
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    let mut now = live_threads().unwrap();
+    while now > after_one + 4 && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        now = live_threads().unwrap();
+    }
+    assert!(
+        now <= after_one + 4,
+        "{after_one} threads after one demo, {now} after six"
+    );
+}
+
 /// Unreachable local endpoints: nothing leaves the machine.
 pub(crate) fn offline_settings() -> Value {
     json!({
@@ -2947,6 +3041,50 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
         "testnet"
     );
     assert_eq!(started(), [DashNetwork::Testnet]);
+}
+
+/// #1867 on a phone's start: opening the window's network before the renderer
+/// asks opens and syncs nothing on a first run.
+#[test]
+fn a_phones_early_open_opens_nothing_on_a_first_run() {
+    let demo = launched_on_mainnet_with_sync(None);
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(
+        *demo.state().spv_started.lock().unwrap(),
+        [] as [DashNetwork; 0]
+    );
+    assert!(!demo.data_root().join("mainnet").exists());
+    assert!(tauri::async_runtime::block_on(demo.state().session()).is_err());
+}
+
+/// A phone's early open of a chosen network is the session the renderer's
+/// `open_network` then finds: one open, one sync.
+#[test]
+fn a_phones_early_open_is_the_renderers_session() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    tauri::async_runtime::block_on(crate::api::network::prewarm_window_network(&demo.state()));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let early = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    let opened = demo.ok("open_network", json!({}));
+    assert_eq!(opened["network"]["dirName"], "mainnet", "{opened}");
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    let now = tauri::async_runtime::block_on(demo.state().session()).expect("open");
+    assert!(std::sync::Arc::ptr_eq(&early, &now));
 }
 
 /// A first run that picks the launch network on Welcome starts its sync.

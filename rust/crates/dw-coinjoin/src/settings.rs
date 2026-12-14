@@ -5,7 +5,7 @@
 /// `coinjoinamount`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoinJoinSettings {
-    /// `enablecoinjoin` is off until enabled for this network.
+    /// `enablecoinjoin`, default off until enabled for this network.
     pub enabled: bool,
     pub multi_session: bool,
     pub max_sessions: u32,
@@ -96,6 +96,11 @@ impl CoinJoinSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coinjoin_is_off_by_default() {
+        assert!(!CoinJoinSettings::default().enabled);
+    }
 
     #[test]
     fn defaults_are_valid_and_ranges_are_enforced() {

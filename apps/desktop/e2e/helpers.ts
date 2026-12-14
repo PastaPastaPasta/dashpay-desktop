@@ -44,14 +44,14 @@ export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;
 }
 
-/** Explore is the experimental gift cards: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
- * shows it once Settings turns it on. Turns it on, opens it and waits for its first panel. */
+/** Spend & buy with a gift card provider on: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
+ * with PiggyCards turned on in Settings, open at Stores' controls. */
 export const EXPLORE_NETWORK = "&network=mainnet";
 export async function openExplore(page: Page) {
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("sidebar-explore").click();
-  await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
+  await expect(page.getByTestId("page-explore").getByTestId("explore-scope")).toBeVisible();
 }
 
 /** Fills a search field and waits until the field holds the text, refilling if a remount of the
@@ -96,13 +96,105 @@ export function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
-/** The passphrase sheet of a pending grant, answered (the fixture's passphrase by default). */
-export async function authorize(page: Page, passphrase = "demo") {
-  const sheet = page.getByTestId("grant-sheet");
-  await sheet.locator("input[type=password]").fill(passphrase);
-  await sheet.locator("input[type=password]").press("Enter");
-  await expect(sheet).toHaveCount(0);
+/** Whether `button` is there and enabled right now. A bare `isEnabled()` waits for a button that has
+ * just gone (a step its biometric answered), past the poll that asked. */
+export async function enabledNow(button: Locator): Promise<boolean> {
+  return button.isEnabled({ timeout: 250 }).catch(() => false);
 }
+
+/** Waits until a review's confirming action has armed (`DashButton`'s `arm`, QT-059): a key press on
+ * it does nothing before then. A tap or click waits for it by itself (it is `aria-disabled`). */
+export async function armed(action: Locator) {
+  await expect(action).not.toHaveAttribute("data-arming");
+}
+
+/** Runs `bring` (the press that brings a review up), then presses the action `testId` the moment it
+ * shows, as the second tap of a double tap would, forced past its arm; how long after it showed. */
+export async function pressAsItShows(page: Page, testId: string, bring: () => Promise<void>, press: (action: Locator) => Promise<void>): Promise<number> {
+  await page.evaluate((id) => {
+    const w = window as unknown as { __shownAt: number | null };
+    w.__shownAt = null;
+    new MutationObserver((_, o) => {
+      if (!document.querySelector(`[data-testid="${id}"]`)) return;
+      w.__shownAt = performance.now();
+      o.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+  }, testId);
+  await bring();
+  const action = page.getByTestId(testId);
+  await action.waitFor();
+  await press(action);
+  return page.evaluate(() => performance.now() - (window as unknown as { __shownAt: number }).__shownAt);
+}
+
+/** What asks for the grant: an action (pressed once it has armed: tapped on a touch screen, else
+ * clicked), or the press itself (a key, a form's Enter); `"pending"`: the request a test has just
+ * looked at, already asked and waiting (a computer's step stays until answered). */
+export type GrantPress = Locator | (() => Promise<unknown>) | "pending";
+
+type GrantState = { asked: number; settled: number; device: boolean; pad: boolean; field: boolean };
+
+/** The fixture's grant counts and the credential step waiting for an answer, read at one moment. */
+const grantState = (page: Page): Promise<GrantState> =>
+  page.evaluate(() => {
+    const { asked, settled } = window.__dwFixture!.grants();
+    const usable = (sel: string) => {
+      const el = document.querySelector<HTMLElement>(sel);
+      return !!el && el.getClientRects().length > 0 && !el.closest("[inert]") && !(el as HTMLButtonElement).disabled && el.getAttribute("aria-disabled") !== "true";
+    };
+    return {
+      asked,
+      settled,
+      device: usable('[data-testid="grant-sheet-device"]') || usable('[data-testid="grant-sheet-biometric"]'),
+      pad: usable('[data-testid="grant-sheet-pin-key-1"]'),
+      field: usable('[data-testid="grant-sheet"] input[type=password]'),
+    };
+  });
+
+/** Presses `press` and sees the grant it asks for through: answers the credential step if one waits
+ * (the device or biometric button once, else the fixture PIN, else `passphrase`) and returns when
+ * every request since the press has ended. It never needs to see the step: a phone's automatic
+ * prompt may end it before anything here looks. */
+export async function authorize(page: Page, press: GrantPress, opts: string | { passphrase?: string; or?: Locator } = {}) {
+  const { passphrase = "demo", or } = typeof opts === "string" ? { passphrase: opts } : opts;
+  let from: number;
+  if (press === "pending") {
+    await expect.poll(async () => { const s = await grantState(page); return s.asked > s.settled; }, { timeout: 20_000 }).toBe(true);
+    from = (await grantState(page)).asked - 1;
+  } else {
+    from = (await grantState(page)).asked;
+    if (typeof press === "function") await press();
+    else {
+      await armed(press);
+      if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await press.tap();
+      else await press.click();
+    }
+    if (!or)
+      await expect
+        .poll(async () => (await grantState(page)).asked > from, { timeout: 20_000, message: "the press asked for no grant (nothing reached GrantModel.obtain)" })
+        .toBe(true);
+  }
+  let usedDevice = false;
+  for (;;) {
+    const s = await grantState(page);
+    if ((s.asked > from || (or && (await or.isVisible()))) && s.settled >= s.asked) return;
+    const act = s.device && !usedDevice ? "device" : s.pad ? "pad" : s.field ? "field" : "none";
+    if (act === "device") {
+      usedDevice = true;
+      await page.getByTestId("grant-sheet-device").or(page.getByTestId("grant-sheet-biometric")).click({ timeout: 2_000 }).catch(() => undefined);
+    } else if (act === "pad") {
+      for (const d of FIXTURE_PIN) await page.getByTestId(`grant-sheet-pin-key-${d}`).click({ timeout: 2_000 }).catch(() => undefined);
+    } else if (act === "field") {
+      const field = page.getByTestId("grant-sheet").locator("input[type=password]");
+      await field.fill(passphrase, { timeout: 2_000 }).catch(() => undefined);
+      await field.press("Enter", { timeout: 2_000 }).catch(() => undefined);
+    }
+    // Then wait for the next change: an answer taken, a request ended, a step shown (or `or`).
+    await expect.poll(async () => JSON.stringify(await grantState(page)) !== JSON.stringify(s) || (!!or && s.asked === s.settled && (await or.isVisible())), { timeout: 20_000, intervals: [25, 50, 100] }).toBe(true);
+  }
+}
+
+const FIXTURE_PIN = "123456";
 
 /** Switches the active wallet through the header wallet switcher menu. */
 export async function selectWallet(page: Page, target: { label?: string; id?: string; index?: number }) {
@@ -189,6 +281,33 @@ export async function openTransfer(page: Page, route: TransferRoute) {
   await expect(body).toHaveAttribute("data-route", route);
 }
 
+/** Whether Transfer offers `pool` as the source (an empty pool is not offered); the sheet closes again. */
+export async function transferSourceOffered(page: Page, pool: "shielded" | "platform"): Promise<boolean> {
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.getByTestId("transfer-from").click();
+  // A window's list disables the item; a phone's Dropdown sets aria-disabled: isEnabled reads both.
+  const offered = await page.getByTestId(`transfer-picker-${pool}`).isEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await page.getByTestId("transfer-cancel").click();
+  await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  return offered;
+}
+
+/** Transfer does not offer `pool` as the source: it has nothing to move. Its From row is shown,
+ * not chosen, and the swap does not make it the source either. */
+export async function transferSourceNotOffered(page: Page, pool: "shielded" | "platform") {
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.getByTestId("transfer-from").click();
+  await expect(page.getByTestId(`transfer-picker-${pool}`)).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-picker")).toHaveCount(0);
+  await expect(page.getByTestId("transfer-from")).not.toHaveAttribute("data-pool", pool);
+  if ((await page.getByTestId("transfer-to").getAttribute("data-pool")) === pool) await expect(page.getByTestId("transfer-swap")).toBeDisabled();
+}
+
 /** Platform → Dash wallet through Transfer, at the move's own confirmation. */
 export async function moveFromPlatform(page: Page) {
   await openTransfer(page, "platformToCore");
@@ -198,6 +317,7 @@ export async function moveFromPlatform(page: Page) {
 
 /** What Transfer from Platform says while it can't move (Continue waits); the sheet is closed after. */
 export async function platformMoveWhy(page: Page): Promise<string | null> {
+  if (!(await transferSourceOffered(page, "platform"))) return null;
   await openTransfer(page, "platformToCore");
   await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   const why = await page.getByTestId("transfer-unavailable").textContent();
@@ -217,3 +337,51 @@ export async function openPaySection(page: Page, section: "pay-add-note" | "pay-
 
 /** The page shell's checks: a narrow (the smallest window), the default and a wide window. */
 export const SHELL_WIDTHS = { narrow: { width: 920, height: 600 }, default: { width: 1280, height: 820 }, wide: { width: 1920, height: 1080 } } as const;
+
+/** A balance row's pending caption (a transfer on its way to it). */
+export const pendingCaption = (page: Page, pool: "shielded" | "platform") => page.getByTestId(`breakdown-${pool}`).locator(".breakdown-subtitle");
+
+/** Opens a balance's sheet and taps the Finish of the transfer on its way that only the user can finish. */
+export async function finishFromBalance(page: Page, pool: "shielded" | "platform") {
+  await page.getByTestId(`breakdown-${pool}`).click();
+  await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
+}
+
+/** The map's tile host, stubbed: a style with only a land-coloured background, so a run never
+ * depends on live tiles. `DW_LIVE_TILES=1` lets screenshot runs load the real ones. */
+export async function stubMapTiles(page: Page) {
+  if (process.env.DW_LIVE_TILES === "1") return;
+  await page.route("https://tiles.openfreemap.org/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/styles/"))
+      return route.fulfill({
+        contentType: "application/json",
+        // A blank style in the theme's tone that still carries the map's credit.
+        body: JSON.stringify({
+          version: 8,
+          sources: { credit: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "OpenFreeMap © OpenStreetMap" } },
+          layers: [
+            { id: "land", type: "background", paint: { "background-color": path.includes("dark") ? "#1f2326" : "#e6ebe4" } },
+            { id: "credit", type: "circle", source: "credit" },
+          ],
+        }),
+      });
+    return route.fulfill({ status: 404, body: "" });
+  });
+}
+
+/** Every character of `row`'s value drawn: no one-line elided form (AddressLine), nothing clipped,
+ * and (when given) the text present whole. */
+export async function expectWhole(row: Locator, text?: string) {
+  if (text !== undefined) await expect(row).toContainText(text);
+  await expect(row.locator(".address-line")).toHaveCount(0);
+  const clipped = await row.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const all = [el, ...Array.from(el.querySelectorAll<HTMLElement>("*"))];
+    // Cut by its own box, or drawn past the row's edges (text that overflows visibly).
+    const cut = all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible");
+    const past = all.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1); });
+    return [...cut, ...past].map((e) => e.className || e.tagName);
+  });
+  expect(clipped).toEqual([]);
+}

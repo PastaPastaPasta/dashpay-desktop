@@ -6,6 +6,7 @@
 // sheet is open (that sheet's own refusal) shows over it.
 
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { device } from "../app/device";
 import { useUi } from "../app/ui";
 import { DashButton } from "./button";
 import { lastSheetOpened, newestOpenSheet, watchSheets } from "./sheetOrder";
@@ -90,10 +91,12 @@ export function holdWalletToasts(hold: boolean) {
   notify();
 }
 
-/** iOS "Copied" toast after every copy (UX-SPEC §3.2). */
-export async function copyWithToast(text: string): Promise<boolean> {
+/** iOS "Copied" toast after every copy (UX-SPEC §3.2). A `secret` (a key) goes through
+ * `device.copySecret`, which a phone marks sensitive and clears later. */
+export async function copyWithToast(text: string, secret = false): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await (secret ? device.copySecret(text) : navigator.clipboard.writeText(text));
+    device.copied();
     showToast(t("components.copy.copied"), motion.toastCopiedDuration);
     return true;
   } catch {
