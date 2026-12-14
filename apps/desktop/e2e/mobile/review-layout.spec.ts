@@ -34,11 +34,12 @@ async function phoneReview(page: Page) {
   await settle(page);
 }
 
-/** Who is paid is never elided: the address's text is the whole address, and nothing between it and its row
- * clips it. */
+/** Who is paid is never elided: the address's text is the whole address, no cut is drawn over it, and nothing
+ * between it and its row clips it. */
 async function expectAddressWhole(page: Page) {
   const row = page.getByTestId("pay-confirm-address");
   await expect(row.locator(".address-line")).toHaveText(ADDRESS);
+  await expect(row.locator(".address-line-head"), "no cut is drawn over it").not.toHaveAttribute("data-cut");
   const clipped = await row.evaluate((el) => {
     const line = el.querySelector(".address-line")!;
     const out: string[] = [];
