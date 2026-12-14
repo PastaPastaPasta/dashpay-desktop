@@ -130,8 +130,9 @@ an encrypted offline drive), not only in GitHub. GitHub secrets cannot be read b
 
 3. Rehearse it without publishing: push a tag `vX.Y.Z-signcheck.N` on a commit of `main`, as for the macOS signing
    ([`RC-SIGNING.md`](RC-SIGNING.md)). The run's `android-sign` job prints `certificate SHA-256 …`, which must equal
-   `$cert`, and its `dist-android` artifact holds the signed APK. Delete the tag afterwards. If `release-signing` has a
-   required reviewer, each candidate now waits for one more approval (for `android-sign`).
+   `$cert`, and its `dist-android` artifact holds the signed APK. Delete the tag afterwards. `release-signing` has no
+   required reviewer (RC-SIGNING.md); if one is ever added, each candidate waits for one more approval
+   (for `android-sign`).
 
 Turning it off: delete the four secrets. Candidates then publish without an APK and their notes say why. Keep the
 key: the next APK must still be signed with it. Out of scope here: the stable release's Android signing. The owner

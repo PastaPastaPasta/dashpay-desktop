@@ -100,6 +100,11 @@ The script needs macOS and:
 | node and pnpm | node 26.9, pnpm 12.26 | |
 | xcodegen | 2.47 | only to regenerate the project after editing `project.yml` |
 
+CI's release builds of the candidate IPA (`release.yml` `ios`, `macos-26`) cannot use Xcode 27 yet: the hosted image
+has Xcode 26.0 to 26.6 (December 2026). They build with its default, Xcode 26.6 and the iOS 26.5 SDK, which works
+(release run 49166982185), and warn. The job's `Xcode` step switches to the newest `/Applications/Xcode_27*.app`
+by itself once the image has one ([`docs/release/MOBILE-CANDIDATES.md`](release/MOBILE-CANDIDATES.md)).
+
 It installs the renderer's packages and runs `tauri ios build`, which builds
 the renderer, then the Xcode project, whose "Build Rust Code" phase builds
 `dw-app` as `libapp.a`. A simulator build needs no signing. A device build
