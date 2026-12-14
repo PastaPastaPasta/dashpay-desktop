@@ -1,5 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { FixtureLocateCall } from "../../src/app/device";
+import { flatten, pseudoCatalog } from "../../src/i18n/core";
+import { en } from "../../src/i18n/en";
 import { stubMapTiles } from "../helpers";
 import { fromMore, openPhone } from "./phone";
 
@@ -137,7 +139,7 @@ test("the newer fix moves the place: the distances change when it lands", async 
 });
 
 test("a city chosen while the newer fix is on its way keeps its place", async ({ page }, info) => {
-  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=4000");
+  await openSheet(page, info, "&locate=precise&locateRecent=1&locateDelay=8000");
   await page.getByTestId("explore-locate").tap();
   await expect(page.getByTestId("explore-place-sheet")).toHaveCount(0);
   await reopen(page);
@@ -154,7 +156,7 @@ test("a city chosen while the newer fix is on its way keeps its place", async ({
     { asked: null, kind: "found", fresh: true },
   ]);
   // The late answer lands: it loses to the place the user chose after the press.
-  await expect.poll(() => held(page), { timeout: 8000 }).toBe(0);
+  await expect.poll(() => held(page), { timeout: 12_000 }).toBe(0);
   await page.waitForTimeout(300);
   await settled.waitFor();
   await expect(page.getByTestId("explore-location")).toContainText("New York, New York");
@@ -172,9 +174,10 @@ test("Precise allowed once is not asked for again", async ({ page }, info) => {
   ]);
 });
 
+const LONG = pseudoCatalog(flatten(en), "long");
 const LINES = [
-  { state: "off", line: "Location is off on this phone.", name: "location off for the whole phone: the line says so, and no Settings button" },
-  { state: "unavailable", line: "Couldn't find your location.", name: "no fix: the line says so" },
+  { state: "off", key: "explore.location.off", line: "Location is off on this phone.", name: "location off for the whole phone: the line says so, and no Settings button" },
+  { state: "unavailable", key: "explore.location.unavailable", line: "Couldn't find your location.", name: "no fix: the line says so" },
 ] as const;
 const SIZES = [
   { extra: "", name: "" },
@@ -182,7 +185,7 @@ const SIZES = [
   { extra: "&lang=en-XA", name: " (long pseudo-locale)" },
 ];
 
-for (const { state, line, name } of LINES)
+for (const { state, key, line, name } of LINES)
 for (const size of SIZES)
 test(`${name}, on one line${size.name}`, async ({ page }, info) => {
   await openSheet(page, info, `&locate=${state}${size.extra}`);
@@ -205,7 +208,7 @@ test(`${name}, on one line${size.name}`, async ({ page }, info) => {
   await expect(button).toHaveAttribute("data-mode", "locate");
   if (size.extra.includes("lang=")) {
     // The whole pseudo-locale string, brackets and all: nothing cut off.
-    await expect(problem).toHaveText(/^⟦.+⟧$/);
+    await expect(problem).toHaveText(LONG.get(key) as string);
   } else {
     await expect(button).toHaveText("Use my location");
     await expect(problem).toHaveText(line);

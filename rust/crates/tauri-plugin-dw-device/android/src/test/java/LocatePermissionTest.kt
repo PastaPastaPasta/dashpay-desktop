@@ -25,26 +25,59 @@ class LocatePermissionTest {
     assertTrue(refusedForGood(askAgain = false, askedAfterRefusal = false, dialogShown = false))
   }
 
-  private val request = LocationRequest()
+  private var clock = 0L
+  private val request = LocationRequest { clock }
 
   @Test
-  fun aRefusalForGoodCountsHoweverLongTheAnswerTakes() {
-    // No dialog: the activity never paused, however long a loaded phone took to answer.
-    request.start(askAgain = false)
+  fun aSlowRefusalForGoodIsForGood() {
+    // No dialog: the window kept its focus, though a busy phone took a second to answer.
+    request.start(askAgain = false, focused = true)
+    clock += 1_000
     assertTrue(request.refusedForGood(askAgain = false))
   }
 
   @Test
-  fun aDialogClosedQuicklyWithoutAChoiceIsNoRefusal() {
-    request.start(askAgain = false)
-    request.paused()
+  fun aDialogClosedAfterAMomentIsNoRefusal() {
+    request.start(askAgain = false, focused = true)
+    request.focusLost()
+    clock += 1_000
     assertFalse(request.refusedForGood(askAgain = false))
   }
 
   @Test
+  fun aQuickAnswerIsForGoodEvenIfTheWindowLostFocus() {
+    request.start(askAgain = false, focused = true)
+    request.focusLost()
+    clock += 100
+    assertTrue(request.refusedForGood(askAgain = false))
+  }
+
+  @Test
+  fun withNoFocusToLoseTheAnswerTimeDecides() {
+    request.start(askAgain = false, focused = false)
+    clock += 1_000
+    assertFalse(request.refusedForGood(askAgain = false))
+    request.start(askAgain = false, focused = false)
+    clock += 100
+    assertTrue(request.refusedForGood(askAgain = false))
+  }
+
+  @Test
   fun aSecondDontAllowThroughTheDialogIsForGood() {
-    request.start(askAgain = true)
-    request.paused()
+    request.start(askAgain = true, focused = true)
+    request.focusLost()
+    clock += 1_000
+    assertTrue(request.refusedForGood(askAgain = false))
+  }
+
+  @Test
+  fun eachRequestStartsWithTheFocusItHas() {
+    request.start(askAgain = false, focused = true)
+    request.focusLost()
+    clock += 1_000
+    assertFalse(request.refusedForGood(askAgain = false))
+    request.start(askAgain = false, focused = true)
+    clock += 1_000
     assertTrue(request.refusedForGood(askAgain = false))
   }
 }

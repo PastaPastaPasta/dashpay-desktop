@@ -26,7 +26,7 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
-import androidx.appcompat.app.AppCompatActivity
+import android.view.ViewTreeObserver
 import androidx.core.app.ActivityCompat
 import android.provider.Settings
 import android.os.Vibrator
@@ -509,7 +509,10 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       fresh && coarse -> fix(invoke)
       fresh -> invoke.resolve(JSObject().put("kind", "unavailable"))
       else -> {
-        locationRequest.start(shouldAskAgain())
+        val window = activity.window.decorView
+        locationRequest.start(shouldAskAgain(), window.hasWindowFocus())
+        window.viewTreeObserver.removeOnWindowFocusChangeListener(focusWatch)
+        window.viewTreeObserver.addOnWindowFocusChangeListener(focusWatch)
         requestPermissionForAlias("location", invoke, "locationPermission")
       }
     }
@@ -519,16 +522,17 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   private fun shouldAskAgain() =
     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-  /** The location permission request out, if any (LocatePermission.kt). */
-  private val locationRequest = LocationRequest()
+  /** The last location permission request (LocatePermission.kt). */
+  private val locationRequest = LocationRequest(SystemClock::elapsedRealtime)
 
-  /** The permission dialog is a system activity over this one: it pauses the app's. */
-  override fun onPause(activity: AppCompatActivity) {
-    locationRequest.paused()
+  /** While a location permission request is out: the OS's dialog takes the window's focus. */
+  private val focusWatch = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+    if (!focused) locationRequest.focusLost()
   }
 
   @PermissionCallback
   private fun locationPermission(invoke: Invoke) {
+    activity.window.decorView.viewTreeObserver.removeOnWindowFocusChangeListener(focusWatch)
     if (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
       fix(invoke)
     } else {
