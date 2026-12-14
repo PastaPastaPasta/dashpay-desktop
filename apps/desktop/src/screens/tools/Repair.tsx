@@ -31,6 +31,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const b = useBackend();
   const shown = useDisplay(network);
   const amount = (duffs: number) => shown.briefWithUnit(duffs);
+  // A question the user confirms states its figures exactly on a phone; a window keeps its figure.
+  const exactAmount = (duffs: number) => (shown.phone ? shown.withUnit(duffs) : shown.briefWithUnit(duffs));
   const client = useQueryClient();
   const spendsOff = !shieldedSpendsKnownOn(useShieldedSyncInfo(wallet.walletId).data);
   const spendsOffNow = useRef(spendsOff);
@@ -69,8 +71,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
       : target && isShield(target) && target.repair
         ? {
             title: RepairText.resolveStuck,
-            text: RepairText.resolveStuckShieldQuestion(target.repair.mixed, target.repair.inputs, amount(target.repair.totalDuffs), amount(target.repair.feeDuffs)),
-            action: t("tools.repair.sendBackAndPay", { fee: amount(target.repair.feeDuffs) }),
+            text: RepairText.resolveStuckShieldQuestion(target.repair.mixed, target.repair.inputs, exactAmount(target.repair.totalDuffs), exactAmount(target.repair.feeDuffs)),
+            action: t("tools.repair.sendBackAndPay", { fee: exactAmount(target.repair.feeDuffs) }),
           }
         : target && isTopUp(target)
           ? { ...questions.resolveStuck, text: RepairText.resolveStuckTopUpQuestion }

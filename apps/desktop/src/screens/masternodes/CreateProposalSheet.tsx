@@ -455,11 +455,11 @@ export function CreateProposalSheet({
                       ? "masternodes.governance.createSheet.reviewPaymentsTo"
                       : "masternodes.governance.createSheet.reviewPayments",
                   {
-                    amount: <AmountText text={shown.brief(draft.paymentAmount)} unitName={shown.name} />,
+                    amount: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount) : shown.compact(draft.paymentAmount)} unitName={shown.name} />,
                     count: String(draft.paymentCount),
                     first: firstSb ? shortDate(firstSb.estimatedTime) : "",
                     last: lastSb ? shortDate(lastSb.estimatedTime) : "",
-                    total: <AmountText text={shown.brief(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
+                    total: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount * draft.paymentCount) : shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
                   },
                 )}
               </DetailRow>

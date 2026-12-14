@@ -63,3 +63,25 @@ test("My profile's credit balance: short on its row, the whole amount in its she
   await row.tap();
   await expect(page.getByTestId("profile-balance-row-sheet").getByTestId("profile-credits-figure")).toContainText("1.84512345 tDASH");
 });
+
+// A review the user confirms states the figure that is submitted: its rows are exact, never the short form a
+// list uses (funds review 77c4f2d28: the proposal review read "12.35" for 12.34567891 per payment).
+test("a proposal's review states its payments exactly", async ({ page }) => {
+  await openPhone(page, "governance", "light", "", os(test.info().project.name));
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("governance-create").tap();
+  await page.getByTestId("create-name").fill("desktop-translations");
+  await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+  await page.getByTestId("create-continue").tap();
+  await expect(page.getByTestId("create-step-2")).toBeVisible();
+  await page.getByTestId("create-count").tap();
+  await page.getByTestId("create-count-3").tap();
+  await page.getByTestId("create-amount").fill("12.34567891");
+  await page.getByTestId("create-continue").tap();
+  const payments = page.getByTestId("create-review-payments");
+  await expect(payments).toBeVisible();
+  // Each payment and their sum, every duff: 12.34567891 × 3 = 37.03703673.
+  await expect(payments).toContainText("12.34567891");
+  await expect(payments).toContainText("37.03703673");
+});
