@@ -73,7 +73,8 @@ test.describe("Pay from Shielded: Max", () => {
       const errors = await payTo(page, "funded", theme);
       await max(page, "1.24837148", 2);
       await page.getByTestId("pay-continue").click();
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.24999999");
+      // What leaves rounds up to the duff: the Total never reads below the 124,999,999,200 credits the grant binds.
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
       await shot(page, `${theme}-send-max-confirm`);
       if (theme === "dark") return;
       await authorize(page, page.getByTestId("shielded-go"));
@@ -92,8 +93,9 @@ test.describe("Pay from Shielded: Max", () => {
       await shot(page, `${theme}-send-max-three-notes`);
       if (theme === "dark") return;
       await page.getByTestId("pay-continue").click();
-      await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.00194276");
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.24999999");
+      // What leaves rounds up to the duff (the 124,999,999,800 credits the grant binds); the fee takes the part.
+      await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.00194277");
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
       await authorize(page, page.getByTestId("shielded-go"));
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
       expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "124999999800" });

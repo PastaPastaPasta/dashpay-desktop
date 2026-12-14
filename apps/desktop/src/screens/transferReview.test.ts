@@ -179,8 +179,9 @@ it.each(["out", "toPlatform", "send"] as const)("reads the Shielded %s receive, 
   };
   const request = kind === "send" ? { kind, to, memo: "Lunch", credits: q.credits } : { kind, credits: q.credits };
   const html = renderToStaticMarkup(createElement(ShieldedReview, { quote: { kind: "spend", quote: q }, request, fmt }));
-  value(html, "shielded-quote-total", credits(q.totalCredits));
-  value(html, "shielded-quote-fee", credits(q.feeCredits));
+  // What leaves rounds up to the duff (never below what the grant binds); the fee with part of a duff takes it.
+  value(html, "shielded-quote-total", duffs(Math.ceil(Number(q.totalCredits) / 1000)));
+  value(html, "shielded-quote-fee", duffs(Math.ceil(Number(q.feeCredits) / 1000)));
   addsUp(html, "shielded-quote", shownDuffs);
   if (q.expectedDuffs !== null) {
     const payout = BigInt(q.credits) - BigInt(q.expectedDuffs) * 1000n;
@@ -315,4 +316,9 @@ it("rounds the review's figures so what arrives and the fees add up to what leav
   // Fees that do not make up the difference are shown as they are, never bent to fit; the fees line is
   // still what leaves less what arrives.
   expect(reviewDuffs(100_000_000n, [19_990n], 99_000_000n)).toEqual({ taken: 100_000n, fees: [19n], feesTotal: 1_000n, received: 99_000n });
+  // What leaves rounds up: the Total never reads below what the authorisation binds (a cap, or an exact debit
+  // with part of a duff); what arrives rounds down and the fees take the difference, so the rows add up.
+  expect(reviewDuffs(100_000_001n, [1_000_001n], 99_000_000n)).toEqual({ taken: 100_001n, fees: [1_001n], feesTotal: 1_001n, received: 99_000n });
+  expect(reviewDuffs(100_000_000n, [1_000_000n], 99_000_000n)).toEqual({ taken: 100_000n, fees: [1_000n], feesTotal: 1_000n, received: 99_000n });
+  expect(reviewDuffs(100_000_999n, [999n, 1_000_000n], 99_000_000n)).toEqual({ taken: 100_001n, fees: [1n, 1_000n], feesTotal: 1_001n, received: 99_000n });
 });

@@ -75,11 +75,13 @@ const duffsOf = (credits: bigint) => credits / CREDITS_PER_DUFF;
 
 /** The review's figures in whole duffs, so what is shown adds up: what leaves less the fees is what
  * arrives, to the duff. What leaves and what arrives are rounded down, and the fees are their
- * difference. Each fee of the breakdown is rounded down too; when the fees make up the difference
+ * difference. Each fee of the breakdown is rounded down; when the fees make up the difference
  * exactly in credits, the last fee with part of a duff takes the rounding, so the breakdown adds up to
- * the fees. Fees that do not make up the difference are shown as they are, never bent to fit. */
+ * the fees. Fees that do not make up the difference are shown as they are, never bent to fit. What
+ * leaves is rounded up, so the Total never reads below what the authorisation binds (a cap, or an exact
+ * debit with part of a duff); what arrives is rounded down. */
 export function reviewDuffs(taken: bigint, fees: readonly bigint[], received: bigint): { taken: bigint; fees: bigint[]; feesTotal: bigint; received: bigint } {
-  const d = { taken: duffsOf(taken), fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
+  const d = { taken: (taken + CREDITS_PER_DUFF - 1n) / CREDITS_PER_DUFF, fees: fees.map(duffsOf), feesTotal: 0n, received: duffsOf(received) };
   d.feesTotal = d.taken - d.received;
   const exact = fees.every((f) => f >= 0n) && received >= 0n && fees.reduce((a, f) => a + f, 0n) === taken - received;
   let part = -1;
