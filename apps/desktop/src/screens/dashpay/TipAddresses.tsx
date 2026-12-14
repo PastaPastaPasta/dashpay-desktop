@@ -85,7 +85,10 @@ function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: 
   const platform = usePlatformAddresses(walletId);
   const refresh = () => {
     void read.refetch();
-    if (own) void shielded.refetch();
+    if (own) {
+      void shielded.refetch();
+      void platform.refetch();
+    }
   };
   const preview = async (kind: TipKindName, remove: boolean) => {
     if (!read.data || busy) return;
@@ -188,7 +191,7 @@ function TipSheet({ walletId, identity, username, onClose }: Props & { onClose: 
                   </section>
                 );
               })}</div>}
-              {(read.isError || shielded.isError || (!own && empty)) && <DashButton variant="tintedGray" size="small" disabled={busy || read.isFetching || shielded.isFetching} onClick={refresh}>{t("dashpay.tips.refresh")}</DashButton>}
+              {(read.isError || shielded.isError || (own && platform.isError) || (!own && empty)) && <DashButton variant="tintedGray" size="small" disabled={busy || read.isFetching || shielded.isFetching || platform.isFetching} onClick={refresh}>{t("dashpay.tips.refresh")}</DashButton>}
             </>
           )}
         </div>

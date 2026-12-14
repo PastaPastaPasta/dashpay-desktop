@@ -5694,6 +5694,11 @@ pub(super) async fn platform_tip_address(
     wallet: &PlatformWallet,
     confirm: Option<&str>,
 ) -> Result<String, PlatformError> {
+    if !session.platform.enabled() {
+        return Err(PlatformError::FeatureOff {
+            feature: "platform".into(),
+        });
+    }
     let network = session.vault.network();
     address_sends_open(network)?;
     let _issue = session.address_issue.lock().await;
