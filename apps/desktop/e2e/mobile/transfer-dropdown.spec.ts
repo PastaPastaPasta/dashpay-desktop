@@ -45,6 +45,9 @@ test("From and To open over the sheet and nothing moves: open, close, pick, swap
   await page.getByTestId("transfer-to").tap();
   await expect(page.getByTestId("transfer-picker-core")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("transfer-picker-shielded")).toHaveCount(0);
+  // #2266: a move to Platform never reads as an identity top-up: its option is its name and balance only.
+  await expect(page.getByTestId("transfer-picker-platform")).not.toContainText(/top up|identity/i);
+  await expect(page.getByTestId("transfer-picker-platform")).toHaveText(/^\s*Platform\s*[\d.,]+\s*(t?DASH)?\s*$/);
   await page.getByTestId("transfer-picker-platform").tap();
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
