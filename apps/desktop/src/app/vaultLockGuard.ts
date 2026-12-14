@@ -22,6 +22,7 @@ import { shortcutFor } from "./shellBridge";
 import { ui } from "./ui";
 import { device } from "./device";
 import { watchAppPresence } from "./appPresence";
+import { lockedBy, promptMayStart } from "./lockPromptWait";
 
 export interface VaultLockGuard {
   /** Locks the vault if encrypted and unlocked; returns whether the vault is confirmed locked (or no lock was needed). */
@@ -134,6 +135,8 @@ export function startVaultLockGuard(
     if (pendingLock !== null) return pendingLock;
     setLockError(null);
     const since = lockGeneration();
+    // Before the lock, so the lock screen it brings never starts the prompt first.
+    lockedBy(source === "auto" ? "auto" : "manual");
     const run = (source === "auto" ? backend.autoLock() : backend.lock())
       .then(
         (outcome) => {
@@ -230,7 +233,10 @@ export function startVaultLockGuard(
   // A phone left the app: "Immediately" locks now; another time locks once that long has passed
   // away, here while the page's timers still run, else on return (and the native shell's own).
   const onLeave = () => {
-    if (disposed || !device.info.mobile || armedSecs === null || !canAutoLock()) return;
+    if (disposed) return;
+    // Back in the app after leaving it, the lock screen asks by itself again.
+    promptMayStart();
+    if (!device.info.mobile || armedSecs === null || !canAutoLock()) return;
     if (armedSecs === LOCK_ON_LEAVE_SECS) return expire();
     away = true;
     timer.arm(armedSecs, expire);
@@ -280,6 +286,8 @@ export function startVaultLockGuard(
 
   const unlistenShell = backend.onShellEvent((event) => {
     if (disposed) return;
+    // A phone app's shell says when the user left it (the page's own `onLeave` never comes there).
+    if (event.kind === "presence" && event.state === "away") promptMayStart();
     if (event.kind === "command" && event.command.kind === "lock" && !ui.get().switching) {
       void lockNow("manual");
     }

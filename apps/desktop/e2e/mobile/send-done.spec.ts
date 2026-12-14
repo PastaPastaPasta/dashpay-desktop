@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize } from "../helpers";
-import { confirmSend, openPhone, tab } from "./phone";
+import { confirmSend, leaveAndReturn, openPhone, tab } from "./phone";
 
 // Done after a payment sent on a phone returns to where Send was opened from, with the payment in its
 // history: Home from Home's action card, the page under the money button's sheet, a contact's page. Never
@@ -114,7 +114,8 @@ test("a lock while Sent shows is no way out the user took: after the unlock Send
   await shieldedSent(page);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
   await page.getByTestId("lock-screen").waitFor();
-  // The lock screen asks Face ID at once; the fixture's prompt answers yes.
+  // Back from the background the lock screen asks Face ID by itself; the fixture's prompt answers yes.
+  await leaveAndReturn(page);
   await expect(page.getByTestId("lock-screen")).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId("page-pay")).toHaveCount(1);
   await expect(page.getByTestId("hero")).toHaveCount(0);

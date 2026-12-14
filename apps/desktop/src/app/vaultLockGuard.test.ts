@@ -13,6 +13,7 @@ import { DEFAULT_PREFS, ui } from "./ui";
 import { installDeviceBridge, webDeviceInfo, device } from "./device";
 import { LOCK_ON_LEAVE_SECS } from "../settings/autoLock";
 import { startVaultLockGuard } from "./vaultLockGuard";
+import { lockedBy, promptMayStart, promptWaitsForTap } from "./lockPromptWait";
 import { overOwnSurface, ownSurfaceUntilReturn } from "./appPresence";
 import { showShellToast } from "../components/toast";
 import { SecurityText } from "../settings/security";
@@ -523,6 +524,63 @@ describe("VaultLockGuard", () => {
     overdue.guard.onRootCrash();
     expect(overdue.guard.lockError).toBe("Could not lock the wallet. Try locking again before continuing.");
     overdue.guard.dispose();
+  });
+});
+
+describe("after a lock the user asked for, the lock screen waits for a tap", () => {
+  const desktop = device.info;
+  afterEach(() => {
+    installDeviceBridge({ info: desktop });
+    promptMayStart();
+  });
+
+  it("a manual lock waits from before the engine answers", async () => {
+    let answer: (outcome: LockOutcome) => void = () => undefined;
+    const { guard } = setup({ autoLockSecs: null, lockImpl: () => new Promise((resolve) => (answer = resolve)) });
+    const locking = guard.lockNow("manual");
+    expect(promptWaitsForTap()).toBe(true);
+    answer(lockOutcome());
+    expect(await locking).toBe(true);
+    expect(promptWaitsForTap()).toBe(true);
+    guard.dispose();
+  });
+
+  it("the shell's lock command is the user's too", async () => {
+    const { guard, emitShell } = setup({ autoLockSecs: null });
+    emitShell({ kind: "command", command: { kind: "lock" } } as ShellEvent);
+    await flushMicrotasks();
+    expect(promptWaitsForTap()).toBe(true);
+    guard.dispose();
+  });
+
+  it("an automatic lock asks by itself, whatever came before", async () => {
+    lockedBy("manual");
+    const { guard, clock, backend } = setup({ autoLockSecs: 60 });
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    expect(promptWaitsForTap()).toBe(false);
+    guard.dispose();
+  });
+
+  it("leaving the app asks again on return: the shell's away (not a cover), or the page hidden", async () => {
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    const shell = setup({ autoLockSecs: null, page: fakePage() });
+    await shell.guard.lockNow("manual");
+    shell.emitShell({ kind: "presence", state: "covered" } as ShellEvent);
+    expect(promptWaitsForTap()).toBe(true);
+    shell.emitShell({ kind: "presence", state: "away" } as ShellEvent);
+    expect(promptWaitsForTap()).toBe(false);
+    shell.guard.dispose();
+
+    const page = fakePage();
+    const browser = setup({ autoLockSecs: null, page });
+    await browser.guard.lockNow("manual");
+    expect(promptWaitsForTap()).toBe(true);
+    page.set("hidden");
+    await flushMicrotasks();
+    expect(promptWaitsForTap()).toBe(false);
+    browser.guard.dispose();
   });
 });
 

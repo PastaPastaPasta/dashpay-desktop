@@ -229,6 +229,8 @@ for (const size of SIZES)
       }
       if (process.env.DW_GATE_LOG) console.log(`${size.name} ${screen.name}: ${checked.length} overlays\n  ${checked.join("\n  ")}`);
       expect(checked.length, "overlays checked").toBeGreaterThan(0);
+      // Lock wallet's lock screen stays, waiting for a tap: no prompt opens the wallet again by itself.
+      if (screen.root === "page-more") expect(checked).toContain("more-lock › lock-screen");
       expect(failures, failures.join("\n")).toEqual([]);
     });
 

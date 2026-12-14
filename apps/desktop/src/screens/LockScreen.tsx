@@ -6,7 +6,8 @@
 import { useBackSuspended } from "../app/navigation";
 import { useCompact } from "../app/layout";
 import { launchReady, mark } from "../app/startup";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { promptMayStart, promptWaitsForTap, subscribePromptWait } from "../app/lockPromptWait";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
@@ -239,6 +240,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const unlockWith = async (secret: string): Promise<boolean> => {
     fade();
     const ok = await model.unlock(secret, mixingOnly);
+    if (ok) {
+      offered.current = true;
+      promptMayStart();
+    }
     setTimedOut(model.code === TIMED_OUT ? model.message : null);
     // A new line is news: it takes the faded one's place.
     if (model.message !== null) setFaded(null);
@@ -258,10 +263,13 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 
   // The phone's prompt, once per appearance of the screen and only while the app is on screen, after
   // the shell's return cover has gone (never over it); never again by itself after it was cancelled
-  // or failed (the button asks again), nor when a wait the screen opened with runs out.
+  // or failed (the button asks again), nor when a wait the screen opened with runs out, nor after a
+  // lock the user asked for until they leave the app and come back.
   const shellCovered = useShellCovered();
+  // After a lock the user asked for, only a tap asks (app/lockPromptWait.ts).
+  const waitsForTap = useSyncExternalStore(subscribePromptWait, promptWaitsForTap);
   useEffect(() => {
-    if (!promptCredential || covered || shellCovered || offered.current) return;
+    if (!promptCredential || covered || shellCovered || offered.current || waitsForTap) return;
     if (blocked) {
       offered.current = true;
       return;
@@ -274,7 +282,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
     offer();
     document.addEventListener("visibilitychange", offer);
     return () => document.removeEventListener("visibilitychange", offer);
-  }, [promptCredential, covered, shellCovered, blocked]);
+  }, [promptCredential, covered, shellCovered, blocked, waitsForTap]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -288,6 +296,7 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 
   const promptUnlock = async () => {
     if (model.working || blocked || !promptCredential) return;
+    offered.current = true;
     setShown(false);
     await unlockWith(promptCredential);
   };

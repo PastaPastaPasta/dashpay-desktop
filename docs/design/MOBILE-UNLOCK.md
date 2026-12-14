@@ -43,7 +43,8 @@ wherever a passphrase is accepted.
   reader hears each key's digit as its name and "n of 6 entered", never the digits entered.
 - **Lock screen.** The brand, Enter PIN and the dots on hero blue; Quick Receive and Scan to pay
   in one row above the keys; the keys on the page colour below. The biometric asks by itself once
-  per appearance; cancelled or failed, the pad is there, and its biometric key asks again. A wrong
+  per appearance, except after a lock the user asked for (below); cancelled, failed or not asked,
+  the pad is there, and its biometric key asks. A wrong
   PIN shakes and clears and says the tries left from the first wrong one ("Wrong PIN · 7 tries
   left"; for the last three, what the last does: "2 tries, then you need your phrase"); before a
   try the line says only the last three; beside a wait only the count; a wait is a countdown; after
@@ -72,7 +73,15 @@ wherever a passphrase is accepted.
 - **Lock screen.** A device-protected wallet, or a passphrase wallet with biometric unlock on, asks
   for the phone's prompt by itself once each time the lock screen appears, and only while the app
   is on screen; after a cancel or a failure it waits for the Unlock button and says the wallet is
-  still locked. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
+  still locked. After a lock the user asked for (More ▸ Lock wallet, the header's lock, the lock
+  shortcut or the shell's lock command) it does not ask by itself: the lock screen waits for a tap
+  on its unlock control, so a face or a finger at the phone does not open the wallet again at once.
+  It asks by itself as before at app start, after an automatic lock, and once the user has left
+  the app and come back (the shell's `presence: away`; without a shell, the page hidden other than
+  by a surface of ours). `app/lockPromptWait.ts` holds this in memory only (a restart asks); it
+  only ever holds back a prompt, and a tap asks exactly as the automatic prompt would, under the
+  same attempts and waits. A computer's Touch ID or Windows Hello never asks by itself, after any
+  lock: it is a button. The button names the method (Face ID, Touch ID, fingerprint, passcode, screen
   lock). A passphrase wallet shows the field with Unlock right under it. Quick Receive (a receive
   address, read while locked) and Scan to pay (app/lockScan.ts: the scanned payment request waits,
   alone, for the unlock, which lands on Pay filled in) sit in the thumb zone. "For mixing only" is not on a
