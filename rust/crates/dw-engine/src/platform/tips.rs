@@ -253,7 +253,7 @@ impl DashPay {
                 .await
             }
             TipKind::Core | TipKind::Platform => {
-                self.on_wallet(move |session, manager, wallet| async move {
+                self.on_wallet(move |session, _manager, wallet| async move {
                     if kind == TipKind::Core {
                         Ok(session
                             .core_tip_address(id, None)
