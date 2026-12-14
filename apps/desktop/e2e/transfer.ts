@@ -438,6 +438,17 @@ export const TRANSFER_STATES: TransferState[] = [
     },
   },
   {
+    id: "coreToShielded-will-be-sent-step",
+    scenario: "transfer-shielded-will-be-sent-step",
+    go: async (page) => {
+      await run(page, "coreToShielded");
+      await expect(page.getByTestId("shielded-refusal")).toHaveText(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.",
+      );
+      await expect(page.getByTestId("shielded-refused-back")).toHaveCount(0);
+    },
+  },
+  {
     id: "coreToShielded-pending",
     scenario: "transfer-shield-waiting",
     go: async (page) => {

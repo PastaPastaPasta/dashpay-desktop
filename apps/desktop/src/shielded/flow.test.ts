@@ -405,18 +405,35 @@ describe("shielded refusal copy", () => {
     for (const kind of ["send", "out"] as const) expect(shieldedErrorText(unknown, credits, duffs, kind)).toBe("It may have been sent. Check Activity before trying again.");
   });
 
-  it("says an add to Shielded waits for an earlier transfer still being sent, never the bare code", () => {
-    const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
-    const text = shieldedErrorText(pending, credits, duffs, "add");
-    expect(text).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
-    expect(text).toBe(SHIELDED_COPY.fundingWillBeSent);
-    expect(text).not.toContain("platform.will_be_sent");
-    expect(text).not.toContain("Repair");
-    expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(text);
+  it("says an add to Shielded waits for an earlier transfer still being sent, pointing a step or unknown artifact to Repair and a txid row to restart only", () => {
+    const rowTxid = "9f".repeat(32);
+    const row = appError("platform.will_be_sent", { kind: "artifact", artifact: rowTxid });
+    const rowText = shieldedErrorText(row, credits, duffs, "add");
+    expect(rowText).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
+    expect(rowText).toBe(SHIELDED_COPY.fundingWillBeSentRow);
+    expect(rowText).not.toContain("platform.will_be_sent");
+    expect(rowText).not.toContain("Repair");
+
+    const step = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
+    const payStep = appError("platform.will_be_sent", { kind: "artifact", artifact: `shield/pay-${"ab".repeat(32)}/funding` });
+    const stepText = shieldedErrorText(step, credits, duffs, "add");
+    expect(stepText).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.");
+    expect(stepText).toBe(SHIELDED_COPY.fundingWillBeSent);
+    expect(stepText).not.toContain("platform.will_be_sent");
+    expect(shieldedErrorText(payStep, credits, duffs, "add")).toBe(stepText);
+
+    // Unknown or missing artifact falls back to the step copy so no user loses the Repair pointer.
+    expect(shieldedErrorText(appError("platform.will_be_sent"), credits, duffs, "add")).toBe(stepText);
+    expect(shieldedErrorText(appError("platform.will_be_sent", { kind: "artifact", artifact: "unknown-artifact" }), credits, duffs, "add")).toBe(stepText);
+    expect(shieldedErrorText(appError("platform.will_be_sent", { kind: "artifact", artifact: "g".repeat(64) }), credits, duffs, "add")).toBe(stepText);
+
     try {
       installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", "") });
-      expect(shieldedErrorText(pending, credits, duffs, "add")).toBe(
+      expect(shieldedErrorText(row, credits, duffs, "add")).toBe(
         "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay.",
+      );
+      expect(shieldedErrorText(step, credits, duffs, "add")).toBe(
+        "An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay, then open Tools ▸ Repair.",
       );
     } finally {
       installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", "") });

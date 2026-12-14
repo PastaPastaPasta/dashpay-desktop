@@ -188,6 +188,7 @@ const STATES: Record<string, State> = {
   "shielded-done": { scenario: "funded", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-refused": { scenario: "transfer-shielded-refused", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-will-be-sent": { scenario: "transfer-shielded-will-be-sent", routeHeader: true, go: (page) => run(page, "coreToShielded") },
+  "shielded-will-be-sent-step": { scenario: "transfer-shielded-will-be-sent-step", routeHeader: true, go: (page) => run(page, "coreToShielded") },
   "shielded-waiting": {
     scenario: "transfer-shield-waiting",
     roots: ["toast"],

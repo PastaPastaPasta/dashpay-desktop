@@ -363,10 +363,17 @@ describe("Move mixed coins to Shielded", () => {
     expect(SHIELDED_COPY.fundingUnknown).toBe("This may have been sent. Open Tools ▸ Repair to settle it before moving into Shielded again.");
   });
 
-  it("explains a drain refused for an earlier lock still being sent without pointing to Repair", () => {
-    const pending = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
-    expect([moveErrorText(pending), canRetry(pending)]).toEqual([SHIELDED_COPY.fundingWillBeSent, false]);
-    expect(moveErrorText(pending)).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
+  it("explains a drain refused for an earlier lock still being sent, splitting txid rows from recorded steps and unknown artifacts", () => {
+    const row = appError("platform.will_be_sent", { kind: "artifact", artifact: "9f".repeat(32) });
+    expect([moveErrorText(row), canRetry(row)]).toEqual([SHIELDED_COPY.fundingWillBeSentRow, false]);
+    expect(moveErrorText(row)).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop.");
+
+    const step = appError("platform.will_be_sent", { kind: "artifact", artifact: "shield/0/funding" });
+    expect([moveErrorText(step), canRetry(step)]).toEqual([SHIELDED_COPY.fundingWillBeSent, false]);
+    expect(moveErrorText(step)).toBe("An earlier transfer from your Dash wallet is still being sent. Wait a few minutes and try again. If it still stops here, restart DashPay Desktop, then open Tools ▸ Repair.");
+
+    expect(moveErrorText(appError("platform.will_be_sent"))).toBe(SHIELDED_COPY.fundingWillBeSent);
+    expect(moveErrorText(appError("platform.will_be_sent", { kind: "artifact", artifact: "unknown" }))).toBe(SHIELDED_COPY.fundingWillBeSent);
   });
 
   it("reads that refusal in the language in use when it is shown, not the one the app started in", () => {
