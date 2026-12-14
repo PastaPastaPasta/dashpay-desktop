@@ -20,8 +20,7 @@ async function toWelcome(page: Page, theme: Theme = "light", whileRunning?: () =
   await page.getByTestId("registration-name-field").fill(LABEL);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  await page.getByTestId("registration-pay").click();
-  await authorize(page);
+  await authorize(page, page.getByTestId("registration-pay"));
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
   await whileRunning?.();
   await page.evaluate(() => {
@@ -58,7 +57,7 @@ for (const theme of THEMES)
 test("with focus elsewhere when the run ends, the welcome is announced and focus stays", async ({ page }) => {
   const errors = await toWelcome(page, "light", () => page.getByTestId("sidebar-home").focus());
   await expect(page.getByTestId("sidebar-home")).toBeFocused();
-  await expect(page.getByTestId("registration-announced")).toHaveText(`Welcome to DashPay, @${LABEL}. Your username is ready. Friends can now find you and pay you by name.`);
+  await expect(page.getByTestId("registration-announced")).toHaveText(`Welcome to DashPay, @${LABEL}`);
   expect(errors).toEqual([]);
 });
 

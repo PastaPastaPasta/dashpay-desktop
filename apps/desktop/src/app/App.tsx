@@ -1,8 +1,12 @@
+import { useRatesDefault } from "../fiat/consent";
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useReturnCover } from "./returnCover";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
-import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
+import type { TxRow, WalletSummary } from "../api/generated/types";
+import { useLaunch } from "./launch";
+import { askNotificationsOnce } from "./notifyPermission";
+import { closeWalletGate, forgetWalletContent, lockGeneration, lockUnconfirmed, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { showSyncForWallet } from "../api/syncDisplay";
 import { useSyncItems } from "../api/syncItems";
@@ -12,46 +16,26 @@ import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptySta
 import { EmptyState, LoadingState } from "../components/history";
 import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
+import { routeScanned } from "./scanRoute";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
+import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
+import { barSync } from "../format/syncItems";
+import { useCompact } from "./layout";
+import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
 import { bootAgain, takeSwitchNote } from "../network/switch";
-import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
-import { Overview } from "../screens/Overview";
 import { PreReleaseNotice } from "../screens/PreReleaseNotice";
 import { StorageInUseScreen, StoreNotPrivateScreen, StoreRefusalScreen, StoreRestoreScreen, StoreRetryScreen } from "../screens/StoreRefusal";
-import { ReceivePage } from "../screens/Receive";
-import { RecoveryPhraseSheet } from "../screens/RecoveryPhrase";
-import { MasternodeKeysSheet } from "../screens/masternodes/KeysSheet";
-import { CoinJoinPage } from "../screens/coinjoin/CoinJoinPage";
-import { MarketplacePage } from "../screens/marketplace/MarketplacePage";
-import { MasternodesPage } from "../screens/masternodes/MasternodesPage";
-import { GovernanceStatusItem } from "../screens/masternodes/StatusItem";
-import { PayPage } from "../screens/Routes";
-import { ContactsPage } from "../screens/contacts/ContactsPage";
-import { DexPage } from "../screens/dex/DexPage";
-import { GiftCardsPage } from "../screens/giftCards/GiftCards";
-import { CARDSRELAY_NETWORKS } from "../screens/giftCards/model";
-import { WalletConnectPage } from "../walletconnect/WalletConnectPage";
 import { walletConnectPlatformSupported } from "../walletconnect/model";
-import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
-import { JoinDashPayPage } from "../screens/dashpay/JoinDashPay";
-import { MyProfilePage } from "../screens/dashpay/MyProfile";
-import { NotificationsPage, NotificationsPopover } from "../screens/notifications/Notifications";
 import { ReceivedToaster } from "../screens/notifications/Received";
 import { unreadReceived, useReceived } from "../payments/received";
-import { ToolsPage } from "../screens/tools/ToolsPage";
-import { SettingsPage } from "../screens/settings/SettingsPage";
 import { AboutSheet, OpenUriSheet } from "../screens/ShellDialogs";
-import { SyncSheet } from "../screens/SyncSheet";
-import { SavedLinksSheet } from "../screens/SavedLinks";
-import { Transactions } from "../screens/Transactions";
-import { TxDetailSheet } from "../screens/TxDetailSheet";
-import { SourceDetailSheet } from "../screens/SourceDetailSheet";
 import { rowSource } from "../history/sourceRows";
 import { useDisplay } from "../format/display";
 import { useStatusRegistration } from "../dashpay/queries";
+import { useRegistrationAlert } from "../dashpay/alerts";
 import { PictureScope, usePictureScopeValue } from "../dashpay/profileQueries";
 import { useMasternodesItem } from "../governance/queries";
 import { resetMasternodeKeysQueries, resetNotificationsPopoverQueries, resetScreenQueries, resetSyncSheetQueries, resetTxDetailQueries } from "./retryQueries";
@@ -59,17 +43,53 @@ import { useSavedLinksOffer } from "./savedLinksOffer";
 import { focusPage, useShellBridge } from "./shellBridge";
 import { useVaultLockGuard } from "./vaultLockGuard";
 import { openFailure, type OpenFailure } from "./openFailure";
-import { mark } from "./startup";
+import { launchReady, mark } from "./startup";
+import { useDeviceUnlock } from "./useDeviceUnlock";
+import {
+  preloadScreens,
+  AppConnectSheet,
+  CoinJoinPage,
+  ContactsPage,
+  DexPage,
+  ExplorePage,
+  ForgotPassphraseSheet,
+  GovernanceStatusItem,
+  JoinDashPayPage,
+  MarketplacePage,
+  MasternodeKeysSheet,
+  MasternodesPage,
+  MorePage,
+  MyProfilePage,
+  NotificationsPage,
+  NotificationsPopover,
+  Overview,
+  PendingTransfersDriver,
+  PayPage,
+  ReceivePage,
+  RecoveryPhraseSheet,
+  SavedLinksSheet,
+  ScanScreen,
+  SettingsPage,
+  SourceDetailSheet,
+  SyncSheet,
+  ToolsPage,
+  Transactions,
+  TxDetailSheet,
+  UpdateRestartNotice,
+  WalletConnectPage,
+} from "./lazyScreens";
 import { useThemeAttribute } from "./theme";
+import { useStatusBarAppearance } from "./statusBar";
+import { usePhraseBackupMigration } from "./phraseBackup";
 import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
-import { UpdateRestartNotice } from "../screens/settings/Updates";
 import { useModel } from "../onboarding/model";
 import { KeptPage } from "./KeptPage";
+import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, ui, useUi, type Route } from "./ui";
 
-const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, mnKeysRole: null });
+const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
 const closeConnect = () => {
@@ -77,8 +97,7 @@ const closeConnect = () => {
   ui.set({ appConnect: next, appConnectQueue: rest });
 };
 
-export const LaunchContext = createContext<LaunchInfo | null>(null);
-export const useLaunch = () => useContext(LaunchContext)!;
+export { LaunchContext, useLaunch } from "./launch";
 
 /** Splash (UX-SPEC §4.2) while the engine opens the network, or its error, with a retry unless the file is from a newer
  * build (DP3-04b D35). A refused store, a restore that stopped the open, an upgrade that stopped on the machine, a
@@ -149,12 +168,10 @@ function WalletChrome({
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
   const activityLinks = useUi((s) => s.activityLinks);
-  const explore = useUi((s) =>
-    s.prefs.giftCardsNetworks.includes(network.dirName)
-    || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
-    || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName)
-    || (s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName) && CARDSRELAY_NETWORKS.includes(network.kind)),
-  );
+  // Explore (Where to Spend, Gift cards, ATMs, Buy Dash) is always offered. Opening it starts the
+  // merchant directory's download and turns on the gift-card providers that need no account, with no
+  // question asked, on every platform (owner ruling).
+  const explore = true;
   const walletConnect = useUi((s) => walletConnectPlatformSupported() && network.kind === "testnet" && s.prefs.walletConnectNetworks.includes("testnet"));
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
@@ -162,7 +179,9 @@ function WalletChrome({
   useHistoryGapReads(sync.raw?.running === true, (wallets.data ?? []).map((w) => `${w.walletId}:${w.birthHeight}`).join(","));
   const dashpay = useDashPayShell(wallet?.walletId);
   const walletDashPay = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
+  usePhoneMixingGuard((wallets.data ?? []).filter((w) => !w.watchOnly).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
+  useRegistrationAlert(wallet?.walletId, dashpay.status, dashpay.main?.names);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
   const masternodesItem = useMasternodesItem(wallet?.walletId ?? null);
@@ -171,11 +190,14 @@ function WalletChrome({
     if (route === "masternodes" && masternodesItem.settled && !masternodesItem.shown) navigate("home");
   }, [route, masternodesItem.settled, masternodesItem.shown]);
   useEffect(() => {
-    if (route === "explore" && !explore) navigate("home");
-  }, [route, explore]);
-  useEffect(() => {
     if (route === "walletConnect" && !walletConnect) navigate("home");
   }, [route, walletConnect]);
+  const hasWallet = wallet !== undefined;
+  const gateClosed = useWalletGateClosed();
+  const onboardingOpen = useUi((s) => s.onboarding);
+  useEffect(() => {
+    if (route === "receive" && hasWallet && !gateClosed && !lockUnconfirmed() && !onboardingOpen) void askNotificationsOnce();
+  }, [route, hasWallet, gateClosed, onboardingOpen]);
 
   const walletsBlocked =
     walletsLoading ??
@@ -212,7 +234,7 @@ function WalletChrome({
     if (r === "notifications") return <NotificationsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     if (r === "joinDashPay") return <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     if (r === "profile") return <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
-    if (r === "explore") return explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
+    if (r === "explore") return <ExplorePage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} />;
     if (r === "marketplace") return <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     if (r === "walletConnect") return walletConnect ? <WalletConnectPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
     if (r === "coinJoin") return <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
@@ -270,6 +292,29 @@ function WalletChrome({
       : undefined;
   const joined = !sidebarJoins(dashpay.status);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  // Below the compact width a top bar and a tab bar stand in for the toolbar, sidebar and status bar
+  // (components/compactShell.tsx); the pages are the same.
+  const compact = useCompact();
+  const more = useUi((s) => s.more) && compact;
+  const pageStackNow = usePageStack();
+  const stackDepth = pageStackNow.length;
+  // A page opened from More stays in More's tab and keeps the bar, as a tab's pages do on a phone; a
+  // flow opened from Home (Send, Receive) has the screen to itself.
+  const showsTabBar = stackDepth === 1 || pageStackNow[0] === "more";
+  const [money, setMoney] = useState(false);
+  const scanning = useUi((s) => s.scanner);
+  const backend = useBackend();
+  useEffect(() => {
+    if (!compact) {
+      setMoney(false);
+      if (ui.get().scanner) ui.set({ scanner: false });
+    }
+  }, [compact]);
+  // A lock takes the page down: the camera does not come back on its own after the unlock.
+  useEffect(() => () => ui.set({ scanner: false }), []);
+  // Prices in local currency are on by default (fiat/consent.tsx): saved once, nothing asks.
+  useRatesDefault(network, !!wallet);
+  const chip = chipState(dashpay.status, dashpay.main, registration);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const layerSet = useCallback((el: HTMLDivElement | null) => {
     layerRef.current = el;
@@ -278,23 +323,71 @@ function WalletChrome({
   const slot = useRef<HTMLDivElement | null>(null);
   return (
     <>
+      {/* The wallet finishes its transfers on their way, whatever screen shows. */}
+      {wallet && <PendingTransfersDriver key={wallet.walletId} walletId={wallet.walletId} />}
       {/* Behind a sheet the shell takes no focus and is hidden from assistive tech. */}
       <div className="app-chrome" inert={inert}>
         <SheetLayer.Provider value={layer}>
-          <Toolbar
-            wallets={wallets.data ?? []}
-            wallet={wallet}
-            chip={chipState(dashpay.status, dashpay.main, registration)}
-            walletDashPay={walletDashPay}
-            unread={unread}
-            canLock={canLock}
-            onLock={onLock}
-            bellPanel={bellPanel}
-            bellOwner={bellOwner}
-          />
+          {compact ? (
+            <CompactTopBar wallets={wallets.data ?? []} wallet={wallet} chip={chip} walletDashPay={walletDashPay} unread={unread} />
+          ) : (
+            <Toolbar
+              wallets={wallets.data ?? []}
+              wallet={wallet}
+              chip={chip}
+              walletDashPay={walletDashPay}
+              unread={unread}
+              canLock={canLock}
+              onLock={onLock}
+              bellPanel={bellPanel}
+              bellOwner={bellOwner}
+            />
+          )}
           <div className="app-body">
-            <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />
+            {!compact && <Sidebar joined={joined} requests={dashpay.requests} masternodes={masternodesItem} explore={explore} walletConnect={walletConnect} />}
             <div className="app-pages" ref={slot} />
+            {/* The compact layout's More hub covers the route, which stays kept beneath it. */}
+            {more && (
+              <div className="app-pages">
+                <div className="app-page">
+                  <ErrorBoundary
+                    scope="screen:more"
+                    resetKeys={[wallet?.walletId ?? null]}
+                    fallback={({ error, componentStack, reset }) => (
+                      <ScreenErrorFallback
+                        scope="screen:more"
+                        error={error}
+                        componentStack={componentStack}
+                        onReload={() => {
+                          resetScreenQueries(client, route, wallet?.walletId);
+                          reset();
+                        }}
+                        onGoHome={() => {
+                          reset();
+                          navigate("home");
+                        }}
+                      />
+                    )}
+                  >
+                    <MorePage
+                      wallet={wallet}
+                      chip={chip}
+                      joined={joined}
+                      explore={explore}
+                      walletConnect={walletConnect}
+                      masternodes={masternodesItem}
+                      canLock={canLock}
+                      onLock={onLock}
+                      mixingOnly={lock.data?.state === "unlockedMixingOnly"}
+                      syncText={barSync(sync.data, syncItems).text}
+                    />
+                  </ErrorBoundary>
+                </div>
+              </div>
+            )}
+            {compact ? (
+              showsTabBar && <TabBar joined={joined} requests={dashpay.requests} moreBadge={masternodesItem.shown ? masternodesItem.badge : 0} onMoney={() => setMoney(true)} />
+            ) : (
             <StatusBar
               sync={sync.data}
               items={syncItems}
@@ -311,14 +404,17 @@ function WalletChrome({
                 ) : null
               }
             />
+            )}
           </div>
+          {money && compact && wallet && <MoneySheet walletId={wallet.walletId} onClose={() => setMoney(false)} />}
+          {scanning && compact && wallet && <ScanScreen onCodes={(texts) => routeScanned(backend, network.dirName, texts)} onClose={() => ui.set({ scanner: false })} />}
         </SheetLayer.Provider>
       </div>
       {/* Sheets opened inside the shell (Pay, Receive): above it, below onboarding, which covers it (U-02 D31). */}
       <div className="sheet-layer" ref={layerSet} inert={layerInert} />
       {/* Pages render into their own boxes, which only the shown one has in the document. */}
       {pages.map((r) => (
-        <KeptPage key={r} shown={r === route} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
+        <KeptPage key={r} shown={r === route && !more} slot={slot} layer={layerRef} onDrop={() => dropPage(r)}>
           <ErrorBoundary
             scope={`screen:${r}`}
             resetKeys={[r === route, wallet?.walletId ?? null]}
@@ -373,6 +469,7 @@ function Shell() {
   const detail = useUi((s) => s.detail);
   const dialog = useUi((s) => s.dialog);
   const recoveryWallet = useUi((s) => s.recoveryWallet);
+  const recoveryBackup = useUi((s) => s.recoveryBackup);
   const mnKeysRole = useUi((s) => s.mnKeysRole);
   const walletId = useUi((s) => s.walletId);
   const [lastWalletId, setLastWalletId] = useState<string | null>(() => {
@@ -396,6 +493,18 @@ function Shell() {
   // Closed until a status says the vault is not locked, and from the lock's event until a status
   // read says so again (api/lockGate.ts). Before the first status there is nothing to show.
   const locked = useWalletGateClosed();
+  // Whether the open wallet is device-protected, read as the vault's state changes, so a passphrase
+  // prompt knows it as it opens: it shows the passphrase field or the device's button, never the
+  // one and then the other (components/passphrase.tsx).
+  useDeviceUnlock();
+  // Unlocked at launch on a page other than Home (a link): its frame is ready once it has drawn.
+  // Home says so itself (Overview).
+  const atHome = useUi((s) => s.route === "home");
+  useEffect(() => {
+    if (locked || atHome) return;
+    const t = setTimeout(launchReady, 250);
+    return () => clearTimeout(t);
+  }, [locked, atHome]);
   const lockShown = lock.data?.state === "locked";
   // The gate dropped the wallet's queries as it closed; anything a view still mounted then asked
   // for goes too, now that the views are gone.
@@ -404,6 +513,8 @@ function Shell() {
   }, [client, locked]);
   // Read once the vault is not locked; the shell holds no wallet until then.
   const wallets = useWallets(!locked);
+  // Each wallet's recovery-phrase backup is dw-app's record: the old local flag goes over once.
+  usePhraseBackupMigration(locked ? undefined : wallets.data);
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
   const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === (walletId ?? lastWalletId)) ?? wallets.data?.[0]);
@@ -536,8 +647,8 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {shown === "recoveryPhrase" && (
-        <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null]} onClose={closeDialog}>
-          <RecoveryPhraseSheet walletId={recoveryWallet ?? wallet?.walletId ?? null} onClose={closeDialog} />
+        <SheetErrorBoundary scope="sheet:recoveryPhrase" resetKeys={[recoveryWallet ?? wallet?.walletId ?? null, recoveryBackup]} onClose={closeDialog}>
+          <RecoveryPhraseSheet key={recoveryBackup ? "backup" : "show"} walletId={recoveryWallet ?? wallet?.walletId ?? null} backup={recoveryBackup} onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
       {shown === "mnKeys" && wallet && (
@@ -656,6 +767,7 @@ function FirstRun() {
 
 export function App() {
   useThemeAttribute();
+  useStatusBarAppearance();
   // The whole tree renders again in a new language: the screens' text and the formats that read
   // the locale (`Backend.locale`).
   useLanguageAttributes();
@@ -664,8 +776,14 @@ export function App() {
   // none until Welcome's Mainnet/Testnet choice (issue 1867).
   const firstRun = isFirstRun(choice);
   const network = useOpenNetwork(networkOpenAllowed(choice));
-  useEffect(() => mark("shell"), []);
+  useEffect(() => {
+    mark("shell");
+    // The screens off the launch path load once the first frame is up (lazyScreens.ts).
+    preloadScreens();
+  }, []);
   const backend = useBackend();
+  // Every screen the app can return to (Shell, first run, the splash, a refusal) draws its return.
+  useReturnCover(backend);
   useAutomaticUpdateCheck(backend);
   const restartRequired = useModel(updatesModel(backend)).view.kind === "restartRequired";
   // A network switch that failed booted this page again; it says what happened (row 74).
@@ -677,6 +795,12 @@ export function App() {
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
   const switchRefusal = useUi((s) => s.switchRefusal);
+  // Onboarding and the error screens are the first frame worth showing; the lock screen and the
+  // pages say so themselves.
+  const shownAtOnce = firstRun || switchRefusal !== null || network.isError;
+  useEffect(() => {
+    if (shownAtOnce) launchReady();
+  }, [shownAtOnce]);
   return (
     <div className="app" data-testid="app-shell">
       <div className="app-under-switch" inert={switching || restartRequired}>

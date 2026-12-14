@@ -572,7 +572,8 @@ impl crate::events::SessionHub {
     /// What the restore holds keep back in `core`, wallet `id`'s state in
     /// the manager, split by key-wallet's `update_balance` bucket
     /// (`confirmed` vs native `unconfirmed`), less those `excluded`
-    /// already keeps out of every bucket (`crate::withhold`).
+    /// already keeps out of every bucket or of the displayed balance
+    /// (`crate::withhold`).
     pub(crate) fn restore_held_in(
         &self,
         id: WalletId,
@@ -584,18 +585,21 @@ impl crate::events::SessionHub {
             return RestoreHeld::default();
         }
         let height = core.last_processed_height();
+        let tainted = (self.history).read_wallet(&id, |h| crate::coins::trust_on_unlock(&h.txs));
         let mut out = RestoreHeld::default();
         for (o, u) in
             (core.accounts.all_funding_accounts().into_iter()).flat_map(|a| a.utxos.iter())
         {
             if !(txids.contains(&o.txid) || inputs.contains(o))
                 || excluded.coins.contains_key(o)
+                || excluded.spent_in_block.contains_key(o)
                 || u.is_locked
                 || !u.is_mature(height)
             {
                 continue;
             }
-            if u.is_confirmed || u.is_instantlocked || u.is_trusted {
+            let trusted = u.is_trusted && !tainted.contains(&o.txid);
+            if u.is_confirmed || u.is_instantlocked || trusted {
                 out.confirmed = out.confirmed.saturating_add(u.txout.value);
             } else {
                 out.unconfirmed = out.unconfirmed.saturating_add(u.txout.value);

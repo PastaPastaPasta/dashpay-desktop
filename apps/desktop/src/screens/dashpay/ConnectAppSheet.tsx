@@ -2,6 +2,7 @@
 // did not hand the link to DashPay Desktop directly. Routes valid links through the same
 // `openLinkText` path File ▸ Open URI uses, which opens AppConnectSheet.
 
+import { device } from "../../app/device";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -12,6 +13,7 @@ import { useScreenScanMode } from "../../contacts/queries";
 import { ConnectEntryModel } from "../../dashpay/connectEntry";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { PasteButton } from "../../components/PasteButton";
 
 const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
 
@@ -43,9 +45,13 @@ export function ConnectAppSheet({
     e.preventDefault();
     void model.submit();
   };
-  const paste = async () => {
-    const ok = await model.pasteClipboard();
-    if (ok) inputRef.current?.focus();
+  const paste = async (text: string | null) => {
+    const ok = await model.pasteClipboard(async () => {
+      if (text === null) throw new Error("the clipboard could not be read");
+      return text;
+    });
+    // A phone raises no keyboard over Continue after a paste; a computer keeps the focus in the field.
+    if (ok && !device.info.mobile) inputRef.current?.focus();
   };
   const onDrop = (e: DragEvent<HTMLFormElement>) => {
     const file = imageOf(e.dataTransfer);
@@ -99,16 +105,7 @@ export function ConnectAppSheet({
                 void model.imageFile(file);
               }}
             />
-            <DashButton
-              variant="tintedBlue"
-              size="small"
-              type="button"
-              data-testid="connect-app-paste"
-              disabled={model.busy}
-              onClick={() => void paste()}
-            >
-              {t("dashpay.connect.entry.paste")}
-            </DashButton>
+            <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="connect-app-paste" disabled={model.busy} label={t("dashpay.connect.entry.paste")} onText={(text) => void paste(text)} />
           </div>
         </div>
         {model.problem && (

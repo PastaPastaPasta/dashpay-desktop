@@ -49,8 +49,11 @@ pub(crate) struct GiftCards {
     serial: tokio::sync::Mutex<()>,
     /// Each order's quote window, on the monotonic clock from when its
     /// quote was created: a wall-clock change neither extends nor reopens
-    /// it, and a restart forgets it, so the order needs a new quote.
+    /// it within a run. A restart forgets it; a CTX order then resumes it
+    /// once, for what is left of the window its stored row recorded.
     quotes: Mutex<HashMap<[u8; 32], tokio::time::Instant>>,
+    /// Keys whose quote this run started or resumed: never resumed again.
+    quoted: Mutex<HashSet<[u8; 32]>>,
     tokens: Mutex<HashMap<(WalletScope, String), store::AccessToken>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
@@ -103,6 +106,7 @@ impl Default for GiftCards {
             piggy: OnceLock::new(),
             serial: tokio::sync::Mutex::new(()),
             quotes: Mutex::new(HashMap::new()),
+            quoted: Mutex::new(HashSet::new()),
             tokens: Mutex::new(HashMap::new()),
             migrated: AtomicBool::new(false),
             logos: logo::Logos::new(logo::PIGGY),
@@ -147,10 +151,33 @@ impl GiftCards {
     }
 
     pub(super) fn start_quote_for(&self, key: [u8; 32], secs: u64) {
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
         let now = tokio::time::Instant::now();
         let mut quotes = self.quotes();
         quotes.retain(|_, deadline| *deadline > now);
         quotes.insert(key, now + Duration::from_secs(secs));
+    }
+
+    /// Reopens an order's quote after a restart lost it, for what is left of
+    /// the window the stored order recorded, and never longer than a fresh
+    /// quote's. A key this run already quoted is never reopened, so a
+    /// wall-clock change cannot extend a window.
+    fn resume_quote(&self, key: [u8; 32], expires_at: u64) {
+        if self.quoted.lock().unwrap_or_else(|p| p.into_inner()).contains(&key) {
+            return;
+        }
+        let left = expires_at.saturating_sub(now()).min(INVOICE_WINDOW_SECS);
+        if left > 0 {
+            self.start_quote_for(key, left);
+        }
+    }
+
+    /// What a restart forgets: every quote window and CTX draft key.
+    #[cfg(test)]
+    pub(super) fn forget_run(&self) {
+        self.quotes().clear();
+        self.quoted.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 
     /// The order's quote deadline while it is still open.
@@ -681,6 +708,93 @@ pub struct GiftCardSecret {
     pin: Option<String>,
     #[serde(rename = "claimHost")]
     claim_host: Option<String>,
+    /// What a cashier scans, when the provider gives it.
+    barcode: Option<GiftBarcode>,
+    /// Other values the provider sent with the card, labelled.
+    extras: Vec<GiftCardField>,
+}
+
+/// A labelled value a provider sent with a delivered card that has no field
+/// of its own, shown rather than dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct GiftCardField {
+    pub label: String,
+    pub value: String,
+}
+
+/// A barcode symbology a provider names for a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BarcodeFormat {
+    Code128,
+    Code39,
+    Code93,
+    Qr,
+    Pdf417,
+    Aztec,
+    /// A symbology this app cannot draw: its content is still shown.
+    Other,
+}
+
+/// A card's barcode: the renderer draws it from the content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftBarcode {
+    format: BarcodeFormat,
+    content: String,
+}
+
+/// A barcode field a provider may send as a string, a number or something
+/// else: anything but a string or number reads as absent, so an unexpected
+/// shape never fails the order response it rides on.
+pub(super) fn lenient_barcode_field<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val: Option<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
+    Ok(val.and_then(|v| match v {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) if n.is_u64() || n.is_i64() => Some(n.to_string()),
+        _ => None,
+    }))
+}
+
+impl GiftBarcode {
+    /// A provider's barcode type (`code128`, `code-128`, `qr`…) and content;
+    /// a type this app does not know still carries the content.
+    pub(crate) fn new(kind: &str, content: &str) -> Option<Self> {
+        let kind: String = kind.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let format = match kind.as_str() {
+            "code128" => BarcodeFormat::Code128,
+            "code39" => BarcodeFormat::Code39,
+            "code93" => BarcodeFormat::Code93,
+            "qr" | "qrcode" => BarcodeFormat::Qr,
+            "pdf417" => BarcodeFormat::Pdf417,
+            "aztec" => BarcodeFormat::Aztec,
+            _ => BarcodeFormat::Other,
+        };
+        let content = content.trim();
+        if content.is_empty() || content.chars().count() > 512 || content.chars().any(char::is_control) {
+            return None;
+        }
+        Some(Self { format, content: content.to_owned() })
+    }
+
+    /// PiggyCards' barcode link names its type and the card number:
+    /// `https://piggy.cards/index.php?route=tool/barcode&type=code-128&text=…`.
+    /// Read, never fetched.
+    pub(crate) fn from_piggy_link(link: &str) -> Option<Self> {
+        let url = reqwest::Url::parse(link.trim()).ok()?;
+        if url.scheme() != "https" || url.host_str() != Some("piggy.cards") {
+            return None;
+        }
+        let query: HashMap<_, _> = url.query_pairs().collect();
+        if query.get("route").map(|r| r.as_ref()) != Some("tool/barcode") {
+            return None;
+        }
+        let text: String = query.get("text")?.chars().filter(|c| *c != ' ' && *c != '-').collect();
+        Self::new(query.get("type")?, &text)
+    }
 }
 
 #[derive(Serialize, TS)]
@@ -753,6 +867,25 @@ pub struct CtxOrderDetails {
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
+    /// What a cashier scans, once fulfilled and when CTX gives it.
+    barcode: Option<GiftBarcode>,
+    /// Other values CTX sent with the fulfilled card, labelled.
+    extras: Vec<GiftCardField>,
+    /// Why an unpaid order inside its quote window has no pay step, read
+    /// from CTX's answer just now.
+    invoice_problem: Option<CtxInvoiceProblem>,
+}
+
+/// What CTX's latest answer for an unpaid order lacked for the wallet to pay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CtxInvoiceProblem {
+    /// No Dash payment URL in the answer.
+    NoInvoice,
+    /// A Dash payment URL for another address or amount than the one shown.
+    Changed,
+    /// A payment URL this wallet does not pay.
+    Unreadable,
 }
 
 // --- Bitrefill types ---
@@ -846,6 +979,12 @@ pub struct BitrefillCardSecret {
     pub pin: Option<String>,
     pub claim_host: Option<String>,
     pub instructions: Option<String>,
+    /// What a cashier scans, when Bitrefill gives it.
+    pub barcode: Option<GiftBarcode>,
+    /// The card's expiry as Bitrefill wrote it.
+    pub expires: Option<String>,
+    /// Every other value Bitrefill sent with the card, labelled.
+    pub extras: Vec<GiftCardField>,
 }
 
 #[derive(Serialize, TS)]
@@ -1237,6 +1376,10 @@ impl<'a> Context<'a> {
                     claim_host: (c.claim_link.as_deref())
                         .and_then(claim_url)
                         .and_then(|url| url.domain().map(str::to_owned)),
+                    barcode: c.barcode_link.as_deref().and_then(GiftBarcode::from_piggy_link),
+                    extras: (c.answer.into_iter())
+                        .map(|value| GiftCardField { label: "Answer".to_owned(), value })
+                        .collect(),
                 })
                 .collect()
         } else {
@@ -1497,7 +1640,7 @@ commands! {
     fn gift_card_open_terms(state) -> () {
         active(&state).await?;
         let open_failed = || fail("Could not open the PiggyCards terms and conditions.");
-        tauri::async_runtime::spawn_blocking(|| open::that_detached(TERMS_URL))
+        tauri::async_runtime::spawn_blocking(|| crate::shell::open_detached(TERMS_URL))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 
@@ -1670,7 +1813,7 @@ commands! {
             .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
         check_active(&state, &ctx.session)?;
         let open_failed = || fail("Could not open the gift card redemption link.");
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url.as_str()))
             .await.map_err(|_| open_failed())?.map_err(|_| open_failed())
     }
 

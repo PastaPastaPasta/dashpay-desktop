@@ -4,14 +4,18 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
 import type { ContactSummaryInfo } from "../../api/generated/types";
-import { useBackend, useQrMatrix } from "../../api/queries";
+import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
+import { Sheet } from "../../components/sheet";
+import { MyCode } from "../dashpay/MyCode";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
-import { Chip, DashButton, Icon } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
-import { CopyDashButton } from "../../components/copy";
+import { CopyIconButton } from "../../components/copy";
+import { useCompact } from "../../app/layout";
+import { device } from "../../app/device";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import {
   ADD_TABS,
@@ -22,6 +26,7 @@ import {
   claimLine,
   claimNote,
   currentRelation,
+  isDashPayCode,
   myQr,
   ownerLine,
   scanStatus,
@@ -33,7 +38,7 @@ import {
   type Listed,
   watchClaim,
 } from "../../contacts/add";
-import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, unverifiedWarning, type ContactsOwner } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, NETWORK_LIMIT, NETWORK_LIMIT_MAX, networkPrefix, relationTitle, type ContactsOwner } from "../../contacts/model";
 import { useEligibility, useMyUserLink, useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -72,6 +77,8 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   const model = useModel(useMemo(() => new AddContactModel(backend, ctx.walletId), [backend, ctx.walletId]));
   const identity = ctx.owner.kind === "identity" ? ctx.owner.identity : null;
   const [tab, setTab] = useState<AddTab>("search");
+  const [showCode, setShowCode] = useState(false);
+  const compact = useCompact();
   // A link verifies once per link and wallet (D13). A new intent starts afresh on Search, with a
   // network row's hit shown at once (its full hit from the cached search when there).
   const searchHits = useNetworkSearch(ctx.walletId, identity ?? "", intent?.hit && identity ? networkPrefix(intent.query) : null);
@@ -97,7 +104,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
     setText(query);
     const h = intent?.hit;
     if (!h) return model.clear();
-    pickHit(searchHits.data?.find((x) => x.identity === h.identity && x.username === h.username) ?? { ...h, displayName: null, relation: "stranger", unverified: true, readSeq: 0 }, query);
+    pickHit(searchHits.data?.find((x) => x.identity === h.identity && x.username === h.username) ?? { ...h, displayName: null, relation: "stranger", readSeq: 0 }, query);
   }, [model, link, intent, searchHits.data]);
   const typed = networkPrefix(text);
   const stale = model.candidate?.source === "search" && typed !== pickedFor.current;
@@ -108,6 +115,8 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
   useEffect(() => () => model.cancelScreen(), [model]);
 
   const scan = model.scan;
+  // A phone's pasted link has no link panel: its progress and refusal show as a scan's do.
+  const phoneStatus = scanStatus(scan) ?? (scan.kind === "verifying" && scan.source === "link" && !link ? AddText.verifying : null);
   const linkState = (scan.kind === "verifying" || scan.kind === "failed") && scan.source === "link" ? scan : null;
   const candidate = stale ? null : model.candidate;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -141,7 +150,43 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
           {t("contacts.addContact.close")}
         </DashButton>
       </header>
-      {identity === null ? result : (
+      {identity === null ? result : compact ? (
+        // A phone searches; Scan and My QR are the two ways beside it, as both official apps have them.
+        <div className="add-contact-phone" data-testid="add-contact-phone">
+          <SearchTab
+            ctx={ctx}
+            identity={identity}
+            intent={intent}
+            text={text}
+            onText={setText}
+            onPick={(h) => pickHit(h, text)}
+            result={result}
+            onCode={({ file, text: code }) => void (file ? model.imageFile(file) : model.verifyText(code, "link"))}
+            ways={
+              <div className="add-contact-ways" data-testid="add-contact-ways">
+                <QrSources
+                  testIds={{ camera: "add-contact-camera", screen: "add-contact-screen", screenCancel: "add-contact-screen-cancel", image: "add-contact-open-image" }}
+                  disabled={model.scan.kind === "reading" || model.scan.kind === "verifying"}
+                  onCodes={(texts) => void model.codes(texts)}
+                  onImage={() => void model.openImage()}
+                  screen={null}
+                />
+                <DashButton variant="tintedBlue" size="medium" data-testid="add-contact-my-code" onClick={() => setShowCode(true)}>
+                  <QrGlyph />
+                  <span className="qr-source-label">{t("contacts.addContact.tabs.myQr")}</span>
+                </DashButton>
+              </div>
+            }
+          />
+          {phoneStatus && (
+            <p className="add-contact-scan-status" role="status" data-testid="add-contact-scan-status">
+              {phoneStatus}
+            </p>
+          )}
+          {scan.kind === "failed" && (scan.source === "scan" || (scan.source === "link" && !link)) && <ScanProblem text={scan.text} retry={scan.retry ? () => void model.retry() : null} testId="add-contact-scan-error" />}
+          {showCode && <MyCodeSheet walletId={ctx.walletId} onClose={() => setShowCode(false)} />}
+        </div>
+      ) : (
         <Tabs label={t("contacts.addContact.tabsLabel")} tabs={ADD_TABS} current={tab} onSelect={setTab} testId="add-contact-tabs">
           {tab === "search" && <SearchTab ctx={ctx} identity={identity} intent={intent} text={text} onText={setText} onPick={(h) => pickHit(h, text)} result={result} />}
           {tab === "scan" && <ScanTab model={model} result={result} />}
@@ -154,6 +199,25 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
         </Tabs>
       )}
     </section>
+  );
+}
+
+function QrGlyph() {
+  return (
+    <svg className="qr-source-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+      <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h2v2h-2zM15 15h2v2h-2zM12 16v1M16 12h1" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** A phone's My QR: the one "my code" presentation, in a sheet over Add a contact. */
+function MyCodeSheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+  const t = useT();
+  const { main } = useDashPayShell(walletId);
+  return (
+    <Sheet title={t("contacts.addContact.tabs.myQr")} width="small" testId="add-contact-my-code-sheet" onClose={onClose}>
+      {main && <MyCode walletId={walletId} main={main} testId="add-contact-my-qr" />}
+    </Sheet>
   );
 }
 
@@ -231,7 +295,6 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       break;
   }
   const note = claimNote(c.claim, now);
-  const warning = line?.next === "send" ? unverifiedWarning("send", c.unverified) : null;
   return (
     <div className="add-contact-candidate" data-testid="add-contact-candidate">
       <header className="contact-detail-header">
@@ -248,10 +311,9 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
         </div>
       </header>
       <p className="add-contact-identity" data-testid="add-contact-identity">
-        <CopyValue value={c.identity} action={t("contacts.addContact.copyIdentity")} mono truncate />
+        <CopyValue value={c.identity} action={t("contacts.addContact.copyIdentity")} mono truncate line />
       </p>
-      <p className="add-contact-meta" data-testid="add-contact-verified">
-        {c.unverified ? <Chip tone="warning">{t("contacts.unverified")}</Chip> : <Chip tone="info">{t("contacts.addContact.verified")}</Chip>}
+      <p className="add-contact-meta" data-testid="add-contact-source">
         <span className="add-contact-source">{t(`contacts.addContact.sources.${c.source}`)}</span>
       </p>
       {c.claim && (
@@ -260,11 +322,6 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
         </div>
       )}
       <div className="add-contact-status" data-testid="add-contact-status">
-        {c.unverified && (
-          <div className="add-contact-unverified-slot">
-            {warning && <p className="sheet-warning" role="note" data-testid="add-contact-unverified">{warning}</p>}
-          </div>
-        )}
         <div className="add-contact-action-row">
           <div className="add-contact-action-slot" ref={action}>
             {line === undefined ? (
@@ -310,6 +367,8 @@ function SearchTab({
   onText,
   onPick,
   result,
+  ways = null,
+  onCode,
 }: {
   ctx: AddContext;
   identity: string;
@@ -318,6 +377,10 @@ function SearchTab({
   onText: (text: string) => void;
   onPick: (hit: HitFields) => void;
   result: ReactNode;
+  /** A phone's Scan and My QR, under the field. */
+  ways?: ReactNode;
+  /** A phone's field also takes a pasted DashPay code or QR image (desktop has Scan's field). */
+  onCode?: (got: { file: File | null; text: string }) => void;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
@@ -328,14 +391,12 @@ function SearchTab({
   const typed = networkPrefix(text);
   const debounced = useDebounced(typed, NETWORK_DEBOUNCE_MS);
   const prefix = typed === debounced ? debounced : null;
-  const search = useNetworkSearch(ctx.walletId, identity, prefix);
+  const compact = useCompact();
+  const [more, setMore] = useState({ prefix, limit: NETWORK_LIMIT });
+  const limit = more.prefix === prefix ? more.limit : NETWORK_LIMIT;
+  const search = useNetworkSearch(ctx.walletId, identity, prefix, limit);
   const results = (): ReactNode => {
-    if (typed === null)
-      return (
-        <p className="placeholder-note" data-testid="add-contact-search-hint">
-          {t("contacts.addContact.searchHint")}
-        </p>
-      );
+    if (typed === null) return null;
     if (prefix === null || search.isPending || (search.isError && search.isFetching))
       return (
         <p className="contacts-network-note" role="status">
@@ -372,7 +433,6 @@ function SearchTab({
               trailing={
                 <>
                   {relation !== "stranger" && <span className="contact-row-note">{relationTitle(relation)}</span>}
-                  {h.unverified && <Chip tone="warning">{t("contacts.unverified")}</Chip>}
                 </>
               }
               data-testid="add-contact-hit"
@@ -380,6 +440,13 @@ function SearchTab({
             />
           );
         })}
+        {compact && (search.isPlaceholderData || (search.data.length >= limit && limit < NETWORK_LIMIT_MAX)) && (
+          <li className="add-contact-more">
+            <DashButton variant="tintedBlue" size="small" data-testid="add-contact-more" disabled={search.isFetching} onClick={() => setMore({ prefix, limit: limit + NETWORK_LIMIT })}>
+              {search.isFetching ? t("contacts.activity.loadingMore") : t("contacts.activity.more")}
+            </DashButton>
+          </li>
+        )}
       </ul>
     );
   };
@@ -387,8 +454,34 @@ function SearchTab({
     <div className="add-contact-search">
       <label className="search-field" data-testid="add-contact-search">
         <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-        <input ref={input} className="verbatim" type="search" value={text} placeholder={t("contacts.addContact.searchField")} aria-label={t("contacts.addContact.searchField")} onChange={(e) => onText(e.target.value)} />
+        <input
+          ref={input}
+          className="verbatim"
+          type="search"
+          value={text}
+          placeholder={t("contacts.addContact.searchField")}
+          aria-label={t("contacts.addContact.searchField")}
+          enterKeyHint="search"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(e) => {
+            // A code never stays in the field (it may carry a key, D16).
+            if (onCode && isDashPayCode(e.target.value)) {
+              onText("");
+              onCode({ file: null, text: e.target.value });
+            } else onText(e.target.value);
+          }}
+          onPaste={(e) => {
+            const got = carried(e);
+            if (!onCode || !(got.file || isDashPayCode(got.text))) return;
+            e.preventDefault();
+            onText("");
+            onCode(got);
+          }}
+        />
       </label>
+      {ways}
       <div className={typed !== null || result ? "add-contact-search-results has-space" : "add-contact-search-results"}>{results()}</div>
       {result}
     </div>
@@ -490,8 +583,10 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
 /** My QR (D12): the identity's plain `dashpay://user` link. */
 /** `qrSize`: the code's side in CSS px; a share sheet shows it larger, to scan across a table. */
 /** `username`: the name a share sheet says it shares; a link for another is not shown. */
-export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: { walletId: string; identity: string; qrSize?: number; username?: string | null }) {
+/** `footer`: the link and its copy (and on a phone, Share) under the code; My Profile has its own. */
+export function MyQrTab({ walletId, identity, qrSize = 220, username = null, footer = true }: { walletId: string; identity: string; qrSize?: number; username?: string | null; footer?: boolean }) {
   const t = useT();
+  const compact = useCompact();
   const link = useMyUserLink(walletId, identity);
   const state = myQr(link, username);
   const matrix = useQrMatrix(state.kind === "link" ? state.link : undefined);
@@ -532,16 +627,22 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: {
   }
   return (
     <div className="add-contact-my-qr" data-testid="add-contact-my-qr">
-      <p className="placeholder-note">{t("contacts.addContact.myQrHint")}</p>
       {body}
-      {(state.kind === "loading" || state.kind === "link") && (
+      {footer && (state.kind === "loading" || state.kind === "link") && (
         <div className="add-contact-qr-footer">
           {state.kind === "link" && (
             <>
-              <p className="mono add-contact-link-text" data-testid="add-contact-qr-link">{state.link}</p>
-              <CopyDashButton variant="tintedBlue" size="small" data-testid="add-contact-copy-link" text={state.link}>
-                {t("contacts.addContact.copyLink")}
-              </CopyDashButton>
+              {/* A phone shows no link under the code: Share and copy carry it. */}
+              {compact ? (
+                device.info.capabilities.share && (
+                  <DashButton variant="tintedBlue" size="small" data-testid="add-contact-share-link" onClick={() => void device.share({ title: t("dashpay.profile.share"), text: state.link })}>
+                    {t("dashpay.profile.share")}
+                  </DashButton>
+                )
+              ) : (
+                <p className="mono add-contact-link-text" data-testid="add-contact-qr-link">{state.link}</p>
+              )}
+              <CopyIconButton text={state.link} label={t("contacts.addContact.copyLink")} testId="add-contact-copy-link" />
             </>
           )}
         </div>

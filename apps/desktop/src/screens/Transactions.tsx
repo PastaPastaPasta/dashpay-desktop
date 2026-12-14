@@ -2,23 +2,33 @@
 // minimum amount; List mode (day-group cards, the default) or Table mode (dash-qt's columns,
 // sorted by the engine); pages of 200 records loaded as the list scrolls.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { HistorySortName, NetworkInfo, TxCategoryName, TxRow } from "../api/generated/types";
+import type { HistorySortName, NetworkInfo, TxCategoryName, TxNote, TxRow } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
-import { useBackend, useDexOrders, useHistory, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
+import { useBackend, useDexOrders, useHistory, usePendingPlatformFunds, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
 import { fileErrorText } from "../app/files";
 import { useLocalDay } from "../app/localDay";
 import { navigate, ui, useUi, type ActivityFilter } from "../app/ui";
 import { useDebounced } from "../app/useDebounced";
+import { useCompact } from "../app/layout";
+import { useT } from "../i18n";
+import { VectorIcon } from "../components/icons/vector";
+import { SelectMenu } from "../components/SelectMenu";
+import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
 import { activityFiltersApplied, EMPTY, historyEmptyCopy, listDisplay, listShowsCount, optionalHistorySource, sourceGap, type ListSource } from "../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState, TxGroups, TxTable, useRowContext, type RowDecor } from "../components/history";
 import { clearAlert, showAlert, showToast } from "../components/toast";
 import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
+import { exportTax } from "../history/taxCsv";
+import { TAX_CATEGORIES, taxClassOf, taxClassTitle, useTxNotes, type TaxClass } from "../history/taxCategory";
+import { ExportHistorySheet, type ExportFormat } from "./ExportHistorySheet";
 import { dexOrdersByTxid } from "../dex/link";
-import { activityList, decorateActivityRow, heldActivities, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
+import { RouteSheet, useRouteHistory } from "./RoutePending";
+import { withoutRouteLegs, withRoutes } from "../transfer/routePending";
+import { activityList, decorateActivityRow, heldActivities, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -29,7 +39,7 @@ const CATEGORIES: { id: string; title: string; categories: TxCategoryName[] }[] 
   { id: "all", title: "All", categories: [] },
   { id: "sent", title: "Sent", categories: ["sent", "internalTransfer"] },
   { id: "received", title: "Received", categories: ["received"] },
-  { id: "mixing", title: "Mixing", categories: ["coinJoin"] },
+  { id: "mixing", title: "CoinJoin", categories: ["coinJoin"] },
   { id: "rewards", title: "Rewards", categories: ["reward"] },
 ];
 
@@ -45,12 +55,18 @@ function keepRow(f: ActivityFilter): (r: TxRow) => boolean {
 
 export function Transactions({ walletId, network, onOpen }: { walletId: string; network: NetworkInfo; onOpen: (row: TxRow) => void }) {
   const backend = useBackend();
-  const [mode, setMode] = useState<Mode>("list");
+  const t = useT();
+  const [chosenMode, setMode] = useState<Mode>("list");
+  // A phone shows the list: the table is the desktop's Core view, and its toggle is not drawn there.
+  const mode: Mode = useCompact() ? "list" : chosenMode;
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [search, setSearch] = useState("");
   const [date, setDate] = useState<DateChoice>("all");
   const [minText, setMinText] = useState("");
   const [sort, setSort] = useState<HistorySortName>("newestFirst");
+  const [tax, setTax] = useState<TaxClass | "all">("all");
+  const filterId = useId();
   const text = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const min = useDebounced(minText.trim(), SEARCH_DEBOUNCE_MS);
   const shown = useDisplay(network);
@@ -73,21 +89,33 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const filter: HistoryFilter = { categories: category.categories, text: text || null, sort: order, ...range, ...(minAmount ? { minAmount } : {}) };
   const history = useHistory(walletId, filter, PAGE_SIZE);
   const routeFilter = useUi((s) => s.activityFilter);
+  const notes = useTxNotes(walletId);
+  const keepTax = (r: TxRow, n: ReadonlyMap<string, TxNote> | undefined = notes.data) => tax === "all" || taxClassOf(r, n) === tax;
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
-  const coreRows = useMemo(() => {
-    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data);
-    return routeFilter ? all.filter(keepRow(routeFilter)) : all;
-  }, [history.data, routeFilter, shielded.data]);
   const shieldedStatus = useShieldedStatus(walletId);
+  const coreRows = useMemo(() => {
+    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data, shieldedStatus.data?.pendingShields);
+    const routed = routeFilter ? all.filter(keepRow(routeFilter)) : all;
+    return tax === "all" ? routed : routed.filter((r) => keepTax(r));
+  }, [history.data, routeFilter, shielded.data, shieldedStatus.data, tax, notes.data]);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(
     () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
     [shieldedStatus.data, shieldedStatus.isError],
   );
-  const decorate = (row: TxRow): RowDecor => decorateActivityRow(row, pendingShields, dexOrders);
-  const listSources = mode === "list" && !text && !routeFilter;
+  const fundsRead = usePendingPlatformFunds(walletId);
+  const pendingFunds = useMemo(() => pendingFundTxids(fundsRead.data, fundsRead.isError), [fundsRead.data, fundsRead.isError]);
+  // A two-step payment still on its way is one pending row; its step 1 move is part of it.
+  const routes = useRouteHistory(walletId);
+  const decorate = (row: TxRow): RowDecor => routes.decorate(row) ?? decorateActivityRow(row, pendingShields, dexOrders, pendingFunds);
+  const openRow = (row: TxRow) => routes.open(row) || onOpen(row);
+  // The filters only the renderer applies, over the loaded pages while the rest keep loading.
+  const localFilter = routeFilter !== null || tax !== "all";
+  // Platform-address and Shielded activity join the list with no search text (they have nothing to
+  // search): all of it under "All", Shielded receipts under "Received"; Table mode is the Core columns.
+  const listSources = mode === "list" && !text && !localFilter;
   const showAll = listSources && category.id === "all";
   const showReceipts = listSources && category.id === "received";
   const extra = useMemo(() => {
@@ -95,23 +123,38 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
     const pool = (shielded.data ?? []).map((record) => shieldedRow(record, held));
     if (showReceipts) return pool.filter((row) => row.category === "received");
-    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...pool];
-  }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
+    return withRoutes([...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...pool], routes.list);
+  }, [showAll, showReceipts, platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError, routes.key]);
   const { rows, extraShown } = useMemo(
-    () => activityList(coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
-    [coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount],
+    () => activityList(showAll ? withoutRouteLegs(coreRows, routes.list) : coreRows, !!history.hasNextPage, extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount }),
+    [showAll, coreRows, history.hasNextPage, extra, range.dateFrom, range.dateTo, minAmount, routes.key],
   );
-  const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || routeFilter !== null;
-  const routeLoading = routeFilter !== null && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
+  const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || localFilter;
+  const routeLoading = localFilter && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);
-  const clearFilters = () => {
+  // The sheet's filters; the empty state's Clear filters also clears the search.
+  const resetFilters = () => {
     setCategory(CATEGORIES[0]);
-    setSearch("");
     setDate("all");
     setMinText("");
+    setTax("all");
     ui.set({ activityFilter: null });
+  };
+  const clearFilters = () => {
+    resetFilters();
+    setSearch("");
     focusWhenIdle(searchRef);
   };
+  const active: ActiveFilter[] = [
+    ...(category.id !== "all" ? [{ label: category.title, onRemove: () => setCategory(CATEGORIES[0]), testId: "tx-active-type" }] : []),
+    ...(date !== "all" ? [{ label: DATE_CHOICES.find((c) => c.id === date)?.title ?? date, onRemove: () => setDate("all"), testId: "tx-active-date" }] : []),
+    ...(minAmount ? [{ label: t("activity.list.minAmountChip", { amount: `${min} ${UNIT_LABEL[shown.unit]}` }), onRemove: () => setMinText(""), testId: "tx-active-min" }] : []),
+    ...(tax !== "all" ? [{ label: taxClassTitle(tax), onRemove: () => setTax("all"), testId: "tx-active-tax" }] : []),
+    ...(routeFilter
+      ? [{ label: routeFilterTitle(routeFilter), onRemove: () => ui.set({ activityFilter: null }), testId: "tx-active-route", data: { "data-txids": routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined } }]
+      : []),
+  ];
+  const taxChoices = [{ id: "all", title: t("activity.list.allCategories") }, ...[...TAX_CATEGORIES, "internal" as const].map((c) => ({ id: c, title: taxClassTitle(c) }))];
   // The engine's own reading, not the display's hold, plus this wallet's filter checkpoint.
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const platformCount = extraShown.filter((r) => rowSource(r) === "platform").length;
@@ -140,20 +183,25 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const empty = historyList.kind === "empty" && filtered ? EMPTY.activityFiltered : historyEmptyCopy({ arrival: historyList.kind === "arriving" && historyList.why !== "pending" ? historyList.why : "settled", home: false });
   const coreTotal = history.data?.pages[0]?.totalMatching ?? null;
   // Every extra row the filters keep counts, loaded or not; Export is the Core history only.
-  const total = routeFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal + extraShown.length;
+  const total = localFilter ? (history.hasNextPage ? null : coreRows.length) : coreTotal === null ? null : coreTotal + extraShown.length;
   const ctx = useRowContext(network);
 
-  // Export CSV (QT-093): the records the filters select, all pages.
+  // Export (QT-093): the records the filters select, all pages, as Dash Core's CSV or a tax format.
   const [exporting, setExporting] = useState(false);
-  const exportCsv = async () => {
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportCsv = async (format: ExportFormat) => {
     const key = `history-export:${walletId}`;
+    setExportOpen(false);
     setExporting(true);
     clearAlert(key);
     try {
-      const path = await exportHistory(backend, walletId, filter, shown.unit, backend.now());
-      if (path !== null) showToast(`Exported to ${path}.`);
+      const path =
+        format === "core"
+          ? await exportHistory(backend, walletId, filter, shown.unit, backend.now())
+          : await exportTax(backend, walletId, filter, format, backend.now(), keepTax);
+      if (path !== null) showToast(t("activity.export.exported", { path }));
     } catch (e) {
-      showAlert(`The history could not be exported. ${fileErrorText(e)}`, key);
+      showAlert(t("activity.export.failed", { reason: fileErrorText(e) }), key);
     } finally {
       setExporting(false);
     }
@@ -178,22 +226,37 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // source has answered: until then the list is still arriving.
   const counted = listShowsCount(historyList, filtered);
   const exportWhy = exporting ? "Exporting…" : counted && !coreTotal ? "There are no transactions to export yet." : routeFilter ? "Remove the masternode filter to export." : null;
+  const exportOff = exporting || !coreTotal || routeFilter !== null;
   return (
     <Page
       route="activity"
       title="Activity"
       actions={
         <>
-          <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exporting || !coreTotal || routeFilter !== null} why={exportWhy} whyId="tx-export-why" onClick={() => void exportCsv()}>
+          <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exportOff} why={exportWhy} whyId="tx-export-why" onClick={() => setExportOpen(true)}>
             Export CSV
           </DashButton>
           <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
             {(["list", "table"] as const).map((m) => (
-              <button key={m} type="button" className="segment" aria-pressed={mode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
+              <button key={m} type="button" className="segment" aria-pressed={chosenMode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
                 {m === "list" ? "List" : "Table"}
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="compact-only overflow-button"
+            aria-label={t("activity.list.exportCsv")}
+            aria-haspopup="dialog"
+            aria-disabled={exportOff || undefined}
+            data-testid="tx-export-open"
+            onClick={() => {
+              if (!exportOff) setExportOpen(true);
+              else if (exportWhy) showToast(exportWhy);
+            }}
+          >
+            <VectorIcon name="fileOut" size={22} />
+          </button>
         </>
       }
     >
@@ -206,21 +269,27 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
               className="verbatim"
               type="search"
               value={search}
-              placeholder="Search address, transaction id or label"
+              placeholder={t("activity.list.search")}
               aria-label="Search address, transaction id or label"
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
-          <label className="filter-select">
-            <span>Date</span>
-            <select data-testid="tx-date" value={date} onChange={(e) => setDate(e.target.value as DateChoice)}>
-              {DATE_CHOICES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FilterButton count={active.length} onOpen={() => setFiltersOpen(true)} />
+          <div className="filter-select">
+            <span id={`${filterId}-date`}>Date</span>
+            <SelectMenu label="Date" labelledBy={`${filterId}-date`} testId="tx-date" value={date} options={DATE_CHOICES.map((c) => ({ value: c.id, label: c.title }))} onChange={setDate} />
+          </div>
+          <div className="filter-select">
+            <span id={`${filterId}-tax`}>{t("activity.list.taxCategory")}</span>
+            <SelectMenu
+              label={t("activity.list.taxCategory")}
+              labelledBy={`${filterId}-tax`}
+              testId="tx-tax"
+              value={tax}
+              options={taxChoices.map((c) => ({ value: c.id as TaxClass | "all", label: c.title }))}
+              onChange={setTax}
+            />
+          </div>
           <label className="filter-select">
             <span>Min amount</span>
             <input
@@ -243,6 +312,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
             </span>
           )}
         </div>
+        <ActiveFilters filters={active} onClearAll={resetFilters} />
         <div className="filter-chips" role="group" aria-label="Transaction type" data-testid="tx-categories">
           {CATEGORIES.map((c) => (
             <button
@@ -270,6 +340,55 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           )}
         </div>
       </div>
+      {filtersOpen && (
+        <FilterSheet
+          types={CATEGORIES}
+          type={category.id}
+          onType={(id) => setCategory(CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0])}
+          dates={DATE_CHOICES}
+          date={date}
+          onDate={(id) => setDate(id as DateChoice)}
+          taxes={taxChoices}
+          tax={tax}
+          onTax={(id) => setTax(id as TaxClass | "all")}
+          minAmount={
+            <>
+              <span className="filter-sheet-amount-field">
+                <input
+                  data-testid="tx-filter-min"
+                  className="filter-amount filter-sheet-amount"
+                  value={minText}
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  placeholder={shown.placeholder}
+                  aria-label={t("activity.list.minAmount")}
+                  aria-invalid={minError}
+                  aria-describedby="tx-filter-min-note"
+                  onChange={(e) => setMinText(e.target.value)}
+                />
+                <span className="filter-sheet-unit" aria-hidden="true">
+                  {UNIT_LABEL[shown.unit]}
+                </span>
+              </span>
+              <span id="tx-filter-min-note" className="field-error filter-sheet-note" data-testid="tx-filter-min-note">
+                {minError ? `Not an amount in ${UNIT_LABEL[shown.unit]}: ignored` : ""}
+              </span>
+            </>
+          }
+          count={historyList.kind === "rows" || historyList.kind === "empty" ? total : null}
+          canClear={active.length > 0}
+          onClear={resetFilters}
+          onClose={() => setFiltersOpen(false)}
+        />
+      )}
+      {exportOpen && (
+        <ExportHistorySheet
+          coreWhy={tax !== "all" ? t("activity.export.coreFiltered") : null}
+          onExport={(format) => void exportCsv(format)}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
       {gaps.length > 0 && (
         <EmptyState
           testId="tx-error"
@@ -288,16 +407,15 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         <LoadingState testId="tx-loading" text="Loading transactions" />
       ) : historyList.kind === "rows" && mode === "list" ? (
         <div data-testid="tx-list">
-          <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="tx" decorate={decorate} />
+          <TxGroups rows={rows} ctx={ctx} onOpen={openRow} testIdPrefix="tx" decorate={decorate} />
         </div>
       ) : historyList.kind === "rows" ? (
-        <TxTable rows={rows} ctx={ctx} onOpen={onOpen} sort={sort} onSort={setSort} />
+        <TxTable rows={rows} ctx={ctx} onOpen={openRow} sort={sort} onSort={setSort} />
       ) : historyList.kind === "failed" ? null : (
         <EmptyState
           testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
           art={empty.art}
           title={empty.title}
-          message={empty.message}
           action={
             empty.action && (
               <DashButton variant="filledBlue" data-testid={empty.action.testId} onClick={() => (historyList.kind !== "empty" ? recheck() : filtered ? clearFilters() : navigate("receive"))}>
@@ -307,6 +425,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           }
         />
       )}
+      <RouteSheet walletId={walletId} network={network} />
       <div ref={sentinel} className="tx-sentinel">
         {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
         {isFetchNextPageError && (

@@ -57,6 +57,7 @@ vi.mock("../onboarding/model", async (original) => ({
   useModel: (model: unknown) => model,
 }));
 
+vi.mock("../payments/coreGap", () => ({ useCoreGapText: () => null }));
 vi.mock("../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../dashpay/queries")>()),
   useNameChecks: () => ({ check: mockState.check, availability: mockState.availability, pending: mockState.pending }),
@@ -66,6 +67,7 @@ vi.mock("../dashpay/queries", async (original) => ({
   useShieldedReadiness: () => mockState.readiness,
   usePlatformSource: () => mockState.platform,
   useUsernameQuote: () => mockState.quote,
+  useUsernameQuoteRead: () => ({ data: mockState.quote, isError: false }),
   useVoteFor: () => "1 hour 30 minutes",
 }));
 
@@ -242,7 +244,7 @@ describe("username flow mid-sync", () => {
     expect(syncingHtml).toContain('data-testid="registration-name"');
     expect(syncingHtml).toContain("Username available");
     expect(syncingHtml).toContain('data-testid="registration-sync-wait"');
-    expect(syncingHtml).toContain("You can check username availability now. Creating and paying for a username is available after sync finishes.");
+    expect(syncingHtml).toContain("You can create a username once the wallet has synced.");
     expect(syncingHtml).toMatch(/data-testid="registration-next"[^>]*disabled=""/);
     expect(syncingHtml).toContain('data-testid="registration-cancel"');
     expect(api.startRegistration).not.toHaveBeenCalled();

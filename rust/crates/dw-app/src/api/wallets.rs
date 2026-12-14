@@ -2,7 +2,10 @@
 //! and payment requests, the address book and labels, load/unload, message
 //! signing and verification.
 
-use dw_engine::{AddressChain, BookEntryInfo, BookPurpose, ReceivePool as EnginePool, WalletLoadState};
+use dw_engine::{
+    AddressChain, BookEntryInfo, BookPurpose, HomePools as EngineHomePools, NoteImport,
+    ReceivePool as EnginePool, TaxCategory, TxNoteRow, WalletLoadState,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -11,7 +14,10 @@ use crate::dto::{Balances, WalletSummary, mirror_enum};
 use crate::ipc::commands;
 use crate::state::parse_wallet_id;
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
+    "NetworkSession::clear_home_pools",
+    "internal: a PIN destroyed at its last attempt clears Home's last figures with it (api/vault.rs)",
+)];
 
 /// A wallet made by `createWallet`. The phrase is secret: the UI shows it
 /// once and checks the user wrote it down (QT-103, IOS-004).
@@ -282,6 +288,95 @@ impl From<BookEntryInfo> for AddressBookEntry {
     }
 }
 
+/// How a transaction counts for taxes, as the user chose it: money that is
+/// income, an expense, or a transfer in or out between the user's own
+/// wallets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TaxCategoryName {
+    Income,
+    Expense,
+    TransferIn,
+    TransferOut,
+}
+
+mirror_enum!(TaxCategory => TaxCategoryName { Income, Expense, TransferIn, TransferOut });
+mirror_enum!(TaxCategoryName => TaxCategory { Income, Expense, TransferIn, TransferOut });
+
+/// A transaction's private note and the tax category the user chose, kept
+/// in the wallet's metadata store and its backups; never sent anywhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TxNote {
+    pub txid: String,
+    pub note: Option<String>,
+    /// `null`: the transaction's default category applies.
+    pub category: Option<TaxCategoryName>,
+    /// UNIX seconds of the last change.
+    pub updated_at: u64,
+}
+
+impl From<TxNoteRow> for TxNote {
+    fn from(r: TxNoteRow) -> Self {
+        let TxNoteRow {
+            txid,
+            note,
+            category,
+            updated_at,
+        } = r;
+        TxNote {
+            txid,
+            note,
+            category: category.map(Into::into),
+            updated_at,
+        }
+    }
+}
+
+/// Home's last Shielded and Platform figures of a wallet, in duffs: what a
+/// cold start counts while those pools are read again. Kept in the app's
+/// data folder (per network, out of backups, deleted with the wallet).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HomePools {
+    pub shielded: Option<u64>,
+    pub platform: Option<u64>,
+}
+
+impl From<EngineHomePools> for HomePools {
+    fn from(p: EngineHomePools) -> Self {
+        HomePools { shielded: p.shielded, platform: p.platform }
+    }
+}
+
+impl From<HomePools> for EngineHomePools {
+    fn from(p: HomePools) -> Self {
+        EngineHomePools { shielded: p.shielded, platform: p.platform }
+    }
+}
+
+/// A note kept outside the wallet (the web view's storage) to move in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TxNoteImport {
+    pub txid: String,
+    pub note: String,
+}
+
+/// What `importTxNotes` did with one note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TxNoteImportOutcome {
+    /// Stored: the transaction had no note.
+    Imported,
+    /// The transaction already has this note.
+    Same,
+    /// The transaction has another note, which is kept.
+    Kept,
+}
+
+mirror_enum!(NoteImport => TxNoteImportOutcome { Imported, Same, Kept });
+
 /// Load state of one registered wallet (QT-101). An unloaded wallet keeps
 /// its data but is absent from `listWallets`, and every wallet-scoped call
 /// for it is `wallet_not_found`.
@@ -464,13 +559,18 @@ commands! {
         bip39_passphrase: Option<String>,
         options: ImportOptions
     ) -> String {
-        let mnemonic = Zeroizing::new(mnemonic.into_bytes());
+        let phrase = Zeroizing::new(mnemonic);
+        let mnemonic = Zeroizing::new(phrase.as_bytes().to_vec());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.unwrap_or_default().into_bytes());
-        let id = state
-            .session()
-            .await?
+        let session = state.session().await?;
+        let id = session
             .import_wallet(mnemonic, bip39_passphrase, options.into())
             .await?;
+        // Checked when generated here, "Later" when generated and not checked, a restore otherwise
+        // (src/phrase_backup.rs).
+        if let Err(e) = crate::phrase_backup::imported(session.data_dir(), &id.to_string(), &phrase) {
+            tracing::warn!(error = %e, "the new wallet's phrase backup was not recorded");
+        }
         Ok(id.to_string())
     }
 
@@ -527,6 +627,9 @@ commands! {
         let result = session.remove_wallet(id, grant_id).await;
         if result.is_ok() {
             state.walletconnect.wallet_removed(&session, id).await;
+            if let Err(e) = crate::phrase_backup::forget(session.data_dir(), &id.to_string()) {
+                tracing::warn!(error = %e, "the removed wallet's phrase backup record stays");
+            }
         }
         state.gift_cards.forget_wallet(session.network(), id).await;
         result?;
@@ -771,6 +874,69 @@ commands! {
     fn tx_label(state, wallet_id: String, txid: String) -> Option<String> {
         let id = parse_wallet_id(&wallet_id)?;
         Ok(state.session().await?.tx_label(id, txid).await?)
+    }
+
+    /// Every private note and tax category of the wallet.
+    #[facade("NetworkSession::tx_notes")]
+    fn tx_notes(state, wallet_id: String) -> Vec<TxNote> {
+        let id = parse_wallet_id(&wallet_id)?;
+        let rows = state.session().await?.tx_notes(id).await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// Home's last Shielded and Platform figures for the wallet (none where
+    /// there are none). The renderer's lock gate refuses it while locked.
+    #[facade("NetworkSession::home_pools")]
+    fn home_pools(state, wallet_id: String) -> HomePools {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.home_pools(id).await?.into())
+    }
+
+    /// Keeps Home's last Shielded and Platform figures for the wallet; none
+    /// at all forgets them.
+    #[facade("NetworkSession::set_home_pools")]
+    fn set_home_pools(state, wallet_id: String, pools: HomePools) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.set_home_pools(id, pools.into()).await?)
+    }
+
+    /// Sets, or clears (`null` or blank), a transaction's private note; at
+    /// most 10,000 characters.
+    #[facade("NetworkSession::set_tx_note")]
+    fn set_tx_note(state, wallet_id: String, txid: String, note: Option<String>) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.set_tx_note(id, txid, note).await?)
+    }
+
+    /// Sets a transaction's tax category; `null` goes back to its default.
+    #[facade("NetworkSession::set_tx_tax_category")]
+    fn set_tx_tax_category(
+        state,
+        wallet_id: String,
+        txid: String,
+        category: Option<TaxCategoryName>,
+    ) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state
+            .session()
+            .await?
+            .set_tx_tax_category(id, txid, category.map(Into::into))
+            .await?)
+    }
+
+    /// Moves notes kept outside the wallet into it, all or none: a note goes
+    /// in only where the transaction has none, so a stored note is never
+    /// replaced. What happened to each, in order.
+    #[facade("NetworkSession::import_tx_notes")]
+    fn import_tx_notes(
+        state,
+        wallet_id: String,
+        notes: Vec<TxNoteImport>,
+    ) -> Vec<TxNoteImportOutcome> {
+        let id = parse_wallet_id(&wallet_id)?;
+        let notes = notes.into_iter().map(|n| (n.txid, n.note)).collect();
+        let got = state.session().await?.import_tx_notes(id, notes).await?;
+        Ok(got.into_iter().map(Into::into).collect())
     }
 
     /// The message stored with a sent transaction (QT-054).

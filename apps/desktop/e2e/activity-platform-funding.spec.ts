@@ -51,8 +51,11 @@ test("Home and Activity show each Core ↔ Platform move once, with the credit o
   await expect(page.getByTestId("tx-detail-amount")).toContainText("0.02");
   await expect(page.getByTestId("tx-detail-facts")).toContainText("0.0198");
   await expect(page.getByTestId("tx-detail-facts")).toContainText("Platform address");
-  await page.getByTestId("tx-detail-technical").locator("summary").click();
-  await expect(page.getByTestId("tx-detail-txid")).toContainText(LOCK);
+  // The technical details open in their own sheet over the transaction's.
+  await page.getByTestId("tx-detail-technical").click();
+  await expect(page.getByTestId("tx-detail-technical-sheet").getByTestId("tx-detail-txid")).toContainText(LOCK);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tx-detail-technical-sheet")).toHaveCount(0);
   await page.keyboard.press("Escape");
   const pending = page.locator(`[data-txid="${PENDING}"]`);
   await pending.click();

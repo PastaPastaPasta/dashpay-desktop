@@ -11,7 +11,7 @@ import { PAYEE } from "./wallet";
 const BALANCE = "32.04698287";
 
 /** What the renderer may ask the engine while locked: the window, the lock and its report, the menus. */
-const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "get_network_choice", "open_network", "lock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
+const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "get_network_choice", "open_network", "lock_status", "device_unlock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
 
 const world = <T>(page: Page, read: (w: World) => T) => page.evaluate(`(${read.toString()})(window.__dwFixture.world)`) as Promise<T>;
 const calls = (page: Page) => page.evaluate(() => [...window.__dwFixture!.calls]);
@@ -168,7 +168,7 @@ test("a payment that arrives between the lock event and the status read is looke
 async function payHeld(page: Page) {
   await page.evaluate((address) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address, amount: 50_000_000, label: null, message: null, memo: null }, username: null }]), PAYEE);
   await expect(page.getByTestId("pay-address")).toHaveValue(PAYEE);
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50000000");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.50");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-continue").click();
   await page.getByTestId("pay-confirm-passphrase").fill(FIXTURE_PASSPHRASE);

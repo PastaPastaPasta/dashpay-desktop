@@ -21,7 +21,7 @@ export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core
 const P = "dashpay.registration.privacy.tip";
 
 export const PRIVACY_COPY = withTable(
-  messageTable("dashpay.registration.privacy", ["title", "titleNoShielded", "body", "shieldedNote", "coreNote", "advanced", "shieldFirst", "withoutPrivacy"]),
+  messageTable("dashpay.registration.privacy", ["title", "titleNoShielded", "shieldedNote", "coreNote", "advanced", "shieldFirst", "withoutPrivacy"]),
   {
     tip: {
       resting: (time: string) => ({ title: t(`${P}.restingTitle`), text: t(`${P}.resting`, { time }) }),
@@ -72,6 +72,8 @@ export interface PaySourceRow {
   balance: string | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
+  /** What of Home's Dash figure the Dash wallet's balance here leaves out (payments/coreGap.ts). */
+  detail?: string | null;
 }
 
 /** The first readiness check that fails, in the engine's order, as the step says it (F16). When a
@@ -203,7 +205,7 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
 }
 
 /** Heading and lead line for `PrivacyStep`: when Shielded is not offered at all, drop the privacy pitch. */
-export function privacyHeading(step: PrivacyStep): { title: string; body: string | null } {
+export function privacyHeading(step: PrivacyStep): { title: string } {
   const shieldedOffered = step.kind !== "sources" || step.rows.some((r) => r.source === "shielded");
-  return shieldedOffered ? { title: PRIVACY_COPY.title, body: PRIVACY_COPY.body } : { title: PRIVACY_COPY.titleNoShielded, body: null };
+  return { title: shieldedOffered ? PRIVACY_COPY.title : PRIVACY_COPY.titleNoShielded };
 }

@@ -13,6 +13,9 @@ import { useVaultLockGuard } from "../../app/vaultLockGuard";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { SheetErrorBoundary } from "../../components/ErrorBoundary";
+import { SelectMenu } from "../../components/SelectMenu";
+import { useCompact } from "../../app/layout";
+import { DateField } from "../../components/DateField";
 import { Sheet } from "../../components/sheet";
 import { bootAgain } from "../../network/switch";
 import {
@@ -188,16 +191,19 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           {t("dashpay.connect.planChanged")}
         </p>
       )}
-      <label className="form-field">
-        {t("dashpay.connect.signInAs")}
-        <select className="verbatim" data-testid="connect-identity" value={flow.identity ?? ""} disabled={!flow.editable} onChange={(e) => flow.setIdentity(e.target.value)}>
-          {sheet.identities.map((i) => (
-            <option key={i.identity} value={i.identity}>
-              {i.username}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="form-field">
+        <span id={`${id}-sign-in-as`}>{t("dashpay.connect.signInAs")}</span>
+        <SelectMenu
+          className="verbatim"
+          testId="connect-identity"
+          label={t("dashpay.connect.signInAs")}
+          labelledBy={`${id}-sign-in-as`}
+          value={flow.identity ?? ""}
+          options={sheet.identities.map((i) => ({ value: i.identity, label: i.username }))}
+          disabled={!flow.editable}
+          onChange={flow.setIdentity}
+        />
+      </div>
       <div className="connect-asks">
         <p className="connect-asks-title" id={`${id}-asks`}>
           {t("dashpay.connect.asks")}
@@ -272,20 +278,23 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
           </button>
         </div>
         {flow.expiryMode === "custom" && (
-          <label className="form-field connect-expiry-custom">
-            {t("dashpay.connect.expiryCustomLabel")}
-            <input
-              type="date"
-              data-testid="connect-expiry-date"
+          // A window's label focuses its date input; a phone's field opens a sheet, which a label
+          // must not hold.
+          <ExpiryField className="form-field connect-expiry-custom">
+            <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiryCustomLabel")}</span>
+            <DateField
+              label={t("dashpay.connect.expiryCustomLabel")}
+              labelledBy={`${id}-expiry-label`}
+              testId="connect-expiry-date"
               min={minCustomExpiryDate(sheet.blockTimeMs)}
               max={maxCustomExpiryDate(sheet.maxExpiresAtMs)}
               value={flow.customExpiryDate}
               disabled={!flow.editable}
-              aria-invalid={expiryProblem !== null}
-              aria-describedby={`${id}-expiry-problem`}
-              onChange={(e) => flow.setCustomExpiryDate(e.target.value)}
+              invalid={expiryProblem !== null}
+              describedBy={`${id}-expiry-problem`}
+              onChange={(v) => flow.setCustomExpiryDate(v)}
             />
-          </label>
+          </ExpiryField>
         )}
       </div>
       <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">
@@ -327,7 +336,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
         <DashButton variant="tintedGray" size="large" type="button" data-testid="connect-deny" disabled={flow.busy} onClick={() => void flow.deny()}>
           {t("dashpay.connect.deny")}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" arm disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null}>
           {t("dashpay.connect.approve")}
         </DashButton>
       </div>
@@ -464,7 +473,7 @@ function AppConnectSheetContent({
   const shortfall = flow.phase === "sheet" && flow.quoteError !== dismissed ? identityShortfall(flow.quoteError) : null;
   return (
     <>
-      <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" closable={flow.closable} onClose={() => flow.close()}>
+      <Sheet title={t("dashpay.connect.title")} width="medium" testId="connect-sheet" grants={flow.grants} closable={flow.closable} onClose={() => flow.close()}>
         <div className="connect-body" data-testid="connect-body" data-phase={flow.phase}>
           <AppHeader flow={flow} walletConnect={walletConnect} />
           <Body flow={flow} network={network} walletConnect={walletConnect} />
@@ -546,4 +555,8 @@ export function AppConnectSheet({
       <AppConnectSheetContent flow={flow} walletId={walletId} network={network} walletConnect={walletConnect} />
     </SheetErrorBoundary>
   );
+}
+
+function ExpiryField({ className, children }: { className: string; children: ReactNode }) {
+  return useCompact() ? <div className={className}>{children}</div> : <label className={className}>{children}</label>;
 }

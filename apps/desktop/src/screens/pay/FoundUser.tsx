@@ -5,9 +5,8 @@
 import { TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState } from "react";
 import type { EligibilityName, NetworkInfo } from "../../api/generated/types";
-import { Chip, DashButton } from "../../components/basics";
+import { DashButton } from "../../components/basics";
 import type { ActionOutcome } from "../../contacts/actions";
-import { unverifiedWarning } from "../../contacts/model";
 import { useContactActions, useEligibility } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -63,7 +62,6 @@ export function FoundUser({
     arm("send");
   };
 
-  const warning = line?.next === "send" ? unverifiedWarning("send", hit.unverified) : line?.next === "acceptAndPay" ? unverifiedWarning("accept", hit.unverified) : null;
   let button = null;
   switch (line?.next) {
     case "send":
@@ -100,7 +98,6 @@ export function FoundUser({
             </h2>
             {payee.sub && <span className="contact-row-username">{payee.sub}</span>}
           </span>
-          {hit.unverified && <Chip tone="warning">{t("pay.contact.unverified")}</Chip>}
         </span>
         <DashButton variant="tintedBlue" size="small" data-testid="pay-found-back" onClick={onBack}>
           {t("pay.contact.change")}
@@ -111,11 +108,6 @@ export function FoundUser({
         {button}
         <TipButton walletId={walletId} identity={hit.identity} username={hit.username} network={network} />
       </div>
-      {warning && (
-        <p className="sheet-warning" role="note" data-testid="pay-found-unverified">
-          {warning}
-        </p>
-      )}
       <Outcome ok={false} text={failed?.text ?? null} testId="pay-found-outcome" />
       <EnableFailure actions={actions} testId="pay-found-enable-outcome" />
       <GrantSheet grants={actions.grants} />

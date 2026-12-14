@@ -46,7 +46,7 @@ pub(crate) async fn open_official(url: String) -> Result<(), AppError> {
             format!("not a release page: {url}"),
         ));
     }
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+    tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
         .await
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))?
         .map_err(|e| AppError::app(AppCode::BrowserOpen, e.to_string()))
@@ -78,13 +78,21 @@ commands! {
     }
 
     /// A start-up milestone of the renderer (`shell`: the window's first
-    /// frame; `first-paint`: the first Overview frame with data). Returns
-    /// milliseconds since the top of `main` and logs them (U5 cold start).
+    /// frame; `lock`: the lock screen's; `ready`: the first frame worth
+    /// showing, when a phone's launch screen comes down; `first-paint`: the
+    /// first Overview frame with data). Returns milliseconds since the top of
+    /// `main` and logs them (U5 cold start).
     #[facade()]
     fn startup_mark(state, mark: String) -> u64 {
         let ms = state.started.elapsed().as_millis() as u64;
         if mark == "shell" {
             crate::shell::webview_health::renderer_drew();
+        }
+        // The launch screen a phone keeps up comes down; the native call waits
+        // for the main thread, so not on this one.
+        if mark == "ready" {
+            let device = state.shell.device();
+            std::thread::spawn(move || device.launch_done());
         }
         // Escaped: the harness reads these lines, so a mark cannot forge one.
         eprintln!("dw-app: startup {} {ms}", mark.escape_debug());
@@ -136,7 +144,7 @@ commands! {
         let _ = state;
         let url = link.url();
         let failed = |e: String| AppError::app(AppCode::BrowserOpen, e).with(ErrorData::Link { url: url.into() });
-        tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+        tauri::async_runtime::spawn_blocking(move || crate::shell::open_detached(url))
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(e.to_string()))

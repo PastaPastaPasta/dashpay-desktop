@@ -472,7 +472,7 @@ describe("onboarding view model: unlock before adding", () => {
     await model.unlockVault("wrong");
     expect(model.step).toBe("unlockVault");
     // The lock screen's policy and copy (D12): the count of attempts left.
-    expect(model.lock.message).toBe("The passphrase entered for the wallet decryption was incorrect. 7 attempts remaining");
+    expect(model.lock.message).toBe("Wrong passphrase. 7 attempts remaining");
     await model.unlockVault("right");
     expect(world.unlockCalls).toEqual([
       { passphrase: "wrong", mixingOnly: false },
@@ -589,9 +589,14 @@ describe("onboarding view model: restore", () => {
     const model = make(world);
     await model.startRestore();
     await model.updateRestoreText(unknown);
-    expect(model.entry.problem).toBe("Word 2 is not in the word list.");
+    expect(model.entry.problem).toBe("“xyzzy” isn't in the word list.");
     // While the last word is typed, only an earlier unknown word is worth saying.
-    expect(model.entry.shownProblem(true)).toBe("Word 2 is not in the word list.");
+    expect(model.entry.shownProblem(true)).toBe("“xyzzy” isn't in the word list.");
+    const two = "abandon xyzzy able about above absent absorb abstract absurd abuse access plugh";
+    world.checks.set(two, { wordCount: 12, unknownWordIndices: [1, 11], language: null, checksum: "invalid" });
+    await model.updateRestoreText(two);
+    expect(model.entry.problem).toBe("2 words aren't in the word list.");
+    expect(model.entry.shownProblem(true)).toBe("“xyzzy” isn't in the word list.");
     await model.updateRestoreText(badSum);
     expect(model.entry.problem).toBe(PhraseText.invalid);
     expect(model.entry.shownProblem(true)).toBeNull();
@@ -856,5 +861,29 @@ describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
     expect(failureText(appError("storage"))).toBe(
       "DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.",
     );
+  });
+});
+
+describe("the one-screen restore (a phone's and, since main's, a computer's)", () => {
+  it("goes from the phrase to the vault choice without an options step; Back returns to the phrase", async () => {
+    const model = make(new FakeWorld());
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    await model.finishRestore();
+    expect(model.step).toBe("choosePassphrase");
+    model.back();
+    expect(model.step).toBe("restorePhrase");
+  });
+
+  it("with a vault already open, adds the wallet straight from the phrase's screen", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    const steps: string[] = [];
+    model.subscribe(() => steps.push(model.step));
+    await model.finishRestore();
+    expect(steps).not.toContain("restoreOptions");
+    expect(model.step).toBe("done");
   });
 });

@@ -1,3 +1,4 @@
+import { defaultTaxClass } from "./taxCategory";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,10 +12,10 @@ import type { Backend } from "../api/backend";
 import type { NetworkInfo, TxRow, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
+import { activityList, activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingFundTxids, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 import { t } from "../i18n";
-import { TxTitle, txTitle } from "../format/tx";
+import { shownAmount, TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -84,6 +85,14 @@ describe("pending transfer labels", () => {
     expect(row.status.kind).toBe("notAccepted");
   });
 
+  it("tags a Shielded or Platform row with its pool only when its title doesn't already name it", () => {
+    const none = new Map();
+    expect(decorateActivityRow(shieldedRow(shield("r")), none)).toMatchObject({ title: "Received in Shielded" });
+    expect(decorateActivityRow(shieldedRow(shield("r")), none)).not.toHaveProperty("tag");
+    expect(decorateActivityRow(platformRow(act("i")), none)).not.toHaveProperty("tag");
+    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Moved to Dash wallet", tag: "Platform" });
+  });
+
   it("decorates Core assetLock rows from pendingShields and ignores stale locks when the status read erred", () => {
     const lockTxid = "ab".repeat(32);
     const queuedTxid = "cd".repeat(32);
@@ -100,8 +109,10 @@ describe("pending transfer labels", () => {
     } as unknown as ShieldedStatus;
 
     const okMap = pendingShieldDispatches(status, false);
-    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "Sent", note: "Pending" });
-    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "Sending…", note: "Pending" });
+    expect(decorateActivityRow(assetLock(lockTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
+    expect(decorateActivityRow(assetLock(queuedTxid), okMap)).toEqual({ title: "To Shielded", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], false))).toEqual({ title: "To Platform", note: "Pending" });
+    expect(decorateActivityRow(assetLock("fundlock"), okMap, undefined, pendingFundTxids([{ txid: "fundlock", duffs: 1, proved: false, consumptionUnknown: false, state: "confirming" }], true))).toEqual({});
     // A problem status never reads as Sent.
     expect(decorateActivityRow(assetLock(lockTxid, "notAccepted"), okMap)).toEqual({});
     // An errored status read drops stale cached pendingShields so it cannot keep showing Sent.
@@ -315,9 +326,9 @@ describe("platform activity rows", () => {
 
 describe("a group that settled with no named winner", () => {
   const unknown = (id: string, over: Partial<PlatformActivity>) => platformRow(act(id, { address: null, winnerKnown: false, ...over }));
-  const MOVE = "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.";
-  const PAY = "This payment and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Before paying again, check whether the recipient was paid.";
-  const TOP_UP = "This top-up and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your identity balance before topping up again.";
+  const MOVE = "Only one of this move and another one from the same Platform addresses went through. Check your Platform balance and Dash wallet before moving again.";
+  const PAY = "Only one of this payment and another one from the same Platform addresses went through. Check whether the recipient was paid before paying again.";
+  const TOP_UP = "This top-up may not have gone through. Check your DashPay balance before topping up again.";
 
   it("titles every row of each kind as settled with another, with the kind's text", () => {
     const rows = [
@@ -387,7 +398,10 @@ describe("shielded activity rows", () => {
     expect([unnamed.category, sourceRowTitle(unnamed)]).toEqual(["platform", "Moved to Dash wallet"]);
     // Whatever its kind, a move between the account's own notes is internal: no sign.
     expect(shieldedRow(shield("s", { kind: "spend", direction: "selfTransfer" })).txType).toBe("platformTransfer");
-    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Paid from Shielded");
+    expect(sourceRowTitle(shieldedRow(shield("e", { kind: "identityTopUp", direction: "out" })))).toBe("Identity balance top-up");
+    // What a scan found coming in reads as received, never "paid".
+    expect(sourceRowTitle(shieldedRow(shield("in", { kind: "spend", direction: "in" })))).toBe("Received in Shielded");
+    expect(sourceRowTitle(shieldedRow(shield("out", { kind: "spend", direction: "out" })))).toBe("Paid from Shielded");
     expect(rowSource(received)).toBe("shielded");
   });
 
@@ -473,7 +487,7 @@ describe("shielded activity rows", () => {
     const noAmount = t("activity.sourceDetail.refusal.heldNoAmount");
     for (const copy of [withAmount, noAmount]) {
       expect(copy).not.toContain("the funds become spendable again");
-      expect(copy).toContain("the hold ends, and any of those funds that another payment hasn't spent become spendable again.");
+      expect(copy).toContain("stay held until it goes through or no longer can");
     }
   });
 });
@@ -757,6 +771,14 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     expect(withShieldedLegs([labeled, named], history)).toEqual([labeled, named]);
   });
 
+  it("reads a lock Shielded status lists as not applied yet as the shield, before the engine marks it (iOS I2)", () => {
+    const [shown] = withShieldedLegs([lock], undefined, [{ txid: "lock1" }]);
+    expect(txTitle(shown)).toBe(TxTitle.shield);
+    expect(defaultTaxClass(shown)).toBe("transferOut");
+    // A lock no record names yet says where the money went, in plain words.
+    expect(txTitle(withShieldedLegs([lock], undefined, [])[0])).toBe("Moved to Platform");
+  });
+
   it("leaves Core rows as they are without a rescanned leg", () => {
     const rows = [lock, unlock];
     expect(withShieldedLegs(rows, undefined)).toBe(rows);
@@ -815,5 +837,36 @@ describe("bounded undated Shielded rows", () => {
       ),
     );
     expect(html).toContain('data-testid="source-detail-when">After ');
+  });
+});
+
+describe("a scan-rebuilt residual (a move's change, only a time range)", () => {
+  it("reads as Shielded change", () => {
+    const residual = { id: "r1", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;
+    expect(sourceRowTitle(shieldedRow(residual))).toBe(SourceRowText.shieldedChange);
+    // Dated by this device's clock, it is the same change.
+    expect(sourceRowTitle(shieldedRow({ ...residual, createdAt: 1_760_000_000, notBefore: undefined, notAfter: undefined }))).toBe(SourceRowText.shieldedChange);
+  });
+});
+
+describe("a Shielded spend a scan found that moved only change", () => {
+  const spend = { id: "s1", kind: "spend", direction: "out", credits: "0", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_200_000 } as const;
+  it("says its amount is not known, never 0.00", () => {
+    const row = shieldedRow(spend);
+    expect(row.amountUnknown).toBe(true);
+    expect(sourceRowTitle(row)).toBe(SourceRowText.shieldedPaid);
+    expect(decorateActivityRow(row, new Map())).toMatchObject({ note: SourceRowText.amountUnknown, hideAmount: true });
+  });
+  it("with a fee known, or a principal, it shows that amount", () => {
+    expect(shieldedRow({ ...spend, feeCredits: "2000000000" }).amountUnknown).toBeUndefined();
+    expect(shieldedRow({ ...spend, credits: "5000000" }).amountUnknown).toBeUndefined();
+  });
+});
+
+describe("Shielded change in a list", () => {
+  it("shows no sign, as the other own moves", () => {
+    const residual = { id: "r2", kind: "spend", direction: "selfTransfer", credits: "97382900000", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: null, notBefore: 1_760_000_000, notAfter: 1_760_086_400 } as const;
+    const row = shieldedRow(residual);
+    expect(shownAmount(row.amount, row.txType).signed).toBe(false);
   });
 });

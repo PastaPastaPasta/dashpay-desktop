@@ -157,6 +157,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
       title={t("dashpay.connect.connected.sheetTitle")}
       width="medium"
       testId="disconnect-sheet"
+      grants={model.grants}
       closable={!model.disconnecting}
       onClose={() => model.closeDisconnect()}
     >
@@ -208,7 +209,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <div className="connected-app-keys-block" role="group" aria-label={t("dashpay.connect.connected.legacyKeysLabel")}>
             <p className="sheet-text">{t("dashpay.connect.connected.legacyKeysBody")}</p>
             {model.quote.keys.map((keyId) => (
-              <label key={keyId} className="checkbox-row">
+              <label key={keyId} className="check-row">
                 <input
                   type="checkbox"
                   checked={model.confirmedLegacyKeys.has(keyId)}
@@ -265,7 +266,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
           <DashButton
             variant="filledBlue"
             size="large"
-            data-testid="disconnect-confirm"
+            data-testid="disconnect-confirm" arm
             disabled={shortfall === null && (model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed)}
             onClick={() => shortfall === null ? void model.confirmDisconnect() : setDismissed(null)}
           >
@@ -384,7 +385,6 @@ export function ConnectedAppsCard({
       ) : query.data.apps.length === 0 ? (
         <div className="identities-empty" data-testid="connected-apps-empty">
           <p>{t("dashpay.connect.connected.empty")}</p>
-          <p className="field-hint">{t("dashpay.connect.connected.emptySub")}</p>
         </div>
       ) : (
         <ul className="connected-apps-list" data-testid="connected-apps-list">

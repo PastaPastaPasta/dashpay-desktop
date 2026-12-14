@@ -43,7 +43,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const credits = (c: string | bigint) => amount(creditsToDuffs(String(c)));
   const { step, quote: q } = flow;
   const row = activity.data?.find((a) => a.id === flow.outcome?.id);
@@ -69,7 +69,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
             <DashButton variant="tintedGray" size="large" data-testid="platform-shield-back" disabled={flow.running} onClick={() => flow.back()}>
               {C.back}
             </DashButton>
-            <DashButton variant="filledBlue" size="large" data-testid="platform-shield-go" disabled={!q || flow.running} why={flow.running ? C.running.title : !q && !flow.quoteError ? C.quoting : null} onClick={() => void flow.confirm()}>
+            <DashButton variant="filledBlue" size="large" data-testid="platform-shield-go" arm disabled={!q || flow.running} why={flow.running ? C.running.title : !q && !flow.quoteError ? C.quoting : null} onClick={() => void flow.confirm()}>
               {C.go}
             </DashButton>
           </div>

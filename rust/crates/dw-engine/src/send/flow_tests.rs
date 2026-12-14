@@ -1006,6 +1006,48 @@ fn address_book_follows_dash_qt_rules() {
     );
 }
 
+/// Private notes and tax categories (lane F2): stored per wallet, a note
+/// trimmed, an import never replacing a stored note, a removed wallet's
+/// write refused.
+#[test]
+fn tx_notes_and_categories_are_kept_per_wallet() {
+    use dw_appdb::{NoteImport, TaxCategory};
+    let f = fixture(false);
+    let s = &f.session;
+    let (t1, t2) = ("ab".repeat(32), "cd".repeat(32));
+    f.engine
+        .block_on(s.set_tx_note(f.wallet, t1.clone(), Some(" lunch ".into())))
+        .unwrap();
+    f.engine
+        .block_on(s.set_tx_tax_category(f.wallet, t1.clone(), Some(TaxCategory::Expense)))
+        .unwrap();
+    let got = f
+        .engine
+        .block_on(s.import_tx_notes(
+            f.wallet,
+            vec![(t1.clone(), "older".into()), (t2.clone(), "gift".into())],
+        ))
+        .unwrap();
+    assert_eq!(got, [NoteImport::Kept, NoteImport::Imported]);
+    let rows = f.engine.block_on(s.tx_notes(f.wallet)).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].note.as_deref(), Some("lunch"));
+    assert_eq!(rows[0].category, Some(TaxCategory::Expense));
+    assert_eq!(rows[1].note.as_deref(), Some("gift"));
+    assert!(matches!(
+        f.engine
+            .block_on(s.set_tx_note(f.wallet, "AB".repeat(32), Some("x".into()))),
+        Err(EngineError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        f.engine.block_on(s.import_tx_notes(
+            f.wallet,
+            vec![(t2.clone(), "y".repeat(crate::MAX_TX_NOTE_CHARS + 1))]
+        )),
+        Err(EngineError::InvalidArgument(_))
+    ));
+}
+
 #[test]
 fn close_waits_for_in_flight_prepare_and_broadcast() {
     let f = fixture(false);
@@ -5135,12 +5177,36 @@ mod normal_payment_beside_mixing {
         d
     }
 
+    /// The review's figures (`TxEstimate`, before the user authorises) say
+    /// when the payment spends a fully mixed coin, as its prepared summary
+    /// says after: a payment from other coins does not.
+    #[test]
+    fn the_estimate_says_when_a_payment_spends_fully_mixed_coins() {
+        let f = fixture(false);
+        f.credit(1, UNMIXED);
+        coinjoin_coin(&f, 2, MIXING, 2);
+        coinjoin_coin(&f, 3, MIXED, 8);
+        let says = |d: &Arc<crate::send::TxDraft>| {
+            f.engine.block_on(d.estimate()).unwrap().spends_fully_mixed
+        };
+        assert!(!says(&draft(&f, UNMIXED / 2)), "the unmixed coin pays");
+        let mixed = draft(&f, MIXED);
+        mixed.set_source(CoinSource::FullyMixedOnly).unwrap();
+        assert!(says(&mixed), "the fully mixed coin pays");
+        // With no session running, a payment larger than the other coins
+        // reaches the fully mixed one last.
+        let all = draft(&f, UNMIXED + MIXING + MIXED);
+        assert!(says(&all), "every coin pays");
+    }
+
     #[test]
     fn a_full_balance_subtract_fee_payment_spends_only_the_unmixed_coin() {
         let f = fixture(false);
         let unmixed = f.credit(1, UNMIXED);
         coinjoin_coin(&f, 2, MIXING, 2);
         coinjoin_coin(&f, 3, MIXED, 8);
+        // Beside a running mixer: its denominations are not ordinary money.
+        f.session.coinjoin.set_mixing_for_test(f.wallet, true);
         // The mixing view tells the two apart: one fully mixed, one not yet.
         assert_eq!(max(&f, CoinSource::FullyMixedOnly), MIXED);
         // A normal payment counts the unmixed coin alone.
@@ -5448,9 +5514,20 @@ mod normal_payment_beside_mixing {
                 .block_on(f.session.max_spendable(id, source, RECOMMENDED))
                 .unwrap()
         };
+        // Denominations on BIP44 addresses are ordinary money: this wallet
+        // never mixes them (Dash Core's ordinary send spends them last).
+        let bip44_denominations: u64 = f
+            .engine
+            .block_on(f.session.utxos(id, CoinFilter::default()))
+            .unwrap()
+            .into_iter()
+            .filter(|u| u.coinjoin_denominated && !u.reserved && !u.user_locked)
+            .map(|u| u.amount)
+            .sum();
+        assert!(bip44_denominations > 0);
         assert_eq!(
             spendable(CoinSource::Any),
-            unmixed_val + change_val + collateral_val
+            unmixed_val + change_val + collateral_val + bip44_denominations
         );
         assert_eq!(spendable(CoinSource::FullyMixedOnly), 2 * d);
 
