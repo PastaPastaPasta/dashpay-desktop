@@ -32,7 +32,7 @@ export function WalletTokens({ walletId, network, receive = false }: { walletId:
   );
 }
 
-function WalletTokensSheet({ walletId, network, onClose }: { walletId: string; network: NetworkInfo; onClose: () => void }) {
+export function WalletTokensSheet({ walletId, network, onClose }: { walletId: string; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const shown = useDisplay(network);
@@ -45,7 +45,7 @@ function WalletTokensSheet({ walletId, network, onClose }: { walletId: string; n
   const date = (secs: number) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" });
   return (
     <Sheet title={t("tokens.title")} width="medium" testId="wallet-tokens" onClose={onClose}>
-      {list.isError ? (
+      {list.isError && !list.data ? (
         <div className="tokens-empty" data-testid="wallet-tokens-identities-error">
           <p className="form-problem" role="alert">{t("tokens.identitiesError")}</p>
           <DashButton variant="tintedBlue" size="small" data-testid="wallet-tokens-identities-retry" onClick={() => void list.refetch()}>

@@ -115,11 +115,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("dashpay-tokens", theme));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
-    await page.evaluate(() => window.__dwFixture!.fail("identities", "none"));
     await page.getByTestId("pay-tokens").click();
-    await expect(page.getByTestId("wallet-tokens-identities-error")).toContainText("Couldn't read your identities");
-    await page.evaluate(() => window.__dwFixture!.fail("identities", null));
-    await page.getByTestId("wallet-tokens-identities-retry").click();
     await row(page, TOKEN.gem).getByTestId("tokens-shielded-balance").waitFor();
     await expect(row(page, TOKEN.gem).getByTestId("tokens-shielded-balance")).toHaveText("765.25");
     await row(page, TOKEN.gem).click();

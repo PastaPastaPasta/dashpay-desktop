@@ -5,10 +5,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { TokenBalance, TokenInfo } from "../../api/generated/types";
-import { TokensCard } from "./TokensCard";
+import type { NetworkInfo } from "../../api/generated/types";
+import { TokensCard, WalletTokensSheet } from "./TokensCard";
 
 type Read = { data?: TokenBalance[]; isPending: boolean; isError: boolean; isSuccess: boolean };
 const read = vi.hoisted(() => ({ current: { isPending: true, isError: false, isSuccess: false } as Read }));
+type IdentityRead = { data?: { identity: string; isMain: boolean; mainName: string | null }[]; isError: boolean; isPending: boolean; refetch: () => void };
+const identities = vi.hoisted(() => ({ current: { isError: false, isPending: true, refetch: () => undefined } as IdentityRead }));
+vi.mock("../../dashpay/identityQueries", () => ({ useIdentityList: () => identities.current }));
+vi.mock("../../api/queries", async (original) => ({
+  ...(await original<typeof import("../../api/queries")>()),
+  useBackend: () => ({ locale: "en" }),
+}));
 vi.mock("../../dashpay/tokens", async (original) => ({
   ...(await original<typeof import("../../dashpay/tokens")>()),
   useTokenBalances: () => ({ ...read.current, refetch: () => undefined }),
@@ -84,5 +92,28 @@ describe("Tokens card", () => {
     const html = render(ok([bal(info("G"), "1250000000000")]), true);
     expect(html).toContain("•••");
     expect(html).not.toMatch(/12[,.\s]500/);
+  });
+});
+
+describe("the wallet's token sheet", () => {
+  const NETWORK = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as NetworkInfo;
+  const sheet = (current: IdentityRead) => {
+    identities.current = current;
+    read.current = ok([]);
+    return renderToStaticMarkup(createElement(WalletTokensSheet, { walletId: "w", network: NETWORK, onClose: () => undefined }));
+  };
+
+  it("says a failed identity read failed and offers a retry, rather than showing no identities", () => {
+    const html = sheet({ isError: true, isPending: false, refetch: () => undefined });
+    expect(html).toContain('data-testid="wallet-tokens-identities-error"');
+    expect(html).toContain("Couldn&#x27;t read your identities");
+    expect(html).toContain('data-testid="wallet-tokens-identities-retry"');
+    expect(html).not.toContain('data-testid="profile-tokens"');
+  });
+
+  it("keeps identities it already read when a later read fails", () => {
+    const html = sheet({ data: [{ identity: "me", isMain: true, mainName: "alice" }], isError: true, isPending: false, refetch: () => undefined });
+    expect(html).not.toContain("wallet-tokens-identities-error");
+    expect(html).toContain('data-testid="profile-tokens"');
   });
 });
