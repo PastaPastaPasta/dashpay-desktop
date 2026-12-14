@@ -31,6 +31,8 @@ pub mod notices;
 #[cfg(desktop)]
 pub mod quit;
 pub mod sleep;
+#[cfg(any(target_os = "ios", all(test, unix)))]
+pub mod stdio;
 #[cfg(desktop)]
 pub mod tray;
 #[cfg_attr(desktop, allow(dead_code))]
