@@ -170,6 +170,20 @@ expect fail "ccache in sh -c export" "$rel" \
   "      - run: sh -c \"export CC='ccache gcc'; make\""
 expect fail "ccache in bash -c assignment" "$rel" \
   "      - run: bash -c \"cd x && CC=ccache make\""
+expect fail "ccache by absolute path" "$rel" '      - run: export CC=/usr/bin/ccache'
+expect fail "ccache compiler directory" "$rel" '      - run: CC=/usr/lib/ccache/gcc make'
+expect fail "ccache compiler directory after CC" "$rel" '      - run: make CC=gcc CXX=/usr/lib/ccache/g++'
+expect fail "exported ccache compiler directory" "$rel" '      - run: export CC=/usr/lib/ccache/gcc'
+expect fail "quoted ccache path" "$rel" '      - run: export CC="/usr/bin/ccache gcc"'
+expect fail "exported ccache lookup" "$rel" '      - run: export CC="$(command -v ccache) gcc"'
+expect fail "ccache lookup after make" "$rel" '      - run: make CC="$(command -v ccache) gcc"'
+expect fail "empty double quotes before ccache" "$rel" '      - run: export CC=""ccache'
+expect fail "empty single quotes before ccache" "$rel" "      - run: export CC=''ccache"
+expect fail "adjacent quotes around ccache" "$rel" '      - run: export CC="""ccache gcc"""'
+expect fail "mixed quotes before ccache" "$rel" "      - run: make CC=\"\"'ccache gcc'"
+expect fail "space inside the quote before ccache" "$rel" '      - run: export CC=" ccache gcc"'
+expect fail "space inside adjacent quotes before ccache" "$rel" '      - run: export CXX=""" ccache g++"'
+expect pass "ordinary compiler path" "$rel" '      - run: export CC=/usr/bin/gcc'
 expect pass "diagnostic text mentioning ccache" "$rel" \
   "      - run: echo \"CC=gcc compiles without ccache\""
 expect pass "matrix axis named env" "$rel" \
