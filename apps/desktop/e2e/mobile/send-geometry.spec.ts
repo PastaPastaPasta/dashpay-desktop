@@ -401,3 +401,40 @@ for (const source of ["Dash wallet", "Shielded balance"] as const)
     await expect(max).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
     await expect(field).toHaveValue(most);
   });
+
+for (const [width, height] of [[390, 844], [360, 740]] as const)
+  test(`B2-04: ${width}×${height} with the keypad up, From and Options end above the footer's fade`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openSend(page, info.project.name);
+    await page.getByTestId("pay-address").fill(ADDRESS);
+    await page.getByTestId("pay-amount").tap().catch(() => undefined);
+    await page.getByTestId("amount-keypad").waitFor();
+    for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await page.getByTestId("pay-fee-line").waitFor();
+    await settle(page);
+    const footer = page.locator(".pay-panel > .pay-footer");
+    const fade = await footer.evaluate((f) => parseFloat(getComputedStyle(f, "::before").height));
+    const top = (await box(footer)).y - fade;
+    const options = await box(page.getByTestId("pay-options-fold"));
+    expect(options.y + options.height, "Options above the fade").toBeLessThanOrEqual(top + 0.5);
+  });
+
+test("a contact payment whose prepare fails inside the engine reads as a plain not-sent result; its message is under Details only", async ({ page }, info) => {
+  await openSend(page, info.project.name, "dashpay-registered");
+  await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", "none"));
+  await page.getByTestId("pay-address").tap();
+  await page.getByRole("option").filter({ hasText: "Bob Builder" }).first().tap();
+  await page.getByTestId("pay-amount").tap().catch(() => undefined);
+  for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  const send = page.getByTestId("pay-confirm-send");
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await send.tap();
+  await expect(page.getByTestId("pay-result-failed")).toBeVisible();
+  // Any failure of a contact payment's prepare sent nothing; the engine's words wait under Details.
+  await expect(page.getByTestId("pay-result-text")).toHaveText("No money was sent. Try again.");
+  await expect(page.getByTestId("pay-result").getByText(/fixture: an internal error/)).toBeHidden();
+  await page.getByTestId("pay-result-error-toggle").tap();
+  await expect(page.getByTestId("pay-result-error-code")).toContainText("internal: fixture: an internal error with no data");
+});

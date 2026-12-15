@@ -329,7 +329,9 @@
   padding: var(--dw-space-xxs);
   border: 0;
   border-radius: var(--dw-radius-standard);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator);
+  /* Over the form, with a faint scrim on what it covers, so a row cut by its edge reads as under it (B2-30). */
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dw-role-text-primary) 18%, transparent), 0 0 0 0.5px var(--dw-role-separator),
+    0 0 0 100vmax color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
 }
 
 [data-layout="compact"] .pay-recipient-popover[data-more-below] {
@@ -522,6 +524,14 @@
    and wraps rather than hides a word. */
 [data-layout="compact"] .pay-amount-main {
   padding-block: var(--dw-space-m) 0;
+}
+
+/* A short phone keeps From and Options above the docked footer with the keypad up (B2-04): the amount
+   takes no room of its own over it, with the keypad or without, so nothing moves when it opens. */
+@media (max-height: 760px) {
+  [data-layout="compact"] .pay-amount-main {
+    padding-block-start: 0;
+  }
 }
 
 [data-layout="compact"] :is(.pay-amount-row, .request-amount-row).ph-amount-row {
