@@ -299,6 +299,7 @@ receive() {
   local a=""
   for _ in $(seq 90); do
     a=$("$ax" texts "$pid" '^y[1-9A-HJ-NP-Za-km-z]{33}$' | head -n 1)
+    [[ -n "$a" ]] || a=$("$ax" wait "$pid" '^QR code of y[1-9A-HJ-NP-Za-km-z]{33}$' 1 2>/dev/null) && a=${a#QR code of }
     [[ -n "$a" ]] && break
     sleep 1
   done
@@ -356,10 +357,10 @@ shield() {
   fi
   "$ax" set "$pid" 'field:^Amount' 0.01 || return 1
   "$ax" press "$pid" '^Continue$' 180 AXButton@last || { echo "Continue never enabled"; return 1; }
-  "$ax" press "$pid" '^Confirm' 120 AXButton@last || return 1
+  "$ax" press "$pid" '^(Confirm|Shield$)' 120 AXButton@last || return 1
   if "$ax" wait "$pid" '^Passphrase$' 5 >/dev/null 2>&1; then
     "$ax" set "$pid" secure:0 "$pass" || return 1
-    "$ax" press "$pid" '^(Confirm|Unlock|Continue)' 30 AXButton || return 1
+    "$ax" press "$pid" '^(Confirm|Unlock|Continue|Shield$)' 30 AXButton || return 1
   fi
   local r
   r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|^Your Shielded balance on Home updates after sync|^Not added yet|failed|could not|couldn.t)' 900) || return 1
