@@ -2,7 +2,7 @@ import type { Tree } from "../core";
 
 export const dashpay = {
   tips: {
-    title: "Tip addresses", send: "Send tip", to: "Tip {name}", core: "Core", platform: "Platform", shielded: "Shielded",
+    title: "Tip addresses", send: "Send tip", to: "Tip {name}", core: "Dash", platform: "Platform", shielded: "Shielded",
     public: "Published addresses are visible to everyone.",
     reuse: "Payments to this public address can be linked.",
     removal: "Anyone who saved it can still send tips.",
@@ -20,7 +20,7 @@ export const dashpay = {
     spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before sending another tip.",
     changed: "Could not verify this tip address again. Reopen the profile and check the address before sending.",
     none: "This user hasn’t published a tip address.", choose: "Choose where to send your tip.",
-    pay: "Tip to {kind}", paying: { core: "Core tip to {name}", platform: "Platform tip to {name}", shielded: "Shielded tip to {name}" },
+    pay: "Tip to {kind}", paying: { core: "Dash tip to {name}", platform: "Platform tip to {name}", shielded: "Shielded tip to {name}" },
   },
   /** The DashPay card on Home and the Join page, by state. `username` is "@" and the name. */
   card: {
