@@ -4,7 +4,7 @@
 // Usage: node scripts/e2e-load-order.mjs
 import { readdirSync, readFileSync } from "node:fs";
 import { register } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformWithOxc } from "vite";
 
@@ -16,12 +16,12 @@ function walk(dir) {
 
 register("./e2e-load-order-hooks.mjs", import.meta.url);
 
-const specs = walk(join(app, "e2e")).filter((f) => /\.spec\.tsx?$/.test(f)).sort();
+const specs = walk(join(app, "e2e")).filter((f) => /\.(spec|test)\.[mc]?[jt]sx?$/.test(f)).sort();
 const failed = [];
 let graph = 0;
 for (const spec of specs) {
-  const { code } = await transformWithOxc(readFileSync(spec, "utf8"), spec, { lang: spec.endsWith(".tsx") ? "tsx" : "ts" });
-  const imports = [...code.matchAll(/^import\s+(?:[^"';]*?from\s+)?["'](\.[^"']+)["']/gm)].map(([, path]) => pathToFileURL(resolve(dirname(spec), path)).href);
+  const { code } = await transformWithOxc(readFileSync(spec, "utf8"), spec, { lang: extname(spec).replace(/^\.[mc]?/, "") });
+  const imports = [...code.matchAll(/^(?:import|export)\s+(?:[^"';]*?from\s+)?["'](\.[^"']+)["']/gm)].map(([, path]) => pathToFileURL(resolve(dirname(spec), path)).href);
   if (imports.length === 0) continue;
   graph++;
   const first = imports.map((url) => `import ${JSON.stringify(`${url}?graph=${graph}`)};`).join("\n");

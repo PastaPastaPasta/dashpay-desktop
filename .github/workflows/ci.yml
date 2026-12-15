@@ -92,7 +92,7 @@ jobs:
   # when renderer dependencies or layout change. A red main is fixed before the next merge.
   # - docs/ or *.md only (not docs/contracts or the generated E0-13 coverage table): nothing.
   # - only apps/desktop (not the paths Rust tests read, below): desktop-renderer (tokens, tsc, vitest,
-  #   and dw-protx's no_operator_signing scan of apps/desktop/src).
+  #   the e2e load-order check, and dw-protx's no_operator_signing scan of apps/desktop/src).
   # - anything else, unknown paths included: lint, rust-linux and desktop-renderer; rust-linux tests only the
   #   changed packages when every such file is under rust/crates/<pkg>/ or rust/bin/<pkg>/ (`crates`).
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
