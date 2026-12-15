@@ -154,6 +154,32 @@ for (const scale of ["1", "1.3"])
       for (const edge of ["top", "bottom", "end"] as const) expect(Math.abs(typed.parts[k][edge] - b[edge]), `${k}: ${edge} does not move`).toBeLessThanOrEqual(0.05);
   });
 
+/** Picks a pool for one end from its menu, as a finger does. */
+async function pick(page: Page, end: "from" | "to", pool: string) {
+  if ((await page.getByTestId(`transfer-${end}`).getAttribute("data-pool")) === pool) return;
+  await page.getByTestId(`transfer-${end}`).tap();
+  await page.getByTestId(`transfer-picker-${pool}`).tap();
+  await expect(page.getByTestId(`transfer-${end}`)).toHaveAttribute("data-pool", pool);
+  await settle(page);
+}
+
+// Every route that takes an amount: Shield, Top Up (to Platform), Unshield, Shielded to Platform, Platform to
+// Shielded. Picking one under the finger moves nothing: the limit's line is held on every route (B2-13).
+const AMOUNT_ROUTES = [["core", "shielded"], ["core", "platform"], ["shielded", "core"], ["shielded", "platform"], ["platform", "shielded"]] as const;
+
+for (const scale of ["1", "1.3"])
+  test(`every amount route keeps the sheet and its parts where they are (text size ${scale})`, async ({ page }) => {
+    await open(page, `&textScale=${scale}`);
+    const first = await parts(page);
+    for (const [from, to] of AMOUNT_ROUTES) {
+      await pick(page, "from", from);
+      await pick(page, "to", to);
+      await expect(page.getByTestId("transfer-limit")).toBeAttached();
+      await settle(page);
+      expectSameParts(first, await parts(page));
+    }
+  });
+
 test("right to left, dark: the same", async ({ page }) => {
   await open(page, "&lang=ar", "dark");
   await walk(page);

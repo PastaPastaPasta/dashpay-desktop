@@ -636,7 +636,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <FiatLine fiat={fiat} duffs={amount ?? 0} hidden={discreet} className="transfer-fiat ph-amount-sub" testId="transfer-amount-fiat" />
         </CompactOnly>
       </div>
-      {HOLDS_LIMIT.has(route) && (
+      {/* A phone holds the limit's line on every route, empty where there is none, so picking a route never moves the sheet. */}
+      {(phone || HOLDS_LIMIT.has(route)) && (
         <p className="transfer-limit ph-slot field-hint" data-testid="transfer-limit">
           {limit !== null && (
             <button type="button" className="transfer-limit-take" data-testid="transfer-limit-take" {...keepsKeypad} disabled={maxOff} onClick={takeMax} aria-label={tr("transfer.limitFill", { amount: limitAmount })}>
