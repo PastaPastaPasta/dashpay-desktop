@@ -4,14 +4,14 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 
 const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null);
 
-async function moveLeftToFinish(page: Page) {
+async function moveLeftToFinish(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
-  await page.goto(`${fixtureUrl("shielded-nine-notes-stops", "light")}&hold=shielded_move_dismiss`);
+  await page.goto(`${fixtureUrl("shielded-nine-notes-stops", theme)}&hold=shielded_move_dismiss`);
   await page.getByTestId("hero").waitFor();
   await openTransfer(page, "shieldedToCore");
   await page.getByTestId("transfer-max").click();
@@ -73,3 +73,26 @@ test("the window: a × that stops one of two moves puts focus on the other move'
   await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-testid^="shielded-move-"][data-testid$="-dismiss"]') ?? false)).toBe(true);
   expect(errors).toEqual([]);
 });
+
+/** How the × draws: its icon's stroke and size, and whether it paints at all. */
+const drawn = (page: Page) =>
+  page.getByTestId("shielded-move-needsUser-dismiss").evaluate((el) => {
+    const svg = el.querySelector("svg")!;
+    const path = svg.querySelector("path")!;
+    const style = getComputedStyle(path);
+    const box = svg.getBoundingClientRect();
+    const width = Number.parseFloat(style.strokeWidth);
+    return { paints: style.stroke !== "none" && width > 0 && box.width > 0 && box.height > 0, stroke: style.stroke, width, box: [box.width, box.height] };
+  });
+
+for (const theme of THEMES)
+  test(`the window: the move's × draws its ×, idle and while it runs (${theme})`, async ({ page }) => {
+    const errors = await moveLeftToFinish(page, theme);
+    expect(await drawn(page), "idle").toMatchObject({ paints: true });
+    await page.getByTestId("shielded-move-needsUser-dismiss").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("shielded-move-needsUser-dismiss")).toHaveAttribute("aria-disabled", "true");
+    expect(await drawn(page), "while it runs").toMatchObject({ paints: true });
+    await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
+    expect(errors).toEqual([]);
+  });

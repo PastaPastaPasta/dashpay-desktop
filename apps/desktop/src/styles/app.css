@@ -8248,6 +8248,18 @@ button.bell-row-open:focus-visible {
   }
 }
 
+/* Its × is the vector icon set's, which is styled only in the phone's layout (compact-design.css): in a
+   window it draws its stroke here, as there. */
+.transfer-attention-dismiss .vicon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Off while something runs: it keeps its place and focus, and looks off. */
 .transfer-attention-dismiss[aria-disabled="true"] {
   opacity: var(--dw-opacity-disabled);
