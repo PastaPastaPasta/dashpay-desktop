@@ -543,6 +543,8 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId("pay-confirm")).toContainText("this creates a PSBT to sign in the wallet that holds the keys.");
+    await expect(page.getByTestId("pay-confirm")).not.toContainText("Do you want to send this payment?");
     await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
