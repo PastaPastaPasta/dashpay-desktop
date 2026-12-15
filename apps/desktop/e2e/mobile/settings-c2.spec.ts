@@ -143,6 +143,25 @@ for (const c of CASES)
     expect(await contrast(page, ink, under), `check ${ink} on ${under}`).toBeGreaterThanOrEqual(4.5);
   });
 
+for (const c of CASES)
+  test(`${c.os}, light: a picker's check keeps the accent (C2-12 changes dark only)`, async ({ page }, info) => {
+    test.skip(info.project.name !== c.project, `${c.project} only`);
+    await openPhone(page, "funded", "light", c.extra, c.os);
+    await fromMore(page, "settings-general");
+    await page.getByTestId("settings-unit-row").or(page.locator('[data-testid$="-row"][aria-haspopup="dialog"]').first()).first().tap();
+    const check = page.locator(".choice-option[aria-checked='true'] .choice-option-check").first();
+    await check.waitFor();
+    const [ink, accent] = await check.evaluate((e) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--dw-role-accent)";
+      e.parentElement!.append(probe);
+      const out = [getComputedStyle(e).stroke, getComputedStyle(probe).color];
+      probe.remove();
+      return out;
+    });
+    expect(ink).toBe(accent);
+  });
+
 // Removing a wallet is irreversible, and the app cannot tell whether an extra recovery word was added:
 // the warning keeps the clause, in the phone's own word for it, never "BIP39" (C2-38, partly, by the
 // funds ruling).
