@@ -1929,17 +1929,17 @@
   display: none;
 }
 
-/* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03), and never more: a
-   phone's reasons are short enough for two, and the clamp only stops one that is not from growing the sheet. */
+/* The fee or the reason it cannot go: two lines held from the first frame (D-02, D-03). A reason is never
+   cut: a longer one grows the sheet, and is brought up above the pinned action row as it lands. */
 [data-layout="compact"] .topup-form .transfer-fee.ph-slot {
   --ph-slot-lines: 2;
   margin: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  max-height: calc(2 * 1lh);
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"] .topup-form > .transfer-fee {
+  scroll-margin-block-end: calc(
+    var(--dw-space-l) + var(--safe-bottom) + var(--dw-space-s) + max(var(--ph-button-large), var(--ph-headline-line) + 28px)
+  );
 }
 
 /* The action row stays in view over the fields: in its place when everything fits, at the sheet's foot when

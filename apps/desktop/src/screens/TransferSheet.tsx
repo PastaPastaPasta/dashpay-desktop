@@ -4,7 +4,7 @@
 // sheet's (ShieldedSheet.tsx, PlatformFundSheet.tsx, PlatformMoveSheet.tsx), unchanged.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { revealAmountRow, useCompact } from "../app/layout";
+import { revealRow, useCompact } from "../app/layout";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
@@ -477,7 +477,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // shown, and nothing scrolls after the first frame.
   const amountRow = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (amountRow.current) revealAmountRow(amountRow.current);
+    if (amountRow.current) revealRow(amountRow.current);
   }, [route]);
   const tr = useT();
   const id = useId();
@@ -547,6 +547,11 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   // Max's own refusal says why it moved nothing ahead of the typed amount's problem, until the amount is edited.
   const problem = maxRefused && refusal !== null ? refusal : (amountProblem ?? refusal);
   const continueWhy = why ?? problem ?? (amount == null ? T.why.amount : null);
+  // A reason longer than the fee line's two held lines grows the sheet: up above the pinned actions as it lands.
+  const feeLine = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (problem && feeLine.current) revealRow(feeLine.current);
+  }, [problem]);
   const maxOff = blocked || !own || !canMax || line.maxing;
   const takeMax = () =>
     probe !== null &&
@@ -642,7 +647,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           )}
         </p>
       )}
-      <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee">
+      <p className={`transfer-fee ph-slot ${problem ? "form-problem" : "field-hint"}`} id={`${id}-fee`} role="status" data-testid="transfer-fee" ref={feeLine}>
         {problem ?? unavailable ?? fee ?? ""}
       </p>
       {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}

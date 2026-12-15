@@ -271,10 +271,11 @@ function stickyFeet(s: Element, field: Element, view: Window): readonly Element[
   return bars;
 }
 
-/** Scrolls an amount row on the app's own keypad into view, the least, past what is pinned over its
- * scroller's foot (the row's scroll-margin); nothing when it shows. Also called as a sheet's form lays
- * out, before it is painted, so the row never jumps into view after the first frame. */
-export function revealAmountRow(row: Element) {
+/** Scrolls a row of a phone's sheet into view, the least, past what is pinned over its scroller's foot
+ * (the row's scroll-margin); nothing when it shows. An amount row on the app's own keypad, also as a
+ * sheet's form lays out, before it is painted, so the row never jumps into view after the first frame;
+ * a fee line's reason as it lands. */
+export function revealRow(row: Element) {
   if (layoutClass() !== "compact") return;
   const view = row.ownerDocument.defaultView!;
   const s = scrollersOf(row).find((p) => /(auto|scroll)/.test(view.getComputedStyle(p).overflowY));
@@ -303,9 +304,9 @@ function revealFocus(doc: Document) {
   if (row) {
     // Now, before the frame that shows the keypad is painted (the inset was just set), and again a frame
     // later where an engine takes the inset late.
-    revealAmountRow(row);
+    revealRow(row);
     view.requestAnimationFrame(() => {
-      if (doc.activeElement === el) revealAmountRow(row);
+      if (doc.activeElement === el) revealRow(row);
     });
     return;
   }

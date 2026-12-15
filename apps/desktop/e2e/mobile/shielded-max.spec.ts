@@ -287,7 +287,7 @@ for (const scale of ["1", "1.3"])
       await expect(page.getByTestId("transfer-fee")).toHaveText(says);
       await settle(page);
       expectSameParts(empty, await parts());
-      // Held to two lines, the clamp idle: nothing of the reason is cut.
+      // Held to its two lines: nothing of the reason is cut.
       const cut = await page.getByTestId("transfer-fee").evaluate((el) => el.scrollHeight > el.clientHeight + 0.5);
       expect(cut, String(says)).toBe(false);
     }
@@ -384,6 +384,69 @@ test("a phone's refusals keep to the fee line's two held lines in the pseudo-loc
     expect(cut, amount).toBe(false);
   }
 });
+
+/** The engine's refusals with no short form, as a move's quote returns them, longest first, and what the fee
+ * line says for each. */
+const LONG_REFUSALS = [
+  ["platform hold", { code: "platform.restored" }, /^DashPay( Desktop)? hasn't finished checking this wallet .* The check runs while Dash Platform is on\.$/],
+  ["tip pending", { code: "shielded.tip_pending" }, /^An earlier Shielded payment may still go through\. Wait for it to settle before sending another tip\.$/],
+  ["unrecorded", { code: "shielded.unrecorded_spend" }, /^A shielded payment from before the restart may still go through\. Confirm to send anyway\.$/],
+  ["rescan hold", { code: "tx_action_refused", data: { kind: "txAction", refusal: "rescanFirst", walletId: null } }, /^Your Dash is held until a check finishes\. Run Rescan from the wallet's birth in Repair\.$/],
+  ["trust mismatch", { code: "platform.trust_mismatch" }, /^Your Shielded account could not be verified against the network\. Nothing was moved\.$/],
+  ["too many notes, none movable", { code: "shielded.too_many_notes", data: { kind: "spendNotes", notes: 60, max: 48, most: "0" } }, /^That takes too many separate Shielded amounts for one move\. Try a smaller amount\.$/],
+  ["context unavailable", { code: "platform.context_unavailable" }, /^Waiting for the network to sync before Shielded can be used\. Try again shortly\.$/],
+] as const;
+
+for (const scale of ["1", "1.3"])
+  test(`a refusal longer than the fee line's two lines is never cut: whole, above the pinned actions as it lands, and the amount still in reach (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-nine-notes", "light", info, `&textScale=${scale}`);
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    const fee = page.getByTestId("transfer-fee");
+    for (const [name, refusal, says] of LONG_REFUSALS) {
+      await page.getByTestId("transfer-amount").fill("");
+      await settle(page);
+      await page.evaluate((r) => {
+        window.__dwFixture!.world.pending.shielded!.quoteRefusal = r;
+      }, refusal);
+      await page.getByTestId("amount-key-1").tap();
+      await expect(fee).toHaveText(says);
+      await settle(page);
+      const g = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        const line = document.querySelector<HTMLElement>('[data-testid="transfer-fee"]')!;
+        const style = getComputedStyle(line);
+        return {
+          cut: line.scrollHeight > line.clientHeight + 0.5 || style.overflowY === "hidden" || style.textOverflow === "ellipsis",
+          lines: Math.round(line.getBoundingClientRect().height / parseFloat(style.lineHeight)),
+          fee: box('[data-testid="transfer-fee"]'),
+          actions: box(".transfer-amount-actions"),
+          sheet: box('[data-testid="transfer-sheet"]'),
+          keypad: box('[data-testid="amount-keypad"]'),
+        };
+      });
+      expect(g.cut, name).toBe(false);
+      expect(g.lines, name).toBeGreaterThanOrEqual(2);
+      // Brought up as it lands: its last line above the pinned actions, inside the sheet, above the keypad.
+      expect(g.fee.bottom, name).toBeLessThanOrEqual(g.actions.top + 0.5);
+      expect(g.fee.top, name).toBeGreaterThanOrEqual(g.sheet.top - 0.5);
+      expect(g.actions.bottom, name).toBeLessThanOrEqual(g.keypad.top + 0.5);
+      // The amount row in reach: the sheet scrolls back to it, above the pinned actions.
+      const row = await page.evaluate(() => {
+        const r = document.querySelector(".ph-amount-row")!;
+        let s: HTMLElement | null = r.parentElement;
+        while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+        s?.scrollTo({ top: 0, behavior: "instant" });
+        const b = r.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, actions: document.querySelector(".transfer-amount-actions")!.getBoundingClientRect().top, sheet: document.querySelector('[data-testid="transfer-sheet"]')!.getBoundingClientRect().top };
+      });
+      expect(row.top, name).toBeGreaterThanOrEqual(row.sheet - 0.5);
+      expect(row.bottom, name).toBeLessThanOrEqual(row.actions + 0.5);
+    }
+    await page.evaluate(() => {
+      delete window.__dwFixture!.world.pending.shielded!.quoteRefusal;
+    });
+  });
 
 for (const scale of ["1", "1.3"])
   test(`Home's row for a move left to finish: its title whole with the amount and its unit on one line, and where the rest goes on one line through the shared address line, its start and end in view (text scale ${scale})`, async ({ page }, info) => {

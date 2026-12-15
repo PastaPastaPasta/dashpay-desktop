@@ -122,6 +122,8 @@ export interface ShieldedWorld {
   moveStopsAt?: number;
   /** The next move of several transitions finds this transition's notes spent elsewhere: it stops for good. */
   moveBlocksAt?: number;
+  /** Every quote of a move out of the pool is refused so, as the engine refuses one (its code and data). */
+  quoteRefusal?: { code: string; data?: unknown };
 }
 
 /** A move of several transitions as the fixture keeps it. */
@@ -754,6 +756,7 @@ const moveFlat = (to: ShieldedMoveTo) => (to === "core" ? WITHDRAWAL_DOCUMENT_FE
 function moveQuote(ctx: Ctx, walletId: string, to: ShieldedMoveTo, credits: string, call: string): { quote: ShieldedSpendQuote; steps: PlannedStep[] | null } {
   const s = shieldedOf(ctx, walletId, call);
   ready(s);
+  if (s.quoteRefusal) raise(s.quoteRefusal.code, "the fixture refuses this move", s.quoteRefusal.data ?? null);
   const flat = moveFlat(to);
   const single = () => ({ quote: to === "core" ? spendQuote(ctx, walletId, credits, true, call, flat) : toPlatformQuote(ctx, walletId, credits, null, call).quote, steps: null });
   const sources = sourcesOf(s);
