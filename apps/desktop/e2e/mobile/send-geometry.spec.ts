@@ -104,20 +104,6 @@ test("B-35, B-36: Options and Advanced are grouped lists on the canvas, sized to
   await expect(page.getByTestId("pay-create-psbt")).toBeVisible();
 });
 
-test("B-37: the address book's title is one line, over the shared search field", async ({ page }, info) => {
-  await openSend(page, info.project.name);
-  await page.getByTestId("pay-address").tap();
-  await page.getByTestId("pay-shortcut-address-book").tap();
-  const sheet = page.getByTestId("address-book-picker");
-  await expect(sheet).toBeVisible();
-  await settle(page);
-  const title = page.locator("#address-book-picker-title");
-  await expect(title).toHaveText("Address book");
-  const lines = await title.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
-  expect(lines).toBe(1);
-  expect((await box(page.getByTestId("address-book-search"))).height).toBeGreaterThanOrEqual(44);
-});
-
 test("B-69: the scanner's Close and title sit where every screen's back button and title do", async ({ page }, info) => {
   await openSend(page, info.project.name);
   const back = await box(page.getByTestId("compact-back"));

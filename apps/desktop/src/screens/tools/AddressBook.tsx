@@ -12,8 +12,6 @@ import { fileErrorText, saveText } from "../../app/files";
 import { navigate } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DataList } from "../../components/DataList";
-import { SearchField } from "../../components/SearchField";
-import { useCompact } from "../../app/layout";
 import { AddressLine } from "../../components/AddressLine";
 import { CopyValue } from "../../components/detail";
 import { addressBookEmpty, type AddressBookStep } from "../../components/emptyStates";
@@ -66,38 +64,30 @@ function AddressList({
 }) {
   const t = useT();
   const id = useId();
-  const compact = useCompact();
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = model.entries;
   const steps: Partial<Record<AddressBookStep, () => void>> = {
     ...emptyActions,
     clear: () => {
       model.setSearch("");
-      focusWhenIdle(compact ? { current: document.getElementById(`${id}-search`) } : searchRef);
+      focusWhenIdle(searchRef);
     },
   };
   return (
     <>
-      {compact ? (
-        // A phone's one search field (B-37).
-        <SearchField id={`${id}-search`} className="verbatim" testId="address-book-search" label={t("tools.addressBook.search")} value={model.search} onChange={(v) => model.setSearch(v)} />
-      ) : (
-        <>
-          <label className="sr-only" htmlFor={`${id}-search`}>
-            {t("tools.addressBook.search")}
-          </label>
-          <input
-            ref={searchRef}
-            id={`${id}-search`}
-            className="tool-field verbatim"
-            type="search"
-            data-testid="address-book-search"
-            placeholder={AddressBookText.searchPlaceholder}
-            value={model.search}
-            onChange={(e) => model.setSearch(e.target.value)}
-          />
-        </>
-      )}
+      <label className="sr-only" htmlFor={`${id}-search`}>
+        {t("tools.addressBook.search")}
+      </label>
+      <input
+        ref={searchRef}
+        id={`${id}-search`}
+        className="tool-field verbatim"
+        type="search"
+        data-testid="address-book-search"
+        placeholder={AddressBookText.searchPlaceholder}
+        value={model.search}
+        onChange={(e) => model.setSearch(e.target.value)}
+      />
       {model.all === null ? (
         !model.error && <LoadingState testId="address-book-loading" text={t("tools.addressBook.loading")} />
       ) : entries.length === 0 ? (
@@ -324,7 +314,6 @@ export function AddressBookPicker({
 }) {
   const t = useT();
   const b = useBackend();
-  const compact = useCompact();
   const [model] = useState(() => new AddressBookModel(b, walletId, network.dirName, purpose, true));
   useModel(model);
   useEffect(() => void model.load(), [model]);
@@ -332,8 +321,7 @@ export function AddressBookPicker({
     if (model.chosen) onChoose(model.chosen.address, model.chosen.label);
   }, [model.chosen, onChoose]);
   return (
-    // A phone's title is the row's name that opened it: one line under the grabber (B-37).
-    <Sheet title={compact && purpose === "send" ? t("pay.recipient.addressBookRow") : purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
+    <Sheet title={purpose === "send" ? t("tools.addressBook.chooseSend") : t("tools.addressBook.chooseSign")} width="medium" testId="address-book-picker" onClose={onClose}>
       <div className="tool-stack">
         <Outcome ok={false} text={model.error} testId="address-book-problem" />
         <AddressList
