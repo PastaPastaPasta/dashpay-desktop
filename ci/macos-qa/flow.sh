@@ -373,7 +373,7 @@ shield() {
 # Home after the shield: the balance rows and any unfinished transfer, over 3 minutes.
 after_shield() {
   home || return 1
-  local i unfinished='(not applied yet| not finished)'
+  local i unfinished='(not applied yet|^Couldn.t add .* to (Shielded|Platform)|^Can.t confirm .* reached (Shielded|Platform)|to (Shielded|Platform) is taking longer than usual)'
   for i in 1 2 3 4 5 6; do
     sleep 30
     echo "--- after $((i * 30)) s"
