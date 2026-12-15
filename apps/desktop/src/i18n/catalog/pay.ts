@@ -429,6 +429,8 @@ export const pay = {
       requestPaid: "A payment for this request was already started from this wallet. Check Activity.",
       requestChanged: "The payment request is no longer open. Open its link again.",
       general: "Go back and try again.",
+      /** A contact payment's prepare step failed, with no sentence of its own (an Accept and pay's accept may have gone out). */
+      contactPrepare: "No money was sent. Try again.",
     },
     /** The engine's code for a payment that was not sent, under Details. */
     errorCode: "Error code",

@@ -17,6 +17,7 @@ import {
   firstBroadcastNotSent,
   NOT_SENT_KEY,
   notSentOutcome,
+  contactPrepareNotSent,
   paysWithUnmixed,
   pendingRefusal,
   PAY_CHECKING,
@@ -243,6 +244,18 @@ describe("the engine's refusals", () => {
     expect(notSentOutcome(err("invalid_argument"))).toEqual({ kind: "failed", text: general, error: "invalid_argument" });
     expect(notSentOutcome(err("send.broadcast_rejected", { kind: "reason", reason: "min relay fee not met" })).error).toBe("send.broadcast_rejected: min relay fee not met");
     expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
+    // A contact payment's prepare that failed with no words of its own: no money was sent; a code with its
+    // own sentence keeps it (an earlier payment to the contact may have gone), and a broadcast never reads so.
+    const contactSaid = (e: AppError) => () => (failureText(e, "test", "DASH", true) === e.message ? null : failureText(e, "test", "DASH", true));
+    expect(notSentOutcome(err("internal"), contactSaid(err("internal")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
+    expect(notSentOutcome(err("invalid_argument"), contactSaid(err("invalid_argument")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
+    expect(notSentOutcome(err("contact.payment_locked"), contactSaid(err("contact.payment_locked")), contactPrepareNotSent()).text).toBe(
+      "Another payment to this contact may have been sent. Try again once it's settled.",
+    );
+    expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true, "DASH", true)).toMatchObject({ kind: "unknown", text: "The payment may have been sent: the network did not answer in time." });
+    // An internal error never headlines its engine message, even where the caller has words for others.
+    const internal = { ...err("internal"), message: "internal error: Invalid identity data: No DashpayExternalAccount found for contact abc" };
+    expect(notSentOutcome(internal, () => failureText(internal, "test", "DASH", true))).toEqual({ kind: "failed", text: general, error: `internal: ${internal.message}` });
     // A refusal with no sentence of its own keeps its own words when the caller has them (a gift card's or a swap's).
     const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
     expect(notSentOutcome(started, () => failureText(started, "test"))).toEqual({ kind: "failed", text: started.message, error: "invalid_argument" });

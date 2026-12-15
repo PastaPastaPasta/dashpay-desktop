@@ -530,3 +530,17 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.screenshot({ path: artifactPath(info, `private-request-pay-${theme}.png`) });
   });
 }
+
+test("a contact payment whose prepare fails inside the engine reads as a plain not-sent result; its message is under Details only", async ({ page }) => {
+  await openPay(page);
+  await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", "none"));
+  await pickerRow(page, "Bob Builder").click();
+  await fillAmount(page, "0.02");
+  await send(page);
+  await expect(page.getByTestId("pay-result-failed")).toBeVisible();
+  // Any failure of a contact payment's prepare sent nothing; the engine's words wait under Details.
+  await expect(page.getByTestId("pay-result-text")).toHaveText("No money was sent. Try again.");
+  await expect(page.getByTestId("pay-result").getByText(/fixture: an internal error/)).toBeHidden();
+  await page.getByTestId("pay-result-error-toggle").click();
+  await expect(page.getByTestId("pay-result-error-code")).toContainText("internal: fixture: an internal error with no data");
+});

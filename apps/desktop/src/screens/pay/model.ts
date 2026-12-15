@@ -668,7 +668,11 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
 
 /** The result sheet's sentence for a payment refused with each code (B-29): what happened and what
  * to do, never the title again. Any other code reads `general`. */
-const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general"]);
+const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "contactPrepare"]);
+
+/** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
+ * accept may have gone out, so it speaks of money only). */
+export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
 export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
   "send.no_peers": "noPeers",
   "send.broadcast_rejected": "rejected",
@@ -685,13 +689,16 @@ export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> 
 };
 
 /** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under
- * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words), else `general`. */
-export function notSentOutcome(e: unknown, unmapped?: () => string): Extract<Outcome, { kind: "failed" }> {
+ * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words, `null` for none),
+ * else `otherwise`, else `general`; an internal error never reads its engine message, which is under Details. */
+export function notSentOutcome(e: unknown, unmapped?: () => string | null, otherwise?: string): Extract<Outcome, { kind: "failed" }> {
   const code = isAppError(e) ? e.code : null;
-  const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : null;
+  // An internal error's message is the engine's, not a sentence for a person: it goes under Details only.
+  const internal = code === "internal" && isAppError(e) ? e.message : null;
+  const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : internal;
   const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
   const key = code ? NOT_SENT_KEY[code] : undefined;
-  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : unmapped ? unmapped() : NOT_SENT_TEXT.general));
+  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (internal === null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */

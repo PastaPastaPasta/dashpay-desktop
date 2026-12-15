@@ -55,6 +55,7 @@ import {
   credentialPrompt,
   failureText,
   notSentOutcome,
+  contactPrepareNotSent,
   isContact,
   keepsPromise,
   mixedSendNotes,
@@ -507,7 +508,12 @@ export function ConfirmSheet({
       const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
       if (notice) attempt.notice(notice);
       else {
-        const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, syncing));
+        // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
+        const said = () => {
+          const text = failureText(e, chain, amountUnit, toContact, syncing);
+          return toContact && isAppError(e) && text === e.message ? null : text;
+        };
+        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : undefined);
         notSent(o.text, o.error);
       }
       return;
@@ -892,6 +898,8 @@ export function ConfirmSheet({
 /** A payment request's rows (BIP70): who asks, from where, its message and its expiry. */
 export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: number }) {
   const t = useT();
+  // A phone names who is paid without a status chip (B2-10): the warning line under the rows says the rest.
+  const compact = useCompact();
   const { merchant } = request;
   return (
     <>
@@ -899,7 +907,7 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         {merchant.kind === "verified" ? (
           <span className="request-merchant">
             <span className="confirm-label verbatim" data-testid="pay-confirm-request-name">{merchant.name}</span>
-            <Chip tone="info">{t("pay.request.verified")}</Chip>
+            {!compact && <Chip tone="info">{t("pay.request.verified")}</Chip>}
           </span>
         ) : request.provider !== undefined ? (
           <span className="request-merchant">
@@ -908,7 +916,7 @@ export function RequestRows({ request, nowMs }: { request: RequestFacts; nowMs: 
         ) : (
           <span className="request-merchant">
             <span className="confirm-label verbatim">{request.requestHost}</span>
-            <Chip tone="warning">{t("pay.request.unverified")}</Chip>
+            {!compact && <Chip tone="warning">{t("pay.request.unverified")}</Chip>}
           </span>
         )}
       </DetailRow>
