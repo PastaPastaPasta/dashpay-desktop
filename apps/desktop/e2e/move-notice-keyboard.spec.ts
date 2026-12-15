@@ -66,6 +66,10 @@ test("the window: a × that stops one of two moves puts focus on the other move'
   await page.keyboard.press("Enter");
   const xs = page.locator('[data-testid^="shielded-move-"][data-testid$="-dismiss"]');
   await expect(xs).toHaveCount(2);
+  // Back from the lock, focus lands on the page's title a frame or more later (App.tsx): let it land
+  // before the × takes focus, or the landing can take focus from the × as it goes.
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body)).toBe(true);
   // The reload holds the × again (the page's address asks for it): let it answer.
   await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
   await xs.first().focus();
