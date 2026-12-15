@@ -457,16 +457,6 @@ export function actionProblem(e: unknown, what: "abandon" | "resend", wallets: r
  * may never confirm, so its coin is pending (`coins.pendingUnproven`). */
 export const withholds = (x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined): boolean => (x?.withheldOutputs.length ?? 0) > 0;
 
-/** The pending coin's line, under the status, while the engine withholds it. */
-export function PendingUnprovenLine({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs"> | undefined }) {
-  if (!withholds(x)) return null;
-  return (
-    <p className="tx-detail-dropped" data-testid="tx-detail-pending-unproven">
-      {t("coins.pendingUnproven")}
-    </p>
-  );
-}
-
 /** Abandon's hint on a payment whose coin is pending, while Abandon is offered. */
 export function UnprovenAbandonHint({ x }: { x: Pick<TxDetailExtrasInfo, "withheldOutputs" | "canAbandon"> }) {
   if (!x.canAbandon || !withholds(x)) return null;
@@ -491,10 +481,7 @@ export function CheckingSpentCoinsLine({ x }: { x: Pick<TxDetailExtrasInfo, "aba
 function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
   const x = useTxDetailExtras(walletId, txid).data;
   return (
-    <>
-      <PendingUnprovenLine x={x} />
-      <CheckingSpentCoinsLine x={x} />
-    </>
+    <CheckingSpentCoinsLine x={x} />
   );
 }
 
