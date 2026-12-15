@@ -13,6 +13,7 @@
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
 
 import { device } from "../app/device";
+import { placePageFocus } from "../app/currentPage";
 import { useCompact } from "../app/layout";
 import { scriptFocus } from "../app/userGesture";
 import { useSheetDrag } from "./sheetDrag";
@@ -379,7 +380,7 @@ export function Sheet({
       const back = (frames = RETURN_FOCUS_FRAMES) => {
         const to = target();
         if (!to?.isConnected) return;
-        if (!to.closest("[inert]")) to.focus();
+        if (!to.closest("[inert]")) placePageFocus(to);
         // A part of the page that goes inert for a moment as the sheet leaves drops focus without a
         // word: look again next frame while it is still lost.
         if (frames > 0 && document.activeElement !== to) requestAnimationFrame(() => lost() && back(frames - 1));
