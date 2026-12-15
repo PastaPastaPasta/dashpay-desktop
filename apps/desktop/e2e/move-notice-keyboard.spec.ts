@@ -96,3 +96,24 @@ for (const theme of THEMES)
     await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
     expect(errors).toEqual([]);
   });
+
+for (const theme of THEMES)
+  test(`the window: a dropped payment's notice draws its ×, idle and while it runs (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(`${fixtureUrl("dropped-one", theme)}&hold=dismiss_dropped_notices`);
+    await page.getByTestId("hero").waitFor();
+    const x = page.getByTestId("dropped-notice-dismiss");
+    const paints = () =>
+      x.evaluate((el) => {
+        const svg = el.querySelector("svg")!;
+        const style = getComputedStyle(svg.querySelector("path")!);
+        const box = svg.getBoundingClientRect();
+        return style.stroke !== "none" && Number.parseFloat(style.strokeWidth) > 0 && box.width > 0 && box.height > 0;
+      });
+    expect(await paints(), "idle").toBe(true);
+    await x.click();
+    await expect(x).toBeDisabled();
+    expect(await paints(), "while it runs").toBe(true);
+    await page.evaluate(() => window.__dwFixture!.release("dismiss_dropped_notices"));
+    expect(errors).toEqual([]);
+  });

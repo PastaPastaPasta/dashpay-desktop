@@ -8248,9 +8248,10 @@ button.bell-row-open:focus-visible {
   }
 }
 
-/* Its × is the vector icon set's, which is styled only in the phone's layout (compact-design.css): in a
-   window it draws its stroke here, as there. */
-.transfer-attention-dismiss .vicon {
+/* A window ×'s icon is the vector icon set's, which is styled only in the phone's layout
+   (compact-design.css): in a window it draws its stroke here, as there. */
+.transfer-attention-dismiss .vicon,
+.notice-dismiss .vicon {
   display: inline-block;
   flex: none;
   vertical-align: middle;
@@ -8823,6 +8824,12 @@ details[open]:not(.row-menu) > summary::before,
 
 .notice-dismiss:disabled {
   opacity: var(--dw-opacity-disabled);
+}
+
+@media (hover: hover) {
+  .notice-dismiss:hover:not(:disabled) {
+    background: var(--dw-role-accent-tint);
+  }
 }
 
 .protocol-advisory-link {
