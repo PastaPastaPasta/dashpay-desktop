@@ -1089,7 +1089,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   });
   const coreSource: ListSource = { pending: recent.isPending, failed: recent.isError, hasSnapshot: recent.data !== undefined, rowCount: coreRows.length };
   const gaps: Retryable[] = [...(sourceGap(coreSource) ? [recent] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
-  useLogHistoryFailure(gaps[0]?.error);
+  useLogHistoryFailure(discreet ? null : gaps[0]?.error);
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();
   };
