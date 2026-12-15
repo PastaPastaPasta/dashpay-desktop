@@ -1015,7 +1015,8 @@ select.verbatim,
 :where(:root[data-layout="compact"]) .tabs {
   padding: var(--dw-space-xxxs);
   border-radius: var(--dw-radius-switcher);
-  background: var(--dw-role-neutral-tint);
+  /* The segmented control's own track and thumb: one selection look, light and dark (C2-12). */
+  background: var(--ph-segment-track);
   width: fit-content;
   flex-wrap: wrap;
 }
@@ -1057,8 +1058,8 @@ select.verbatim,
 }
 
 :where(:root[data-layout="compact"]) .tab[aria-selected="true"] {
-  background: var(--dw-role-card);
-  box-shadow: var(--dw-shadow-card);
+  background: var(--ph-segment-thumb);
+  box-shadow: var(--ph-segment-thumb-shadow);
 }
 
 @media (width < 980px) {

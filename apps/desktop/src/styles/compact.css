@@ -1346,7 +1346,8 @@
 }
 
 [data-layout="compact"] .choice-option-check {
-  stroke: var(--dw-role-accent);
+  /* The selected ink: the accent in light, the lighter link blue on dark cards (C2-12). */
+  stroke: var(--ph-tab-active);
   stroke-width: 2.4;
   visibility: hidden;
 }
