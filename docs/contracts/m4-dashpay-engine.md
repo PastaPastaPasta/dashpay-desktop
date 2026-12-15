@@ -1907,6 +1907,7 @@ pub enum ShieldedError {
     ShieldPending { txid: String },
     TooManyInputs { inputs: u64, max: u64 },
     TooManyNotes { notes: u64, max: u64, most: u64 },
+    MoveUnderMinimum { min: u64, most: u64 },
     PoolTooSmall { notes: u64, required: u64 },
     UnrecordedSpend,
     TipPending,
