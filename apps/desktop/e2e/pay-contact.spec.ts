@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -145,22 +145,17 @@ for (const theme of FUNCTIONAL_THEMES) {
       await fillAmount(page, "0.01");
       const sheet = page.getByTestId("pay-confirm");
       await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
-      await expect(sheet.locator(".confirm-question")).toHaveText(payee === GRACE ? `Accept ${GRACE}'s contact request and send this payment?` : "Do you want to send this payment?");
+      const question = payee === GRACE ? `Accept ${GRACE}'s contact request and send this payment?` : "Do you want to send this payment?";
+      await expect(sheet).toContainText(question);
       await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(payee === GRACE ? 1 : 0);
       // The status region is there, empty, before the wallet changes, so the reason is announced when it fills.
       const status = sheet.getByTestId("pay-confirm-watch-only-status");
       await expect(status).toHaveAttribute("role", "status");
       await expect(status).toHaveText("");
-      // A refresh of the wallet list while the sheet is open (not the first load: Pay waits for the list)
-      // reports the wallet watch-only.
-      await page.evaluate(`(() => {
-        const f = window.__dwFixture;
-        const wallet = f.world.wallets[0];
-        wallet.summary = { ...wallet.summary, watchOnly: true };
-        f.emit({ kind: "walletLoadChanged", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
-      })()`);
+      await makeWalletWatchOnly(page);
       await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
-      await expect(sheet.locator(".confirm-question")).toHaveCount(0);
+      await expect(sheet).not.toContainText("send this payment?");
+      await expect(sheet).not.toContainText("Accepted with this payment");
       await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(0);
       await expect(sheet.getByTestId("pay-confirm-contact")).toContainText(payee);
       await expect(sheet.getByTestId("pay-confirm-total")).toBeVisible();
