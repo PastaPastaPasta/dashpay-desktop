@@ -109,6 +109,8 @@ function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unl
   const typing = !unlock.deviceLock && unlock.fieldShown;
   return (
     <form className="phone-form" onSubmit={unlock.submit} data-testid="lock-form" data-typing={typing || undefined}>
+      {/* The screen's heading for a screen reader where the dial's label stands for it. */}
+      {!(typing && !unlock.biometric) && <h1 className="sr-only">{unlock.deviceLock ? t("lock.device.welcome") : t("lock.title")}</h1>}
       {unlock.keyLost && <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>}
       {unlock.mixing}
       {(unlock.deviceLock ? !unlock.keyLost : unlock.biometric) && (

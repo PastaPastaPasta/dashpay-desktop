@@ -23,7 +23,7 @@ async function checkFit(page: Page, top: number, bottom: number) {
     if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight + 1) out.push("screen scrolls");
     for (const el of root.querySelectorAll<HTMLElement>("button, input, h1, p, .phone-brand, .pin-dots, .network-capsule")) {
       const r = el.getBoundingClientRect();
-      if (!r.width || getComputedStyle(el).visibility === "hidden") continue;
+      if (!r.width || getComputedStyle(el).visibility === "hidden" || el.closest(".sr-only")) continue;
       const text = document.createRange();
       text.selectNodeContents(el.querySelector(".phone-unlock-label") ?? el);
       const label = text.getBoundingClientRect();
@@ -115,12 +115,27 @@ for (const textScale of ["1", "1.3"])
     await expect(page.getByTestId("lock-report-flow")).toHaveCount(3);
     await settle(page);
     // Everything the report says, and the quick row, can be brought on screen: never clipped.
-    for (const part of [report, page.getByTestId("lock-quick")]) {
-      await part.scrollIntoViewIfNeeded();
-      await expect(part).toBeInViewport({ ratio: 1 });
-    }
+    await report.scrollIntoViewIfNeeded();
+    await expect(report).toBeInViewport({ ratio: 1 });
+    await page.getByTestId("lock-screen").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(page.getByTestId("lock-quick")).toBeInViewport({ ratio: 1 });
     // The report sits above the pad, as before the redesign.
     const pad = await page.getByTestId("lock-pin-keys").boundingBox();
     const box = await report.boundingBox();
     expect(box!.y + box!.height).toBeLessThanOrEqual(pad!.y + 0.5);
+  });
+
+for (const textScale of ["1", "1.3"])
+  test(`a PIN lock with no report fits a 360 × 640 phone without scrolling, text ${textScale}`, async ({ page }, info) => {
+    const android = info.project.name === "android-chromium";
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPhone(page, "funded", "light", `&prompt=cancel&safeTop=24&safeBottom=16&textScale=${textScale}`, android ? "android" : "ios");
+    await fromMore(page, "lock");
+    await expect(page.getByTestId("lock-screen")).toHaveAttribute("data-unlock", "pin");
+    await settle(page);
+    const screen = page.getByTestId("lock-screen");
+    const { scroll, client } = await screen.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+    expect(scroll, `content ${scroll} in ${client}`).toBeLessThanOrEqual(client);
+    const quick = (await page.getByTestId("lock-quick").boundingBox())!;
+    expect(quick.y + quick.height, "the quick row ends above the home indicator").toBeLessThanOrEqual(640 - 16 + 0.5);
   });
