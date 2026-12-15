@@ -257,6 +257,9 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
       // A refused key turns biometric unlock off: the button goes with it.
       void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     }
+    // A typed passphrase refused because the wallet opens with the phone's lock or a PIN: the status
+    // this screen drew from was out of date, so it is read again.
+    if (!ok && (model.code === "app.device_unlock_required" || model.code === "app.pin_required")) void queryClient.invalidateQueries({ queryKey: ["deviceUnlock"] });
     return ok;
   };
   // The listener below runs after later renders: it calls the latest `unlockWith`.
