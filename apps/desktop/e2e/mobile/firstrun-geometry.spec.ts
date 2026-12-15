@@ -222,10 +222,25 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
     expect(Math.abs((await box(page.getByTestId("restore-suggestion").first())).x - field.x)).toBeLessThanOrEqual(0.5);
   });
 
-  test("A2-08: the resting screen has no line repeating Advanced options", async ({ page }, info) => {
-    await restore(page, info);
-    await expect(page.getByTestId("restore-bip39-hint")).toHaveCount(0);
-  });
+  for (const [size, scale] of [[{ width: 360, height: 640 }, "1"], [{ width: 360, height: 640 }, "1.3"], [null, "1"]] as const)
+    test(`A2-08: the extra-word line sits right under the field, on screen at rest${size ? ` at 360 × 640, text ${scale}` : ""}`, async ({ page }, info) => {
+      if (size) await page.setViewportSize(size);
+      await openPhone(page, "no-wallet", "light", `&textScale=${scale}`, osOf(info));
+      await page.getByTestId("onboarding-restore").tap();
+      await page.getByTestId("restore-input").waitFor();
+      await settle(page);
+      const hint = page.getByTestId("restore-bip39-hint");
+      await expect(hint).toHaveText("If you added an extra recovery word, enter it under Advanced options.");
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      // No hole: the field, its verdict line (kept), then the hint.
+      const gap = (await box(hint)).y - (await box(page.getByTestId("restore-input"))).bottom;
+      expect(gap, `field to hint ${gap}`).toBeLessThanOrEqual(56);
+      // Typing a word floats the chips over the hint: the hint and Continue do not move.
+      const before = [await box(hint), await box(page.getByTestId("restore-finish"))];
+      await page.getByTestId("restore-input").fill("address army metal bo");
+      await expect(page.getByTestId("restore-suggestion").first()).toBeVisible();
+      expect([await box(hint), await box(page.getByTestId("restore-finish"))]).toEqual(before);
+    });
 
   test("a last word no word starts with is marked and named at once, in the line kept for it", async ({ page }, info) => {
     await restore(page, info);
@@ -292,6 +307,10 @@ test.describe("A-71: the lock screen", () => {
     const pad = await expectOnePad(page, "lock-pin");
     expect(pad.across).toBeLessThanOrEqual(24.5);
     expect(pad.down).toBeGreaterThanOrEqual(15.5);
+    // The keys' widened targets (half a gap past each key) end above the quick row under the pad.
+    const reach = await page.getByTestId("lock-pin-key-0").evaluate((k) => k.getBoundingClientRect().bottom - parseFloat(getComputedStyle(k, "::after").bottom));
+    const quick = await box(page.getByTestId("lock-quick"));
+    expect(reach, `targets end at ${reach}, the quick row starts at ${quick.y}`).toBeLessThanOrEqual(quick.y);
   });
 
   test("a device unlock's caption sits a step under its disc", async ({ page }, info) => {

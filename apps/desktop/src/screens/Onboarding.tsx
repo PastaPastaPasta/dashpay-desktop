@@ -222,7 +222,6 @@ function Step({
   setRestoreText: (text: string) => void;
 }) {
   const t = useT();
-  const compact = useCompact();
   const deviceLock = useDeviceProtected();
   const method = useUnlockMethodName();
   const pinVault = isPinWallet(useDeviceUnlock());
@@ -305,12 +304,9 @@ function Step({
             }}
             coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
-          {/* A phone's Advanced options sits with Continue and opens on the extra word: no line repeats it. */}
-          {!compact && (
-            <p className="onboarding-note" data-testid="restore-bip39-hint">
-              {t("onboarding.restore.bip39Hint")}
-            </p>
-          )}
+          <p className="onboarding-note" data-testid="restore-bip39-hint">
+            {t("onboarding.restore.bip39Hint")}
+          </p>
           <RestoreAdvanced model={model} />
           <DashButton
             variant="filledBlue"

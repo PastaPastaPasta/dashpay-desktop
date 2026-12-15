@@ -1052,15 +1052,19 @@
   box-sizing: border-box;
 }
 
-/* The header: Back on the wordmark's centre line (not the wordmark-and-chip block's), and the
-   network chip a full step above the step bars. */
+/* The header of a step with Back: Back on the wordmark's centre line (not the wordmark-and-chip
+   block's), and the network chip a full step above the step bars. Welcome's and the notice's
+   headers, with no Back, stay as they are. */
 [data-layout="compact"] .onboarding-header {
   row-gap: var(--dw-space-m);
-  align-items: start;
   margin-bottom: var(--dw-space-l);
 }
 
-[data-layout="compact"] .onboarding-header > .onboarding-header-side {
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) {
+  align-items: start;
+}
+
+[data-layout="compact"] .onboarding-header:has([data-testid="onboarding-back"]) > .onboarding-header-side {
   display: flex;
   height: var(--onboarding-logo-height, 30px);
   align-items: center;
@@ -1418,6 +1422,34 @@
   margin-inline: calc(-1 * var(--compact-gutter-start)) calc(-1 * var(--compact-gutter-end));
   padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
   scroll-padding-inline: var(--compact-gutter-start) var(--compact-gutter-end);
+}
+
+/* First run's restore keeps no empty row for the chips: the verdict line sits right under the field
+   and the next line (the extra-word hint) right under it; the chips, while a word is typed without
+   the keyboard (over the keyboard they dock, below), float over what follows, never moving it. */
+[data-layout="compact"] .onboarding-body .phrase-input {
+  position: relative;
+  grid-template-rows: auto minmax(var(--dw-type-footnote-line), auto);
+}
+
+[data-layout="compact"] .onboarding-body .phrase-input > [aria-live] {
+  grid-row: 2;
+  align-self: start;
+}
+
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-suggestions {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  z-index: var(--z-raised);
+  min-height: calc(var(--compact-tap) + var(--dw-space-xs));
+  background: var(--dw-role-card);
+}
+
+/* While the chips float there, the line under them steps aside (its room kept), so no half-covered
+   text shows below them at large text. */
+[data-layout="compact"]:not([style*="--keyboard-inset"], [data-keyboard]) .onboarding-body .phrase-input:has(> .phrase-suggestions) + .onboarding-note {
+  visibility: hidden;
 }
 
 [data-layout="compact"] .phrase-input > [aria-live] {
