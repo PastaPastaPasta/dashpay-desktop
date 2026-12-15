@@ -195,8 +195,13 @@ export const coinjoin = {
     mixUpTo: "Mix up to {amount}",
     /** A window's line before `maxCore`. */
     targetLine: "Mixes until {target} is fully mixed.",
-    /** Under the amount: what mixing it may take from the wallet. */
-    maxCore: "Uses up to {amount}, plus fees.",
+    /** A window's line: what mixing it may take from the wallet. */
+    maxCore: "Mixing may use up to {amount}, plus network fees.",
+    /** A phone's line under the amount, two sentences: the plan's target (not the amount typed), then
+     * the most it may move into CoinJoin (the target can overshoot by one coin of the largest
+     * denomination plus a collateral; that money stays in CoinJoin, it is not spent). */
+    phoneTarget: "Mixes until {target} is mixed.",
+    phoneMoves: "Moves up to {amount} into CoinJoin, plus fees.",
     aboveCore: "Not enough Dash: {amount} available to mix.",
     belowMinimum: "You need at least {amount} to mix.",
     /** The mixer's target is a whole number of Dash: an amount with decimals is refused. */

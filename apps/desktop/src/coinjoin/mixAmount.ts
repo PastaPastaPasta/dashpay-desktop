@@ -152,6 +152,9 @@ export const MIX_AMOUNT_COPY = {
   mixUpTo: (amount: string) => t("coinjoin.mixAmount.mixUpTo", { amount }),
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
   maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
+  /** A phone's line for a plan: its target (not the amount typed), then the most it may move. */
+  phoneLine: (plan: Pick<MixAmountPlan, "targetDash" | "maxCoreDuffs">, figure: (duffs: number) => string) =>
+    `${t("coinjoin.mixAmount.phoneTarget", { target: figure(plan.targetDash * DUFFS_PER_DASH) })} ${t("coinjoin.mixAmount.phoneMoves", { amount: figure(plan.maxCoreDuffs) })}`,
 };
 
 /** One wallet's mix-an-amount move in one place: the typed amount, and Start mixing. */

@@ -74,7 +74,7 @@ export function MixAmountForm({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefLine(duffs));
-  // A cap ("up to") never reads below itself: every duff.
+  // A phone's target and cap ("up to"), every duff: a cap never reads below itself.
   const capText = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   const compact = useCompact();
   const fiat = useFiat();
@@ -121,6 +121,11 @@ export function MixAmountForm({
   const plan = check && "ok" in check ? check.ok : null;
   const problem = maxProblem ?? (text !== "" && typed === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem);
   const ready = amount != null && plan !== null && !flow.busy && maxProblem === null;
+  const phoneLine = (p: { targetDash: number; maxCoreDuffs: number }) => MIX_AMOUNT_COPY.phoneLine(p, capText);
+  // A phone's line sits over the sentence for the most it can mix, kept hidden in the same cell: the cell
+  // is as tall as the taller of the two at any text size, so a key or a refusal moves nothing.
+  const restCheck = compact && most !== null && most > 0 && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(most, coreDuffs, coinjoin, settings, limits, fmt, others, pending) : null;
+  const rest = restCheck && "ok" in restCheck ? phoneLine(restCheck.ok) : "";
   const line =
     problem ??
     (flow.started && coinjoin?.state !== "idle"
@@ -131,8 +136,8 @@ export function MixAmountForm({
         ? ""
         : plan
         ? compact
-          ? MIX_AMOUNT_COPY.maxCore(capText(plan.maxCoreDuffs))
-          : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(capText(plan.maxCoreDuffs))}`
+          ? phoneLine(plan)
+          : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
         : most === null
           ? T.loading
           : "");
@@ -152,7 +157,7 @@ export function MixAmountForm({
     : compact || amount == null || !plan
       ? MIX_AMOUNT_COPY.mix
       : text === ""
-        ? MIX_AMOUNT_COPY.mixUpTo(capText(plan.maxCoreDuffs))
+        ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs))
         : MIX_AMOUNT_COPY.mixAmount(discreet ? shown.masked() : `${shown.brief(amount)} ${shown.name}`);
   const Actions = onCancel ? PlainActions : ActionBar;
   return (
@@ -224,9 +229,20 @@ export function MixAmountForm({
         )}
         {compact && <FiatLine fiat={fiat} duffs={typed ?? 0} hidden={discreet} className="ph-amount-sub" testId="mix-amount-fiat" />}
       </div>
-      <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
-        {line}
-      </p>
+      {compact ? (
+        <div className="mix-amount-slot">
+          <p className="field-hint mix-amount-sizer" aria-hidden="true">
+            {rest}
+          </p>
+          <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
+            {line}
+          </p>
+        </div>
+      ) : (
+        <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
+          {line}
+        </p>
+      )}
       {problem && most === null && (
         <span className="sr-only" id={`${id}-loading`}>
           {T.loading}

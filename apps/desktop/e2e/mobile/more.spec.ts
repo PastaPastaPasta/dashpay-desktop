@@ -161,7 +161,7 @@ test("CoinJoin off says what mixing is in one line; its one button is Mix, what 
   await expect(page.getByTestId("coinjoin-status-title")).toHaveText("Mixing is off");
   await expect(page.getByTestId("coinjoin-what")).toHaveText("Mixing makes your payments harder to trace. Each round pays a small network fee.");
   await expect(page.getByTestId("mix-amount-start")).toHaveText("Mix");
-  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Uses up to \d[\d.,]* tDASH, plus fees\.$/);
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until \d[\d.,]* tDASH is mixed\. Moves up to \d[\d.,]* tDASH into CoinJoin, plus fees\.$/);
   // The stop note is for while mixing.
   await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
   await expect(page.getByTestId("coinjoin-action")).toHaveCount(0);

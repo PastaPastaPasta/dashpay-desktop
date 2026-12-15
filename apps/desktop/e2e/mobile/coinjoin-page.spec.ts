@@ -27,7 +27,7 @@ test("the amount takes whole Dash from the engine's smallest target up, refused 
   await amount.fill("1");
   await expect(line).toHaveText("You need at least 2.00 tDASH to mix.");
   await amount.fill("3");
-  await expect(line).toHaveText(/^Uses up to [\d.]+ tDASH, plus fees\.$/);
+  await expect(line).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
 });
 
@@ -46,7 +46,7 @@ test("mixing is said once, by the status card, and Stop leaves nothing under the
   await page.getByTestId("coinjoin-stop-confirm").tap();
   await expect(page.getByTestId("coinjoin-status")).not.toHaveAttribute("data-state", /^(starting|mixing|stopping)$/);
   // Off again, the line says what Mix would take, as it does before the first start.
-  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Uses up to [\d.]+ tDASH, plus fees\.$/);
+  await expect(page.getByTestId("mix-amount-line")).toHaveText(/^Mixes until [\d.]+ tDASH is mixed\. Moves up to [\d.]+ tDASH into CoinJoin, plus fees\.$/);
   await expect(page.getByTestId("coinjoin-stop-leaves")).toHaveCount(0);
 });
 
