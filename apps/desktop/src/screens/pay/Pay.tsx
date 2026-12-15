@@ -45,7 +45,7 @@ import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type 
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
-import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, sourceLabel, type PaySource } from "./fromBalance";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type PaySource } from "./fromBalance";
 import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
@@ -409,7 +409,7 @@ export function Pay({
   const freeCoinJoin = useCoinJoinFree(walletId, network, { sheetsMounted: contact === null });
   // One payment from Shielded is one transition: what it can take, when not every note.
   // To a Platform address Shielded pays through Transfer's move first: no figure of one transition there.
-  const shieldedMost = useShieldedMost(walletId, contact === null && address?.route === "core" ? "core" : "send", typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff && address?.route !== "platform");
+  const shieldedMost = useShieldedMost(walletId, shieldedMostKind(contact !== null, address?.route), typeof pools.shielded === "number" && pools.shielded > 0 && !spendsOff && address?.route !== "platform");
   const rows = fromRows({
     coreDuffs: coreRowFigure, coreGap: coreGapWords, coreGapCoinJoin: coinjoinPart, chosen: source, compact, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     mixedFailed: mixedAvailableRead.failed, mixedHeld: coinjoin?.balances.heldFromMixing,
