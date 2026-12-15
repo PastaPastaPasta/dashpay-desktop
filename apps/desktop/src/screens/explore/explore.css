@@ -1137,13 +1137,28 @@ button.explore-row:hover {
   color: inherit;
 }
 
-/* The credit's ⓘ is drawn in the chip's own text colour, not MapLibre's black disc (over MapLibre's
-   own compact and open fills). */
-.explore-map .maplibregl-ctrl-attrib:is(.maplibregl-compact, .maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
-  background-color: var(--dw-role-text-secondary);
+/* The credit's ⓘ is a line glyph in the chip's own text colour, not MapLibre's black disc. It is
+   drawn on ::after so the button itself stays unmasked and keeps its focus ring. */
+.explore-map .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
   background-image: none;
+}
+
+.explore-map .maplibregl-ctrl-attrib-button::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background-color: var(--dw-role-text-secondary);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.2'/%3E%3Cpath d='M10 9v4.5'/%3E%3Ccircle cx='10' cy='6.4' r='.4' fill='black'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7.2'/%3E%3Cpath d='M10 9v4.5'/%3E%3Ccircle cx='10' cy='6.4' r='.4' fill='black'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .explore-map .maplibregl-ctrl-attrib-button::after {
+    background-color: ButtonText;
+    forced-color-adjust: none;
+  }
 }
 
 /* The credit's toggle is a <summary>: the app's disclosure chevron (details > summary::before) is

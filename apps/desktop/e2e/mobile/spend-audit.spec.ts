@@ -186,18 +186,24 @@ test("B-62, B-85, B-84: one place's directions and call show once, in slots cent
     const text = a.querySelector(".maplibregl-ctrl-attrib-inner")!.getBoundingClientRect();
     const button = a.querySelector(".maplibregl-ctrl-attrib-button")!;
     const look = getComputedStyle(button);
+    const glyph = getComputedStyle(button, "::after");
     return {
       gap: button.getBoundingClientRect().left - text.right,
       chevron: getComputedStyle(button, "::before").maskImage ?? "",
-      ink: look.backgroundColor,
       picture: look.backgroundImage,
+      buttonMask: look.maskImage || look.webkitMaskImage || "none",
+      ink: glyph.backgroundColor,
+      glyphMask: glyph.maskImage || glyph.webkitMaskImage || "",
       text: getComputedStyle(a).color,
     };
   });
   expect(c.gap, "credit text clear of its ⓘ").toBeGreaterThanOrEqual(0);
   expect(c.chevron).not.toContain("svg");
-  // B2-46: the ⓘ is the chip's text colour, not MapLibre's black disc.
+  // B2-46: the ⓘ is the chip's text colour, not MapLibre's black disc, drawn beside the button so
+  // the button is unmasked and keeps its focus ring.
   expect(c.picture).toBe("none");
+  expect(c.buttonMask).toBe("none");
+  expect(c.glyphMask).toContain("svg");
   expect(c.ink).toBe(c.text);
   await page.getByTestId("explore-merchant-row").first().tap();
   const sheet = page.getByTestId("explore-merchant-sheet");
