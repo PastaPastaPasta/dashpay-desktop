@@ -15,7 +15,7 @@
 // held identity keys (`identity.keys_missing`), and the lock report, which is the scenario's
 // (`World.cut`), not derived from the leases.
 
-import { shieldedTipAddress } from "./shielded";
+import { shieldedSeam } from "./shieldedSeam";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus } from "./phone";
 import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
@@ -880,7 +880,7 @@ function previewTip({ walletId, identity, kind }: CommandArgs["dashpay_preview_t
   const w = wallet(ctx.world, walletId);
   if (kind === "core") return receiveAddress(w, w.receive.issued + 1, null).address;
   if (kind === "platform") return "tdash1" + "q".repeat(30) + String(dp.platformTipIndex ?? 0).padStart(8, "0");
-  return shieldedTipAddress(ctx, walletId);
+  return shieldedSeam.tipAddress(ctx, walletId);
 }
 
 export const HANDLERS: Handlers = {

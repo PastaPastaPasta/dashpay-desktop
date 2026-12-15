@@ -8,7 +8,7 @@ import { useCompact } from "../../app/layout";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { CopyValue, middleTruncate } from "../../components/detail";
-import { PoolIcon } from "../../components/PoolIcon";
+import { PoolIcon } from "../../components/ReceivePoolIcon";
 import { Sheet } from "../../components/sheet";
 import { saveErrorText } from "../../dashpay/editProfile";
 import { useT } from "../../i18n";

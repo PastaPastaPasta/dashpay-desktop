@@ -61,6 +61,17 @@ fn sig_refused(r: Result<Option<Offer>, Rejection>) -> String {
 }
 
 #[test]
+fn a_payload_of_512_mib_is_allowed_but_one_byte_more_is_refused() {
+    let mut manifest: Manifest = serde_json::from_slice(&read("manifests/good.json")).unwrap();
+    let version = Version::parse(&manifest.version).unwrap();
+    let entry = manifest.platforms.get_mut(PLATFORMS[0]).unwrap();
+    entry.size = 512 * 1024 * 1024;
+    entry.check(&version).unwrap();
+    entry.size += 1;
+    assert_eq!(entry.check(&version), Err(Rejection::Size(entry.size)));
+}
+
+#[test]
 fn a_good_manifest_offers_the_platforms_file() {
     let offer = check_named("good").unwrap().unwrap();
     assert_eq!(*offer.version(), Version::new(1, 0, 1));
