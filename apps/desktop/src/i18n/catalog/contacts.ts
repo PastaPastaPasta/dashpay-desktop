@@ -3,7 +3,7 @@ import type { Tree } from "../core";
 export const contacts = {
   title: "Contacts",
   add: "Add contact",
-  addOpen: "Add a New Contact is already open.",
+  addOpen: "Add a new contact is already open.",
   tryAgain: "Try again",
   unlock: "Unlock",
   joinDashPay: "Join DashPay",
