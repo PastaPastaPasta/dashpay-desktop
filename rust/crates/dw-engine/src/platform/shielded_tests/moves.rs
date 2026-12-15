@@ -580,10 +580,11 @@ fn an_opening_refused_while_its_record_cannot_be_written_reads_stopped() {
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
     *lib.probe.lock().unwrap() = None;
-    if let Ok(o) = &got {
-        assert_eq!(o.view.state, State::Stopped, "{o:?}");
-        assert!(o.stopped.is_some(), "{o:?}");
-    }
+    assert_eq!(
+        got.as_ref().err().map(|e| e.code()),
+        Some("internal"),
+        "the refusal is the call's error: {got:?}"
+    );
     let shown = views(&fx, &lib);
     assert!(
         shown
@@ -992,20 +993,25 @@ fn finishing_a_dismissed_move_reports_no_refusal() {
     );
     let mut refused = got.clone();
     refused.stopped = Some("shielded.coins_changed".into());
-    let failed = |events: &[EngineEvent]| -> Vec<String> {
+    let statuses = |events: &[EngineEvent]| -> Vec<MoveProgressStatus> {
         (events.iter())
             .filter_map(|e| match e {
-                EngineEvent::MoveProgress {
-                    status: MoveProgressStatus::Failed { code },
-                    ..
-                } => Some(code.clone()),
+                EngineEvent::MoveProgress { status, .. } => Some(status.clone()),
                 _ => None,
             })
             .collect()
     };
     for (outcome, want) in [
-        (got, vec![]),
-        (refused, vec!["shielded.coins_changed".to_owned()]),
+        (got, vec![MoveProgressStatus::Running]),
+        (
+            refused,
+            vec![
+                MoveProgressStatus::Running,
+                MoveProgressStatus::Failed {
+                    code: "shielded.coins_changed".into(),
+                },
+            ],
+        ),
     ] {
         fx.events.0.lock().unwrap().clear();
         let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
@@ -1018,7 +1024,8 @@ fn finishing_a_dismissed_move_reports_no_refusal() {
                 move_progress::move_outcome,
             ))
             .unwrap();
-        assert_eq!(failed(&fx.events.0.lock().unwrap()), want);
+        let seen = statuses(&fx.events.0.lock().unwrap());
+        assert_eq!(seen, want);
     }
 }
 
@@ -2880,36 +2887,6 @@ fn list_in_send(
     seen
 }
 
-/// Home's listing while the opening transition is with the library reads
-/// it in flight: pending, nothing to finish. It settles none of the record
-/// (the move holds the wallet's lock), and the opening then goes and the
-/// rest runs.
-#[test]
-fn a_listing_while_the_opening_is_in_flight_reads_pending() {
-    let fx = Fixture::new(0);
-    let lib = wallet_of(nine());
-    let seen = list_in_send(&fx, &lib, false);
-    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
-    let out = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
-    *lib.probe.lock().unwrap() = None;
-    let mid = seen.lock().unwrap().clone();
-    assert_eq!(mid.len(), 1, "the listing ran inside the opening's call");
-    assert_eq!(
-        (mid[0].state, mid[0].can_finish),
-        (State::Pending, false),
-        "{mid:?}"
-    );
-    assert_eq!(lib.spent().len(), 2);
-    assert_eq!(out.view.state, State::Done, "{out:?}");
-    assert_eq!(views(&fx, &lib)[0].state, State::Done);
-    assert!(
-        records(&fx)[0]
-            .steps
-            .iter()
-            .all(|s| s.noted == StepNote::Done)
-    );
-}
-
 /// An opening refused while its record cannot be written reads pending to
 /// a listing while its call runs, and stopped once the wallet is idle
 /// (#2411): never unfinished, never finishable.
@@ -2952,7 +2929,11 @@ fn a_confirmed_opening_whose_record_cannot_be_written_finishes_the_rest() {
     let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
     let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
     *lib.probe.lock().unwrap() = None;
-    assert_eq!(got.view.state, State::Unfinished, "{got:?}");
+    assert_eq!(
+        (got.view.state, got.stopped.as_deref()),
+        (State::Unfinished, None),
+        "{got:?}"
+    );
     let record = records(&fx)[0].clone();
     assert_eq!(
         (record.steps[0].noted.clone(), record.opening),
@@ -2973,4 +2954,207 @@ fn a_confirmed_opening_whose_record_cannot_be_written_finishes_the_rest() {
     let done = finish(&fx, &lib, &id, &fx.grant(10 * DASH)).unwrap();
     assert_eq!(done.view.state, State::Done, "{done:?}");
     assert_eq!(lib.spent().len(), 2, "only the rest was sent");
+}
+
+/// An opening refused while neither its outcome can be written nor the
+/// notes read after it: the call returns the refusal, never a pending move,
+/// and the record left behind (`Sending`, flagged) reads stopped to every
+/// reader after it, with nothing to finish and nothing signed.
+#[test]
+fn an_opening_refused_while_its_record_and_the_notes_cannot_be_read_returns_the_refusal() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    *lib.fail_at.lock().unwrap() =
+        Some((0, PlatformWalletError::ShieldedBuildError("refused".into())));
+    let wallet = fx.wallet;
+    outcome_write_fails(&fx, &lib);
+    lib.unreadable_after_spend.store(true, Ordering::SeqCst);
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2));
+    *lib.probe.lock().unwrap() = None;
+    lib.unreadable_after_spend.store(false, Ordering::SeqCst);
+    lib.notes_unreadable.store(false, Ordering::SeqCst);
+    assert_eq!(
+        got.as_ref().err().map(|e| e.code()),
+        Some("internal"),
+        "the refusal, never a pending move: {got:?}"
+    );
+    let record = records(&fx)[0].clone();
+    assert_eq!(
+        (record.steps[0].noted.clone(), record.opening),
+        (StepNote::Sending, true)
+    );
+    let sent = lib.spent().len();
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish, shown[0].moved_credits),
+        (State::Stopped, false, 0),
+        "{shown:?}"
+    );
+    assert!(records(&fx)[0].opening, "a settling read keeps the flag");
+    let id = record.id.clone();
+    let again = finish(&fx, &lib, &id, &fx.grant(10 * DASH));
+    assert!(
+        again
+            .as_ref()
+            .is_ok_and(|o| o.view.state == State::Stopped && o.stopped.is_none()),
+        "{again:?}"
+    );
+    let left = run(&fx, &lib, move |s, lib| async move {
+        moves::dismiss(&s, wallet, &*lib, &id).await
+    })
+    .unwrap();
+    assert_eq!(left.state, State::Stopped);
+    assert_eq!(views(&fx, &lib)[0].state, State::Stopped);
+    assert_eq!(lib.spent().len(), sent, "nothing more signed");
+}
+
+/// A flagged opening first read while another call holds the wallet's lock
+/// (no settle) keeps `Sending`; once its notes read spent it is unfinished,
+/// and a Finish sends only the rest, never writing the move dismissed. A
+/// record without the flag reads the same from there.
+fn busy_first_read_then_spent(opening: bool) -> (State, State, bool, State, Vec<u64>, bool) {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = opening;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let wallet = fx.wallet;
+    let first = run(&fx, &lib, move |s, lib| async move {
+        let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
+        let _busy = lock.lock().await;
+        moves::views(&s, wallet, &*lib).await
+    })
+    .unwrap();
+    assert_eq!(
+        records(&fx)[0].steps[0].noted,
+        StepNote::Sending,
+        "not settled"
+    );
+    spend_notes(&lib, &record.steps[0]);
+    let shown = views(&fx, &lib);
+    let got = finish(&fx, &lib, "feed", &fx.grant(10 * DASH));
+    (
+        first[0].state,
+        shown[0].state,
+        shown[0].can_finish,
+        got.map(|o| o.view.state).unwrap_or(State::Unreadable),
+        lib.spent().iter().map(|s| s.credits).collect(),
+        records(&fx)[0].dismissed,
+    )
+}
+
+#[test]
+fn a_flagged_opening_read_while_busy_resumes_once_spent() {
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let rest = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]).steps[1].credits;
+    for opening in [true, false] {
+        assert_eq!(
+            busy_first_read_then_spent(opening),
+            (
+                State::Pending,
+                State::Unfinished,
+                true,
+                State::Done,
+                vec![rest],
+                false
+            ),
+            "opening {opening}"
+        );
+    }
+}
+
+/// A spend of unknown result marked at the first read: no settle, the
+/// flagged opening reads stopped, a Finish is refused, nothing signed.
+#[test]
+fn a_flagged_opening_with_a_marked_spend_signs_nothing() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let mut record = record_of(&notes, all, &[StepNote::Sending, StepNote::Planned]);
+    record.opening = true;
+    let lib = wallet_of(notes);
+    put(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    fx.engine
+        .block_on(async move {
+            (s.leases)
+                .record_unrecorded_spend(wallet, [9; 32], [7; 32], vec![[200; 32]])
+                .await
+        })
+        .unwrap();
+    let shown = views(&fx, &lib);
+    assert_eq!(
+        (shown[0].state, shown[0].can_finish),
+        (State::Stopped, false)
+    );
+    assert_eq!(records(&fx)[0].steps[0].noted, StepNote::Sending);
+    let grant = fx.grant(10 * DASH);
+    assert!(finish(&fx, &lib, "feed", &grant).is_err());
+    assert!(lib.spent().is_empty());
+}
+
+type Seen = Arc<Mutex<Vec<(State, bool, Vec<StepNote>, bool)>>>;
+
+/// Home's listing from another thread while each transition is with the
+/// library: pending, nothing to finish, and the record not rewritten (the
+/// move holds the wallet's lock, so the listing settles nothing).
+#[test]
+fn a_listing_during_each_hand_off_reads_pending_and_rewrites_nothing() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let seen: Seen = Arc::default();
+    let (s, wallet, at, weak) = (
+        Arc::clone(&fx.s),
+        fx.wallet,
+        Arc::clone(&seen),
+        Arc::downgrade(&lib),
+    );
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        let (s, at, weak) = (Arc::clone(&s), Arc::clone(&at), weak.clone());
+        std::thread::spawn(move || {
+            let lib = weak.upgrade().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let shown = rt.block_on(moves::views(&s, wallet, &*lib)).unwrap();
+            let all = rt.block_on(read_all(&s, wallet));
+            at.lock().unwrap().push((
+                shown[0].state,
+                shown[0].can_finish,
+                all[0].steps.iter().map(|x| x.noted.clone()).collect(),
+                all[0].opening,
+            ));
+        })
+        .join()
+        .unwrap();
+        true
+    }));
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let got = start(&fx, &lib, To::Core, all, &fx.grant(7 * DASH + DASH / 2)).unwrap();
+    *lib.probe.lock().unwrap() = None;
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        vec![
+            (
+                State::Pending,
+                false,
+                vec![StepNote::Sending, StepNote::Planned],
+                true
+            ),
+            (
+                State::Pending,
+                false,
+                vec![StepNote::Done, StepNote::Sending],
+                false
+            ),
+        ]
+    );
+    assert_eq!(lib.spent().len(), 2);
+    assert_eq!(views(&fx, &lib)[0].state, State::Done);
 }

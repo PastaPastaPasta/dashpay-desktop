@@ -215,7 +215,11 @@ pub(super) struct Recorder(pub(super) Mutex<Vec<EngineEvent>>);
 
 impl EventSink for Recorder {
     fn emit(&self, event: EngineEvent) {
-        self.0.lock().unwrap().push(event);
+        // A test's failed assert while it reads the events must not make the
+        // engine's teardown panic again.
+        (self.0.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(event);
     }
 }
 

@@ -65,8 +65,11 @@
 //! the first not done is ready and the move was not dismissed, unfinished
 //! ([`DashPay::shielded_move_finish`] runs the rest, under a grant of at
 //! least what is left of the reviewed total); else stopped, with what
-//! moved. A record of another version is shown unreadable and never acted
-//! on.
+//! moved. A new move's opening transition handed off with its outcome not
+//! noted and its notes free never went: the move reads stopped. A listing
+//! while a call holds the wallet's lock reads any handed-off transition
+//! whose notes read free pending: it may be with the library. A record of
+//! another version is shown unreadable and never acted on.
 //!
 //! [`DashPay::shielded_move_finish`]: super::dashpay::DashPay
 
@@ -1713,7 +1716,7 @@ async fn run_steps(
                 ran.unresolved = spent.unresolved;
                 ran.pending_reason = spent.pending_reason;
             }
-            Err(e) if refused_first && written.is_ok() => return Err(e),
+            Err(e) if refused_first => return Err(e),
             Err(e) => ran.stopped = Some(e.code().to_owned()),
         }
         if !go_on || written.is_err() {
@@ -2092,8 +2095,8 @@ pub(crate) async fn views(
             }
         }
     }
-    // The call that flags an opening holds the lock until it notes the
-    // outcome: while the lock is held, a flagged opening is in flight.
+    // A call holding the lock may have a transition with the library, noted
+    // handed off and its notes still free until it goes: in flight.
     let busy = idle.is_none();
     drop(idle);
     if settles {
@@ -2103,8 +2106,12 @@ pub(crate) async fn views(
     let mut out = Vec::with_capacity(known.len() + all.other.len());
     for mut r in known {
         let mut states = states(&r, &notes);
-        if busy && opening_never_went(&r, &states) {
-            states[0] = StepState::Pending;
+        if busy {
+            for (step, state) in r.steps.iter().zip(states.iter_mut()) {
+                if handed(step) && *state == StepState::Ready {
+                    *state = StepState::Pending;
+                }
+            }
         }
         let unfinished = move_state(&r, &states) == ShieldedMoveState::Unfinished;
         // An unfinished one whose address is never the wallet's reads
