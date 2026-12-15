@@ -91,12 +91,13 @@ describe("pending transfer labels", () => {
     expect(row.status.kind).toBe("notAccepted");
   });
 
-  it("tags a Shielded or Platform row with its pool only when its title doesn't already name it", () => {
+  it("tags a Shielded or Platform row with its pool only when its title doesn't already name it, and never an own move", () => {
     const none = new Map();
     expect(decorateActivityRow(shieldedRow(shield("r")), none)).toMatchObject({ title: "Received in Shielded" });
     expect(decorateActivityRow(shieldedRow(shield("r")), none)).not.toHaveProperty("tag");
     expect(decorateActivityRow(platformRow(act("i")), none)).not.toHaveProperty("tag");
-    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Withdraw", tag: "Platform" });
+    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).toMatchObject({ title: "Withdraw" });
+    expect(decorateActivityRow(platformRow(act("m", { kind: "moveToCore" })), none)).not.toHaveProperty("tag");
   });
 
   it("decorates Core assetLock rows from pendingShields and ignores stale locks when the status read erred", () => {
@@ -132,10 +133,9 @@ describe("pending transfer labels", () => {
     const errMap = pendingShieldDispatches(status, true);
     expect(errMap.size).toBe(0);
     expect(decorateActivityRow(assetLock(lockTxid), errMap)).toEqual({});
-    // A settled shield asset lock carries the Shielded tag.
-    expect(decorateActivityRow({ ...assetLock(lockTxid, "confirmed"), purpose: { kind: "shield" } }, errMap)).toEqual({ tag: "Shielded" });
-    // A Core Unshield payout carries the Shielded tag.
-    expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, purpose: { kind: "fromShielded" } }, errMap)).toEqual({ tag: "Shielded" });
+    // A settled shield asset lock and a Core Unshield payout carry no pool chip: their names say it.
+    expect(decorateActivityRow({ ...assetLock(lockTxid, "confirmed"), purpose: { kind: "shield" } }, errMap)).toEqual({});
+    expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, purpose: { kind: "fromShielded" } }, errMap)).toEqual({});
     // A Core receive matching a completed Buy swap carries the Swap title, asset icon, and Swap tag.
     const buyOrder = {
       id: "ord-swap",
@@ -612,7 +612,8 @@ describe("merging into Activity", () => {
     const rows = mergeActivity([other, lock], false, [fund]);
     expect(ids(rows)).toEqual(["other", "lock"]);
     expect(rows[1]).toMatchObject(lock);
-    expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Top Up", tag: "Platform" });
+    expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Top Up" });
+    expect(decorateActivityRow(rows[1], new Map())).not.toHaveProperty("tag");
     expect(activityList([lock], false, [fund], { dateFrom: 900 }).extraShown).toEqual([]);
     expect(mergeActivity([lock], true, [fund])).toEqual([rows[1]]);
   });
@@ -956,11 +957,11 @@ describe("a rescanned Shielded round trip (issue 283)", () => {
     const [shown, unlocked, other] = withShieldedLegs([lock, unlock, core("pay1", 100)], history);
     expect(shown.purpose).toEqual({ kind: "shield" });
     expect(txTitle(shown)).toBe(TxTitle.shield);
-    expect(decorateActivityRow(shown, new Map())).toEqual({ tag: "Shielded" });
+    expect(decorateActivityRow(shown, new Map())).toEqual({});
     expect(unlocked.purpose).toEqual({ kind: "fromShielded" });
     expect(txTitle(unlocked)).toBe("Unshield");
     expect(detailWhat(unlocked)).toBe("Unshield");
-    expect(decorateActivityRow(unlocked, new Map())).toEqual({ tag: "Shielded" });
+    expect(decorateActivityRow(unlocked, new Map())).toEqual({});
     expect(other).toEqual(core("pay1", 100));
   });
 

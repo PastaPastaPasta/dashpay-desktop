@@ -115,8 +115,8 @@ describe("chips and icons", () => {
     expect(txIcon("sendToAddress", status(), 0)).toBe("sent");
   });
 
-  it("shows a self-send fee as money that left", () => {
-    expect(shownAmount(-429, "sendToSelf")).toEqual({ duffs: -429, signed: true });
+  it("shows a self-send's fee unsigned, as every own move is", () => {
+    expect(shownAmount(-429, "sendToSelf")).toEqual({ duffs: 429, signed: false });
     expect(shownAmount(-429, "platformTransfer")).toEqual({ duffs: 429, signed: false });
     expect(shownAmount(-429, "sendToAddress")).toEqual({ duffs: -429, signed: true });
   });
@@ -373,14 +373,17 @@ describe("one icon and sign per move, the same in the list and the details sheet
   type Case = [title: string, row: Pick<TxRow, "txid" | "txType" | "category" | "amount" | "label" | "purpose">, icon: TxIcon, signed: boolean];
   const core = (txType: TxTypeName, amount: number, purpose?: TxPurpose) => ({ txid: "ab".repeat(32), txType, category: "platform" as const, amount, label: null, purpose });
   const cases: Case[] = [
-    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", true],
+    ["Shield", core("assetLock", -500, { kind: "shield" }), "internalTransfer", false],
     ["Unshield", core("platformTransfer", 500, { kind: "fromShielded" }), "internalTransfer", false],
     ["Withdraw", core("platformTransfer", 500, { kind: "fromPlatform" }), "internalTransfer", false],
-    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "sent", true],
-    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "sent", true],
-    ["Top Up", core("assetLock", -500), "sent", true],
+    ["Top Up", core("assetLock", -500, { kind: "platformTopUp" }), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500, { kind: "identityTopUp", identityIndex: 0 }), "internalTransfer", false],
+    ["Top Up", core("assetLock", -500), "internalTransfer", false],
+    // A lock that pays for something is a payment: it keeps its sign and the Send icon.
+    ["Username @alice", core("assetLock", -500, { kind: "usernameRegistration", username: "alice" }), "sent", true],
+    ["Invitation", core("assetLock", -500, { kind: "invitation" }), "sent", true],
     ["Received", core("platformTransfer", 500), "received", true],
-    ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", true],
+    ["Sent to yourself", { ...core("sendToSelf", -226), category: "internalTransfer" }, "internalTransfer", false],
     ["a Platform row's move", { ...core("platformTransfer", 500), txid: "platform:fromShielded:a1" }, "internalTransfer", false],
   ];
   it.each(cases)("%s", (title, row, icon, signed) => {

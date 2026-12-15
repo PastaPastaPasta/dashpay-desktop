@@ -299,11 +299,19 @@ export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
 }
 
+/** The purposes of a Core asset lock that moves the wallet's own money between its balances (Shield,
+ * Top Up), as against one that pays for something (a username, an invitation, a Shielded payment). */
+const OWN_LOCKS: ReadonlySet<string> = new Set(["shield", "platformTopUp", "identityTopUp"]);
+
 /** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
- * record names is money that arrived (it may be someone else's payment), so it reads as received. A Shielded
- * or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. A Core
+ * asset lock that moves the wallet's own money (Shield, Top Up, or a lock no record names) is a move between
+ * its own balances, as Unshield and Withdraw are: one rule for every own move. A Shielded or Platform row's
+ * txid is `<source>:<kind>:<id>`, never a Core one. */
 export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
-  return row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":") ? "recvWithAddress" : row.txType;
+  if (row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":")) return "recvWithAddress";
+  if (row.txType === "assetLock" && (!row.purpose || OWN_LOCKS.has(row.purpose.kind))) return "platformTransfer";
+  return row.txType;
 }
 
 /** A payment to yourself or an internal move (the icon and chip). */
@@ -311,10 +319,10 @@ export function isInternal(type: TxTypeName): boolean {
   return type === "sendToSelf" || type === "platformTransfer";
 }
 
-/** The amount a row or detail shows. A self-send shows its fee as money that left; only a pool move
- * between the wallet's own pools is shown unsigned. */
+/** The amount a row or detail shows. An own move (between the wallet's own balances, or a payment to
+ * itself, whose figure is its fee) is shown unsigned; every other amount with its sign. */
 export function shownAmount(amount: number, type: TxTypeName): { duffs: number; signed: boolean } {
-  return type === "platformTransfer" ? { duffs: Math.abs(amount), signed: false } : { duffs: amount, signed: true };
+  return type === "platformTransfer" || type === "sendToSelf" ? { duffs: Math.abs(amount), signed: false } : { duffs: amount, signed: true };
 }
 
 export function isMixing(type: TxTypeName): boolean {

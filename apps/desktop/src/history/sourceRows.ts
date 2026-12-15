@@ -516,8 +516,10 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   return {
     title,
     ...(party ? { party } : {}),
-    // "Received in Shielded" says it already: one statement, not the title and a chip.
-    ...(title.includes(tag) ? {} : { tag }),
+    // "Received in Shielded" says it already: one statement, not the title and a chip. A move
+    // between the wallet's own balances (Shield, Unshield, Top Up, Withdraw) carries no pool chip:
+    // its name says where the money went.
+    ...(title.includes(tag) || row.txType === "platformTransfer" ? {} : { tag }),
     ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : row.amountUnknown ? { note: SourceRowText.amountUnknown, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
   };
 };
@@ -588,19 +590,22 @@ export function decorateActivityRow(
     if (pendingShields.has(row.txid)) return { title: row.purpose?.kind === "shieldPayment" ? t("pay.route.sentToShielded") : t("transfer.status.toShielded"), note: TxTitle.chipPending };
     if (pendingFunds.has(row.txid)) return { title: t("transfer.status.toPlatform"), note: TxTitle.chipPending };
   }
+  // An own move carries no pool chip: "Shield", "Top Up" and "Unshield" say where the money went.
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
-    return { tag: SOURCE_TAG.shielded };
+    return {};
   }
   if (row.txType === "assetLock" && row.platformFund) {
-    const transfer = { tag: SOURCE_TAG.platform };
+    const transfer = {};
     if (isProblem(row.status) || row.status.dropped) return transfer;
+    // On its way, the row is named by where its dispatch stands ("Sent"), not by where the money
+    // goes: the Platform chip says that.
     if (row.platformFund.state === "pending") {
-      return { ...transfer, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
+      return { tag: SOURCE_TAG.platform, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
   if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === TxTitle.unshield)) {
-    return { tag: SOURCE_TAG.shielded };
+    return {};
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
     const swap = dexOrders.get(normalizeDexTxid(row.txid));
