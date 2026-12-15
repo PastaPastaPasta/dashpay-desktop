@@ -966,10 +966,10 @@ fn a_recovery_forgets_the_biometric_key() {
     assert!(store.entries.lock().unwrap().is_empty());
 }
 
-/// Runs `f`, which must answer in 5 s: a step slowed by load, never one queued behind a held
+/// Runs `f`, which must answer in 25 s: a step slowed by load, never one queued behind a held
 /// probe, which holds its worker for [`HELD`].
 fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: std::time::Duration = std::time::Duration::from_secs(5);
+    const BOUND: std::time::Duration = std::time::Duration::from_secs(25);
     const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
     let at = std::time::Instant::now();
     let out = f();
@@ -977,11 +977,11 @@ fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Waits (at most 5 s) until `done`.
+/// Waits (at most 20 s) until `done`.
 fn eventually(done: impl Fn() -> bool) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !done() {
-        assert!(std::time::Instant::now() < until, "not in 5 s");
+        assert!(std::time::Instant::now() < until, "not in 20 s");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }

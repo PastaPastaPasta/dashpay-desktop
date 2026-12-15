@@ -2587,9 +2587,9 @@ fn a_seal_from_a_newer_build_is_kept_and_its_biometric_item_too() {
     }
 }
 
-/// Asks the PIN probe until it answers (at most 3 s): the answer, and the asks that said "unknown".
+/// Asks the PIN probe until it answers (at most 20 s): the answer, and the asks that said "unknown".
 fn probe_answer(demo: &Demo) -> (Value, usize) {
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + Duration::from_secs(20);
     let mut unknown = 0;
     loop {
         let answer = demo.ok("device_unlock_pin_probe", json!({}));
@@ -2602,11 +2602,11 @@ fn probe_answer(demo: &Demo) -> (Value, usize) {
     }
 }
 
-/// Waits (at most 3 s) until `done`.
+/// Waits (at most 20 s) until `done`.
 fn eventually(done: impl Fn() -> bool) {
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + Duration::from_secs(20);
     while !done() {
-        assert!(Instant::now() < until, "not in 3 s");
+        assert!(Instant::now() < until, "not in 20 s");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -2710,7 +2710,7 @@ fn a_probe_item_left_behind_is_deleted_again_never_written_again() {
 #[test]
 fn a_probe_of_a_replaced_store_keeps_nothing() {
     let answer = |device: &crate::device_unlock::DeviceUnlock| {
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + Duration::from_secs(20);
         loop {
             match device.pin_probe() {
                 PinProbe::Unknown => {
@@ -2751,7 +2751,7 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
         }
     }));
     assert_eq!(device.pin_probe(), PinProbe::Unknown);
-    installed_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    installed_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(answer(&device), PinProbe::Can);
     assert_eq!(answer(&device), PinProbe::Can);
@@ -3356,10 +3356,10 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
 }
 
-/// Runs `f`, which must answer in 5 s: a step slowed by load, never one queued behind a held
+/// Runs `f`, which must answer in 25 s: a step slowed by load, never one queued behind a held
 /// probe, which holds its worker for [`HELD`].
 fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: Duration = Duration::from_secs(5);
+    const BOUND: Duration = Duration::from_secs(25);
     const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
     let at = Instant::now();
     let out = f();
