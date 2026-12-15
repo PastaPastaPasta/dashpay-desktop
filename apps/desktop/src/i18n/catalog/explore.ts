@@ -6,7 +6,8 @@ export const explore = {
   },
   setup: {
     title: "Find places that take Dash",
-    who: "The list comes from Google Firebase ({host}). Logos load from Google, CTX and PiggyCards, which see your IP address. The map loads from OpenFreeMap, which sees the area shown. Your searches stay on this device.",
+    /** Who Spend & buy contacts and what each one learns; one string for every platform. */
+    who: "The list comes from Google Firebase and logos from Google. Gift cards come from the companies turned on in Settings (CTX, PiggyCards, Bitrefill, CardsRelay). Each one contacted sees your IP address; Bitrefill also sees your country. Swap's prices come from NEAR Intents and Maya Protocol, which see your IP address. The map comes from OpenFreeMap, which sees your IP address and the area shown, which is near you if you use your location. Your searches stay on this device.",
     agree: "Download",
     downloading: "Getting places that take Dash…",
     failedTitle: "The directory could not be downloaded",

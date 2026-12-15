@@ -210,7 +210,7 @@ function ExploreGate({ net, aside, children }: { net: string; aside?: ReactNode;
         <h2 id="explore-setup-title" className="explore-setup-title">
           {t("explore.setup.title")}{" "}
           <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-setup-privacy">
-            <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+            <p className="sheet-text">{t("explore.setup.who")}</p>
           </InfoTip>
         </h2>
         <div className="explore-setup-actions">
@@ -264,7 +264,7 @@ function DirectoryFooter({ net }: { net: string }) {
       <span>
         {t("explore.footer.updated", { date, count })}{" "}
         <InfoTip label={t("common.privacy")} title={t("common.privacy")} testId="explore-privacy">
-          <p className="sheet-text">{t("explore.setup.who", { host: s.sourceHost })}</p>
+          <p className="sheet-text">{t("explore.setup.who")}</p>
         </InfoTip>
       </span>
     </footer>

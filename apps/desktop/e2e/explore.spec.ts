@@ -39,7 +39,10 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("explore-tabs").getByRole("tab", { name: "Stores" })).toHaveAttribute("aria-selected", "true");
     await download(page);
     await page.getByTestId("explore-privacy").click();
-    await expect(page.getByTestId("explore-privacy-sheet")).toContainText("firebasestorage.googleapis.com");
+    // Who Spend & buy contacts, by name, and what they learn; no host names.
+    const privacy = page.getByTestId("explore-privacy-sheet");
+    for (const who of ["Google Firebase", "CTX", "PiggyCards", "Bitrefill", "CardsRelay", "NEAR Intents", "Maya Protocol", "OpenFreeMap", "IP address"]) await expect(privacy).toContainText(who);
+    await expect(privacy).not.toContainText("googleapis.com");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("explore-need-place")).toBeVisible();
     await near(page, "Hobo", "Hoboken, New Jersey");
