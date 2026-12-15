@@ -127,3 +127,24 @@ test("a result is its mark, its words and Done; the fees are under Details, whic
   await settle(page);
   expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);
 });
+
+// Move mixed coins to Shielded on a phone: its review says every fee and which coins move under one Details, never
+// two (ReviewSummary's Details holds the caller's rows too).
+test("move mixed coins to Shielded: one Details, with every fee and the coins it moves", async ({ page }, info) => {
+  await openPhone(page, "coinjoin-move", "light", "", info.project.name.startsWith("android") ? "android" : "ios");
+  await page.getByTestId("shortcut-transfer").tap();
+  for (const [end, pool] of [["from", "mixed"], ["to", "shielded"]] as const) {
+    if ((await page.getByTestId(`transfer-${end}`).getAttribute("data-pool")) === pool) continue;
+    await page.getByTestId(`transfer-${end}`).tap();
+    await page.getByTestId(`transfer-picker-${pool}`).tap();
+  }
+  await page.getByTestId("transfer-continue").tap();
+  await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+  await settle(page);
+  await expect(page.getByTestId("move-mixed-plan-fees").locator("button, .details-sheet-row-chevron")).toHaveCount(0);
+  await expect(page.getByTestId("move-mixed-sheet").locator(".details-sheet-row, .disclosure-toggle")).toHaveCount(1);
+  await page.getByTestId("move-mixed-plan-details").tap();
+  const details = page.getByTestId("move-mixed-plan-details-sheet");
+  await expect(details.getByTestId("move-mixed-pool-fee")).toBeVisible();
+  await expect(details.getByTestId("move-mixed-fully")).toContainText("0.20");
+});

@@ -6,6 +6,7 @@
 
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
+import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { confirmedFees, DetailsPanel, paidFee, ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";
@@ -43,6 +44,7 @@ function Row({ label, value, testId, total }: { label: string; value: string; te
 
 export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network: NetworkInfo }) {
   const t = useT();
+  const compact = useCompact();
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
   const plain = useCoinJoinAmount(network);
@@ -132,10 +134,14 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
                 takenId="move-mixed-total"
                 duffs={exact}
                 fees={[{ label: t("transfer.review.networkFee"), credits: BigInt(planFee(plan)) * CREDITS_PER_DUFF, testId: "move-mixed-fee" }]}
+                more={compact ? <dl className="detail-list">{mixedRows(plan.fullyMixed, plan.notFullyMixed)}</dl> : undefined}
               />
-              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
-                <dl className="detail-list">{mixedRows(plan.fullyMixed, plan.notFullyMixed)}</dl>
-              </DetailsPanel>
+              {/* A phone says these under the review's one Details. */}
+              {!compact && (
+                <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
+                  <dl className="detail-list">{mixedRows(plan.fullyMixed, plan.notFullyMixed)}</dl>
+                </DetailsPanel>
+              )}
               {combinedNote(plan.fullyMixed)}
               <p className="sheet-text" data-testid="move-mixed-transactions">
                 {MOVE_COPY.confirm.transactions(plan.chunks.length)}
@@ -163,10 +169,14 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
                   { label: t("transfer.review.networkFeeAtMost"), credits: BigInt(quote.feeDuffs) * CREDITS_PER_DUFF, testId: "move-mixed-fee", bound: "atMost" },
                   { label: t("transfer.review.poolFee"), credits: BigInt(quote.poolFeeCredits), testId: "move-mixed-pool-fee" },
                 ]}
+                more={compact ? <dl className="detail-list">{mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}</dl> : undefined}
               />
-              <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
-                <dl className="detail-list">{mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}</dl>
-              </DetailsPanel>
+              {/* A phone says these under the review's one Details. */}
+              {!compact && (
+                <DetailsPanel testId="move-mixed-plan-details" summary={t("transfer.outcome.details")}>
+                  <dl className="detail-list">{mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}</dl>
+                </DetailsPanel>
+              )}
               {combinedNote(quote.fullyMixedDuffs)}
               {actions(MOVE_COPY.confirm.move, "move-mixed-confirm", () => void flow.move())}
             </>

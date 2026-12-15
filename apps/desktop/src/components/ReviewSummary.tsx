@@ -232,7 +232,7 @@ function WindowFeeLine({ line, duffs, testId }: { line: FeeLineData; duffs: (duf
  * the fees is what arrives, to the duff. */
 export function ReviewSummary({
   testId, source, destination, destinationId, address, addressId, received, receivedId, receivedBound = "exact",
-  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, remember,
+  recipient = false, fees, taken, takenId, takenBound = "exact", binds = true, takenFrom, duffs, details, more, remember,
 }: {
   testId: string;
   source: ReviewSource;
@@ -262,6 +262,8 @@ export function ReviewSummary({
   duffs: (duffs: number) => string;
   /** Rows under To (a memo). */
   details?: ReactNode;
+  /** What a phone's Details sheet shows besides every fee (a window shows it its own way): one Details, never two. */
+  more?: ReactNode;
   /** Keep the fees line for the result of `owner`'s `key` (`confirmedFees`). */
   remember?: { owner: object; key: unknown };
 }) {
@@ -309,9 +311,10 @@ export function ReviewSummary({
         </div>
       </dl>
       {/* A phone: every fee in its own sheet, from the review's Details row under the card, as Send's. */}
-      {phone && line.parts.length > 1 && (
+      {phone && (line.parts.length > 1 || more) && (
         <DetailsSheet label={t("transfer.outcome.details")} testId={`${testId}-details`}>
-          <FeeParts line={line} duffs={(v) => phone(v).whole} testId={`${testId}-fees-parts`} />
+          {line.parts.length > 1 && <FeeParts line={line} duffs={(v) => phone(v).whole} testId={`${testId}-fees-parts`} />}
+          {more}
         </DetailsSheet>
       )}
     </section>
