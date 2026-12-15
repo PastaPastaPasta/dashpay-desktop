@@ -76,15 +76,15 @@ test.describe("lock screen", () => {
     await enterPin(page, "lock-pin", "000000");
     await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
-    // U4: the tries left from the first wrong one.
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
+    // Calm: the count shows only once a few tries remain.
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("lock-error")).toBeVisible();
     await expect(page.getByTestId("lock-error")).toHaveAttribute("role", "alert");
     // Said once: the dots' own line is quiet while the refusal is.
     await expect(page.getByTestId("lock-pin-said")).toHaveText("");
     // It stays while the next PIN is typed, as the official apps keep it, and is not said again.
     await page.getByTestId("lock-pin-key-1").tap();
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("lock-pin-said")).toHaveText("1 of 6 entered");
     await page.getByTestId("lock-pin-delete").tap();
     await expect(page.getByTestId("lock-pin-said")).toHaveText("0 of 6 entered");
@@ -793,16 +793,16 @@ test.describe("PIN in sheets", () => {
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await toReview(page);
     await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("pay-confirm-pin-status")).toBeVisible();
     await page.getByTestId("pay-confirm-pin-key-1").tap();
-    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("pay-confirm-pin-status")).toHaveText("Wrong PIN");
 
     await openPhone(page, "funded", "light", "&unlock=pin-nobio");
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
     await enterPin(page, "settings-pin", "000000");
-    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("settings-pin-status")).toBeVisible();
 
     await openPhone(page, "governance", "light", "&unlock=pin-nobio");
@@ -814,7 +814,7 @@ test.describe("PIN in sheets", () => {
     await page.getByTestId("vote-outcome-yes").tap();
     await enterPin(page, "vote-pin", "000000");
     await page.getByTestId("vote-send").tap();
-    await expect(page.getByTestId("vote-pin-status")).toHaveText(/^Wrong PIN · \d+ tries left$/);
+    await expect(page.getByTestId("vote-pin-status")).toHaveText("Wrong PIN");
     await expect(page.getByTestId("vote-pin-status")).toBeVisible();
   });
 
@@ -995,7 +995,7 @@ test.describe("U4: the tries left, one line at a phone's narrowest width and tex
     await openPhone(page, "funded", "light", "&prompt=cancel&textScale=1.3");
     await lock(page);
     await enterPin(page, "lock-pin", "000000");
-    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
     expect(await oneLine(page, "lock-error")).toBe(true);
 
     await openPhone(page, "funded", "light", "&prompt=cancel&textScale=1.3&pinFailed=8");
@@ -1022,7 +1022,7 @@ test.describe("U4: the tries left, one line at a phone's narrowest width and tex
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
     await enterPin(page, "settings-pin", "000000");
-    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN · 9 tries left");
+    await expect(page.getByTestId("settings-pin-status")).toHaveText("Wrong PIN");
     expect(await oneLine(page, "settings-pin-status")).toBe(true);
   });
 });
