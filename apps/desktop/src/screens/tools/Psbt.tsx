@@ -125,7 +125,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           <ul className="psbt-lines" data-testid="psbt-lines">
             {compact
               ? [
-                  // A phone keeps each address on one line of its own (audit C-52).
+                  // A phone states each address whole, never elided: it is who this transaction pays.
                   ...model.outputs.map((o, i) => (
                     <li key={`o${i}`}>
                       {t.rich(o.own ? "tools.psbt.sendsOwn" : "tools.psbt.sends", {

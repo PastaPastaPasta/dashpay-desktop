@@ -191,8 +191,8 @@ export class PsbtModel extends Model {
     return formatWithUnit(this.shown.amountUnit, duffs, false, "standard", this.shown.chain);
   }
 
-  /** Each output's amount and address, for a screen that draws the address itself (a phone keeps
-   * it on one line). */
+  /** Each output's amount and address, for a screen that draws the address itself (a phone states
+   * it whole, wrapping in its sentence). */
   get outputs(): { amount: string; address: string | null; own: boolean }[] {
     return (this.analysis?.outputs ?? []).map((o) => ({ amount: this.#amount(o.amount), address: o.address, own: o.isMine }));
   }
