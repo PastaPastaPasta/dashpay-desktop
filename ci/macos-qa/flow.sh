@@ -181,11 +181,13 @@ auto_lock() {
   [[ -z "$(system_prompts)" ]] || { echo "a system prompt appeared at lock: $(system_prompts)"; return 1; }
   "$ax" set "$pid" secure:0 "wrong ${pass}" || return 1
   "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
-  "$ax" wait "$pid" '^The passphrase entered for the wallet decryption was incorrect\.' 30 || { echo "no wrong-passphrase error"; return 1; }
+  local refused=1
+  "$ax" wait "$pid" '^(Wrong passphrase\.|The passphrase entered for the wallet decryption was incorrect\.)' 30 || { echo "no wrong-passphrase error"; refused=0; }
   "$ax" set "$pid" secure:0 "$pass" || return 1
   "$ax" press "$pid" '^Unlock$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Receive$' 60 || return 1
   settings_tab Security >/dev/null && "$ax" select "$pid" '1 minute' '^Never$' 'N' >/dev/null 2>&1 || echo "could not set auto-lock back to Never"
+  ((refused)) || { echo "no wrong-passphrase error"; return 1; }
   echo "locked after 1 minute idle; wrong passphrase refused; unlocked"
 }
 updates() {
@@ -198,7 +200,7 @@ updates() {
     sleep 2
   fi
   "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
-  r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
+  r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|This build doesn.t update itself|This copy can.t update itself|Couldn.t reach the update server|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
   [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
   echo "update check with release candidates on: $r"
 }
@@ -337,7 +339,7 @@ shielded_receive() {
   "$ax" press "$pid" '^Receive$' 30 || return 1
   "$ax" press "$pid" '^Shielded$' 30 || return 1
   local r
-  r=$("$ax" wait "$pid" '^(Your Shielded address|This version of DashPay Desktop doesn.t show a Shielded address)' 90) || return 1
+  r=$("$ax" wait "$pid" '^(Your Shielded address|This version of DashPay Desktop doesn.t show a Shielded address|Shielded addresses aren.t available)' 90) || return 1
   echo "Receive ▸ Shielded: $r"
 }
 shield() {
@@ -349,7 +351,7 @@ shield() {
     "$ax" press "$pid" '^Shielded' 30 || return 1
   fi
   local off
-  if off=$("$ax" wait "$pid" '^This version of DashPay Desktop doesn.t move funds into Shielded' 5 2>/dev/null); then
+  if off=$("$ax" wait "$pid" '^(This version of DashPay Desktop doesn.t move funds into Shielded|Moving into Shielded isn.t available)' 5 2>/dev/null); then
     echo "shielding is off in this build: $off"; return 0
   fi
   "$ax" set "$pid" 'field:^Amount' 0.01 || return 1
@@ -360,9 +362,9 @@ shield() {
     "$ax" press "$pid" '^(Confirm|Unlock|Continue)' 30 AXButton || return 1
   fi
   local r
-  r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|On its way|failed|could not|couldn.t)' 900) || return 1
+  r=$("$ax" wait "$pid" '(was added to Shielded|Added to Shielded|^Your Shielded balance on Home updates after sync|^Not added yet|failed|could not|couldn.t)' 900) || return 1
   echo "shield 0.01: $r"
-  local ok='added|Added|On its way'
+  local ok='was added to Shielded|Added to Shielded|updates after sync'
   [[ "$r" =~ $ok ]] || return 1
   "$ax" texts "$pid" 'was added to Shielded'
   "$ax" press "$pid" '^Done$' 30 AXButton@last >/dev/null || return 1
@@ -371,16 +373,16 @@ shield() {
 # Home after the shield: the balance rows and any unfinished transfer, over 3 minutes.
 after_shield() {
   home || return 1
-  local i
+  local i unfinished='(not applied yet|^Couldn.t add .* to (Shielded|Platform)|^Can.t confirm .* reached (Shielded|Platform)|to (Shielded|Platform) is taking longer than usual)'
   for i in 1 2 3 4 5 6; do
     sleep 30
     echo "--- after $((i * 30)) s"
-    "$ax" texts "$pid" '(tDASH|Unfinished|not applied|locked to add|Shielded|Core|Syncing|Up to date)' | head -n 20
+    "$ax" texts "$pid" '(tDASH|Unfinished|not applied|not finished|pending|locked to add|Shielded|Core|Syncing|Up to date)' | head -n 20
     "$ax" buttons "$pid" '(tDASH|Finish)' | head -n 5
-    "$ax" texts "$pid" 'not applied yet' | grep -q . || break
+    "$ax" texts "$pid" "$unfinished" | grep -q . || break
   done
   shot after-shield-home >/dev/null
-  if "$ax" texts "$pid" 'not applied yet' | grep -q .; then echo "still unfinished after $((i * 30)) s: $("$ax" texts "$pid" 'not applied yet' | head -n 1)"; return 1; fi
+  if "$ax" texts "$pid" "$unfinished" | grep -q .; then echo "still unfinished after $((i * 30)) s: $("$ax" texts "$pid" "$unfinished" | head -n 1)"; return 1; fi
   echo "no unfinished transfer after $((i * 30)) s"
 }
 

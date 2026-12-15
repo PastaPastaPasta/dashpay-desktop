@@ -62,6 +62,8 @@ export const onboarding = {
   },
   restore: {
     title: "Restore a wallet",
+    bip39Hint: "If your wallet uses a BIP39 passphrase, enter it under Advanced options.",
+    "bip39Hint@mobile": "If you added an extra recovery word, enter it under Advanced options.",
   },
   /** Restore from a file: a DashPay Desktop backup, or a Dash Core wallet.dat or dumpwallet file. */
   file: {
@@ -256,7 +258,7 @@ export const onboarding = {
   error: {
     generic: "Something went wrong.",
     withCode: "Something went wrong ({code}).",
-    walletOpening: "A wallet is still opening; close the network once it is open.",
+    walletOpening: "A wallet is still opening. Try again once it opens.",
   },
   /** The renderer's own text for a failure, by its code: the engine's `message` is never shown. */
   failure: {
