@@ -1709,6 +1709,11 @@
   color: var(--ph-chevron);
 }
 
+/* Off while something runs: hidden, its room kept. */
+[data-layout="compact"] .home-join-chevron.is-off {
+  visibility: hidden;
+}
+
 [data-layout="compact"] .home-join-dismiss {
   display: grid;
   flex: none;

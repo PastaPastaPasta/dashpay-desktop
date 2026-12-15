@@ -119,6 +119,11 @@ for (const scale of ["1", "1.3"])
   for (const lang of ["en", "en-XA"])
     test(`at its longest figures the line under the amount says its figure whole, never cut (text scale ${scale}, ${lang})`, async ({ page }, info) => {
       await fromShielded(page, "shielded-many-large-notes", "light", info, `&textScale=${scale}&lang=${lang}`);
+      // To Platform: a transition to the Dash wallet moves at most one withdrawal's limit, so only Platform's
+      // limit line reaches six figures.
+      await page.getByTestId("transfer-to").tap();
+      await page.getByTestId("transfer-picker-platform").tap();
+      await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
       const take = page.getByTestId("transfer-limit-take");
       await expect(take).toContainText(/\d{3}\s\d{3}\.\d{2} tDASH/);
       await settle(page);
@@ -446,6 +451,29 @@ for (const scale of ["1", "1.3"])
     await page.evaluate(() => {
       delete window.__dwFixture!.world.pending.shielded!.quoteRefusal;
     });
+  });
+
+for (const scale of ["1", "1.3"])
+  test(`Home's row for a move left to finish keeps its text where it is while a × runs: the chevron's room stays (text scale ${scale})`, async ({ page }, info) => {
+    await fromShielded(page, "shielded-nine-notes-stops", "light", info, `&textScale=${scale}&hold=shielded_move_dismiss`);
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    await authorize(page, page.getByTestId("shielded-go"));
+    const row = page.getByTestId("shielded-move-needsUser");
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toBeVisible();
+    await settle(page);
+    const text = row.locator(".home-notice-text");
+    const idle = await text.boundingBox();
+    await page.getByTestId("shielded-move-needsUser-dismiss").tap();
+    // While the × runs, Finish is off: no button, the chevron hidden in its own room.
+    await expect(page.getByTestId("shielded-move-needsUser-action")).toHaveCount(0);
+    await expect(row.locator(".home-join-chevron")).toBeHidden();
+    await settle(page);
+    const busy = await text.boundingBox();
+    expect(busy).toEqual(idle);
+    await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
+    await expect(row).toHaveCount(0);
   });
 
 for (const scale of ["1", "1.3"])
