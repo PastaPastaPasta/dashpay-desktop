@@ -149,7 +149,8 @@
   color: inherit;
   background: transparent;
   font: inherit;
-  font-size: min(32px, calc(var(--pin-key) * 0.46));
+  /* One digit size on every pad, the phone keypad's (app.css), whatever the key's height. */
+  font-size: var(--keypad-key-size);
   font-weight: var(--dw-type-body-weight);
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -186,8 +187,8 @@
 }
 
 .pin-glyph {
-  width: min(30px, calc(var(--pin-key) * 0.5));
-  height: min(30px, calc(var(--pin-key) * 0.5));
+  width: 26px;
+  height: 26px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { box, expectOnePad, expectSameCentre, expectStacked, expectTarget, firstLine } from "./geometry";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
@@ -76,6 +77,26 @@ test.describe("A-42: one PIN pad wherever a PIN is typed", () => {
     const sheet = await expectOnePad(page, "settings-pin");
     expect(sheet.bottom - sheet.top).toBeLessThanOrEqual(4 * Math.min(52, 0.058 * SE.height) + 12 + 0.5);
   });
+
+  for (const size of [{ width: 390, height: 844 }, { width: 375, height: 667 }, { width: 360, height: 740 }, { width: 360, height: 640 }])
+    test(`a sheet's digits are the keypad's size, never scaled to the key, at ${size.width} × ${size.height}`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      await openPhone(page, "funded", "light", "", osOf(info));
+      const want = await page.evaluate(() => {
+        const p = document.createElement("span");
+        p.style.fontSize = "var(--keypad-key-size)";
+        document.body.append(p);
+        const v = parseFloat(getComputedStyle(p).fontSize);
+        p.remove();
+        return v;
+      });
+      await fromMore(page, "settings-security");
+      await page.getByTestId("settings-change-pin").tap();
+      await page.getByTestId("settings-pin-keys").waitFor();
+      const got = await page.getByTestId("settings-pin-key-5").evaluate((k) => parseFloat(getComputedStyle(k).fontSize));
+      expect(got, `digit ${got} px, keypad ${want} px`).toBe(want);
+      expect(got).toBeGreaterThanOrEqual(22);
+    });
 
   test("the payment review's pad is the same pad", async ({ page }, info) => {
     await openPhone(page, "fiat", "light", "&unlock=pin-nobio", osOf(info));
@@ -234,11 +255,19 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
       // No hole: the field, its verdict line (kept), then the hint.
       const gap = (await box(hint)).y - (await box(page.getByTestId("restore-input"))).bottom;
       expect(gap, `field to hint ${gap}`).toBeLessThanOrEqual(56);
-      // Typing a word floats the chips over the hint: the hint and Continue do not move.
-      const before = [await box(hint), await box(page.getByTestId("restore-finish"))];
+      // Advanced options right under the line that names it.
+      const link = page.getByTestId("restore-advanced");
+      const under = (await box(link)).y - (await box(hint)).bottom;
+      expect(under, `hint to link ${under}`).toBeLessThanOrEqual(16.5);
+      // Rest, typing (the chips float over the line and the link) and filled: nothing below moves.
+      const at = async () => [await box(hint), await box(link), await box(page.getByTestId("restore-finish"))];
+      const before = await at();
       await page.getByTestId("restore-input").fill("address army metal bo");
       await expect(page.getByTestId("restore-suggestion").first()).toBeVisible();
-      expect([await box(hint), await box(page.getByTestId("restore-finish"))]).toEqual(before);
+      expect(await at()).toEqual(before);
+      await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+      await expect(page.getByTestId("restore-finish")).toBeEnabled();
+      expect(await at()).toEqual(before);
     });
 
   test("a last word no word starts with is marked and named at once, in the line kept for it", async ({ page }, info) => {
@@ -256,12 +285,10 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
     expect(Math.abs(after.y - before.y) + Math.abs(after.h - before.h)).toBeLessThanOrEqual(0.5);
   });
 
-  test("Advanced options is a full target, a step above Continue, and its radios sit on their first line", async ({ page }, info) => {
+  test("Advanced options is a full target, and its radios sit on their first line", async ({ page }, info) => {
     await restore(page, info);
     const link = page.getByTestId("restore-advanced");
     await expectTarget(link, osOf(info), "Advanced options");
-    const gap = (await box(page.getByTestId("restore-finish"))).y - (await box(link)).bottom;
-    expect(gap, `link to Continue: ${gap}`).toBeLessThanOrEqual(16.5);
     await link.tap();
     await page.getByTestId("restore-advanced-sheet").waitFor();
     await settle(page);
@@ -304,8 +331,9 @@ test.describe("A-71: the lock screen", () => {
     const ring = await page.getByTestId("lock-pin-dots").locator(".pin-dot").first().evaluate((d) => getComputedStyle(d).boxShadow);
     expect(ring.startsWith(ink), `dot ring ${ring}, ink ${ink}`).toBe(true);
     const pad = await expectOnePad(page, "lock-pin");
+    // A short phone takes its room from the gaps (10 down), never from the keys.
     expect(pad.across).toBeLessThanOrEqual(24.5);
-    expect(pad.down).toBeGreaterThanOrEqual(15.5);
+    expect(pad.down).toBeGreaterThanOrEqual(9.5);
     // The keys' widened targets (half a gap past each key) end above the quick row under the pad.
     const reach = await page.getByTestId("lock-pin-key-0").evaluate((k) => k.getBoundingClientRect().bottom - parseFloat(getComputedStyle(k, "::after").bottom));
     const quick = await box(page.getByTestId("lock-quick"));
@@ -347,6 +375,13 @@ test.describe("A2-13, A2-16: one lock screen for every kind of wallet", () => {
       expect(other.tiles).toBe(pin.tiles);
     }
     await expect(page.getByTestId("lock-receive")).toHaveText("Quick receive");
+  });
+
+  test("a phone-lock wallet's screen has its heading for a screen reader", async ({ page }, info) => {
+    await lockOf(page, info, "device");
+    await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toHaveCount(1);
+    await lockOf(page, info, "biometric");
+    await expect(page.getByRole("heading", { level: 1, name: "Unlock wallet" })).toHaveCount(1);
   });
 
   test("Quick receive on a phone closes by its ×, with no second Done", async ({ page }, info) => {
