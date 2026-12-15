@@ -1617,6 +1617,22 @@ impl DeviceUnlock {
         .await
     }
 
+    /// Whether the device index names `vault_id`'s slot as its own and marked superseding: read
+    /// without the change lock, so a typed unlock looks further ([`Self::forget_keyless_mark`])
+    /// only then. A read that fails is no.
+    pub(crate) async fn device_mark_set(&self, dir: &Path, vault_id: Option<Vec<u8>>) -> bool {
+        let Some(vault_id) = vault_id else {
+            return false;
+        };
+        let id = hex::encode(&vault_id);
+        let dir = dir.to_owned();
+        blocking(move || read_index(&dir, SlotKind::Device))
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|i| i.superseding && i.slot_of(&id) == Some(&*i.slot))
+    }
+
     /// A typed passphrase just opened the vault `vault_id`: a device index that still names its
     /// slot as marked superseding, with that slot's key gone, is an "Add a passphrase" that
     /// landed, so the index and that slot go. A `previous` slot it names is left in the store,

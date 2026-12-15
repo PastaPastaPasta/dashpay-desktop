@@ -645,7 +645,7 @@ function markRead(ctx: Ctx, walletId: string, dp: DashPayWorld, identity: string
 /** `biometric`: the PIN wallet's biometric item (or slot B) released the secret: no PIN counted. */
 /** dw-app `refuse_typed`: a device-protected wallet takes no typed passphrase, and counts none. */
 function refuseTypedForDevice(world: World, passphrase: string): string {
-  if (world.phone?.protected && world.lock.encrypted) throw fail("app.device_unlock_required", "fixture: this wallet unlocks with the device lock");
+  if (world.phone?.protected && !world.phone.pin && world.lock.encrypted) throw fail("app.device_unlock_required", "fixture: this wallet unlocks with the device lock");
   return passphrase;
 }
 

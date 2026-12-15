@@ -965,11 +965,15 @@ fn new_passphrase(passphrase: String) -> Result<Zeroizing<Vec<u8>>, AppError> {
 /// A typed passphrase opened the vault: a device slot marked superseding whose key is gone goes
 /// with its index, so a later key-state error can't make the slot answer for the vault again.
 async fn forget_keyless_mark(state: &AppState, session: &Arc<NetworkSession>) {
+    let vault_id = session.vault().vault_id();
+    // Only a marked index is looked at further: an unmarked wallet's unlock waits on no other command.
+    if !state.device.device_mark_set(session.data_dir(), vault_id.clone()).await {
+        return;
+    }
     let _changes = state.device.changes().await;
     if state.device.settled(session).is_err() {
         return;
     }
-    let vault_id = session.vault().vault_id();
     if let Err(e) = state.device.forget_keyless_mark(session.data_dir(), vault_id).await {
         tracing::warn!(error = %e, "a stale device-unlock slot was not removed");
     }

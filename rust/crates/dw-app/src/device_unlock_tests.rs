@@ -1339,3 +1339,76 @@ fn a_store_that_reports_no_hardware_on_an_unlock_keeps_the_wallet_protected() {
     assert_eq!(store.entries.lock().unwrap().len(), 1);
     assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
 }
+
+/// A typed unlock of a wallet whose device index is not marked never takes the change lock, so it
+/// waits on no other command's prompt.
+#[test]
+fn a_typed_unlock_of_an_unmarked_wallet_waits_on_no_other_command() {
+    let demo = phone(&FakeStore::new());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    demo.ok("lock", json!({}));
+    let handle = demo.handle().clone();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        tauri::async_runtime::block_on(async {
+            let state = handle.state::<AppState>();
+            let _changes = state.device.changes().await;
+            held_tx.send(()).unwrap();
+            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(20));
+        })
+    });
+    held_rx.recv().unwrap();
+    let at = std::time::Instant::now();
+    let unlocked = demo.ok("unlock", json!({ "passphrase": "typed" }));
+    let took = at.elapsed();
+    done_tx.send(()).unwrap();
+    holder.join().unwrap();
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
+    assert!(
+        took < std::time::Duration::from_secs(10),
+        "the unlock took {took:?}"
+    );
+}
+
+/// The disclosed limit: a mark left by a crash before the vault was re-sealed, with the key then
+/// invalidated (the screen lock removed). The wallet asks for a passphrase that can't open it:
+/// wrong guesses are counted and keep the index and its entry, and the recovery phrase still
+/// restores the wallet, onto the device lock.
+#[test]
+fn a_mark_invalidated_before_its_reseal_counts_guesses_keeps_its_slot_and_restores() {
+    let store = FakeStore::new();
+    let (demo, wallet, phrase) = protected(&store);
+    let mut marked = index(&demo).expect("index");
+    let label = marked["slot"].as_str().expect("slot").to_owned();
+    marked["superseding"] = json!(true);
+    std::fs::write(
+        data_dir(&demo).join("device-unlock.json"),
+        marked.to_string(),
+    )
+    .expect("write index");
+    store.invalidated.lock().unwrap().push(label);
+    demo.ok("close_network", json!({}));
+    demo.open();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["protected"], false, "{status}");
+    demo.err(
+        "unlock",
+        json!({ "passphrase": "a guess" }),
+        "vault.wrong_passphrase",
+    );
+    assert_eq!(lock_state(&demo)["failedAttempts"], 1);
+    assert_eq!(index(&demo), Some(marked));
+    assert_eq!(store.entries.lock().unwrap().len(), 1);
+    demo.ok(
+        "recover_with_device",
+        json!({
+            "walletId": wallet,
+            "mnemonic": phrase,
+            "bip39Passphrase": "",
+            "prompt": prompt(),
+        }),
+    );
+    demo.ok("lock", json!({}));
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+}
