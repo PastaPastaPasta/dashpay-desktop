@@ -45,7 +45,7 @@ describe("Remove wallet on a funded wallet", () => {
   it("says what an open wallet holds, in the display unit, in place of the question", () => {
     const html = render({ balances: { ...EMPTY, confirmed: 319_999_774, total: 319_999_774 } });
     expect(funded(html)).toBe(
-      "Wallet 1 holds 3.19999774 tDASH. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
+      "Wallet 1 holds 3.19999774 tDASH. Once it is removed, only its recovery phrase or a backup can bring these funds back.",
     );
     expect(html).toMatch(/data-testid="settings-remove-funded"><bdi>Wallet 1<\/bdi> holds /);
     // One warning: the question that says the same is not under it.

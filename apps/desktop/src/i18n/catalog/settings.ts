@@ -207,16 +207,16 @@ export const settings = {
     removeTitle: "Remove wallet",
     removeConfirm: "Remove wallet",
     removeQuestion:
-      "Remove {name} from this computer? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
-    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
+      "Remove {name} from this computer? To restore it you'll need its recovery phrase or a backup.",
+    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase or a backup.",
     removeBackupQuestion:
       "Remove {name} from this computer? Only a backup made before removal can restore it.",
     "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal can restore it.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? You can add it again with its extended public key.",
     "removeWatchOnlyQuestion@mobile": "Remove the watch-only wallet {name} from this device? You can add it again with its extended public key.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
-    removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
-    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and BIP39 passphrase, if set) or a backup can bring it back.",
+    removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase or a backup can bring these funds back.",
+    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase or a backup can bring it back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",

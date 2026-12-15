@@ -260,7 +260,8 @@ describe("remove wallet", () => {
     const model = new WalletsModel(b);
     await model.load();
     const row = model.rows[0];
-    expect(WalletsText.removeQuestion(row)).toMatch(/recovery phrase \(and BIP39 passphrase, if set\)/);
+    expect(WalletsText.removeQuestion(row)).toMatch(/recovery phrase or a backup/);
+    expect(WalletsText.removeQuestion(row)).not.toMatch(/BIP39/);
     for (const summary of [{ hasMnemonic: false, legacyIssued: false }, { hasMnemonic: true, legacyIssued: true }]) {
       const wallet = fixture.world.wallets.find((w) => w.summary.walletId === A)!;
       wallet.summary = { ...wallet.summary, ...summary };
