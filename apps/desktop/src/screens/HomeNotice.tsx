@@ -1,11 +1,24 @@
 // Home's notices on a phone: one row for every notice, the DashPay offer's build. An icon disc, a
-// one-line title, an optional one-line caption, then a chevron when the row opens something and ×
-// when it can be put away. What a notice has to say beyond its title is in the sheet it opens.
+// one-line title, an optional one-line caption, then a chevron when the row opens something, or a
+// button for an action that may sign or send, and × when it can be put away. What a notice has to say
+// beyond its title is in the sheet it opens.
 
 import { useId, useState, type ReactNode } from "react";
+import type { NetworkInfo } from "../api/generated/types";
+import { useUi } from "../app/ui";
+import { AmountText, DashButton } from "../components/basics";
 import { VectorBadge, VectorIcon, type VectorName, type VectorTone } from "../components/icons/vector";
 import { Sheet } from "../components/sheet";
+import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
+
+/** An amount in a notice's title, as the balances write it: its figure (in the caller's `style`) and
+ * the Dash mark. */
+export function useNoticeAmount(network: NetworkInfo, style: "compact" | "brief"): (duffs: number) => ReactNode {
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  return (duffs) => (discreet ? shown.masked() : <AmountText text={shown[style](duffs, false)} unitName={shown.name} />);
+}
 
 export type NoticeRowProps = {
   testId: string;
@@ -21,6 +34,8 @@ export type NoticeRowProps = {
   openDisabled?: boolean;
   /** The sheet the row opens, when it opens no action of its own. */
   details?: { title: string; testId: string; body: (close: () => void) => ReactNode };
+  /** An action that may sign or send at once: its own button, and the row itself opens nothing. */
+  action?: { label: string; testId: string; run: () => void; disabled?: boolean; why?: string | null };
   onDismiss?: () => void;
   dismissTestId?: string;
   dismissLabel?: string;
@@ -32,7 +47,7 @@ export type NoticeRowProps = {
   problemTestId?: string;
 };
 
-export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
+export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onOpen, openTestId, openDisabled, details, action, onDismiss, dismissTestId, dismissLabel, dismissDisabled, dismissOff, problem, problemTestId }: NoticeRowProps) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const titleId = useId();
@@ -47,6 +62,11 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         {caption && <span className="home-notice-caption">{caption}</span>}
       </span>
       {opens && <VectorIcon name="chevronRight" size={18} className={openDisabled ? "home-join-chevron is-off" : "home-join-chevron"} />}
+      {action && (
+        <DashButton variant="tintedBlue" size="small" className="home-notice-action" data-testid={action.testId} disabled={action.disabled} why={action.why ?? null} onClick={action.run}>
+          {action.label}
+        </DashButton>
+      )}
     </>
   );
   return (

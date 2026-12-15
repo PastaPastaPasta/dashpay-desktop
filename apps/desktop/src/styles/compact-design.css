@@ -1772,11 +1772,14 @@
   flex-wrap: wrap;
 }
 
+/* Its own room above and below: with the row's, 12 from the card's edge once the title wraps, while
+   one line still fits the 48 pt row. */
 [data-layout="compact"] .home-notice-text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  padding-block: var(--dw-space-s);
 }
 
 /* A title is one line at the usual text size; a larger one wraps it to a second rather than cut it. */
@@ -1798,6 +1801,11 @@
   color: var(--dw-role-text-secondary);
   font-size: var(--ph-footnote-size);
   line-height: var(--ph-footnote-line);
+}
+
+/* An action that may sign or send: its own button at the row's end, its label on one line. */
+[data-layout="compact"] .home-notice-action {
+  flex: none;
 }
 
 [data-layout="compact"] .home-notice-problem {

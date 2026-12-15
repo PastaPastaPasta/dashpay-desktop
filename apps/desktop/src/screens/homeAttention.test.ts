@@ -67,6 +67,9 @@ beforeEach(() => {
   reads.routes = [];
 });
 
+/** What a reader of `html` hears: its text, tags dropped (an amount's mark speaks its unit's name). */
+const spoken = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+
 function expectNoPoolSection(html: string) {
   for (const id of POOL_IDS) expect(html).not.toContain(`data-testid="${id}"`);
 }
@@ -141,7 +144,9 @@ describe("Home asks for attention only for what needs the user", () => {
     const html = home();
     expect(html).toContain('data-testid="transfer-attention"');
     expect(html).toContain('data-testid="pending-checking"');
-    expect(html).toContain("Can&#x27;t confirm 0.50000000 tDASH reached Shielded");
+    // Its amount as the balances write it: the Dash mark, its unit's name for screen readers.
+    expect(spoken(html)).toContain("Can't confirm 0.50000000 tDASH reached Shielded");
+    expect(html).toContain('class="glyph"');
     expect(html).toContain('data-testid="pending-checking-action"');
     expect(html).toContain("Check again");
     expectNoPoolSection(html);
@@ -150,7 +155,9 @@ describe("Home asks for attention only for what needs the user", () => {
   it("an add to Platform that may already be applied: one line and Check again", () => {
     reads.funds = [{ txid: "fund", duffs: 50_000_000, proved: true, consumptionUnknown: true, state: "checking" }];
     const html = home();
-    expect(html).toContain("Can&#x27;t confirm 0.50000000 tDASH reached Platform");
+    // Its amount as the balances write it: the Dash mark, its unit's name for screen readers.
+    expect(spoken(html)).toContain("Can't confirm 0.50000000 tDASH reached Platform");
+    expect(html).toContain('class="glyph"');
     expect(html).toContain("Check again");
   });
 

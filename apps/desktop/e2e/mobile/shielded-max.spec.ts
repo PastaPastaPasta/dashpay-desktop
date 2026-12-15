@@ -76,7 +76,9 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     await authorize(page, page.getByTestId("shielded-go"));
     await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
-    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^7\.50\u00a0tDASH still in Shielded$/);
+    // Its amount as the balances write it: the Dash mark, its unit's name for screen readers only.
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^7\.50 tDASH still in Shielded$/);
+    await expect(page.getByTestId("shielded-move-needsUser-text").locator(".amount .glyph")).toHaveCount(1);
     await settle(page);
     await shot(page, info, `${theme}-tip-home`);
   });
@@ -485,16 +487,13 @@ for (const scale of ["1", "1.3"])
     await authorize(page, page.getByTestId("shielded-go"));
     const row = page.getByTestId("shielded-move-needsUser");
     await expect(row).toBeVisible();
-    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^1\.50\u00a0tDASH still in Shielded$/);
+    await expect(page.getByTestId("shielded-move-needsUser-text")).toHaveText(/^1\.50 tDASH still in Shielded$/);
     const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
     await settle(page);
     const title = await page.getByTestId("shielded-move-needsUser-text").evaluate((el) => {
-      const text = el.firstChild!;
-      const range = document.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, text.textContent!.indexOf("tDASH") + "tDASH".length);
-      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
-      return { whole: el.scrollHeight <= el.clientHeight + 0.5, amountLines: tops.size };
+      // The amount with its mark: its figure and the mark on one line.
+      const amount = el.querySelector(".amount")!;
+      return { whole: el.scrollHeight <= el.clientHeight + 0.5, amountLines: amount.getClientRects().length };
     });
     expect(title).toEqual({ whole: true, amountLines: 1 });
     const to = page.getByTestId("shielded-move-needsUser-to");

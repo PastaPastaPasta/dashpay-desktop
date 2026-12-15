@@ -953,7 +953,9 @@ describe("the restored banner", () => {
       const html = renderBanner(true);
       expect(html).toContain('data-testid="restored-banner"');
       expect(html).toContain(`data-testid="restored-banner-paused">${escaped(R.banner)}</p>`);
-      expect(html).toContain(`data-testid="restored-banner-text">${escaped(en.storeUpgrade.restored.text)}</p>`);
+      // One line on Home: what is missing is in its sheet.
+      expect(html).not.toContain('data-testid="restored-banner-text"');
+      expect(html).toContain('data-testid="restored-banner-open"');
       expectStyledClasses(html);
     });
 

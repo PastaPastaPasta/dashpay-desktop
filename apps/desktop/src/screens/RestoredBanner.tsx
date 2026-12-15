@@ -1,15 +1,30 @@
+import { useState } from "react";
 import { useRestored } from "../api/queries";
 import { useCompact } from "../app/layout";
+import { DashButton } from "../components/basics";
+import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
 import { NoticeRow } from "./HomeNotice";
+import { RestoredStatePanel } from "./RestoredStatePanel";
 
 /** While the wallet data restored from before the upgrade is in use and RESTORED is set (until the
- * engine's first full sync): what is missing, and that anything that moves funds is paused. */
+ * engine's first full sync): one line, that anything that moves funds is paused. Its sheet says what is
+ * missing, what the engine still waits for and its actions (`RestoredStatePanel`), unless something
+ * failed, which Home shows itself. */
 export function RestoredBanner() {
   const restored = useRestored();
   const tr = useT();
   const compact = useCompact();
+  const [open, setOpen] = useState(false);
   if (restored.data !== true) return null;
+  const body = () => (
+    <>
+      <p className="sheet-text" data-testid="restored-banner-text">
+        {tr("storeUpgrade.restored.text")}
+      </p>
+      <RestoredStatePanel in="sheet" />
+    </>
+  );
   if (compact)
     return (
       <NoticeRow
@@ -18,7 +33,8 @@ export function RestoredBanner() {
         tone="reward"
         title={tr("storeUpgrade.restore.short")}
         titleTestId="restored-banner-paused"
-        details={{ title: tr("storeUpgrade.restore.short"), testId: "restored-banner-sheet", body: () => <p className="sheet-text" data-testid="restored-banner-text">{tr("storeUpgrade.restored.text")}</p> }}
+        openTestId="restored-banner-open"
+        details={{ title: tr("storeUpgrade.restore.short"), testId: "restored-banner-sheet", body }}
       />
     );
   return (
@@ -31,10 +47,17 @@ export function RestoredBanner() {
         <p className="protocol-advisory-text" data-testid="restored-banner-paused">
           {tr("storeUpgrade.restore.banner")}
         </p>
-        <p className="protocol-advisory-text" data-testid="restored-banner-text">
-          {tr("storeUpgrade.restored.text")}
-        </p>
       </div>
+      <div className="protocol-advisory-actions">
+        <DashButton variant="tintedBlue" size="small" data-testid="restored-banner-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          {tr("common.details")}
+        </DashButton>
+      </div>
+      {open && (
+        <Sheet title={tr("storeUpgrade.restore.short")} width="small" testId="restored-banner-sheet" onClose={() => setOpen(false)}>
+          {body()}
+        </Sheet>
+      )}
     </section>
   );
 }
