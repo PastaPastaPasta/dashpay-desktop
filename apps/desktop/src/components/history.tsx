@@ -2,7 +2,8 @@
 // and Activity's table mode (dash-qt's columns). With a price shown (MP-01), each amount has its value now
 // under it, and the table a value column; discreet mode leaves them out.
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { errorMessage } from "../api/backend";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
 import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
@@ -416,6 +417,14 @@ export function EmptyState({
       {action}
     </div>
   );
+}
+
+/** A history read that failed: the screen says so in one sentence; what the read answered goes to the log, never the screen. */
+export function useLogHistoryFailure(error: unknown) {
+  const message = error === undefined || error === null ? null : errorMessage(error);
+  useEffect(() => {
+    if (message !== null) console.warn("history read failed:", message);
+  }, [message]);
 }
 
 export function LoadingState({ text, testId }: { text: string; testId: string }) {

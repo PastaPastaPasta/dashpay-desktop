@@ -257,7 +257,8 @@ describe("Overview empty-history card with optional sources", () => {
         .catch(() => {});
     });
     expect(htmlFailed).toContain('data-testid="history-error"');
-    expect(htmlFailed).toContain("shielded read failed");
+    expect(htmlFailed).toContain("Could not load transactions");
+    expect(htmlFailed).not.toContain("shielded read failed");
     expect(htmlFailed).not.toContain('data-testid="history-empty-receive"');
   });
 
@@ -276,7 +277,8 @@ describe("Overview empty-history card with optional sources", () => {
     });
     expect(htmlPartial).toContain('data-txid="platform:incoming:pa-1"');
     expect(htmlPartial).toContain('data-testid="history-error"');
-    expect(htmlPartial).toContain("core read failed");
+    expect(htmlPartial).toContain("Could not load transactions");
+    expect(htmlPartial).not.toContain("core read failed");
     expect(htmlPartial).toContain('data-testid="history-retry"');
   });
 

@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { HistorySortName, NetworkInfo, TxCategoryName, TxNote, TxRow } from "../api/generated/types";
-import { errorMessage } from "../api/backend";
 import { useBackend, useDexOrders, useHistory, usePendingPlatformFunds, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
 import { fileErrorText } from "../app/files";
 import { useLocalDay } from "../app/localDay";
@@ -19,7 +18,7 @@ import { SelectMenu } from "../components/SelectMenu";
 import { ActiveFilters, FilterButton, FilterSheet, type ActiveFilter } from "./ActivityFilters";
 import { DashButton, Icon } from "../components/basics";
 import { activityFiltersApplied, EMPTY, historyEmptyCopy, listDisplay, listShowsCount, optionalHistorySource, sourceGap, type ListSource } from "../components/emptyStates";
-import { EmptyState, focusWhenIdle, LoadingState, TxGroups, TxTable, useRowContext, type RowDecor } from "../components/history";
+import { EmptyState, focusWhenIdle, LoadingState, TxGroups, TxTable, useLogHistoryFailure, useRowContext, type RowDecor } from "../components/history";
 import { clearAlert, showAlert, showToast } from "../components/toast";
 import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
@@ -188,6 +187,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   });
   const coreSource: ListSource = { pending: history.isPending, failed: history.isError, hasSnapshot: history.data !== undefined, rowCount: coreRows.length };
   const gaps: Retryable[] = [...(sourceGap(coreSource) ? [history] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  useLogHistoryFailure(gaps[0]?.error);
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();
   };
@@ -225,6 +225,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   // observer stays off until the user retries, so a persistent error cannot loop.
   const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history;
+  useLogHistoryFailure(isFetchNextPageError ? history.error : null);
   useEffect(() => {
     const el = sentinel.current;
     if (!el || !hasNextPage || isFetchNextPageError) return;
@@ -413,7 +414,6 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           testId="tx-error"
           art={compact ? "error" : undefined}
           title="Could not load transactions"
-          message={errorMessage(gaps[0].error)}
           action={
             <DashButton variant="tintedBlue" data-testid="tx-retry" onClick={retryGaps}>
               Try again
@@ -450,7 +450,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
         {isFetchNextPageError && (
           <p className="tx-more-error" role="alert">
-            Could not load more transactions: {errorMessage(history.error)}{" "}
+            Could not load more transactions.{" "}
             <DashButton variant="tintedBlue" size="small" onClick={() => void fetchNextPage()}>
               Try again
             </DashButton>

@@ -18,7 +18,7 @@ import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from 
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { POOL_ICON } from "../components/poolIcon";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, sourceGap, type ListArrival, type ListSource } from "../components/emptyStates";
-import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
+import { EmptyState, LoadingState, TxGroups, useLogHistoryFailure, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { useContactsOwner } from "../contacts/queries";
 import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
@@ -1075,6 +1075,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   });
   const coreSource: ListSource = { pending: recent.isPending, failed: recent.isError, hasSnapshot: recent.data !== undefined, rowCount: coreRows.length };
   const gaps: Retryable[] = [...(sourceGap(coreSource) ? [recent] : []), ...optional.filter((x) => sourceGap(x.source)).map((x) => x.query)];
+  useLogHistoryFailure(gaps[0]?.error);
   const retryGaps = () => {
     for (const q of gaps) void q.refetch();
   };
@@ -1177,7 +1178,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
                   testId="history-error"
                   art={compact ? "error" : undefined}
                   title={tr("home.history.failed")}
-                  message={errorMessage(gaps[0].error)}
                   action={
                     <DashButton variant="tintedBlue" data-testid="history-retry" onClick={retryGaps}>
                       {tr("home.history.tryAgain")}
