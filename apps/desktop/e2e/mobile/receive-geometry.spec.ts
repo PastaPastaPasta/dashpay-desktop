@@ -130,6 +130,18 @@ test("B-39: the request sheet keeps one rhythm: 16 · 8 · 24 · 8", async ({ pa
   expect(await font("request-share")).toBe("17px");
 });
 
+test("B2-27, D-31: on a 375 × 667 phone the request sheet's Share and Remove are both on screen", async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openReceive(page, "fiat-testnet-dash-only", info.project.name);
+  await requestSheet(page, "1.5");
+  const sheet = page.getByTestId("request-sheet");
+  for (const target of [page.getByTestId("request-share"), sheet.locator(".request-remove")]) {
+    const b = await box(target);
+    expect(b.y, "below the top").toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height, "above the bottom edge").toBeLessThanOrEqual(667);
+  }
+});
+
 test("B-07, B-38: Create keeps its look while the first digit is read, and its type is the primaries'", async ({ page }, info) => {
   await openReceive(page, "fiat-testnet-dash-only", info.project.name);
   await page.getByTestId("request-fold").tap();
