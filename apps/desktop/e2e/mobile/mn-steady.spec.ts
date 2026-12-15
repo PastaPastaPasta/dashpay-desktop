@@ -39,6 +39,7 @@ for (const scale of [1, 1.3])
       await page.getByTestId("mn-set-up").tap();
       const sheet = page.getByTestId("reg-sheet");
       const boxes = [];
+      const footers: string[] = [];
       for (const step of ["type", "collateral", "operator", "keys"]) {
         if (step === "keys") {
           await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
@@ -48,9 +49,11 @@ for (const scale of [1, 1.3])
         await page.getByTestId(`reg-step-${step}`).waitFor();
         await settle(page);
         boxes.push({ sheet: await boxOf(sheet), next: await boxOf(page.getByTestId("reg-continue")) });
-        expect(await sheet.locator(".mg-sheet-footer").innerText()).not.toMatch(/Step \d+ of \d+/);
+        footers.push(await sheet.locator(".mg-sheet-footer").innerText());
       }
+      // The box first: it is what the step-to-step jump was (C-03), whatever the footer says.
       for (const b of boxes) expect(b).toEqual(boxes[0]);
+      for (const f of footers) expect(f).not.toMatch(/Step \d+ of \d+/);
     });
 
     test("Create a proposal keeps one box through its steps (C-03, C-25)", async ({ page }) => {
@@ -61,12 +64,14 @@ for (const scale of [1, 1.3])
       await page.getByTestId("create-step-1").waitFor();
       await settle(page);
       const first = await boxOf(sheet);
-      expect(await sheet.locator(".mg-sheet-footer").innerText()).not.toMatch(/Step \d+ of \d+/);
+      const footer = await sheet.locator(".mg-sheet-footer").innerText();
       await page.getByTestId("create-name").fill("steady-sheet");
       await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/steady-sheet");
       await page.getByTestId("create-continue").tap();
       await page.getByTestId("create-step-2").waitFor();
       await settle(page);
+      // The box first: it is what the step-to-step jump was (C-03), whatever the footer says.
       expect(await boxOf(sheet)).toEqual(first);
+      expect(footer).not.toMatch(/Step \d+ of \d+/);
     });
   });
