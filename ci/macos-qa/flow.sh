@@ -405,7 +405,7 @@ about() {
   want=${want#v}
   [[ -n "$want" ]] || want=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
   local v
-  v=$("$ax" show "$pid" "^v?${want//./\\.}(\$|[^0-9])" 30) || {
+  v=$("$ax" show "$pid" "^v?${want//./\\.}(\$|[ (])" 30) || {
     echo "no version line reading $want; texts: $("$ax" texts "$pid" '^v?[0-9]+\.[0-9]+\.[0-9]+' | head -n 5 | tr '\n' ';')"
     return 1
   }

@@ -426,7 +426,7 @@ Step 'about' {
     Press '^About$' 30
     $want = $Tag -replace '^v', ''
     if (-not $want) { $want = (Get-Item $Exe).VersionInfo.ProductVersion }
-    $v = Show "^v?$([regex]::Escape($want))(`$|[^0-9])" 30
+    $v = Show "^v?$([regex]::Escape($want))(`$|[ (])" 30
     $commit = [regex]::Match($v, '[0-9a-f]{7,40}').Value
     if ($commit -and $Sha -and -not $Sha.StartsWith($commit)) { throw "About names commit $commit, not $($Sha.Substring(0, 9))" }
     [void](WaitFor '^Version$' 10)
