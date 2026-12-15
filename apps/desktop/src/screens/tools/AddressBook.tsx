@@ -137,7 +137,7 @@ function PurposeSwitch({ model }: { model: AddressBookModel }) {
 }
 
 /** New (an address and a label) or Edit (the label; the address read-only, D14). */
-function EntrySheet({ model, entry, onClose }: { model: AddressBookModel; entry: AddressBookEntry | null; onClose: () => void }) {
+function EntrySheet({ model, entry, onClose, onSaved }: { model: AddressBookModel; entry: AddressBookEntry | null; onClose: () => void; onSaved: () => void }) {
   const t = useT();
   const [address, setAddress] = useState(entry?.address ?? "");
   const [label, setLabel] = useState(entry?.label ?? "");
@@ -151,7 +151,7 @@ function EntrySheet({ model, entry, onClose }: { model: AddressBookModel; entry:
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
-          void model.save(address, label, entry !== null).then((saved) => (saved ? onClose() : setBusy(false)));
+          void model.save(address, label, entry !== null).then((saved) => (saved ? onSaved() : setBusy(false)));
         }}
       >
         <div className="form-field">
@@ -292,7 +292,7 @@ export function AddressBookTab({ walletId, network }: { walletId: string; networ
           </span>
         )}
       />
-      {editing !== undefined && <EntrySheet model={model} entry={editing} onClose={() => edit(undefined)} />}
+      {editing !== undefined && <EntrySheet model={model} entry={editing} onClose={() => edit(undefined)} onSaved={() => setEditing(undefined)} />}
       {model.qrEntry && <QrSheet entry={model.qrEntry} onClose={() => model.showQr(null)} />}
     </div>
   );

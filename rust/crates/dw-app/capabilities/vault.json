@@ -37,6 +37,7 @@
     "allow-payment-authentication",
     "allow-set-payment-authentication",
     "allow-device-unlock-status",
+    "allow-device-unlock-pin-probe",
     "allow-create-vault-with-device",
     "allow-unlock-with-device",
     "allow-add-passphrase",

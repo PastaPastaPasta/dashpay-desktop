@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -138,38 +138,43 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
 });
 
 for (const theme of FUNCTIONAL_THEMES) {
-  test(`IOS-050 #82 a wallet that turns watch-only while the contact sheet is open keeps the confirm wording and says why Send went (${theme})`, async ({ page }, info) => {
-    const errors = await openPay(page, "dashpay-registered", theme);
-    await page.getByTestId("pay-frequent-chip").first().click();
-    await fillAmount(page, "0.01");
-    const sheet = page.getByTestId("pay-confirm");
-    await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
-    // The status region is there, empty, before the wallet changes, so the reason is announced when it fills.
-    const status = sheet.getByTestId("pay-confirm-watch-only-status");
-    await expect(status).toHaveAttribute("role", "status");
-    await expect(status).toHaveText("");
-    // A refresh of the wallet list while the sheet is open (not the first load: Pay waits for the list)
-    // reports the wallet watch-only.
-    await page.evaluate(`(() => {
-      const f = window.__dwFixture;
-      const wallet = f.world.wallets[0];
-      wallet.summary = { ...wallet.summary, watchOnly: true };
-      f.emit({ kind: "walletLoadChanged", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
-    })()`);
-    await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
-    await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
-    await expect(sheet).not.toContainText("Unsigned transaction");
-    await expect(sheet).not.toContainText("PSBT");
-    await expect(status).toHaveText("A watch-only wallet cannot pay contacts.");
-    await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText("A watch-only wallet cannot pay contacts.");
-    await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
-    await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
-    await expect(sheet.getByTestId("pay-confirm-cancel")).toBeVisible();
-    expect(await seriousAxeViolations(page)).toEqual([]);
-    await fontsReady(page);
-    await page.screenshot({ path: artifactPath(info, `${theme}-pay-contact-watch-only-confirm.png`) });
-    expect(errors).toEqual([]);
-  });
+  for (const payee of ["Bob Builder", GRACE]) {
+    test(`IOS-050 #97 a watch-only wallet keeps the payment details for ${payee} without asking to send (${theme})`, async ({ page }, info) => {
+      const errors = await openPay(page, "dashpay-registered", theme);
+      await pickerRow(page, payee).click();
+      await fillAmount(page, "0.01");
+      const sheet = page.getByTestId("pay-confirm");
+      await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
+      const question = payee === GRACE ? `Accept ${GRACE}'s contact request and send this payment?` : "Do you want to send this payment?";
+      await expect(sheet).toContainText(question);
+      await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(payee === GRACE ? 1 : 0);
+      // The status region is there, empty, before the wallet changes, so the reason is announced when it fills.
+      const status = sheet.getByTestId("pay-confirm-watch-only-status");
+      await expect(status).toHaveAttribute("role", "status");
+      await expect(status).toHaveText("");
+      await makeWalletWatchOnly(page);
+      await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
+      await expect(sheet).not.toContainText("send this payment?");
+      await expect(sheet).not.toContainText("Accepted with this payment");
+      await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(0);
+      await expect(sheet.getByTestId("pay-confirm-contact")).toContainText(payee);
+      await expect(sheet.getByTestId("pay-confirm-total")).toBeVisible();
+      await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
+      await expect(sheet).not.toContainText("Unsigned transaction");
+      await expect(sheet).not.toContainText("PSBT");
+      await expect(status).toHaveText("A watch-only wallet cannot pay contacts.");
+      await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText("A watch-only wallet cannot pay contacts.");
+      await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+      await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
+      await expect(sheet.getByTestId("pay-confirm-cancel")).toBeVisible();
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      await fontsReady(page);
+      await page.screenshot({ path: artifactPath(info, `${theme}-pay-contact-watch-only${payee === GRACE ? "-request" : ""}-confirm.png`) });
+      await sheet.getByTestId("pay-confirm-cancel").click();
+      await expect(sheet).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
 }
 
 test("a picked contact with no amount asks only for an amount; To an address still asks for both", async ({ page }) => {

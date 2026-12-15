@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -251,6 +251,12 @@ async function openConfirmation(page: Page) {
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");
 }
+
+test("#2377 a gift card stops asking to send when the wallet becomes watch-only", async ({ page }) => {
+  await quote(page, "light");
+  await openConfirmation(page);
+  await expectWatchOnlyPayment(page);
+});
 
 async function send(page: Page) {
   const passphrase = page.getByTestId("pay-confirm-passphrase");

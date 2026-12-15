@@ -854,9 +854,12 @@ describe("onboarding view model: restore", () => {
 });
 
 describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
-  it("names an unresolved shielded payment, and shows a wallet still opening in the engine's words", () => {
+  it("names an unresolved shielded payment, and gives the same retry advice for structured and legacy wallet-opening errors", () => {
     expect(failureText(appError("shielded_spend_unresolved"))).toBe("DashPay Desktop doesn't know yet whether a Shielded payment from this wallet went through, so closing the wallet now would lose track of it. This usually clears on its own once the payment is confirmed. You can still quit DashPay Desktop.");
-    expect(failureText({ code: "wallet", message: "a wallet is still opening; close the network once it is open", data: null })).toBe("A wallet is still opening; close the network once it is open.");
+    const opening = "A wallet is still opening. Try again once it opens.";
+    expect(failureText({ code: "wallet", message: "busy", data: { kind: "networkCloseRefused", reason: "walletOpening" } })).toBe(opening);
+    expect(failureText({ code: "wallet", message: "a wallet is still opening; close the network once it is open", data: null })).toBe(opening);
+    expect(failureText({ code: "wallet", message: "still opening", data: { kind: "networkCloseRefused", reason: "transferPreparing" } })).toBe("Something went wrong (wallet).");
     // Any other `wallet` failure stays generic: the code is shared.
     expect(failureText({ code: "wallet", message: "disk full", data: null })).toBe("Something went wrong (wallet).");
   });

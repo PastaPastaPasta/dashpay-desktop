@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tauri::Manager;
 
-use crate::device_unlock::fake::{FakeStore, Outcome};
+use crate::device_unlock::fake::{FakeStore, HELD, Outcome};
 use crate::device_unlock::{DeviceStoreError, DeviceUnavailableReason};
 use crate::ipc_tests::Demo;
 use crate::state::AppState;
@@ -964,4 +964,148 @@ fn a_recovery_forgets_the_biometric_key() {
     );
     assert!(biometric_index(&demo).is_none());
     assert!(store.entries.lock().unwrap().is_empty());
+}
+
+/// Runs `f`, which must answer in 25 s: a step slowed by load, never one queued behind a held
+/// probe, which holds its worker for [`HELD`].
+fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    const BOUND: std::time::Duration = std::time::Duration::from_secs(25);
+    const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
+    let at = std::time::Instant::now();
+    let out = f();
+    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
+    out
+}
+
+/// Waits (at most 20 s) until `done`.
+fn eventually(done: impl Fn() -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < until, "not in 20 s");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// The phone's store installed again, as at a launch, with every call on one worker and the next
+/// PIN probe never returning while the sender lives (a wedged secure store).
+fn relaunch_held(demo: &Demo, store: &Arc<FakeStore>) -> std::sync::mpsc::Sender<()> {
+    demo.handle()
+        .state::<AppState>()
+        .device
+        .install(Arc::clone(store) as _);
+    store.hold_probes()
+}
+
+/// A launch of a device-lock wallet on a phone whose store would hold a probe that never returns:
+/// the lock screen's status answers, no call waits on the store's worker, no probe is written, and
+/// the device prompt opens it.
+#[test]
+fn a_device_wallets_launch_never_waits_on_a_probe() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    let _held = relaunch_held(&demo, &store);
+    let probes = store.probe_count();
+    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    assert_eq!(
+        (&status["protected"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    assert_eq!(
+        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        "unlocked"
+    );
+    assert_eq!(
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
+    );
+    assert_eq!(store.probe_count(), probes, "a launch writes no probe");
+}
+
+/// The same for a passphrase wallet with its biometric key: its status reads that key.
+#[test]
+fn a_biometric_wallets_launch_never_waits_on_a_probe() {
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    let _held = relaunch_held(&demo, &store);
+    let probes = store.probe_count();
+    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    assert_eq!(status["biometricUnlock"], true, "{status}");
+    assert_eq!(
+        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        "unlocked"
+    );
+    assert_eq!(
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
+    );
+    assert_eq!(store.probe_count(), probes, "a launch writes no probe");
+}
+
+/// With a probe out that never returns (Forgot's on the lock screen, or Security's before the
+/// wallet locked), and while it is still held: a device-lock wallet's status, its device prompt, a
+/// lock and unlock, and Forgot's recovery onto a new device lock all complete, none waiting on the
+/// store's worker; a passphrase wallet's biometric prompt too.
+#[test]
+fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
+    let store = FakeStore::new();
+    let (demo, wallet, mnemonic) = protected(&store);
+    let _held = relaunch_held(&demo, &store);
+    let answer = promptly("the probe", || {
+        demo.ok("device_unlock_pin_probe", json!({}))
+    });
+    assert_eq!(answer["pinUnknown"], true, "{answer}");
+    eventually(|| store.probe_held());
+    let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
+    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    assert_eq!(status["protected"], true, "{status}");
+    still_held("the status");
+    assert_eq!(
+        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        "unlocked"
+    );
+    demo.ok("lock", json!({}));
+    assert_eq!(
+        promptly("the device prompt again", || unlock_device(&demo)).unwrap()["state"],
+        "unlocked"
+    );
+    demo.ok("lock", json!({}));
+    still_held("the device prompts");
+    let recovered = promptly("a recovery onto a new device lock", || {
+        demo.ok(
+            "recover_with_device",
+            json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "prompt": prompt() }),
+        )
+    });
+    assert!(recovered.is_object(), "{recovered}");
+    still_held("the recovery");
+    assert_eq!(
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
+    );
+    assert_eq!(store.probe_count(), 1, "one probe");
+
+    let store = FakeStore::new();
+    let (demo, _, _) = biometric(&store);
+    let _held = relaunch_held(&demo, &store);
+    promptly("the probe", || {
+        demo.ok("device_unlock_pin_probe", json!({}))
+    });
+    eventually(|| store.probe_held());
+    assert_eq!(
+        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        "unlocked"
+    );
+    assert!(
+        store.probe_held(),
+        "the probe was released by the biometric prompt"
+    );
+    assert_eq!(
+        store.main_slow_waits(),
+        0,
+        "a call waited on the store's worker"
+    );
 }

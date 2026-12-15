@@ -129,6 +129,7 @@ export class IpcBackend implements Backend {
       this.#pinWallet = status?.pin === true;
       return status;
     });
+  deviceUnlockPinProbe = () => orAbsent(cmd.deviceUnlockPinProbe());
   enrollBiometricUnlock = (grantId: string) => cmd.enrollBiometricUnlock(grantId, devicePrompt("biometricEnroll"));
   removeBiometricUnlock = () => cmd.removeBiometricUnlock();
   setPinBiometric = (pin: string, on: boolean) =>
