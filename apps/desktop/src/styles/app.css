@@ -8243,9 +8243,14 @@ button.bell-row-open:focus-visible {
 }
 
 @media (hover: hover) {
-  .transfer-attention-dismiss:hover:not(:disabled) {
+  .transfer-attention-dismiss:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--dw-role-accent-tint);
   }
+}
+
+/* Off while something runs: it keeps its place and focus, and looks off. */
+.transfer-attention-dismiss[aria-disabled="true"] {
+  opacity: var(--dw-opacity-disabled);
 }
 
 /* A balance's sheet: what is on its way to it, Finish at the row's end. */

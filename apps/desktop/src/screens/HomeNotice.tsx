@@ -61,7 +61,8 @@ export function NoticeRow({ testId, icon, tone, title, titleTestId, caption, onO
         <div className="home-join-open">{body}</div>
       )}
       {onDismiss && (
-        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} disabled={dismissDisabled} onClick={onDismiss}>
+        // Off while busy, not disabled: a keyboard user's focus stays on it.
+        <button type="button" className="home-join-dismiss" data-testid={dismissTestId} aria-label={dismissLabel ?? tr("components.toast.dismiss")} aria-disabled={dismissDisabled || undefined} onClick={dismissDisabled ? undefined : onDismiss}>
           <VectorIcon name="close" size={16} />
         </button>
       )}

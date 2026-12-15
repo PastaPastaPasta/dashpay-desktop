@@ -1,0 +1,72 @@
+// The × of a move left to finish, by keyboard: while it runs it stays where focus is (off, not
+// gone), after one that fails focus is still on it, and after one that stops the move focus lands
+// on Home, never on the page.
+
+import { expect, test, type Page } from "@playwright/test";
+import { seriousAxeViolations } from "./axe";
+import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
+
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName ?? null);
+
+async function moveLeftToFinish(page: Page) {
+  const errors = trackPageErrors(page);
+  await page.goto(`${fixtureUrl("shielded-nine-notes-stops", "light")}&hold=shielded_move_dismiss`);
+  await page.getByTestId("hero").waitFor();
+  await openTransfer(page, "shieldedToCore");
+  await page.getByTestId("transfer-max").click();
+  await page.getByTestId("transfer-continue").click();
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
+  return errors;
+}
+
+test("the window: a × keeps focus while it runs and after it fails, and lands on Home once it stops the move", async ({ page }) => {
+  const errors = await moveLeftToFinish(page);
+  const x = page.getByTestId("shielded-move-needsUser-dismiss");
+  await x.focus();
+  // It will fail once it answers.
+  await page.evaluate(() => window.__dwFixture!.fail("shielded_move_dismiss", "none"));
+  await page.keyboard.press("Enter");
+  await expect(x).toHaveAttribute("aria-disabled", "true");
+  expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
+  await expect(page.getByTestId("shielded-move-needsUser-action")).toBeDisabled();
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  // A second Enter while it runs does nothing.
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_move_dismiss").length)).toBe(1);
+  await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
+  await expect(x).not.toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
+  expect(await focused(page)).toBe("shielded-move-needsUser-dismiss");
+  // Again, and it stops the move: focus lands on Home, not on the page.
+  await page.evaluate(() => window.__dwFixture!.fail("shielded_move_dismiss", null));
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
+  await expect.poll(() => focused(page)).not.toBe("BODY");
+  expect(await focused(page)).not.toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test("the window: a × that stops one of two moves puts focus on the other move's ×", async ({ page }) => {
+  const errors = await moveLeftToFinish(page);
+  // A second move left to finish, as a restart reads it.
+  await page.evaluate(() => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    const m = s.moves![0];
+    s.moves!.push({ ...structuredClone(m), id: `${m.id}-2` });
+    window.__dwFixture!.relaunch();
+  });
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  const xs = page.locator('[data-testid^="shielded-move-"][data-testid$="-dismiss"]');
+  await expect(xs).toHaveCount(2);
+  // The reload holds the × again (the page's address asks for it): let it answer.
+  await page.evaluate(() => window.__dwFixture!.release("shielded_move_dismiss"));
+  await xs.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(xs).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-testid^="shielded-move-"][data-testid$="-dismiss"]') ?? false)).toBe(true);
+  expect(errors).toEqual([]);
+});
