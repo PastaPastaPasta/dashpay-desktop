@@ -129,7 +129,6 @@ const mixedListed = (i: FromInputs): boolean =>
   i.mixedDuffs !== undefined &&
   (!i.compact || i.chosen === "mixed" || !!i.mixedFailed || (i.mixedAvailable ?? 0) > 0 || (i.mixedAvailable === undefined && i.mixedDuffs > 0));
 
-/** One row per source in the design order. */
 /** What Pay's figure for one payment from Shielded is the most of: a payment to a contact or to a Dash
  * address is a withdrawal to Core (`pool::unshield_plan`), with its document fee and bounds; one to a
  * Shielded address is a send. */
@@ -137,6 +136,7 @@ export function shieldedMostKind(contact: boolean, route: string | undefined): "
   return contact || route === "core" ? "core" : "send";
 }
 
+/** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
   const shown = (duffs: number | undefined) => (duffs === undefined || i.discreet ? null : i.amount(duffs));
