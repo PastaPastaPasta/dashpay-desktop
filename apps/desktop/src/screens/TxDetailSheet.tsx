@@ -23,7 +23,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
-import { detailRow, isPlatformFund, platformFundId } from "../history/sourceRows";
+import { detailRow, isPlatformFund, platformFundId, shieldArrived, shieldedRow } from "../history/sourceRows";
 import { usePayoutNames } from "../history/payoutNames";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
@@ -36,7 +36,7 @@ import { t, useT } from "../i18n";
 import { explorerUrl } from "../format/explorer";
 import { fiatText } from "../format/fiat";
 import { Avatar } from "./contacts/Avatar";
-import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
+import { contactLetters, contactName, detailDate, detailWhat, detailWho, figureType, isProblem, lockArrived, rowDate, shortAddress, shownAmount, txIcon } from "../format/tx";
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
@@ -703,7 +703,8 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // locks, or by the withdrawal it pays out (`usePayoutNames`, the lists' own names).
   const unnamed = !!row && !row.purpose && (row.txType === "platformTransfer" || row.txType === "assetLock");
   const platform = usePlatformActivity(walletId, !!fundId);
-  const shieldedLegs = useShieldedHistory(walletId, unnamed);
+  const shieldLock = row?.txType === "assetLock" && row.purpose?.kind === "shield";
+  const shieldedLegs = useShieldedHistory(walletId, unnamed || shieldLock);
   const shieldedStatus = useShieldedStatus(walletId, false, unnamed);
   const names = usePayoutNames(walletId, unnamed && row?.txType === "platformTransfer");
   const { row: named, settling } = detailRow(row, { shielded: shieldedLegs, status: shieldedStatus, names });
@@ -716,7 +717,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   // The icon and sign follow the row's, one per move (A-25).
-  const type = named ? figureType(named) : "other";
+  const type = named ? figureType({ ...named, platformFund: fund }) : "other";
   const iconKind = txIcon(type, d.status, amount, named?.purpose);
   const headerIcon = DETAIL_ICON[iconKind];
   const date = rowDate(d);
@@ -724,7 +725,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const counterparty =
     row?.address ?? d.outputs.find((o) => (amount >= 0 ? o.isMine : !o.isMine) && !o.isChange)?.address ?? null;
   // While the name is held the amount shows without a sign: the sign is the name's.
-  const shown = headingAmount(amount, type, held);
+  // An own lock's heading is what arrived where it went, as its row's is; the fee is under Details.
+  const arrived = fund?.state === "done" ? creditsToDuffs(fund.credits) : shieldLock && row && shieldedLegs.data ? shieldArrived(row, shieldedLegs.data.map((a) => shieldedRow(a))) : undefined;
+  const moved = named?.txType === "assetLock" && type === "platformTransfer" ? lockArrived({ amount, fee: d.fee, arrived }) : amount;
+  const shown = headingAmount(moved, type, held);
   const own = d.outputs.some((o) => o.isMine && o.address === counterparty);
   const display = useDisplay(network);
   const compact = useCompact();

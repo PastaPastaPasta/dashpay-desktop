@@ -41,18 +41,18 @@ test("Home and Activity show each Core ↔ Platform move once, with the credit o
     if (screen === "tx") await page.getByTestId("sidebar-activity").click();
     await page.getByTestId(`${screen}-group-0`).waitFor();
     await expect(row).toContainText("Top Up");
-    // A Top Up leaves the Dash balance: the sent arrow and a minus, as in its details (A-25).
-    await expect(row).toHaveAttribute("data-icon", "sent");
-    await expect(row.locator(".tx-row-amount")).toHaveText(/^[-−]/);
+    // Add to Platform moves the wallet's own money: the transfer icon and, unsigned, the credit that
+    // arrived (0.0198); the lock's fee is under Details, as in its details (A-25).
+    await expect(row).toHaveAttribute("data-icon", "internalTransfer");
+    await expect(row.locator(".tx-row-amount")).toHaveText(/^\u2066?0\.0198/);
     await expect(page.locator(`[data-txid="${PENDING}"]`)).toContainText("Pending");
     await expect(page.locator(`[data-txid="${PAYOUT}"]`)).toBeVisible();
     await expect(page.locator('[data-txid^="platform:fromCore:"], [data-txid="platform:moveToCore:return"]')).toHaveCount(0);
   }
   await row.click();
   await expect(page.getByTestId("tx-detail-title")).toHaveText("Top Up");
-  await expect(page.getByTestId("tx-detail-amount")).toContainText("0.02");
-  await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^[-−]/);
-  await expect(page.getByTestId("tx-detail-summary")).toHaveAttribute("data-icon", "sent");
+  await expect(page.getByTestId("tx-detail-amount")).toHaveText(/^\u2066?0\.0198/);
+  await expect(page.getByTestId("tx-detail-summary")).toHaveAttribute("data-icon", "internalTransfer");
   await expect(page.getByTestId("tx-detail-facts")).toContainText("0.0198");
   await expect(page.getByTestId("tx-detail-facts")).toContainText("Platform address");
   // The technical details open in their own sheet over the transaction's.

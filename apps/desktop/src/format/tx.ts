@@ -299,19 +299,33 @@ export function trailingStatus(status: TxStatusInfo): string | null {
   return status.kind === "immature" ? TxTitle.locked : null;
 }
 
-/** The purposes of a Core asset lock that moves the wallet's own money between its balances (Shield,
- * Top Up), as against one that pays for something (a username, an invitation, a Shielded payment). */
-const OWN_LOCKS: ReadonlySet<string> = new Set(["shield", "platformTopUp", "identityTopUp"]);
+/** A Core asset lock that moves the wallet's own money between its balances: a Shield; a Top Up the
+ * engine says stays the wallet's own (`ownMove`: never one bound to no identity of the wallet, which may
+ * fund someone else's); or a lock with no purpose that pays one of this wallet's Platform fund records
+ * (Add to Platform). Any other lock is a payment, and keeps its sign. */
+export function isOwnLock(row: Pick<TxRow, "txType" | "purpose" | "ownMove"> & { platformFund?: unknown }): boolean {
+  if (row.txType !== "assetLock") return false;
+  const kind = row.purpose?.kind;
+  if (kind === "shield") return true;
+  if (kind === "platformTopUp" || kind === "identityTopUp") return row.ownMove === true;
+  return !row.purpose && row.platformFund !== undefined;
+}
 
 /** The type a row's icon and sign follow, the same in the list and the details sheet: a Core asset unlock no
- * record names is money that arrived (it may be someone else's payment), so it reads as received. A Core
- * asset lock that moves the wallet's own money (Shield, Top Up, or a lock no record names) is a move between
- * its own balances, as Unshield and Withdraw are: one rule for every own move. A Shielded or Platform row's
- * txid is `<source>:<kind>:<id>`, never a Core one. */
-export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose">): TxTypeName {
+ * record names is money that arrived (it may be someone else's payment), so it reads as received. An own
+ * lock (`isOwnLock`) is a move between the wallet's own balances, as Unshield and Withdraw are: one rule for
+ * every own move. A Shielded or Platform row's txid is `<source>:<kind>:<id>`, never a Core one. */
+export function figureType(row: Pick<TxRow, "txid" | "txType" | "purpose" | "ownMove"> & { platformFund?: unknown }): TxTypeName {
   if (row.txType === "platformTransfer" && !row.purpose && !row.txid.includes(":")) return "recvWithAddress";
-  if (row.txType === "assetLock" && (!row.purpose || OWN_LOCKS.has(row.purpose.kind))) return "platformTransfer";
+  if (isOwnLock(row)) return "platformTransfer";
   return row.txType;
+}
+
+/** What an own lock moved into the balance it went to: what arrived there where it is known (`arrived`: the
+ * Shielded add or the Platform credit), else what was locked, the amount less the lock's fee. The fee is
+ * under Details. */
+export function lockArrived(row: Pick<TxRow, "amount" | "fee"> & { arrived?: number }): number {
+  return row.arrived ?? Math.abs(row.amount) - (row.fee ?? 0);
 }
 
 /** A payment to yourself or an internal move (the icon and chip). */
@@ -319,10 +333,10 @@ export function isInternal(type: TxTypeName): boolean {
   return type === "sendToSelf" || type === "platformTransfer";
 }
 
-/** The amount a row or detail shows. An own move (between the wallet's own balances, or a payment to
- * itself, whose figure is its fee) is shown unsigned; every other amount with its sign. */
+/** The amount a row or detail shows. A self-send shows its fee as money that left; only a pool move
+ * between the wallet's own pools is shown unsigned. */
 export function shownAmount(amount: number, type: TxTypeName): { duffs: number; signed: boolean } {
-  return type === "platformTransfer" || type === "sendToSelf" ? { duffs: Math.abs(amount), signed: false } : { duffs: amount, signed: true };
+  return type === "platformTransfer" ? { duffs: Math.abs(amount), signed: false } : { duffs: amount, signed: true };
 }
 
 export function isMixing(type: TxTypeName): boolean {

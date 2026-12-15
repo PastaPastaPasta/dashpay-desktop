@@ -614,6 +614,11 @@ describe("merging into Activity", () => {
     expect(rows[1]).toMatchObject(lock);
     expect(decorateActivityRow(rows[1], new Map())).toMatchObject({ title: "Top Up" });
     expect(decorateActivityRow(rows[1], new Map())).not.toHaveProperty("tag");
+    // An own move: unsigned, the credit that arrived (1,980,000,000 credits = 1,980,000 duffs); with the
+    // fee, and what the credit cost the lock, what left the Dash wallet.
+    const figure = rowFigure(rows[1], (duffs, signed) => `${signed && duffs > 0 ? "+" : ""}${duffs}`);
+    expect(figure).toEqual({ text: "1980000", duffs: 1_980_000, below: false });
+    expect(figureType(mergeActivity([other], false, [fund])[1] as TxRow)).toBe("assetLock");
     expect(activityList([lock], false, [fund], { dateFrom: 900 }).extraShown).toEqual([]);
     expect(mergeActivity([lock], true, [fund])).toEqual([rows[1]]);
   });
@@ -883,7 +888,12 @@ describe("merging into Activity", () => {
     const add = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"] = "confirmed") =>
       shieldedRow(shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status, createdAt }));
     // 2.00000263 locked; 1.9983586 added after the pool and Core fees.
-    expect(ids(mergeActivity([lock("lock-2", 5000, -200_000_263)], false, [add("a2", "199835860000", 5010)]))).toEqual(["lock-2"]);
+    const paired = mergeActivity([{ ...lock("lock-2", 5000, -200_000_263), fee: 263 }], false, [add("a2", "199835860000", 5010)]);
+    expect(ids(paired)).toEqual(["lock-2"]);
+    // Its row shows what reached Shielded, unsigned; unpaired, what it locked (the amount less its fee).
+    const fmt = (duffs: number, signed: boolean) => `${signed && duffs > 0 ? "+" : ""}${duffs}`;
+    expect(rowFigure(paired[0], fmt)).toEqual({ text: "199835860", duffs: 199_835_860, below: false });
+    expect(rowFigure({ ...lock("lock-3", 5000, -200_000_263), fee: 263 }, fmt)).toEqual({ text: "200000000", duffs: 200_000_000, below: false });
     // Two adds, each paired with its own lock by time.
     const twoLocks = [lock("lock-b", 9000, -30_000_263), lock("lock-a", 5000, -30_000_263)];
     expect(ids(mergeActivity(twoLocks, false, [add("b", "29835860000", 9005), add("a", "29835860000", 5005)]))).toEqual(["lock-b", "lock-a"]);

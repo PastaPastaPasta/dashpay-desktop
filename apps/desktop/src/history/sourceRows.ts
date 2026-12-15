@@ -12,7 +12,7 @@ import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { isolated } from "../format/amount";
-import { contactName, figureType, isProblem, shownAmount, TxTitle } from "../format/tx";
+import { contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -30,6 +30,8 @@ export type ActivityRow = TxRow & {
   amountUnknown?: true;
   /** Credits that came to less than one duff: the row's amount is 0 only because duffs cannot hold it. */
   belowDuff?: true;
+  /** An own lock's: what arrived where it went (the Shielded add paired with it, or its Platform credit). */
+  arrived?: number;
 };
 
 /** A row's figure, in `fmt`'s amounts, and the duffs its value is read at: the same rule for the list
@@ -41,7 +43,8 @@ export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => s
     const one = fmt(1, false);
     return { text: phone && one.includes("<") ? one : isolated(`< ${one}`), duffs: 1, below: true };
   }
-  const shown = shownAmount(row.amount, figureType(row));
+  const type = figureType(row);
+  const shown = shownAmount(row.txType === "assetLock" && type === "platformTransfer" ? lockArrived(row) : row.amount, type);
   return { text: fmt(shown.duffs, shown.signed), duffs: shown.duffs, below: false };
 }
 
@@ -342,7 +345,7 @@ function pairPlatformFunds(rows: ActivityRow[], extra: ActivityRow[]) {
     const fund = id && funds.get(id);
     if (!fund) return row;
     funds.delete(fund.id);
-    return { ...row, platformFund: fund };
+    return fund.state === "done" ? { ...row, platformFund: fund, arrived: creditsToDuffs(fund.credits) } : { ...row, platformFund: fund };
   });
   return { core, extra: extra.filter((row) => !row.platformFund || funds.has(row.platformFund.id)) };
 }
@@ -379,17 +382,18 @@ const UNTIMED = Number.MAX_SAFE_INTEGER;
 
 /** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
  * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
- * closest in time first (issue 1718). */
-function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): ActivityRow[] {
-  if (extra.length === 0) return extra;
+ * closest in time first (issue 1718). What each lock added, by its index in `coreRows`, is `arrived`. */
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): { extra: ActivityRow[]; arrived: Map<number, number> } {
+  const none = { extra, arrived: new Map<number, number>() };
+  if (extra.length === 0) return none;
   const payments = new Set(coreRows.flatMap((row) => row.txType === "assetLock" && row.purpose?.kind === "shieldPayment" && row.purpose.activityId ? [row.purpose.activityId] : []));
   if (payments.size) extra = extra.filter((row) => {
     const [source, kind, id] = row.txid.split(":");
     return source !== "shielded" || (kind !== "sent" && kind !== "shieldFromCore") || !payments.has(id);
   });
   const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
-  if (locks.length === 0) return extra;
-  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  if (locks.length === 0) return { ...none, extra };
+  const pairs: Pair[] = [];
   extra.forEach((r, extraIdx) => {
     if (!r.txid.startsWith("shielded:shieldFromCore:") || r.status.kind !== "confirmed" || r.amount <= 0) return;
     for (const lock of locks) {
@@ -400,7 +404,15 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: ActivityRow[]): Ac
       pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
     }
   });
-  return dropPaired(extra, pairs);
+  if (pairs.length === 0) return { ...none, extra };
+  const byCore = matchPairs(pairs);
+  const matched = new Set(byCore.values());
+  return { extra: extra.filter((_, idx) => !matched.has(idx)), arrived: new Map([...byCore].map(([core, idx]) => [core, extra[idx].amount])) };
+}
+
+/** What a Shield lock added to Shielded, from Shielded's own adds (`legs`), as History pairs them. */
+export function shieldArrived(lock: TxRow, legs: ActivityRow[]): number | undefined {
+  return dedupeCoreShields([lock], legs).arrived.get(0);
 }
 
 /** Drops the Platform and Shielded withdrawals whose Core payout is listed. Naming the payout is
@@ -493,12 +505,14 @@ function payoutPairs(coreRows: readonly TxRow[], extra: ActivityRow[]): Pair[] {
 
 export function activityList(rows: ActivityRow[], more: boolean, extra: ActivityRow[], filter?: SourceFilter) {
   const paired = pairPlatformFunds(rows, extra);
-  const remaining = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+  const shields = dedupeCoreShields(rows, dedupePayouts(rows, paired.extra));
+  const remaining = shields.extra;
   const extraShown = filter ? filterExtra(remaining, filter) : remaining;
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
   const shown = oldest === null ? extraShown : extraShown.filter((row) => at(row) >= oldest);
   // Stable: on a tie the Core row stays first.
-  const merged = shown.length === 0 ? paired.core : [...paired.core, ...shown].sort(newestFirst);
+  const core = shields.arrived.size === 0 ? paired.core : paired.core.map((row, idx) => (shields.arrived.has(idx) ? { ...row, arrived: shields.arrived.get(idx) } : row));
+  const merged = shown.length === 0 ? core : [...core, ...shown].sort(newestFirst);
   return { rows: merged, extraShown };
 }
 
