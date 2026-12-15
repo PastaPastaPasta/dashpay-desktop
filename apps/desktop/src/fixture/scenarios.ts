@@ -977,6 +977,45 @@ function tipMixed(w: World): World {
   return w;
 }
 
+/** `w` with a move out of Shielded of two transitions, done, whose destination rows have landed: to the Dash
+ * wallet, each transition's payout in Core history (its `coreTxid`); to a Platform address, each one's
+ * receipt (`from-shielded-<its activity id>`). Activity shows the move once. */
+function landedMove(w: World, to: "core" | "platform"): World {
+  const now = Math.floor(FIXTURE_NOW.getTime() / 1000);
+  const s = w.pending.shielded!;
+  const address = to === "core" ? "yLandedMoveOwn00001" : w.pending.platform!.receive.address;
+  const legs = [
+    { id: "sh-landed-1", credits: "599625240000", fee: "374760000", at: now - 1_800 },
+    { id: "sh-landed-2", credits: "149699380000", fee: "300620000", at: now - 1_780 },
+  ];
+  s.activity = [
+    ...legs.reverse().map((l, i) => ({
+      id: l.id, kind: to === "core" ? ("withdrawal" as const) : ("unshield" as const), direction: "selfTransfer" as const, credits: l.credits, feeCredits: l.fee,
+      counterparty: address, memo: null, blockHeight: 1_200_100 + i, status: "confirmed" as const, createdAt: l.at,
+      ...(to === "core" ? { coreTxid: `${i + 1}d`.repeat(32) } : {}),
+    })),
+    ...s.activity,
+  ];
+  legs.reverse();
+  s.moves = [{ id: "move-landed", to, address, createdAt: now - 1_810, dismissed: false, steps: legs.map((l) => ({ credits: l.credits, fee: l.fee, taken: [], done: true, activity: l.id })) }];
+  if (to === "core") {
+    const confirmed = { kind: "confirmed" as const, confirmations: 6, instantLocked: false, chainLocked: true, maturesIn: null };
+    w.wallets[0].rows = [
+      ...legs.map((l, i) => ({
+        txid: `${2 - i}d`.repeat(32), recordIndex: 0, txType: "platformTransfer" as const, category: "platform" as const, status: confirmed, timestamp: l.at + 300, blockHeight: 910_100 + i,
+        amount: Number(BigInt(l.credits) / 1000n) - 190, fee: null, address, label: null, countsTowardBalance: true, involvesWatchOnly: false,
+      })),
+      ...w.wallets[0].rows,
+    ];
+  } else {
+    w.pending.platform!.activity = [
+      ...legs.map((l) => ({ id: `from-shielded-${l.id}`, kind: "fromShielded" as const, state: "done" as const, credits: l.credits, address, to: null, expectedDuffs: null, feeCredits: null, at: l.at + 60, mayLand: false, estimated: false })),
+      ...w.pending.platform!.activity,
+    ];
+  }
+  return w;
+}
+
 /** `w` with a move of 7.49 to the Dash wallet whose first transition (six notes of 1) went and whose
  * second (three of 0.5) waits as `why` says. */
 function waitingMove(w: World, why: { resolving?: boolean; pickTaken?: boolean }): World {
@@ -1793,6 +1832,20 @@ const SCENARIOS = {
     s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
     s.balance = "750000000000";
     s.moveStopsAt = 1;
+    return w;
+  },
+  /** A move out of Shielded of two transitions to the Dash wallet, done, both payouts in Core history. */
+  "shielded-move-landed-core": (t) => landedMove(base(t), "core"),
+  /** The same to the wallet's Platform address, both receipts listed there. */
+  "shielded-move-landed-platform": (t) => landedMove(base(t), "platform"),
+  /** As `shielded-nine-notes-stops`, to the wallet's Platform address, one of 64 characters. */
+  "shielded-nine-notes-stops-platform": (t) => {
+    const w = base(t);
+    const s = w.pending.shielded!;
+    s.notes = [...Array(6).fill("100000000000"), ...Array(3).fill("50000000000")];
+    s.balance = "750000000000";
+    s.moveStopsAt = 1;
+    w.pending.platform!.receive.address = "tdash1kxk5g3wz9mqhz0pnr8x0a2nxzv3xwq7kp6yvr9h5q9u8fz4d7lqsr8a2cd";
     return w;
   },
   /** Shielded's 6.6 is sixty-six notes of 0.1: Max takes the most eight transitions move, and From

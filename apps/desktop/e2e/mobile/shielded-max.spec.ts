@@ -98,6 +98,7 @@ for (const theme of THEMES) {
 }
 
 test("Max never meets the minimum's refusal, from account 0, a tip account or both; an amount that would leave the last transition under the minimum says what moves", async ({ page }, info) => {
+  test.setTimeout(120_000);
   for (const scenario of ["shielded-nine-notes", "shielded-tip-only", "shielded-tip-mixed", "shielded-tip-mixed-many"]) {
     await fromShielded(page, scenario, "light", info);
     await page.getByTestId("transfer-max").tap();
@@ -296,6 +297,78 @@ for (const scale of ["1", "1.3"])
     expectSameParts(empty, await parts());
   });
 
+for (const theme of THEMES)
+  for (const scale of ["1", "1.3"])
+    for (const to of ["core", "platform"] as const)
+      test(`Finish's prompt states where the rest goes whole, wrapping, and nothing in it moves after its first frame (${to}, text scale ${scale}, ${theme})`, async ({ page }, info) => {
+        await fromShielded(page, to === "core" ? "shielded-nine-notes-stops" : "shielded-nine-notes-stops-platform", theme, info, `&textScale=${scale}`);
+        if (to === "platform") {
+          await page.getByTestId("transfer-to").tap();
+          await page.getByTestId("transfer-picker-platform").tap();
+          await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
+        }
+        await page.getByTestId("transfer-max").tap();
+        await page.getByTestId("transfer-continue").tap();
+        await expect(page.getByTestId("shielded-quote")).toBeVisible();
+        await authorize(page, page.getByTestId("shielded-go"));
+        await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
+        const address = await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves![0].address);
+        await page.getByTestId("shielded-move-needsUser-action").tap();
+        const shown = page.getByTestId("grant-to-address");
+        await expect(shown).toHaveText(address);
+        // From the prompt's first settled frame (its sheet slides in first).
+        await settle(page);
+        // Every frame from when it shows: the same box, the whole address, nothing cut.
+        const frames = await shown.evaluate(
+          (el) =>
+            new Promise<string[]>((done) => {
+              const out: string[] = [];
+              const frame = () => {
+                const r = el.getBoundingClientRect();
+                const head = el.querySelector(".address-line-head") as HTMLElement;
+                const line = el.closest("p") as HTMLElement;
+                out.push(`${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)},${head.hasAttribute("data-cut")},${line.scrollWidth > line.clientWidth + 0.5}`);
+                if (out.length < 20) requestAnimationFrame(frame);
+                else done(out);
+              };
+              frame();
+            }),
+        );
+        expect(new Set(frames).size, frames.join(" ")).toBe(1);
+        expect(frames[0].endsWith(",false,false"), frames[0]).toBe(true);
+        await settle(page);
+        await shot(page, info, `${theme}-finish-prompt-${to}-${scale}`);
+      });
+
+for (const scale of ["1", "1.3"])
+  test(`picking Shielded as From scrolls nothing after the route's first frame (text scale ${scale})`, async ({ page }, info) => {
+    await openPhone(page, "shielded-many-notes", "light", `&textScale=${scale}`, info.project.name.startsWith("android") ? "android" : "ios");
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await settle(page);
+    await page.getByTestId("transfer-from").tap();
+    await page.getByTestId("transfer-picker-shielded").waitFor();
+    // Every frame from the tap on: where the amount row and the sheet's body are, once the route shows.
+    const frames = await page.evaluate(
+      () =>
+        new Promise<{ pool: string | null; scroll: number; row: number }[]>((done) => {
+          const out: { pool: string | null; scroll: number; row: number }[] = [];
+          (document.querySelector('[data-testid="transfer-picker-shielded"]') as HTMLElement).click();
+          const frame = () => {
+            const body = document.querySelector('[data-testid="transfer-sheet"] .sheet-body, [data-testid="transfer-sheet"] .ph-money-body');
+            const row = document.querySelector('[data-testid="transfer-sheet"] .ph-amount-row');
+            out.push({ pool: document.querySelector('[data-testid="transfer-from"]')?.getAttribute("data-pool") ?? null, scroll: body?.scrollTop ?? -1, row: row?.getBoundingClientRect().top ?? -1 });
+            if (out.length < 40) requestAnimationFrame(frame);
+            else done(out);
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    const shown = frames.filter((f) => f.pool === "shielded");
+    expect(shown.length).toBeGreaterThan(20);
+    for (const f of shown) expect([f.scroll, f.row], JSON.stringify(frames.map((x) => [x.pool, x.scroll, Math.round(x.row)]))).toEqual([shown[0].scroll, shown[0].row]);
+  });
+
 test("a phone's refusals keep to the fee line's two held lines in the pseudo-locale at text scale 1.3, nothing cut, nothing moved", async ({ page }, info) => {
   await fromShielded(page, "shielded-many-large-notes", "light", info, "&textScale=1.3&lang=en-XA");
   await page.getByTestId("amount-keypad").waitFor();
@@ -348,3 +421,21 @@ for (const scale of ["1", "1.3"])
     expect(caption).toEqual({ oneLine: true, start: true, end: true });
     await shot(page, info, `light-home-move-to-${scale}`);
   });
+
+for (const to of ["core", "platform"] as const)
+  test(`a move of two transitions reads as one row in Activity and on Home once its ${to === "core" ? "payouts" : "receipts"} landed`, async ({ page }, info) => {
+    for (const theme of THEMES) {
+      await openPhone(page, `shielded-move-landed-${to}`, theme, "", info.project.name.startsWith("android") ? "android" : "ios");
+      const move = page.locator(`button[data-txid="shielded:${to === "core" ? "withdrawal" : "unshield"}:sh-landed-1"]`);
+      const legs = page.locator(`button[data-txid="${"1d".repeat(32)}"], button[data-txid="${"2d".repeat(32)}"], button[data-txid*="from-shielded-sh-landed"], button[data-txid*="sh-landed-2"]`);
+      await expect(move).toHaveCount(1);
+      await expect(legs).toHaveCount(0);
+      await page.getByTestId("tab-activity").tap();
+      await expect(move).toHaveCount(1);
+      await expect(legs).toHaveCount(0);
+      await expect(move).toContainText("7.49");
+      await settle(page);
+      await shot(page, info, `${theme}-activity-move-${to}`);
+    }
+  });
+

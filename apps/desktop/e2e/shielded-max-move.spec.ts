@@ -184,3 +184,22 @@ test("the window: with and without the limit under the amount, empty and after M
   // With the limit and without, empty and after Max: every part the same box.
   for (const s of states.slice(1)) expectSameParts(states[0], s);
 });
+
+for (const theme of THEMES)
+  for (const to of ["core", "platform"] as const)
+    test(`a move of two transitions reads as one row in Activity and on Home once its ${to === "core" ? "payouts" : "receipts"} landed (${theme})`, async ({ page }) => {
+      const errors = await open(page, `shielded-move-landed-${to}`, theme);
+      const move = page.locator(`button[data-txid="shielded:${to === "core" ? "withdrawal" : "unshield"}:sh-landed-1"]`);
+      const legs = page.locator(`button[data-txid="${"1d".repeat(32)}"], button[data-txid="${"2d".repeat(32)}"], button[data-txid*="from-shielded-sh-landed"], button[data-txid*="sh-landed-2"]`);
+      // Home's recent activity, then Activity's whole list.
+      await expect(move).toHaveCount(1);
+      await expect(legs).toHaveCount(0);
+      await page.getByTestId("sidebar-activity").click();
+      await page.getByTestId("tx-list").waitFor();
+      await expect(move).toHaveCount(1);
+      await expect(legs).toHaveCount(0);
+      // The move's amount, both transitions' (fee apart): 5.99625240 + 1.49699380.
+      await expect(move).toContainText("7.4932");
+      await shot(page, `${theme}-desktop-activity-move-${to}`);
+      expect(errors).toEqual([]);
+    });
