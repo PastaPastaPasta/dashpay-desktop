@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fakeKeyboard, fromMore, keyboardHeight, openPhone, raiseKeyboard, settle } from "./phone";
+import { fromMore, keyboardHeight, leaveAndReturn, openPhone, raiseKeyboard, settle } from "./phone";
+
+/** Locks, then leaves the app and comes back, so the lock screen asks by itself (after Lock wallet
+ * alone it waits for a tap: lock-waits.spec.ts). */
+async function lockAndReturn(page: Page) {
+  await fromMore(page, "lock");
+  await page.getByTestId("lock-screen").waitFor();
+  await leaveAndReturn(page);
+}
 
 async function boxes(page: Page) {
   await settle(page);
@@ -40,7 +48,7 @@ for (const size of ["native", "SE"] as const) {
     const inset = size === "SE" ? 0 : android ? 24 : 34;
     await page.setViewportSize(viewport);
     await openPhone(page, "funded", "light", `&safeTop=${top}&safeBottom=${inset}&textScale=1.3&prompt=hold`, android ? "android" : "ios");
-    await fromMore(page, "lock");
+    await lockAndReturn(page);
     await page.getByTestId("fixture-system-prompt").waitFor();
     await page.getByTestId("lock-forgot").waitFor();
     const original = await boxes(page);
@@ -63,9 +71,8 @@ for (const mode of ["device", "pin-nobio", "pin&pinFailed=10", "biometric", "pas
     const os = info.project.name === "android-chromium" ? "android" : "ios";
     const size = { width: 375, height: 667 };
     await page.setViewportSize(size);
-    await fakeKeyboard(page);
     await openPhone(page, "funded", "dark", `&lang=ar&safeTop=20&textScale=1.3&prompt=cancel&unlock=${mode}`, os);
-    await fromMore(page, "lock");
+    await lockAndReturn(page);
     await page.getByTestId("lock-forgot").waitFor();
     if (mode === "biometric") await page.getByTestId("lock-field").waitFor();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -83,7 +90,7 @@ for (const mode of ["device", "pin-nobio", "pin&pinFailed=10", "biometric", "pas
 test("a cancelled biometric prompt reveals passphrase entry in place", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await openPhone(page, "funded", "light", "&prompt=hold&unlock=biometric&safeTop=20&textScale=1.3", info.project.name === "android-chromium" ? "android" : "ios");
-  await fromMore(page, "lock");
+  await lockAndReturn(page);
   await page.getByTestId("fixture-system-prompt").waitFor();
   await page.getByTestId("lock-forgot").waitFor();
   const shared = async () => (await boxes(page)).filter(([id]) => !["lock-use-passphrase", "lock-field", "lock-reveal", "lock-submit"].includes(String(id)));
