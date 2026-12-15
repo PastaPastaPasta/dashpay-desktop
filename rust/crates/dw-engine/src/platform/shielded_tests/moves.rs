@@ -3150,6 +3150,9 @@ fn a_flagged_opening_with_a_marked_spend_signs_nothing() {
 
 type Seen = Arc<Mutex<Vec<(State, bool, Vec<StepNote>, bool)>>>;
 
+/// Whether the wallet's lock was free, at each read a hook saw.
+type Flags = Arc<Mutex<Vec<bool>>>;
+
 /// Home's listing from another thread while each transition is with the
 /// library: pending, nothing to finish, and the record not rewritten (the
 /// move holds the wallet's lock, so the listing settles nothing).
@@ -3229,14 +3232,14 @@ fn an_idle_listing_holds_the_lock_through_its_notes_reads_and_not_the_network() 
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
     put(&fx, &record);
-    let free_at = |seen: &Arc<Mutex<Vec<bool>>>| -> OnNotesRead {
+    let free_at = |seen: &Flags| -> OnNotesRead {
         let (s, wallet, seen) = (Arc::clone(&fx.s), fx.wallet, Arc::clone(seen));
         Arc::new(move || {
             let lock = crate::platform::shielded_pool::wallet_lock(&s, wallet);
             seen.lock().unwrap().push(lock.try_lock().is_ok());
         })
     };
-    let (reads, refreshes): (Arc<Mutex<Vec<bool>>>, Arc<Mutex<Vec<bool>>>) = Default::default();
+    let (reads, refreshes): (Flags, Flags) = Default::default();
     *lib.on_notes_read.lock().unwrap() = Some(free_at(&reads));
     *lib.on_refresh.lock().unwrap() = Some(free_at(&refreshes));
     let shown = views(&fx, &lib);
