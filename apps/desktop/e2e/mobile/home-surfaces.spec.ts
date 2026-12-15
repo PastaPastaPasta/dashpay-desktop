@@ -146,3 +146,17 @@ test("History being loaded is the skeleton card on Home and in Activity: never a
   await page.getByTestId("tx-loading").waitFor();
   expect(await waitLook(page, "tx-loading")).toEqual({ card: true, skeleton: true, spinner: false });
 });
+
+test("Activity's failed history is the card its loading one is: the same height, so the list under it never jumps", async ({ page }) => {
+  const height = async (extra: string, testId: string) => {
+    await openPhone(page, "funded", "light", `&safeTop=47&safeBottom=34${extra}`);
+    await page.getByTestId("hero-amount").waitFor();
+    if (testId === "tx-loading") await page.evaluate(() => window.__dwFixture!.hold("history_page" as never));
+    await tab(page, "activity");
+    await page.getByTestId(testId).waitFor();
+    return page.getByTestId(testId).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  };
+  const loading = await height("", "tx-loading");
+  const failed = await height("&fail=history_page:rpc", "tx-error");
+  expect(failed).toBe(loading);
+});

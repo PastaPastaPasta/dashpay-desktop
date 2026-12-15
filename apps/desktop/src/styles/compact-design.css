@@ -765,12 +765,20 @@
   text-align: start;
 }
 
-[data-layout="compact"] [data-testid="tx-loading"] {
+[data-layout="compact"] :is([data-testid="tx-loading"], [data-testid="tx-error"]) {
   box-sizing: border-box;
   min-height: 200px;
   border-radius: var(--ph-radius-card);
   background: var(--dw-role-card);
   box-shadow: var(--ph-card-shadow), inset 0 0 0 1px var(--ph-card-ring);
+}
+
+/* Activity's failed history is its loading card, the same height, as Home's is: nothing under it jumps. */
+[data-layout="compact"] [data-testid="tx-error"] {
+  justify-content: center;
+  gap: var(--dw-space-s);
+  margin: 0;
+  padding: var(--dw-space-l) var(--dw-space-m);
 }
 
 [data-layout="compact"] :is([data-testid="history-syncing"], [data-testid="tx-syncing"]) :is(.empty-state-art, .empty-state-icon),
