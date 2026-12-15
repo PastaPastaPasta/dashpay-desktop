@@ -160,7 +160,7 @@ function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; r
       {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
       {request.to && (
         <p className="sheet-text address-to" data-testid="grant-to">
-          {t.rich("transfer.shielded.move.to", { address: <AddressLine address={request.to} testId="grant-to-address" /> })}
+          {t.rich("transfer.shielded.move.to", { address: <AddressLine address={request.to} testId="grant-to-address" whole /> })}
         </p>
       )}
       {provider && (
