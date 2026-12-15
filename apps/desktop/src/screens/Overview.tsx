@@ -340,8 +340,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
     const pendingAmount = balance !== null && !discreet ? pendingTo[balance] + arriving[balance] : 0;
     const stalledAmount = balance !== null && !discreet && placed ? stalledTo[balance] : 0;
     const transferPending = pendingAmount > 0;
-    if (transferPending || stalledAmount > 0)
-      subtitle = [transferPending ? tr("home.core.pending", { amount: f(pendingAmount) }) : "", stalledAmount > 0 ? tr("home.core.unfinished", { amount: f(stalledAmount) }) : ""].filter(Boolean).join(tr("home.core.separator"));
+    // A transfer that stopped on its way is pending too: the wallet finishes it, and its notice says what to do.
+    if (transferPending || stalledAmount > 0) subtitle = tr("home.core.pending", { amount: f(pendingAmount + stalledAmount) });
     if (!discreet && placed && placed.movingTo === pool && placed.moving > 0) subtitle = [subtitle, tr("home.core.moving", { amount: f(placed.moving) })].filter(Boolean).join(tr("home.core.separator"));
     return { subtitle, detail, reread, rereadFailed, uncounted, unread, transferPending };
   };
