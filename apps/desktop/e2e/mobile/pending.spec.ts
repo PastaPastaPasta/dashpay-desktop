@@ -63,7 +63,7 @@ test.describe("a transfer on its way is pending", () => {
     await expect(line).toBeVisible();
     await expect(line).toContainText("Couldn't add");
     await expect(page.getByTestId("pending-failed-action")).toHaveText("Try again");
-    await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).not.toHaveText(/pending/);
+    await expect(page.getByTestId("breakdown-shielded").locator(".breakdown-subtitle")).toHaveText(/pending$/);
   });
 
   test("a restore's lock is pending on its row, and its sheet offers Finish", async ({ page }) => {

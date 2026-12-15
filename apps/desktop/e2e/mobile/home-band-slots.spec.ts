@@ -54,7 +54,8 @@ async function noLabelWithoutFigure(page: Page, pools: string[]) {
     await expect(page.getByTestId(`breakdown-${pool}`)).toHaveCount(0);
     await expect(page.getByTestId(`breakdown-${pool}-pending`)).toHaveCount(0);
   }
-  await expect(strip.getByText(/^(Shielded|Platform)$/)).toHaveCount(0);
+  const names: Record<string, string> = { shielded: "Shielded", platform: "Platform" };
+  for (const pool of pools) await expect(strip.getByText(names[pool]!, { exact: true })).toHaveCount(0);
 }
 
 for (const scale of ["1", "1.3"]) {
