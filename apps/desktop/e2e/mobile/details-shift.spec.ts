@@ -83,7 +83,7 @@ const sheetBoxes = (page: Page, sheet: string) =>
     }),
   );
 
-test("a review's fees are one line, short, and open in their own sheet; nothing on the review moves", async ({ page }, info) => {
+test("a review's fees are one line, short, and open in their own sheet from Details; nothing on the review moves", async ({ page }, info) => {
   await transferReview(page, info.project.name);
   const fees = page.getByTestId("shielded-quote-fees");
   await expect(fees.locator(".detail-label")).toHaveText("Fees");
@@ -94,8 +94,13 @@ test("a review's fees are one line, short, and open in their own sheet; nothing 
   // One line: every piece of the row on the same top.
   expect(new Set(await fees.locator(".detail-label, bdi").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top / 8))))).toHaveProperty("size", 1);
   const before = await sheetBoxes(page, "transfer-sheet");
-  await fees.tap();
-  const parts = page.getByTestId("shielded-quote-fees-sheet");
+  // The fees row is a row like the others (no chevron, nothing to press); every fee is under Details, as on Send.
+  await expect(fees.locator("button, .details-sheet-row-chevron")).toHaveCount(0);
+  // The Total's rule is the hairline every row has, not a darker one.
+  const rule = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).borderTopColor);
+  expect(await rule('[data-testid="shielded-quote-rows"] > .review-summary-total')).toBe(await rule('[data-testid="shielded-quote-fees"]'));
+  await page.getByTestId("shielded-quote-details").tap();
+  const parts = page.getByTestId("shielded-quote-details-sheet");
   await expect(parts).toBeVisible();
   await expect(parts.getByTestId("shielded-quote-fee")).toHaveText(/^0\.\d*[1-9] tDASH$/);
   expect(await sheetBoxes(page, "transfer-sheet")).toEqual(before);

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CREDITS_PER_DUFF } from "../api/pending";
-import { device } from "../app/device";
 import { useT } from "../i18n";
-import { Chevron } from "./adaptive";
 import { CopyValue, DetailRow } from "./detail";
+import { DetailsSheet } from "./DetailsSheet";
 import { usePhoneAmount, type PhoneAmount } from "./phoneAmount";
-import { Sheet } from "./sheet";
 import { useDismiss, useMeasure } from "./sheetPopover";
 import "./transfer-summary.css";
 
@@ -169,11 +167,10 @@ export function FeeParts({ line, duffs, testId }: { line: FeeLineData; duffs: (d
   );
 }
 
-/** A phone's fees line: one row, "Fee" or "Fees" and the exact total; with more than one fee, a chevron
- * that opens them in their own sheet, so nothing on the screen under it moves. */
+/** A phone's fees line: one row, "Fee" or "Fees" and the exact total, label and figure as every row of the review.
+ * With more than one fee, the breakdown is the review's Details, under the rows, as on Send (`ReviewSummary`). */
 function PhoneFeeLine({ line, phone, testId }: { line: FeeLineData; phone: PhoneAmount; testId: string }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
   const bound = line.bound ?? "exact";
   const many = line.parts.length > 1;
   const label = bound === "atMost" ? line.label : many ? t("transfer.review.rows.fees.exact") : t("transfer.review.rows.fee");
@@ -182,31 +179,7 @@ function PhoneFeeLine({ line, phone, testId }: { line: FeeLineData; phone: Phone
     <div className="detail-row review-summary-fees" data-testid={`${testId}-fees`} data-phone="">
       <dt className="detail-label">{label}</dt>
       <dd className="detail-value">
-        {many ? (
-          <>
-            <button
-              type="button"
-              className="review-fee-open"
-              data-testid={`${testId}-fees-toggle`}
-              aria-haspopup="dialog"
-              aria-label={t("transfer.review.feesLine", { label, amount: value })}
-              onClick={() => {
-                device.haptic("selection");
-                setOpen(true);
-              }}
-            >
-              <bdi dir="ltr" data-testid={`${testId}-fees-total`}>{value}</bdi>
-              <Chevron className="details-sheet-row-chevron" />
-            </button>
-            {open && (
-              <Sheet title={t("transfer.review.rows.fees.exact")} width="small" testId={`${testId}-fees-sheet`} onClose={() => setOpen(false)}>
-                <FeeParts line={line} duffs={(d) => phone(d).whole} testId={`${testId}-fees-parts`} />
-              </Sheet>
-            )}
-          </>
-        ) : (
-          <bdi dir="ltr" data-testid={line.parts[0]?.testId}>{value}</bdi>
-        )}
+        <bdi dir="ltr" data-testid={many ? `${testId}-fees-total` : line.parts[0]?.testId}>{value}</bdi>
       </dd>
     </div>
   );
@@ -335,6 +308,12 @@ export function ReviewSummary({
           <dd className="detail-value"><bdi dir="ltr" data-testid={takenId}>{total(d.taken)}</bdi></dd>
         </div>
       </dl>
+      {/* A phone: every fee in its own sheet, from the review's Details row under the card, as Send's. */}
+      {phone && line.parts.length > 1 && (
+        <DetailsSheet label={t("transfer.outcome.details")} testId={`${testId}-details`}>
+          <FeeParts line={line} duffs={(v) => phone(v).whole} testId={`${testId}-fees-parts`} />
+        </DetailsSheet>
+      )}
     </section>
   );
 }

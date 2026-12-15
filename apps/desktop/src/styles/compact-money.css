@@ -2479,28 +2479,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* A phone's fees line (ReviewSummary.tsx): the total short with a chevron, and the whole row opens the fees
-   in their own sheet. */
-[data-layout="compact"] .review-summary-fees[data-phone] {
-  position: relative;
-}
-
-[data-layout="compact"] .review-fee-open {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--dw-space-xs);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: end;
-}
-
-[data-layout="compact"] .review-fee-open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+/* A move's review Total on a phone (ReviewSummary): the hairline every other row has above it, not the window's
+   darker rule (B2-24). */
+[data-layout="compact"] .review-summary > .review-summary-rows > :is(.review-summary-total, .review-summary-sum) {
+  border-top-color: var(--dw-role-separator);
 }
 
 /* Every fee and their total, in the Fees sheet and a result's Details: label and figure on one row, as the
