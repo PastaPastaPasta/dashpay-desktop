@@ -7,7 +7,7 @@ CONOUT$, with or without an extension), ends in a dot or a space, or contains
 <>:"|?*\\ or a control character. A fuzz seed named `nul` (b6b3da4b) broke every
 Windows job that way; the Linux lint job runs this so the next one fails there.
 
-It also fails on two paths that differ only in case, and on two modules whose
+It also fails on files or directories that differ only in case, and on two modules whose
 import specifiers differ only in case (`PoolIcon.tsx` beside `poolIcon.ts`): on
 the case-insensitive disks of Windows and macOS an import of one resolves to the
 other, which broke the macOS and Windows builds while Linux stayed green.
@@ -45,11 +45,20 @@ def module_stem(path: str) -> str | None:
 def case_collisions(paths: list[str]) -> list[str]:
     by_path: dict[str, set[str]] = {}
     by_module: dict[str, set[str]] = {}
+    directories = set()
     for path in paths:
+        parent = path.rpartition("/")[0]
+        while parent and parent not in directories:
+            directories.add(parent)
+            by_path.setdefault(parent.lower(), set()).add(parent)
+            parent = parent.rpartition("/")[0]
         by_path.setdefault(path.lower(), set()).add(path)
         stem = module_stem(path)
         if stem is not None:
             by_module.setdefault(stem.lower(), set()).add(stem)
+    for directory in directories:
+        if directory.lower() in by_module:
+            by_module[directory.lower()].add(directory)
     failures = [f"{sorted(group)!r} differ only in case" for group in by_path.values() if len(group) > 1]
     failures += [
         f"modules {sorted(group)!r} differ only in case" for group in by_module.values() if len(group) > 1

@@ -183,6 +183,9 @@ jobs:
       - name: Tracked paths are valid on Windows
         working-directory: .
         run: ci/github/windows-paths.py
+      - name: Test path and module case collisions
+        working-directory: .
+        run: python3 -I ci/github/windows-paths-test.py
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
         run: python3 ci/github/funds-gate-test.py
