@@ -58,7 +58,7 @@ describe("wallets list", () => {
     expect(model.rows[1].loaded).toBe(true);
     fixture.world.settings.unloadRefusal = "opening";
     expect(await model.close(B)).toBe(false);
-    expect(model.error).toBe("A wallet is still opening; close the network once it is open.");
+    expect(model.error).toBe("A wallet is still opening. Try again once it opens.");
     // The next call that works clears it.
     fixture.world.settings.unloadRefusal = null;
     expect(await model.close(B)).toBe(true);

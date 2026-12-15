@@ -119,6 +119,8 @@ export type ProviderOffer =
 
 export interface UnifiedOrder {
   key: string;
+  bitrefillId?: string;
+  rejected?: boolean;
   provider: ProviderId;
   id: string;
   merchantName: string;
@@ -1177,6 +1179,7 @@ export function combineOrders(
       key: `ctx:${o.id}`,
       provider: "ctx",
       id: o.id,
+      rejected: o.status === "rejected",
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: "USD",
       cents: o.cents,
@@ -1207,6 +1210,7 @@ export function combineOrders(
       key: `bitrefill:${o.id}`,
       provider: "bitrefill",
       id: o.id,
+      bitrefillId: o.merchantId,
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: o.currency || "USD",
       cents: o.faceMinor,
@@ -1223,6 +1227,7 @@ export function combineOrders(
       key: `cardsrelay:${o.id}`,
       provider: "cardsrelay",
       id: o.id,
+      rejected: o.status === "rejected",
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       currency: "USD",
       cents: o.cents,

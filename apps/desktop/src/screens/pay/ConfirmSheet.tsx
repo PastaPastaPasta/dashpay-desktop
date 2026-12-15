@@ -135,7 +135,11 @@ export function ConfirmSheet({
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
-  const giftCard = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  const invoice = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  const canCreateUnsigned = !contact && !invoice;
+  const watchOnlyNote = !canCreateUnsigned && watchOnlyKnown === true
+    ? t(contact ? "pay.contact.watchOnly" : "pay.request.watchOnly")
+    : null;
   // A payment request's expiry, counted down while the sheet is open.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -144,7 +148,7 @@ export function ConfirmSheet({
     return () => window.clearInterval(id);
   }, [request?.expiresAt]);
   const requestExpired = request !== undefined && !requestLive(request.expiresAt, nowMs);
-  const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
+  const actions = canCreateUnsigned ? confirmActions(unsigned, watchOnlyKnown) : contactConfirmActions(watchOnlyKnown);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   // A device-protected wallet (docs/design/MOBILE-UNLOCK.md): Send raises the phone's prompt.
@@ -520,7 +524,7 @@ export function ConfirmSheet({
       // window locked before it was asked (then it is abandoned here); nothing else is abandoned
       // after a broadcast.
       const never = refusedWhileLocked(e);
-      const invoiceRefused = giftCard && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
+      const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
       const o = invoiceRefused ? ({ kind: "failed", text: failureText(e, chain, amountUnit) } as const) : never ? ({ kind: "failed", text: t("pay.error.lockedBeforeSend") } as const) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
@@ -599,13 +603,15 @@ export function ConfirmSheet({
         <div className="confirm-summary" data-testid="pay-confirm-amount">
           <AmountText className="confirm-amount" text={shown.exact(estimate.totalSent)} unitName={unit} glyphFactor={0.8} />
           {value(estimate.totalSent, "pay-confirm-fiat")}
-          <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
-            {contact?.acceptsToo
-              ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
-              : actions.unsignedFirst
-              ? t("pay.confirm.unsignedQuestion")
-              : t("pay.confirm.question")}
-          </p>
+          {watchOnlyNote === null && (
+            <p className={`confirm-question${contact?.acceptsToo ? " is-accept" : ""}`}>
+              {contact?.acceptsToo
+                ? t.rich("pay.confirm.acceptQuestion", { name: <span className="verbatim">{contact.payee.name}</span> })
+                : actions.unsignedFirst
+                ? t("pay.confirm.unsignedQuestion")
+                : t("pay.confirm.question")}
+            </p>
+          )}
         </div>
         <dl className="detail-list card-l1" data-testid="pay-confirm-facts">
           {request && <RequestRows request={request} nowMs={nowMs} />}
@@ -635,7 +641,7 @@ export function ConfirmSheet({
               <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}
-          {contact?.acceptsToo && (
+          {contact?.acceptsToo && watchOnlyNote === null && (
             <DetailRow label={t("pay.confirm.contactRequest")} testId="pay-confirm-accept">
               {t("pay.confirm.acceptedWith")}
             </DetailRow>
@@ -795,14 +801,14 @@ export function ConfirmSheet({
             {contact ? t("pay.confirm.walletUnknown") : t("pay.confirm.walletUnknownUnsigned")}
           </p>
         )}
-        {contact && (
+        {!canCreateUnsigned && (
           <span className="sr-only" role="status" data-testid="pay-confirm-watch-only-status">
-            {watchOnlyKnown === true ? t("pay.contact.watchOnly") : ""}
+            {watchOnlyNote}
           </span>
         )}
-        {contact && watchOnlyKnown === true && (
+        {watchOnlyNote !== null && (
           <p className="placeholder-note" aria-hidden="true" data-testid="pay-confirm-watch-only">
-            {t("pay.contact.watchOnly")}
+            {watchOnlyNote}
           </p>
         )}
         {busy && <p className="sheet-text" role="status">{creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")}</p>}
@@ -810,7 +816,7 @@ export function ConfirmSheet({
           <DashButton key="cancel" ref={cancel} variant="tintedGray" size="large" data-testid="pay-confirm-cancel" disabled={busy} onClick={onCancel}>
             {t("common.cancel")}
           </DashButton>
-          {!contact && !giftCard && (
+          {canCreateUnsigned && (
             <DashButton
               key="unsigned"
               ref={unsignedButton}

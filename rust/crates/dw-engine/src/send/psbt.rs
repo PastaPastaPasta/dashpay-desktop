@@ -738,7 +738,7 @@ impl NetworkSession {
             let _fence = this.coin_fence(wallet_id).await?;
             // Not while a replay may still credit or spend a coin it signs
             // for, as a send or contact payment.
-            this.replay_guard(wallet_id, 0).await?;
+            let guarded = this.replay_guard(wallet_id, 0).await?;
             let snapshot = this.coin_snapshot(&_fence, &w).await?;
             let recovery_excluded = {
                 let state = crate::wallet_read::info_of(&w).await?;
@@ -765,6 +765,8 @@ impl NetworkSession {
             dw_psbt::sign(&mut psbt, &owned.paths, &signer)
                 .await
                 .map_err(PsbtFailure::from)?;
+            this.coin_fences.prepare_pause_point().await;
+            this.replay_guard(wallet_id, guarded).await?;
             Ok(psbt)
         })
         .await

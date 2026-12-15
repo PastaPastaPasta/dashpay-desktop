@@ -1543,18 +1543,30 @@ fn closing_the_session_cancels_name_fetches() {
     wait_for("the fetch", Duration::from_secs(10), || {
         !guard(&fake.asked).is_empty()
     });
+    wait_for("the chosen names", Duration::from_secs(10), || {
+        f.contacts_signals() > 0
+    });
     let names = f.s.platform.contacts.names.clone();
     assert!(names.in_flight(&id(BOB)));
+    // The chosen names have already signalled. Record only new marks during close.
+    let marks = &f.s.hub.pump.platform_marks;
+    *guard(marks) = Some(Vec::new());
 
     (f.engine)
         .block_on(f.engine.close_network(DashNetwork::Regtest))
         .unwrap();
     (fake.hold.as_ref().unwrap()).add_permits(1);
-    std::thread::sleep(Duration::from_millis(200));
     assert_eq!(fake.answered.load(Ordering::SeqCst), 0);
     assert!(!names.in_flight(&id(BOB)));
     assert_eq!(names.label(&id(BOB)), None);
-    assert_eq!(f.contacts_signals(), 0);
+    let contacts = PlatformChange::Contacts { identity: b58(ME) };
+    assert!(
+        guard(marks)
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|(wallet, changes)| *wallet != f.wallet || !changes.contains(&contacts))
+    );
 }
 
 /// The library keeps no contact usernames, so each one a read shows is

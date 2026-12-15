@@ -40,6 +40,7 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.2");
     await expect(page.getByTestId("pay-max")).toBeVisible();
     await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
+    await expect(page.getByText("Up to 36 bytes. DashPay Desktop doesn't show incoming memos.")).toBeVisible();
     // Nothing of a Core payment, and no second window or link.
     await expect(page.getByTestId("pay-add-note-toggle")).toHaveCount(0);
     await expect(page.getByTestId("pay-more-options-toggle")).toHaveCount(0);
