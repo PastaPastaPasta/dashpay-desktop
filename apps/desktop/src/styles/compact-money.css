@@ -2225,19 +2225,6 @@
   overflow: visible;
 }
 
-/* A prompt that authorises a payment states where it goes whole, as a review does: in its sentence, wrapping
-   at any character. */
-[data-layout="compact"] .address-line.is-whole {
-  display: inline;
-  max-width: none;
-  white-space: normal;
-  word-break: break-all;
-}
-
-[data-layout="compact"] .address-line.is-whole > :is(.address-line-head, .address-line-tail) {
-  overflow: visible;
-}
-
 /* Measured into its box (AddressLine): the cut is drawn at the seam with the tail, in the line's
    own font, so the ellipsis never leaves a gap. */
 [data-layout="compact"] .address-line-head[data-cut] {
