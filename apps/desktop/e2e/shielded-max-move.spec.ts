@@ -161,6 +161,23 @@ for (const theme of THEMES)
         expect(errors).toEqual([]);
       });
 
+test("the window: notes each over one withdrawal's limit move to the Dash wallet the limit at a time: Max is the limit, more says move up to it first", async ({ page }) => {
+  const errors = await open(page, "shielded-many-large-notes");
+  await openTransfer(page, "shieldedToCore");
+  await page.getByTestId("transfer-max").click();
+  // One transition of the limit (500 DASH), its fee from the note's change: the engine's `withdrawal::Rules::max`.
+  await expect(page.getByTestId("transfer-amount")).toHaveValue("500.00");
+  await expect(page.getByTestId("transfer-fee")).toContainText("You receive about 500.00000000 tDASH");
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  for (const amount of ["500.01", "100000"]) {
+    await page.getByTestId("transfer-amount").fill(amount);
+    await expect(page.getByTestId("transfer-fee")).toContainText("Move up to 500.00000000 tDASH first");
+    await expect(page.getByTestId("transfer-fee")).not.toContainText("Not enough");
+    await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("Home's × on a move's line stops the move: what is left stays in Shielded, nothing more is signed", async ({ page }) => {
   const errors = await open(page, "shielded-nine-notes-stops");
   expect(await page.evaluate(() => window.__dwFixture!.world.paymentAuth)).toBe(true);

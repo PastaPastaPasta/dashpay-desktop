@@ -490,7 +490,9 @@ const MOVE_CORE_MIN = 1_190_000n;
 
 /** The most one transition of a move to the Dash wallet moves: Platform's limit for one withdrawal (the
  * engine's `withdrawal::Rules::max`, 500 DASH; topup.ts `WITHDRAW_RULES.max`). The fixture mirrors the
- * engine's rule, it does not share it. A move to Platform's has no such limit. */
+ * engine's rule, it does not share it. A literal, not an import of `WITHDRAW_RULES`: that import would close
+ * an import cycle (this module, the pending and registration fixtures); shieldedMove.test.ts ties the two.
+ * A move to Platform's has no such limit. */
 export const MOVE_CORE_MAX = 50_000_000_000_000n;
 
 /** No limit on one transition (a move to Platform's; every note's worth with no ceiling). */
