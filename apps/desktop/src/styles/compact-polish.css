@@ -123,10 +123,11 @@
   padding: 0 var(--dw-space-m);
 }
 
+/* Each label sits on the centre of its value, however many lines the value takes (B2-02). */
 [data-layout="compact"] :is(.confirm, .review-summary) .review-summary-rows > .detail-row,
 [data-layout="compact"] .confirm .detail-row {
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
-  align-items: baseline;
+  align-items: center;
   gap: var(--dw-space-m);
   min-height: var(--compact-tap);
   padding: var(--dw-space-s) 0;

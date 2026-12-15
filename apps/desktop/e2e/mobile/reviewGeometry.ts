@@ -7,11 +7,11 @@ import { expect, type Locator } from "@playwright/test";
 
 export interface ReviewRow {
   label: string;
-  /** For a person's row, the label's and the person's centres instead of first-line tops. */
   labelStart: number;
-  labelTop: number;
+  /** The centre of what the label draws, and of everything the value draws (all its lines, or a person's avatar). */
+  labelCentre: number;
   valueEnd: number;
-  valueTop: number;
+  valueCentre: number;
   /** How far the row's text runs past the card's text end (0: none). */
   overflow: number;
 }
@@ -33,12 +33,15 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
     const rtl = getComputedStyle(root).direction === "rtl";
     const start = (r: DOMRect) => (rtl ? r.right : r.left);
     const end = (r: DOMRect) => (rtl ? r.left : r.right);
-    // The first line's top of what an element draws (its text, or a box such as an avatar).
-    const firstTop = (el: Element) => {
+    // The vertical centre of everything an element draws (its text on all its lines, or a box such as an avatar).
+    const drawnCentre = (el: Element) => {
       const range = document.createRange();
       range.selectNodeContents(el);
       const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
-      return rects.length ? Math.min(...rects.map((r) => r.top)) : el.getBoundingClientRect().top;
+      const own = el.getBoundingClientRect();
+      const top = rects.length ? Math.min(...rects.map((r) => r.top)) : own.top;
+      const bottom = rects.length ? Math.max(...rects.map((r) => r.bottom)) : own.bottom;
+      return (top + bottom) / 2;
     };
     // Where what an element draws ends, clipped to its own box (a truncated value draws no further).
     const drawnEnd = (el: Element) => {
@@ -61,13 +64,13 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
       .map((row) => {
         const label = row.querySelector(":scope > .detail-label")!;
         const value = row.querySelector(":scope > .detail-value")!;
-        // A person's row leads with their avatar: its label sits on the avatar's centre, not its top.
+        // A person's row leads with their avatar: its value is the person, avatar and names.
         const person = value.querySelector(".pay-payee");
         const centre = (r: DOMRect) => r.top + r.height / 2;
         return {
           label: label.textContent ?? "",
           labelStart: start(label.getBoundingClientRect()),
-          labelTop: person ? centre(label.getBoundingClientRect()) : firstTop(label),
+          labelCentre: drawnCentre(label),
           valueEnd: drawnEnd(value),
           overflow: (() => {
             // Each text as drawn: cut at the nearest box that clips it (an elided value draws no further).
@@ -91,7 +94,7 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
             }
             return Math.max(0, ...far);
           })(),
-          valueTop: person ? centre(person.getBoundingClientRect()) : firstTop(value),
+          valueCentre: person ? centre(person.getBoundingClientRect()) : drawnCentre(value),
         };
       });
     const heroBox = hero?.getBoundingClientRect();
@@ -110,10 +113,9 @@ export function reviewLayout(review: Locator): Promise<ReviewLayout> {
 }
 
 /** One review layout: exactly one Total with its label and figure, marked when it is what the authorisation
- * binds (`binds`), else shown unmarked; the headline on the review's centre; every
- * row's label and value on one first line (a person's, on their avatar's centre), labels on the card's text
- * start, values on its text end (±0.5 px; ±2 px for a first line's top, where two typefaces share a
- * baseline). */
+ * binds (`binds`), else shown unmarked; the headline on the review's centre; every row's label on the centre
+ * of its value, however many lines the value takes (B2-02), labels on the card's text start, values on its
+ * text end (±0.5 px; ±1 px for the centres). */
 export async function expectOneReviewLayout(review: Locator, { binds = true }: { binds?: boolean } = {}): Promise<ReviewLayout> {
   const m = await reviewLayout(review);
   if (binds) {
@@ -132,7 +134,7 @@ export async function expectOneReviewLayout(review: Locator, { binds = true }: {
     expect(Math.abs(row.labelStart - m.card.textStart), `${at}: label on the card's start`).toBeLessThanOrEqual(0.5);
     expect(Math.abs(row.valueEnd - m.card.textEnd), `${at}: value on the card's end`).toBeLessThanOrEqual(0.5);
     expect(row.overflow, `${at}: nothing runs past the card`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(row.valueTop - row.labelTop), `${at}: label and value on one first line`).toBeLessThanOrEqual(2);
+    expect(Math.abs(row.valueCentre - row.labelCentre), `${at}: label on its value's centre`).toBeLessThanOrEqual(1);
   }
   return m;
 }
