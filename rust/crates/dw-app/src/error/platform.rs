@@ -230,6 +230,10 @@ impl From<ShieldedError> for AppError {
                 ShieldedCode::TooManyNotes,
                 Some(ErrorData::SpendNotes { notes, max, most }),
             ),
+            S::MoveUnderMinimum { min, most } => (
+                ShieldedCode::BelowMinimum,
+                Some(ErrorData::CreditRange { min, max: most }),
+            ),
             S::UnrecordedSpend => (ShieldedCode::UnrecordedSpend, None),
             S::TipPending => (ShieldedCode::TipPending, None),
             S::SpendPending => (ShieldedCode::SpendPending, None),
@@ -938,6 +942,7 @@ mod tests {
                 max: 6,
                 most: 5,
             },
+            ShieldedError::MoveUnderMinimum { min: 3, most: 4 },
             ShieldedError::UnrecordedSpend,
             ShieldedError::TipPending,
             ShieldedError::SpendPending,
@@ -1001,6 +1006,20 @@ mod tests {
                 "needed": "30000000000000000",
                 "remaining": "7"
             })
+        );
+        // A move whose last transition would fall under the minimum: the
+        // most under it that moves.
+        let e = AppError::from(ShieldedError::MoveUnderMinimum {
+            min: 1_190_000,
+            most: 599_625_240_000,
+        });
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(
+            (&v["code"], &v["data"]),
+            (
+                &serde_json::json!("shielded.below_minimum"),
+                &serde_json::json!({"kind": "creditRange", "min": "1190000", "max": "599625240000"})
+            )
         );
         // An unknown outcome with no artifact carries no data to look up.
         let e = AppError::from(PlatformError::BroadcastUnknown {

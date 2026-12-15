@@ -4,6 +4,7 @@
 //! after a stop or a kill at each boundary that never sends a transition
 //! twice.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use dpp::shielded::compute_shielded_unshield_fee;
@@ -11,7 +12,8 @@ use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
-    plan_of, read_all, read_raw, rows_added_after, whole_of, write, write_raw,
+    account_0, plan_of, plan_of_sources, read_all, read_raw, rows_added_after, whole_of,
+    whole_of_sources, write, write_raw,
 };
 use super::super::shielded_move::{
     self as moves, MoveRecord, MoveStep, RECORD_V, ShieldedMoveState as State,
@@ -301,6 +303,10 @@ fn a_move_of_every_note_runs_two_transitions_under_one_grant() {
     let kept = records(&fx);
     assert_eq!(kept.len(), 1);
     assert!(kept[0].steps.iter().all(|s| s.noted == StepNote::Done));
+    assert!(
+        kept[0].steps.iter().all(|s| s.account == 0),
+        "account 0's alone"
+    );
 }
 
 /// A vault grant (not a lease) is redeemed once and covers both
@@ -1452,6 +1458,7 @@ fn a_run_carries_on_only_from_rows_added_to_steps_that_had_none() {
         );
     };
     refuse("fee", &|m| m.steps[1].fee += 1);
+    refuse("account", &|m| m.steps[1].account = TIP);
     refuse("credits", &|m| m.steps[1].credits += 1);
     refuse("notes", &|m| {
         m.steps[1].notes.pop();
@@ -1581,4 +1588,504 @@ fn a_window_moves_unused_remainder_is_not_charged_twice() {
         "{charged} against {}",
         duffs(total)
     );
+}
+
+// MARK: every spend source (account 0 and the tip accounts)
+
+const TIP: u32 = platform_wallet::SHIELDED_IDENTITY_ACCOUNT_BASE;
+
+/// `own` in account 0 and `tips` in the tip account [`TIP`].
+fn wallet_of_sources(own: Vec<ShieldedNote>, tips: Vec<ShieldedNote>) -> Arc<FakeShielded> {
+    let lib = wallet_of(own.iter().chain(&tips).cloned().collect());
+    let tip_notes = tips.iter().map(|n| n.nullifier).collect();
+    lib.tips.lock().unwrap().insert(TIP, tip_notes);
+    lib
+}
+
+fn most_of(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+    kind: moves::ShieldedSpendKind,
+    ceiling: usize,
+) -> moves::ShieldedMost {
+    run(fx, lib, move |_, lib| async move {
+        moves::most(&*lib, kind, ceiling).await
+    })
+    .unwrap()
+}
+
+/// Each spend's operation, account and amount, in order.
+fn sent(lib: &FakeShielded) -> Vec<(&'static str, u32, u64)> {
+    (lib.spent().iter())
+        .map(|s| (s.operation, s.account, s.credits))
+        .collect()
+}
+
+/// Three notes of 1 DASH.
+fn three() -> Vec<ShieldedNote> {
+    (20..23).map(|n| note(n, DASH)).collect()
+}
+
+/// A wallet whose Shielded notes are all a tip account's: Max is every note
+/// less each transition's fee, and the move takes them, from that account.
+#[test]
+fn a_tip_only_wallets_max_is_its_whole_balance_and_the_move_completes() {
+    let fx = Fixture::new(0);
+    let v = version(LATEST);
+    let lib = wallet_of_sources(Vec::new(), nine());
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let most = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Core,
+        moves::MAX_TRANSITIONS,
+    );
+    assert_eq!((most.whole, most.whole_every), (all, true));
+    assert_eq!(most.one, 6 * DASH - wfee(6));
+    let q = quote(&fx, &lib, To::Core, all).unwrap();
+    assert_eq!((q.credits, q.fee_credits), (all, wfee(6) + wfee(3)));
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(7 * DASH + DASH / 2)]);
+    let got = start(&fx, &lib, To::Core, all, &lease).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(got.view.moved_credits, all);
+    assert_eq!(
+        sent(&lib),
+        vec![
+            ("withdraw", TIP, 6 * DASH - wfee(6)),
+            ("withdraw", TIP, 3 * (DASH / 2) - wfee(3)),
+        ]
+    );
+    let arrives: u64 = (lib.spent().iter())
+        .map(|s| expected_duffs(s.credits, v).unwrap())
+        .sum();
+    assert_eq!(q.expected_duffs, Some(arrives), "to the duff");
+    assert_eq!(fx.credits_spent(&lease), 7 * DASH + DASH / 2);
+    assert!(lib.notes_now.lock().unwrap().as_ref().unwrap().is_empty());
+}
+
+/// Notes in account 0 and a tip account: Max is every note of both less
+/// each transition's fee; the plan takes account 0's transition first, then
+/// the tip account's, each transition's notes from one account.
+#[test]
+fn a_mixed_wallets_max_spans_every_source_one_source_per_transition() {
+    let fx = Fixture::new(0);
+    let v = version(LATEST);
+    let lib = wallet_of_sources(three(), nine());
+    let own = 3 * DASH - wfee(3);
+    let (big, rest) = (6 * DASH - wfee(6), 3 * (DASH / 2) - wfee(3));
+    let all = own + big + rest;
+    let most = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Core,
+        moves::MAX_TRANSITIONS,
+    );
+    assert_eq!((most.whole, most.whole_every), (all, true));
+    assert_eq!((most.one, most.one_every), (big, false));
+    // Two transitions: the two that move the most, and not every note.
+    let two = most_of(&fx, &lib, moves::ShieldedSpendKind::Core, 2);
+    assert_eq!((two.whole, two.whole_every), (big + own, false));
+
+    let q = quote(&fx, &lib, To::Core, all).unwrap();
+    assert_eq!(q.fee_credits, wfee(3) + wfee(6) + wfee(3));
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(11 * DASH)]);
+    let got = start(&fx, &lib, To::Core, all, &lease).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(
+        sent(&lib),
+        vec![
+            ("withdraw", 0, own),
+            ("withdraw", TIP, big),
+            ("withdraw", TIP, rest),
+        ]
+    );
+    let arrives: u64 = (lib.spent().iter())
+        .map(|s| expected_duffs(s.credits, v).unwrap())
+        .sum();
+    assert_eq!(q.expected_duffs, Some(arrives), "to the duff");
+    assert_eq!(fx.credits_spent(&lease), q.total_credits);
+    assert!(lib.notes_now.lock().unwrap().as_ref().unwrap().is_empty());
+
+    // To Platform: the same, at the unshield's fees.
+    let lib = wallet_of_sources(three(), nine());
+    let all = 3 * DASH - ufee(3) + 6 * DASH - ufee(6) + 3 * (DASH / 2) - ufee(3);
+    let most = most_of(
+        &fx,
+        &lib,
+        moves::ShieldedSpendKind::Platform,
+        moves::MAX_TRANSITIONS,
+    );
+    assert_eq!((most.whole, most.whole_every), (all, true));
+}
+
+/// An amount one transition of a tip account carries is the ordinary
+/// spend, from that account; one account 0 carries stays account 0's, as
+/// the ordinary spend picks.
+#[test]
+fn an_amount_one_tip_transition_carries_is_the_ordinary_spend() {
+    let fx = Fixture::new(0);
+    let tips: Vec<ShieldedNote> = (10..16).map(|n| note(n, DASH)).collect();
+    let lib = wallet_of_sources(vec![note(30, DASH / 10)], tips);
+    let q = quote(&fx, &lib, To::Core, 2 * DASH).unwrap();
+    assert_eq!(q.fee_credits, wfee(3));
+    let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(3 * DASH)]);
+    let got = start(&fx, &lib, To::Core, 2 * DASH, &lease).unwrap();
+    assert_eq!(got.view.state, State::Done);
+    assert_eq!(got.view.id, None, "no record");
+    assert_eq!(sent(&lib), vec![("withdraw", TIP, 2 * DASH)]);
+    assert_eq!(fx.credits_spent(&lease), 2 * DASH + wfee(3));
+
+    let small = DASH / 20;
+    let q = quote(&fx, &lib, To::Core, small).unwrap();
+    assert_eq!(q.fee_credits, wfee(1));
+    start(&fx, &lib, To::Core, small, &fx.grant(DASH)).unwrap();
+    assert_eq!(sent(&lib)[1], ("withdraw", 0, small));
+    assert!(records(&fx).is_empty());
+}
+
+/// The sources of `three()` in account 0 and `nine()` in [`TIP`].
+fn mixed() -> moves::Sources {
+    let mut sources = account_0(&three());
+    sources.insert(TIP, nine());
+    sources
+}
+
+/// A plan of less than Max over two accounts: each transition's notes are
+/// one account's, and only the last leaves change.
+#[test]
+fn only_the_last_transition_of_a_mixed_plan_leaves_change() {
+    let v = version(LATEST);
+    let sources = mixed();
+    let all = 3 * DASH - wfee(3) + 6 * DASH - wfee(6) + 3 * (DASH / 2) - wfee(3);
+    for credits in [all, all - DASH / 3, 3 * DASH - wfee(3) + DASH, 7 * DASH] {
+        let steps =
+            plan_of_sources(&sources, credits, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
+        assert_eq!(steps.iter().map(|s| s.credits).sum::<u64>(), credits);
+        for (i, step) in steps.iter().enumerate() {
+            let source: HashMap<String, u64> = (sources[&step.account].iter())
+                .map(|n| (hex::encode(n.nullifier), n.value))
+                .collect();
+            let taken: u64 = (step.notes.iter()).map(|n| source[n]).sum();
+            assert!(
+                step.notes.iter().all(|n| source.contains_key(n)),
+                "{credits}: step {i}"
+            );
+            if i + 1 < steps.len() {
+                assert_eq!(taken, step.credits + step.fee, "{credits}: step {i} whole");
+            }
+        }
+        let accounts: Vec<u32> = steps.iter().map(|s| s.account).collect();
+        let mut sorted = accounts.clone();
+        sorted.sort_unstable();
+        assert_eq!(accounts, sorted, "account 0's first");
+    }
+}
+
+/// A transition forced to its recorded account never takes another's: a
+/// step of account 0 whose notes another spend took, with the tip account
+/// able to pay it, is not signed; nor is a step recorded as account 0's
+/// whose notes are the tip account's. The grant is kept.
+#[test]
+fn a_step_is_never_paid_from_another_account() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let sources = mixed();
+    let all = whole_of_sources(&sources, To::Core, v, moves::MAX_TRANSITIONS).0;
+    let mut record = record_of(&three(), 3 * DASH - wfee(3), &[]);
+    record.steps = plan_of_sources(&sources, all, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
+    assert_eq!(record.steps[0].account, 0);
+    let lib = wallet_of_sources(three(), nine());
+    // Account 0's notes spent by another spend: its step is not signed.
+    spend_notes(&lib, &record.steps[0]);
+    put(&fx, &record);
+    let grant = fx.grant(10 * DASH);
+    let got = finish(&fx, &lib, "feed", &grant).unwrap();
+    assert_eq!(got.view.state, State::Stopped);
+    assert!(lib.spent().is_empty());
+    assert!(fx.unused(&grant));
+
+    // Recorded as account 0's, its notes the tip account's: account 0 alone
+    // is quoted, and its notes are not the step's.
+    let fx = Fixture::new(0);
+    let lib = wallet_of_sources(three(), nine());
+    let mut wrong = record_of(&three(), 3 * DASH - wfee(3), &[]);
+    wrong.steps = plan_of_sources(&sources, all, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
+    wrong.steps.remove(0);
+    wrong.steps[0].account = 0;
+    put(&fx, &wrong);
+    let grant = fx.grant(10 * DASH);
+    let got = finish(&fx, &lib, "feed", &grant).unwrap();
+    assert_eq!(got.stopped.as_deref(), Some("shielded.insufficient_funds"));
+    assert_eq!(got.view.state, State::Unfinished);
+    assert!(lib.spent().is_empty());
+    assert!(fx.unused(&grant));
+}
+
+/// A kill between account 0's transition and the tip account's: the move
+/// resumes on the tip account, with the recorded steps as they were.
+#[test]
+fn a_kill_between_accounts_resumes_on_the_recorded_account() {
+    let v = version(LATEST);
+    let sources = mixed();
+    let all = whole_of_sources(&sources, To::Core, v, moves::MAX_TRANSITIONS).0;
+    use StepNote::*;
+    for (name, noted) in [
+        (
+            "account 0's sent and executed, not noted",
+            [Sending, Planned, Planned],
+        ),
+        ("between accounts", [Done, Planned, Planned]),
+        (
+            "the tip account's handed off, not sent",
+            [Done, Sending, Planned],
+        ),
+    ] {
+        let fx = Fixture::new(0);
+        let mut record = record_of(&three(), 3 * DASH - wfee(3), &[]);
+        record.steps = plan_of_sources(&sources, all, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
+        for (s, n) in record.steps.iter_mut().zip(&noted) {
+            s.noted = n.clone();
+        }
+        let lib = wallet_of_sources(three(), nine());
+        spend_notes(&lib, &record.steps[0]);
+        put(&fx, &record);
+        let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * DASH)]);
+        let got = finish(&fx, &lib, "feed", &lease).unwrap();
+        assert_eq!(got.view.state, State::Done, "{name}");
+        assert_eq!(
+            sent(&lib),
+            vec![
+                ("withdraw", TIP, record.steps[1].credits),
+                ("withdraw", TIP, record.steps[2].credits),
+            ],
+            "{name}"
+        );
+        let kept = &records(&fx)[0];
+        let planned = |r: &MoveRecord| -> Vec<(u32, u64, u64, Vec<String>)> {
+            (r.steps.iter())
+                .map(|s| (s.account, s.credits, s.fee, s.notes.clone()))
+                .collect()
+        };
+        assert_eq!(
+            planned(kept),
+            planned(&record),
+            "{name}: never planned again"
+        );
+    }
+}
+
+/// A tip account's transition that fails while the library still holds its
+/// notes is pending, not refused: nothing of it is given back to the
+/// signing window, and it is never sent again.
+#[test]
+fn a_failed_tip_transition_the_library_holds_is_pending_and_kept_charged() {
+    const PASS: &[u8] = b"window passphrase";
+    let fx = Fixture::new(0);
+    let unit = DASH / 40;
+    let own: Vec<ShieldedNote> = (20..23).map(|n| note(n, unit)).collect();
+    let mut tips: Vec<ShieldedNote> = (10..16).map(|n| note(n, unit)).collect();
+    tips.extend((16..19).map(|n| note(n, unit / 2)));
+    let lib = wallet_of_sources(own, tips);
+    lib.hold_failed();
+    fx.engine
+        .block_on(fx.s.vault_op(|v| {
+            let change = v.authorize(
+                dw_vault::GrantPurpose::ChangeCredential,
+                None,
+                dw_vault::Credential::None,
+            )?;
+            v.encrypt(PASS, &change.id)?;
+            v.unlock(PASS, dw_vault::UnlockScope::Full)?;
+            v.set_signing_window_allowed(&v.vault_id().unwrap(), true);
+            Ok::<_, dw_vault::VaultError>(())
+        }))
+        .unwrap();
+    let vault = fx.s.vault.clone();
+    let full = vault.signing_window_remaining().unwrap();
+    let total = 3 * unit + 6 * unit + 3 * (unit / 2);
+    let all = total - wfee(3) - wfee(6) - wfee(3);
+    let purpose = dw_vault::GrantPurpose::PlatformOp {
+        max_duffs: 0,
+        max_credits: total,
+    };
+    let grant = (vault.authorize(purpose, Some(&fx.wallet.0), dw_vault::Credential::None))
+        .unwrap()
+        .id;
+    *lib.fail_at.lock().unwrap() = Some((1, PlatformWalletError::ShieldedBuildError("x".into())));
+    let got = start(&fx, &lib, To::Core, all, &grant).unwrap();
+    assert_eq!(got.view.state, State::Pending);
+    let kept = &records(&fx)[0];
+    assert_eq!(kept.steps[1].account, TIP);
+    assert_eq!(kept.steps[1].noted, StepNote::Pending);
+    let last = &kept.steps[2];
+    assert_eq!(
+        vault.signing_window_remaining(),
+        Some(full - total.div_ceil(1000) + (last.credits + last.fee) / 1000),
+        "only the transition never handed off came back"
+    );
+    let purpose = dw_vault::GrantPurpose::PlatformOp {
+        max_duffs: 0,
+        max_credits: total,
+    };
+    let grant = (vault.authorize(purpose, Some(&fx.wallet.0), dw_vault::Credential::None))
+        .unwrap()
+        .id;
+    let again = finish(&fx, &lib, &got.view.id.unwrap(), &grant).unwrap();
+    assert_eq!(again.view.state, State::Pending);
+    assert_eq!(lib.spent().len(), 2, "never sent again");
+}
+
+/// The ceilings count every transition, whatever its account: eight on the
+/// vault's key, five on a key of the payment's own.
+#[test]
+fn the_ceilings_count_transitions_of_every_account() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let tenth = |n: u64| note(n, DASH / 10);
+    let own: Vec<ShieldedNote> = (0..18).map(tenth).collect();
+    let tips: Vec<ShieldedNote> = (100..150).map(tenth).collect();
+    let one = 6 * (DASH / 10) - wfee(6);
+    let lib = wallet_of_sources(own.clone(), tips.clone());
+    for (ceiling, want) in [
+        (moves::MAX_TRANSITIONS, 8),
+        (moves::MAX_TRANSITIONS_OWN_KEY, 5),
+    ] {
+        let most = most_of(&fx, &lib, moves::ShieldedSpendKind::Core, ceiling);
+        assert_eq!((most.whole, most.whole_every), (want * one, false));
+    }
+    let mut sources = account_0(&own);
+    sources.insert(TIP, tips);
+    let steps = plan_of_sources(&sources, 8 * one, To::Core, v, moves::MAX_TRANSITIONS).unwrap();
+    assert_eq!(
+        steps.iter().map(|s| s.account).collect::<Vec<_>>(),
+        [0, 0, 0, TIP, TIP, TIP, TIP, TIP]
+    );
+    assert!(plan_of_sources(&sources, 8 * one, To::Core, v, 5).is_none());
+    let e = quote(&fx, &lib, To::Core, 8 * one + 1).unwrap_err();
+    assert_eq!(e.code(), "shielded.insufficient_funds");
+}
+
+/// Max floored to whole duffs always plans: a transition is counted only
+/// when it moves at least the minimum and a duff, so the floor never leaves
+/// the last one under the minimum. Core and Platform, one account or two.
+#[test]
+fn max_in_whole_duffs_always_plans() {
+    let v = version(LATEST);
+    for to in [To::Core, To::Platform] {
+        let min = moves::plan_tests::min_of(to, v);
+        let fee = |n: usize| match to {
+            To::Core => wfee(n),
+            To::Platform => ufee(n),
+        };
+        for extra in [0, 1, 998, 999, 1000, 1001] {
+            let small = note(50, min + extra + fee(1));
+            let twelve: Vec<ShieldedNote> = (10..22).map(|n| note(n, DASH)).collect();
+            let mut one_account = twelve.clone();
+            one_account.push(small.clone());
+            let mut two = account_0(&twelve);
+            two.insert(TIP, vec![small.clone()]);
+            for sources in [account_0(&one_account), two] {
+                let (whole, _) = whole_of_sources(&sources, to, v, moves::MAX_TRANSITIONS);
+                let counted = 2 * (6 * DASH - fee(6)) + if extra >= 999 { min + extra } else { 0 };
+                assert_eq!(whole, counted, "{to:?} +{extra}");
+                let floored = whole - whole % 1000;
+                let steps = plan_of_sources(&sources, floored, to, v, moves::MAX_TRANSITIONS);
+                assert!(steps.is_some(), "{to:?} +{extra}: Max {floored} plans");
+            }
+        }
+    }
+}
+
+/// An amount whose last transition would move less than the minimum is
+/// refused at the quote with the most under it that moves, in whole duffs,
+/// and that amount plans; nothing is reserved or signed.
+#[test]
+fn an_amount_leaving_its_last_transition_under_the_minimum_is_refused_with_what_moves() {
+    let v = version(LATEST);
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let min = moves::plan_tests::min_of(To::Core, v);
+    let first = 6 * DASH - wfee(6);
+    let e = quote(&fx, &lib, To::Core, first + min / 2).unwrap_err();
+    assert_eq!(e.code(), "shielded.below_minimum");
+    let ShieldedError::MoveUnderMinimum { min: least, most } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!((least, most), (min, first - first % 1000));
+    assert!(quote(&fx, &lib, To::Core, most).is_ok());
+    assert!(quote(&fx, &lib, To::Core, first + min).is_ok());
+    let grant = fx.grant(10 * DASH);
+    let e = start(&fx, &lib, To::Core, first + min / 2, &grant).unwrap_err();
+    assert_eq!(e.code(), "shielded.below_minimum");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent().is_empty());
+    // A Platform move's minimum is a credit: never refused so.
+    assert!(quote(&fx, &lib, To::Platform, 6 * DASH - ufee(6) + 1).is_ok());
+}
+
+/// Pay's Max (`one`) is what the spend's own quote takes over every
+/// account, to the duff: tip-only, account 0's alone, and both.
+#[test]
+fn pays_one_is_what_the_spend_quotes_over_every_account() {
+    let fx = Fixture::new(0);
+    for (name, lib) in [
+        ("tip only", wallet_of_sources(Vec::new(), nine())),
+        ("account 0 alone", wallet_of(nine())),
+        ("both", wallet_of_sources(three(), nine())),
+    ] {
+        let send = most_of(
+            &fx,
+            &lib,
+            moves::ShieldedSpendKind::Send,
+            moves::MAX_TRANSITIONS,
+        )
+        .one;
+        let core = most_of(
+            &fx,
+            &lib,
+            moves::ShieldedSpendKind::Core,
+            moves::MAX_TRANSITIONS,
+        )
+        .one;
+        let (send, core) = (send - send % 1000, core - core % 1000);
+        let quotes = run(&fx, &lib, move |_, lib| async move {
+            Ok::<_, ShieldedError>((
+                pool::send_quote(&*lib, &payee_text(), send).await.is_ok(),
+                pool::send_quote(&*lib, &payee_text(), send + 1000)
+                    .await
+                    .is_ok(),
+                pool::unshield_quote(&*lib, core, None).await.is_ok(),
+                pool::unshield_quote(&*lib, core + 1000, None).await.is_ok(),
+            ))
+        })
+        .unwrap();
+        assert_eq!(quotes, (true, false, true, false), "{name}");
+    }
+}
+
+/// The notes change between the review and the start so that one
+/// transition no longer carries the amount: the start plans it again, and a
+/// total above the reviewed grant is refused with the grant kept.
+#[test]
+fn a_start_that_needs_more_than_the_review_stays_within_its_grant() {
+    let fx = Fixture::new(0);
+    let tips: Vec<ShieldedNote> = (10..16).map(|n| note(n, DASH)).collect();
+    let lib = wallet_of_sources(three(), tips.clone());
+    let q = quote(&fx, &lib, To::Core, 4 * DASH).unwrap();
+    assert_eq!(q.fee_credits, wfee(5), "one transition of the tip account");
+    let gone = MoveStep {
+        account: TIP,
+        credits: 0,
+        fee: 0,
+        notes: tips[..2].iter().map(|n| hex::encode(n.nullifier)).collect(),
+        noted: StepNote::Done,
+        activity: None,
+    };
+    spend_notes(&lib, &gone);
+    let grant = fx.grant(q.total_credits);
+    let e = start(&fx, &lib, To::Core, 4 * DASH, &grant).unwrap_err();
+    assert_eq!(e.code(), "platform.grant_exceeded");
+    assert!(fx.unused(&grant));
+    assert!(lib.spent().is_empty());
+    assert!(records(&fx).is_empty());
 }

@@ -473,6 +473,8 @@ pub(super) type CreateHook = Arc<
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Spent {
     operation: &'static str,
+    /// The account it spends from.
+    account: u32,
     to: String,
     credits: u64,
     memo: Vec<u8>,
@@ -691,6 +693,9 @@ pub(crate) struct FakeShielded {
     /// A spend that succeeds marks the notes the library selects spent
     /// (moves out of Shielded).
     pub(super) consumes: AtomicBool,
+    /// The tip accounts spent from beside account 0, each with the
+    /// nullifiers of its notes; a note of none is account 0's.
+    pub(super) tips: Mutex<std::collections::BTreeMap<u32, HashSet<[u8; 32]>>>,
     /// Runs after each spend that succeeds, with its 0-based index.
     pub(super) after_spend: Mutex<Option<AfterSpend>>,
     /// Run at each check of a Core address's ownership, with its count
@@ -887,6 +892,7 @@ impl Default for FakeShielded {
             spent_asked: Mutex::default(),
             partly_used: Mutex::default(),
             consumes: AtomicBool::new(false),
+            tips: Mutex::default(),
             after_spend: Mutex::new(None),
             on_address_check: Mutex::new(None),
             address_checks: AtomicU32::new(0),
@@ -1092,6 +1098,7 @@ impl FakeShielded {
     fn spend(
         &self,
         keys: OrchardKeySet,
+        account: u32,
         operation: &'static str,
         to: String,
         credits: u64,
@@ -1114,6 +1121,7 @@ impl FakeShielded {
         }
         self.spent.lock().unwrap().push(Spent {
             operation,
+            account,
             to: to.clone(),
             credits,
             memo: memo.to_vec(),
@@ -1128,7 +1136,7 @@ impl FakeShielded {
                 // pending (`arm_redrive_record`).
                 if matches!(e, PlatformWalletError::ShieldedSpendUnconfirmed { .. }) {
                     if self.consumes.load(Ordering::SeqCst) {
-                        self.consume(operation, credits, false);
+                        self.consume(operation, account, credits, false);
                     }
                     self.reserved.lock().unwrap().extend(reserved(n));
                     if !self.loses_record.load(Ordering::SeqCst) {
@@ -1142,6 +1150,9 @@ impl FakeShielded {
                         AfterFailure::Free => {}
                         AfterFailure::Held => {
                             self.held.lock().unwrap().insert([n; 32]);
+                            if self.consumes.load(Ordering::SeqCst) {
+                                self.consume(operation, account, credits, false);
+                            }
                         }
                         AfterFailure::Armed => {
                             self.reserved.lock().unwrap().extend(reserved(n));
@@ -1159,7 +1170,7 @@ impl FakeShielded {
             }
             None => {
                 if self.consumes.load(Ordering::SeqCst) {
-                    let spent = self.consume(operation, credits, true);
+                    let spent = self.consume(operation, account, credits, true);
                     if !self.no_row_on_spend.load(Ordering::SeqCst) {
                         let mut row = spend_row(operation, &to, credits);
                         row.id = [n.wrapping_add(150); 32];
@@ -1175,9 +1186,21 @@ impl FakeShielded {
         }
     }
 
+    fn account_of(&self, note: &ShieldedNote) -> u32 {
+        (self.tips.lock().unwrap().iter())
+            .find(|(_, notes)| notes.contains(&note.nullifier))
+            .map_or(dw_vault::SHIELDED_ACCOUNT, |(account, _)| *account)
+    }
+
+    /// Every free note, account 0's and each tip account's.
+    fn free_now(&self) -> Vec<ShieldedNote> {
+        let now = self.notes_now.lock().unwrap().clone();
+        now.unwrap_or_else(|| self.notes.clone())
+    }
+
     /// Takes the notes the library's selection takes for `credits` out of
     /// the free ones: spent (`spent`), or held for a spend it finishes.
-    fn consume(&self, operation: &str, credits: u64, spent: bool) -> Vec<[u8; 32]> {
+    fn consume(&self, operation: &str, account: u32, credits: u64, spent: bool) -> Vec<[u8; 32]> {
         let kind = match operation {
             "withdraw" => ShieldedFeeKind::Withdrawal,
             "unshield" => ShieldedFeeKind::Unshield,
@@ -1185,8 +1208,12 @@ impl FakeShielded {
         };
         let mut now = self.notes_now.lock().unwrap();
         let notes = now.clone().unwrap_or_else(|| self.notes.clone());
+        let source: Vec<ShieldedNote> = (notes.iter())
+            .filter(|n| self.account_of(n) == account)
+            .cloned()
+            .collect();
         let Ok((selected, _, _)) = select_notes_with_fee(
-            &notes,
+            &source,
             credits,
             pool::MIN_ACTIONS,
             kind,
@@ -1305,8 +1332,35 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn unspent(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
-        let now = self.notes_now.lock().unwrap().clone();
-        Ok(now.unwrap_or_else(|| self.notes.clone()))
+        Ok((self.free_now().into_iter())
+            .filter(|n| self.account_of(n) == dw_vault::SHIELDED_ACCOUNT)
+            .collect())
+    }
+
+    async fn accounts(&self) -> Vec<u32> {
+        let tips = self
+            .tips
+            .lock()
+            .unwrap()
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        std::iter::once(dw_vault::SHIELDED_ACCOUNT)
+            .chain(tips)
+            .collect()
+    }
+
+    async fn spend_sources(
+        &self,
+    ) -> Result<std::collections::BTreeMap<u32, Vec<ShieldedNote>>, PlatformError> {
+        let mut sources = std::collections::BTreeMap::new();
+        for account in self.accounts().await {
+            sources.insert(account, Vec::new());
+        }
+        for n in self.free_now() {
+            sources.entry(self.account_of(&n)).or_default().push(n);
+        }
+        Ok(sources)
     }
 
     async fn activity(
@@ -1358,19 +1412,20 @@ impl ShieldedLib for FakeShielded {
     async fn transfer(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &OrchardAddress,
         credits: u64,
         memo: [u8; 36],
     ) -> Result<(), SpendError> {
         let to = to.to_bech32m_string(Network::Regtest);
-        self.spend(permit.shielded_keys()?, "transfer", to, credits, &memo)
+        let keys = permit.shielded_keys()?;
+        self.spend(keys, account, "transfer", to, credits, &memo)
     }
 
     async fn withdraw(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &Address,
         credits: u64,
     ) -> Result<(), SpendError> {
@@ -1378,7 +1433,7 @@ impl ShieldedLib for FakeShielded {
         if self.hooks.load(Ordering::SeqCst) {
             self.dispatch_withdrawal().await?;
         }
-        self.spend(keys, "withdraw", to.to_string(), credits, &[])
+        self.spend(keys, account, "withdraw", to.to_string(), credits, &[])
     }
 
     async fn receive_address(&self) -> Result<String, PlatformError> {
@@ -1431,12 +1486,13 @@ impl ShieldedLib for FakeShielded {
     async fn unshield(
         &self,
         permit: &CallPermit,
-        _account: u32,
+        account: u32,
         to: &PlatformAddress,
         credits: u64,
     ) -> Result<(), SpendError> {
         self.spend(
             permit.shielded_keys()?,
+            account,
             "unshield",
             platform_text(*to),
             credits,
@@ -1460,6 +1516,7 @@ impl ShieldedLib for FakeShielded {
         }
         self.spend(
             permit.shielded_keys()?,
+            dw_vault::SHIELDED_ACCOUNT,
             "identity_create",
             platform_text(create.fallback),
             create.denomination,
@@ -2736,6 +2793,7 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
     assert_eq!(
         lib.spent(),
         [Spent {
+            account: 0,
             operation: "transfer",
             to: payee_text(),
             credits: NOTE,

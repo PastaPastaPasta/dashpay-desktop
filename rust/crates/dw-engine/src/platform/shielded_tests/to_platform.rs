@@ -114,6 +114,7 @@ fn unshield_to_platform_pays_the_receive_address_or_an_own_one() {
             lib.spent().pop().unwrap(),
             Spent {
                 operation: "unshield",
+                account: 0,
                 to: platform_text(want),
                 credits: NOTE,
                 memo: Vec::new(),

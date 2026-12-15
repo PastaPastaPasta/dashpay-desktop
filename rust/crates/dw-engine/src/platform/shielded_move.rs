@@ -3,20 +3,38 @@
 //! ([`bound::max_notes`]): one transfer of up to [`MAX_TRANSITIONS`]
 //! transitions, quoted, reviewed and authorised once.
 //!
+//! The balance is every account the library spends from
+//! (`ShieldedLib::spend_sources`): account 0, then each identity's tip
+//! account. Each transition spends one account's notes, and its record
+//! names that account ([`MoveStep::account`]): its quote, its check and its
+//! send read that account alone, never another.
+//!
 //! The plan is the library's own largest-first selection
-//! (`select_notes_with_fee`) run once per transition over the notes left by
-//! the transitions before it. Every transition but the last spends its notes
-//! whole: a change note is the library's only once a pass finds it, so no
-//! later transition could use it. The quote is the plan's totals: what
-//! arrives, the sum of every transition's fee, and a grant of both; at or
-//! under one transition the plan is that transition and the move is the
-//! ordinary spend, unchanged.
+//! (`select_notes_with_fee`) run once per transition over the notes of its
+//! account left by the transitions before it. An amount one transition of
+//! some account carries is one transition of the first such account, as the
+//! ordinary spend picks (`shielded_pool::spend_fee`), and the move is that
+//! ordinary spend, unchanged. A larger one is the fewest transitions that
+//! reach it, chosen across every account (the ones that move the most),
+//! laid out account 0's first, then each tip account's. Every transition
+//! but the last spends its notes whole: a change note is the library's only
+//! once a pass finds it, and would change a later transition's selection.
+//! So an amount that would leave its last transition under the minimum (an
+//! amount within Platform's withdrawal minimum, about 1,190 duffs, above
+//! where one transition's notes end) is refused at the quote with the most
+//! under it that moves; a move to a Platform address never is (its minimum
+//! is a credit). Max counts a transition only when it moves at least the
+//! minimum and a duff, so Max in whole duffs always plans. The quote is the
+//! plan's totals: what arrives, the sum of every transition's fee, and a
+//! grant of both.
 //!
 //! The move is a durable record in the wallet's local settings scope
 //! (`shielded-move:<id>`, JSON of version [`RECORD_V`]; a backup carries
 //! none, so a restore revives no move), written under the spend's hold
 //! before the first transition is handed to the library. It keeps each
-//! transition's amount, fee and the nullifiers of its notes. A transition
+//! transition's account, amount, fee and the nullifiers of its notes. A
+//! record written before the account was kept planned account 0 alone, and
+//! reads as account 0's; no release wrote one. A transition
 //! signs only when the record's address is the wallet's own, the fee of its
 //! notes is still the reviewed fee, and the selection under its hold is
 //! exactly those notes and that amount ([`pool::arm_checked`]). An address
@@ -52,7 +70,7 @@
 //!
 //! [`DashPay::shielded_move_finish`]: super::dashpay::DashPay
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use dpp::version::PlatformVersion;
@@ -65,6 +83,7 @@ use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
 use super::lease::Lease;
 use super::registration::grant_cap;
+use super::registration_flow::CREDITS_PER_DUFF;
 use super::shielded::{
     ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState,
     UnresolvedSpend, UnshieldToPlatformOutcome,
@@ -170,6 +189,12 @@ pub struct ShieldedMost {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveStep {
+    /// The account its notes are of: account 0, or an identity's tip
+    /// account. Its quote, its check and its send read that account alone.
+    /// A record written before the field planned account 0 alone, and reads
+    /// as 0.
+    #[serde(default)]
+    pub account: u32,
     pub credits: u64,
     pub fee: u64,
     /// The nullifiers of the notes it spends, hex, sorted.
@@ -365,38 +390,108 @@ fn unspent(notes: &[ShieldedNote]) -> Vec<&ShieldedNote> {
     pool
 }
 
-/// The most up to [`MAX_TRANSITIONS`] transitions of `kind` move from
-/// `notes`, and whether that takes every note. A transition that would
-/// move nothing after its fee, or less than `limits.min`, is left out.
-fn whole(
+/// The notes a spend may select, by account: account 0 first, then each
+/// tip account (`ShieldedLib::spend_sources`).
+pub(crate) type Sources = BTreeMap<u32, Vec<ShieldedNote>>;
+
+/// What each transition of `kind` moves from one account's `notes`, the
+/// most it can, largest notes first, at most `transitions` of them: one
+/// that would move less than `limits.min` and a duff ([`SLACK`]) ends
+/// them, and one above `limits.max` moves that and ends them. With whether
+/// they take every note. Each moves no more than the one before.
+fn runs(
     notes: &[ShieldedNote],
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
     limits: Limits,
     transitions: usize,
-) -> Result<(u64, bool), ShieldedError> {
+) -> Result<(Vec<u64>, bool), ShieldedError> {
     let max = bound::max_notes(kind, version)?;
     let mut pool = unspent(notes);
-    let mut total = 0u64;
-    for _ in 0..transitions {
+    let mut out = Vec::new();
+    while out.len() < transitions {
         let (most, taken) = most_in_one(&pool, max, kind, version)?;
-        if most == 0 || most < limits.min {
+        if most < limits.min.saturating_add(SLACK) {
             break;
         }
         if most > limits.max {
-            return Ok((total.saturating_add(limits.max), false));
+            out.push(limits.max);
+            return Ok((out, false));
         }
-        total = total.saturating_add(most);
+        out.push(most);
         pool.drain(..taken);
     }
-    Ok((total, pool.is_empty()))
+    Ok((out, pool.is_empty()))
 }
 
-/// The transitions that move `credits` from `notes` ([module doc](self)),
+/// What an amount shown in whole duffs may fall short of its credits: a
+/// transition is counted only when it moves at least the minimum and this
+/// much, so Max floored to duffs still leaves its last transition at the
+/// minimum.
+const SLACK: u64 = CREDITS_PER_DUFF - 1;
+
+type Runs = BTreeMap<u32, (Vec<u64>, bool)>;
+
+fn runs_of(
+    sources: &Sources,
+    kind: ShieldedFeeKind,
+    version: &PlatformVersion,
+    limits: Limits,
+    transitions: usize,
+) -> Result<Runs, ShieldedError> {
+    (sources.iter())
+        .map(|(account, notes)| Ok((*account, runs(notes, kind, version, limits, transitions)?)))
+        .collect()
+}
+
+/// How many of each account's [`runs`] the `n` transitions that move the
+/// most take. Each account's moves no more than the one before, so they are
+/// its first ones.
+fn best(runs: &Runs, n: usize) -> BTreeMap<u32, usize> {
+    let mut all: Vec<(u64, u32, usize)> = (runs.iter())
+        .flat_map(|(account, (run, _))| run.iter().enumerate().map(|(i, v)| (*v, *account, i)))
+        .collect();
+    all.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut counts: BTreeMap<u32, usize> = runs.keys().map(|a| (*a, 0)).collect();
+    for (_, account, _) in all.into_iter().take(n) {
+        *counts.entry(account).or_default() += 1;
+    }
+    counts
+}
+
+/// The most up to `transitions` transitions of `kind` move from every
+/// account's notes, each transition's notes one account's, and whether
+/// that takes every note of every account. A transition that would move
+/// less than `limits.min` and a duff is left out ([`runs`]).
+fn whole(
+    sources: &Sources,
+    kind: ShieldedFeeKind,
+    version: &PlatformVersion,
+    limits: Limits,
+    transitions: usize,
+) -> Result<(u64, bool), ShieldedError> {
+    let runs = runs_of(sources, kind, version, limits, transitions)?;
+    let counts = best(&runs, transitions);
+    let (mut total, mut every) = (0u64, true);
+    for (account, (run, all)) in &runs {
+        let taken = counts[account];
+        total = (run[..taken].iter()).fold(total, |t, v| t.saturating_add(*v));
+        every &= *all && taken == run.len();
+    }
+    Ok((total, every))
+}
+
+/// The transitions that move `credits` from `sources` ([module doc](self)),
 /// or `None` when they would be more than `ceiling` or one would fall
-/// outside `limits`.
+/// outside `limits`. An amount one transition of some account carries is
+/// one transition of the first such account, as the ordinary spend picks
+/// (`shielded_pool::spend_fee`); a larger one the fewest transitions that
+/// reach it, account 0's first, then each tip account's, each account's
+/// largest notes first. One whose last transition would move less than
+/// `limits.min` is `shielded.below_minimum` with the most under it that
+/// moves ([`ShieldedError::MoveUnderMinimum`]).
 fn plan(
-    notes: &[ShieldedNote],
+    sources: &Sources,
     credits: u64,
     kind: ShieldedFeeKind,
     version: &PlatformVersion,
@@ -404,49 +499,127 @@ fn plan(
     ceiling: usize,
 ) -> Result<Option<Vec<MoveStep>>, ShieldedError> {
     let max = bound::max_notes(kind, version)?;
-    let mut pool = unspent(notes);
-    let mut left = credits;
-    let mut steps = Vec::new();
-    while left > 0 {
-        if steps.len() == ceiling {
-            return Ok(None);
+    if credits <= limits.max {
+        for (account, notes) in sources {
+            if let Some((step, _)) = transition(&unspent(notes), *account, credits, kind, version)?
+                && step.notes.len() <= max
+            {
+                return Ok(Some(vec![step]));
+            }
         }
-        let (most, _) = most_in_one(&pool, max, kind, version)?;
-        let mut take = left.min(most).min(limits.max);
-        let rest = left - take;
-        if rest > 0 && rest < limits.min {
-            // A last transition under the minimum: this one moves less.
-            take = left.saturating_sub(limits.min);
-        }
-        if take == 0 || take < limits.min {
-            return Ok(None);
-        }
-        let owned: Vec<ShieldedNote> = pool.iter().map(|n| (*n).clone()).collect();
-        let (selected, total, fee) =
-            match select_notes_with_fee(&owned, take, MIN_ACTIONS, kind, version) {
-                Ok(s) => s,
-                Err(
-                    PlatformWalletError::ShieldedInsufficientBalance { .. }
-                    | PlatformWalletError::ShieldedNoUnspentNotes,
-                ) => return Ok(None),
-                Err(e) => return Err(PlatformError::from(e).into()),
-            };
-        let last = take == left;
-        if selected.len() > max || (!last && total != take.saturating_add(fee) && take == most) {
-            return Ok(None);
-        }
-        let picked: HashSet<[u8; 32]> = selected.iter().map(|n| n.nullifier).collect();
-        steps.push(MoveStep {
-            credits: take,
-            fee,
-            notes: sorted_notes(selected.iter().copied()),
-            noted: StepNote::Planned,
-            activity: None,
-        });
-        pool.retain(|n| !picked.contains(&n.nullifier));
-        left -= take;
     }
-    Ok(Some(steps))
+    let runs = runs_of(sources, kind, version, limits, ceiling)?;
+    let mut under = None;
+    for n in 2..=ceiling {
+        match lay_out(sources, &best(&runs, n), credits, kind, version, limits)? {
+            Layout::Steps(steps) => return Ok(Some(steps)),
+            Layout::Under(most) => {
+                under.get_or_insert(most);
+            }
+            Layout::Short => {}
+        }
+    }
+    match under {
+        Some(most) => Err(ShieldedError::MoveUnderMinimum {
+            min: limits.min,
+            most,
+        }),
+        None => Ok(None),
+    }
+}
+
+/// The library's selection of `credits` from `pool` as `account`'s
+/// transition, and the total of its notes; `None` when the notes do not
+/// cover it.
+fn transition(
+    pool: &[&ShieldedNote],
+    account: u32,
+    credits: u64,
+    kind: ShieldedFeeKind,
+    version: &PlatformVersion,
+) -> Result<Option<(MoveStep, u64)>, ShieldedError> {
+    let owned: Vec<ShieldedNote> = pool.iter().map(|n| (*n).clone()).collect();
+    match select_notes_with_fee(&owned, credits, MIN_ACTIONS, kind, version) {
+        Ok((selected, total, fee)) => Ok(Some((
+            MoveStep {
+                account,
+                credits,
+                fee,
+                notes: sorted_notes(selected.iter().copied()),
+                noted: StepNote::Planned,
+                activity: None,
+            },
+            total,
+        ))),
+        Err(
+            PlatformWalletError::ShieldedInsufficientBalance { .. }
+            | PlatformWalletError::ShieldedNoUnspentNotes,
+        ) => Ok(None),
+        Err(e) => Err(PlatformError::from(e).into()),
+    }
+}
+
+enum Layout {
+    Steps(Vec<MoveStep>),
+    /// The transitions do not reach the amount.
+    Short,
+    /// The last would move less than the minimum: the most under it that
+    /// moves, whole duffs.
+    Under(u64),
+}
+
+/// `credits` in `counts[account]` transitions of each account, in account
+/// order, each account's largest notes first, each moving the most it can
+/// until the last. Every transition but the last spends its notes whole: a
+/// change note is the library's only once a pass finds it, and would
+/// change the selection of a later transition of its account.
+fn lay_out(
+    sources: &Sources,
+    counts: &BTreeMap<u32, usize>,
+    credits: u64,
+    kind: ShieldedFeeKind,
+    version: &PlatformVersion,
+    limits: Limits,
+) -> Result<Layout, ShieldedError> {
+    let max = bound::max_notes(kind, version)?;
+    let mut left = credits;
+    let mut steps: Vec<MoveStep> = Vec::new();
+    let mut slots: usize = counts.values().sum();
+    for (account, notes) in sources {
+        let mut pool = unspent(notes);
+        for _ in 0..counts.get(account).copied().unwrap_or(0) {
+            if left == 0 {
+                break;
+            }
+            slots -= 1;
+            let (most, _) = most_in_one(&pool, max, kind, version)?;
+            let take = left.min(most).min(limits.max);
+            let rest = left - take;
+            if rest > 0 && rest < limits.min && slots > 0 {
+                let moved = credits - rest;
+                return Ok(Layout::Under(moved - moved % CREDITS_PER_DUFF));
+            }
+            if take < limits.min {
+                return Ok(Layout::Short);
+            }
+            let Some((step, total)) = transition(&pool, *account, take, kind, version)? else {
+                return Ok(Layout::Short);
+            };
+            let last = take == left;
+            if step.notes.len() > max || (!last && total != take.saturating_add(step.fee)) {
+                return Ok(Layout::Short);
+            }
+            let picked: HashSet<&String> = step.notes.iter().collect();
+            pool.retain(|n| !picked.contains(&hex32(&n.nullifier)));
+            left -= take;
+            steps.push(step);
+        }
+    }
+    Ok(if left == 0 {
+        Layout::Steps(steps)
+    } else {
+        Layout::Short
+    })
 }
 
 /// What a move of `credits` to `to` takes: the plan's transitions and the
@@ -469,10 +642,12 @@ pub(crate) async fn move_plan(
         });
     }
     pool::ready_ledger(lib).await?;
-    let notes = lib.unspent().await?;
+    let sources = lib.spend_sources().await?;
     let kind = to.kind();
-    let (most, _) = whole(&notes, kind, version, limits, ceiling)?;
-    let free = (notes.iter().filter(|n| !n.is_spent)).fold(0u64, |t, n| t.saturating_add(n.value));
+    let (most, _) = whole(&sources, kind, version, limits, ceiling)?;
+    let free = (sources.values().flatten())
+        .filter(|n| !n.is_spent)
+        .fold(0u64, |t, n| t.saturating_add(n.value));
     let short = || ShieldedError::InsufficientFunds {
         needed: credits.saturating_add(free.saturating_sub(most)),
         available: free,
@@ -480,7 +655,7 @@ pub(crate) async fn move_plan(
     if credits > most {
         return Err(short());
     }
-    let steps = plan(&notes, credits, kind, version, limits, ceiling)?.ok_or_else(short)?;
+    let steps = plan(&sources, credits, kind, version, limits, ceiling)?.ok_or_else(short)?;
     let fee: u64 = steps.iter().map(|s| s.fee).sum();
     let expected = match to {
         ShieldedMoveTo::Core => {
@@ -548,7 +723,7 @@ pub(crate) async fn most(
     pool::keyset_closed(lib)?;
     let version = pool::priced_gate(lib).await?;
     let ledger = pool::ready_ledger(lib).await?;
-    let notes = lib.unspent().await?;
+    let sources = lib.spend_sources().await?;
     let limits = match kind {
         ShieldedSpendKind::Send => Limits {
             min: 1,
@@ -558,10 +733,10 @@ pub(crate) async fn most(
         ShieldedSpendKind::Platform => limits(ShieldedMoveTo::Platform, version)?,
     };
     let fee_kind = kind.fee_kind();
-    let (one, one_every) = whole(&notes, fee_kind, version, limits, 1)?;
+    let (one, one_every) = whole(&sources, fee_kind, version, limits, 1)?;
     let (whole, whole_every) = match kind {
         ShieldedSpendKind::Send => (one, one_every),
-        _ => whole(&notes, fee_kind, version, limits, ceiling)?,
+        _ => whole(&sources, fee_kind, version, limits, ceiling)?,
     };
     Ok(ShieldedMost {
         one,
@@ -579,21 +754,23 @@ pub(crate) async fn most(
 pub(crate) struct Notes {
     pub(crate) free: HashMap<String, u64>,
     pub(crate) spent: HashSet<String>,
-    /// The free notes as the library selects from them.
-    unspent: Vec<ShieldedNote>,
+    /// The free notes of each account, as the library selects from them.
+    unspent: Sources,
+}
+
+fn free_of(sources: &Sources) -> HashMap<String, u64> {
+    (sources.values().flatten())
+        .map(|n| (hex32(&n.nullifier), n.value))
+        .collect()
 }
 
 async fn free_notes(lib: &impl ShieldedLib) -> Result<HashMap<String, u64>, ShieldedError> {
-    Ok((lib.unspent().await?.iter())
-        .map(|n| (hex32(&n.nullifier), n.value))
-        .collect())
+    Ok(free_of(&lib.spend_sources().await?))
 }
 
 async fn notes_now(lib: &impl ShieldedLib) -> Result<Notes, ShieldedError> {
-    let unspent = lib.unspent().await?;
-    let free = (unspent.iter())
-        .map(|n| (hex32(&n.nullifier), n.value))
-        .collect();
+    let unspent = lib.spend_sources().await?;
+    let free = free_of(&unspent);
     let spent = (lib.all_notes().await?.iter())
         .filter(|n| n.is_spent)
         .map(|n| hex32(&n.nullifier))
@@ -611,7 +788,7 @@ async fn notes_now(lib: &impl ShieldedLib) -> Result<Notes, ShieldedError> {
 fn picks_its_own(
     record: &MoveRecord,
     states: &[StepState],
-    unspent: &[ShieldedNote],
+    unspent: &Sources,
     version: &PlatformVersion,
 ) -> bool {
     let Some(i) = states.iter().position(|s| *s != StepState::Done) else {
@@ -621,6 +798,9 @@ fn picks_its_own(
     if bound::fee(kind, step.notes.len(), version).ok() != Some(step.fee) {
         return true;
     }
+    let Some(unspent) = unspent.get(&step.account) else {
+        return false;
+    };
     matches!(
         select_notes_with_fee(unspent, step.credits, MIN_ACTIONS, kind, version),
         Ok((selected, _, fee)) if fee == step.fee && sorted_notes(selected.iter().copied()) == step.notes
@@ -1344,7 +1524,7 @@ async fn run_steps(
             (step.credits, record.to.quoting()),
             &grant,
             FlowKind::ShieldedSpend,
-            Some(check),
+            Some((step.account, check)),
         )
         .await;
         let armed = match armed {
@@ -1882,15 +2062,22 @@ pub(crate) mod plan_tests {
         to: ShieldedMoveTo,
         version: &PlatformVersion,
     ) -> Option<Vec<MoveStep>> {
-        plan(
-            notes,
-            credits,
-            to.kind(),
-            version,
-            limits(to, version).unwrap(),
-            MAX_TRANSITIONS,
-        )
-        .unwrap()
+        plan_of_sources(&account_0(notes), credits, to, version, MAX_TRANSITIONS)
+    }
+
+    pub(crate) fn account_0(notes: &[ShieldedNote]) -> Sources {
+        Sources::from([(dw_vault::SHIELDED_ACCOUNT, notes.to_vec())])
+    }
+
+    pub(crate) fn plan_of_sources(
+        sources: &Sources,
+        credits: u64,
+        to: ShieldedMoveTo,
+        version: &PlatformVersion,
+        ceiling: usize,
+    ) -> Option<Vec<MoveStep>> {
+        let limits = limits(to, version).unwrap();
+        plan(sources, credits, to.kind(), version, limits, ceiling).unwrap()
     }
 
     pub(crate) async fn write(session: &NetworkSession, wallet: WalletId, record: &MoveRecord) {
@@ -1928,18 +2115,25 @@ pub(crate) mod plan_tests {
             .collect()
     }
 
+    pub(crate) fn min_of(to: ShieldedMoveTo, version: &PlatformVersion) -> u64 {
+        limits(to, version).unwrap().min
+    }
+
     pub(crate) fn whole_of(
         notes: &[ShieldedNote],
         to: ShieldedMoveTo,
         version: &PlatformVersion,
     ) -> (u64, bool) {
-        whole(
-            notes,
-            to.kind(),
-            version,
-            limits(to, version).unwrap(),
-            MAX_TRANSITIONS,
-        )
-        .unwrap()
+        whole_of_sources(&account_0(notes), to, version, MAX_TRANSITIONS)
+    }
+
+    pub(crate) fn whole_of_sources(
+        sources: &Sources,
+        to: ShieldedMoveTo,
+        version: &PlatformVersion,
+        ceiling: usize,
+    ) -> (u64, bool) {
+        let limits = limits(to, version).unwrap();
+        whole(sources, to.kind(), version, limits, ceiling).unwrap()
     }
 }

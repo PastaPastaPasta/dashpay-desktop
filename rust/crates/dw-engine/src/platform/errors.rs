@@ -863,6 +863,14 @@ pub enum ShieldedError {
     /// redeemed, so nothing is reserved or signed.
     #[error("the spend needs {notes} notes; at most {max} fit one transition ({most} credits)")]
     TooManyNotes { notes: u64, max: u64, most: u64 },
+    /// A move of several transitions whose amount would leave its last one
+    /// under `min`, the least one transition moves (Platform's withdrawal
+    /// minimum to Core): an amount within that minimum above where one
+    /// transition's notes end. Refused at the quote, before anything is
+    /// reserved or signed. `most` is the most under it that moves, in
+    /// credits, whole duffs.
+    #[error("the move's last transition would be under {min} credits; move up to {most}")]
+    MoveUnderMinimum { min: u64, most: u64 },
     /// Platform refused a withdrawal from the pool because the pool holds
     /// fewer than `required` notes (`InsufficientPoolNotesError`): "Shielded
     /// withdrawals open once the network's shielded pool has enough
@@ -945,6 +953,7 @@ impl ShieldedError {
             Self::PoolTooSmall { .. } => "shielded.pool_too_small",
             Self::TooManyInputs { .. } => "shielded.too_many_inputs",
             Self::TooManyNotes { .. } => "shielded.too_many_notes",
+            Self::MoveUnderMinimum { .. } => "shielded.below_minimum",
             Self::UnrecordedSpend => "shielded.unrecorded_spend",
             Self::TipPending => "shielded.tip_pending",
             Self::SpendPending => "shielded.spend_pending",
