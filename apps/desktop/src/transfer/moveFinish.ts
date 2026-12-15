@@ -166,7 +166,9 @@ export class MoveFinisher extends Model {
       this.moves = this.moves.filter((m) => m.id !== id);
       this.entries.delete(id);
     } catch {
-      // The line stays; the next read shows the move as it is.
+      // The line stays, and the move waits for the user's Finish or × again: no quiet finish runs it.
+      const e = this.entries.get(id) ?? { tries: 0, lastTry: 0, needsUser: false };
+      this.entries.set(id, { ...e, needsUser: true, tries: Math.max(e.tries, MAX_TRIES), lastTry: this.now() });
     } finally {
       this.running = null;
       this.changed();
@@ -187,6 +189,8 @@ export class MoveFinisher extends Model {
         entry.lastTry = e.lastTry;
         return false;
       }
+      // A try counts from when it ended: a user's Finish may have waited on the passphrase for long.
+      entry.lastTry = this.now();
       if (got.kind === "needsUser") entry.needsUser = true;
       else if (got.kind === "refused") entry.tries += 1;
       else {
