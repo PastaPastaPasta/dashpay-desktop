@@ -9,10 +9,17 @@ import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, Displ
 import { device } from "../app/device";
 import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
 
+/** A vault is about to be sealed under `passphrase` by dw-app, which refuses one of the app's own
+ * credential markers (`\0dw:…`): a routing slip fails here, before any call is made. */
+function sealing<T>(passphrase: string, call: () => Promise<T>): Promise<T> {
+  if (passphrase.startsWith("\u0000dw:")) return Promise.reject({ code: "invalid_argument", message: "a credential marker is not a passphrase", data: null } satisfies AppError);
+  return call();
+}
+
 /** Old or new is a PIN marker: change PIN, PIN to passphrase, or passphrase or device lock to PIN.
  * A change that went through stays done when the status cannot be read after it: `null` then. */
 function changePin(oldPassphrase: string, newPassphrase: string): Promise<LockStatus | null> {
-  if (!isPinCredential(newPassphrase)) return cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase);
+  if (!isPinCredential(newPassphrase)) return sealing(newPassphrase, () => cmd.pinToPassphrase(pinOf(oldPassphrase), newPassphrase));
   const pin = pinOf(newPassphrase);
   const statusAfter = () => cmd.lockStatus().catch(() => null);
   if (isPinCredential(oldPassphrase)) return cmd.changePin(pinOf(oldPassphrase), pin).then(statusAfter);
@@ -121,7 +128,9 @@ export class IpcBackend implements Backend {
       ? this.#pin(() => cmd.createVault(passphrase), () => cmd.createVaultWithPin(pinOf(passphrase)))
       : isDeviceCredential(passphrase)
         ? cmd.createVaultWithDevice(devicePrompt("create"))
-        : cmd.createVault(passphrase);
+        : passphrase === null
+          ? cmd.createVault(null)
+          : sealing(passphrase, () => cmd.createVault(passphrase));
   /** The last status read named a PIN wallet: its biometric prompts go back to the pad, not to a passphrase. */
   #pinWallet = false;
   deviceUnlockStatus = () =>
@@ -175,7 +184,7 @@ export class IpcBackend implements Backend {
         )
       : isDeviceCredential(newPassphrase)
         ? cmd.recoverWithDevice(walletId, mnemonic, bip39Passphrase, devicePrompt("create"))
-        : cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase);
+        : sealing(newPassphrase, () => cmd.recoverWithMnemonic(walletId, mnemonic, bip39Passphrase, newPassphrase));
   dispatchStatus = cmd.dispatchStatus;
   balance = (walletId: string) => cmd.balance(walletId);
   syncStatus = () => cmd.syncStatus();
@@ -391,7 +400,7 @@ export class IpcBackend implements Backend {
   ratesCurrencies = () => cmd.ratesCurrencies();
   setRatesSettings = cmd.setRatesSettings;
   refreshRates = () => cmd.refreshRates();
-  encryptVault = cmd.encryptVault;
+  encryptVault = (newPassphrase: string, grantId: string) => sealing(newPassphrase, () => cmd.encryptVault(newPassphrase, grantId));
   // Old and new may each be a PIN marker: change PIN, PIN to passphrase, passphrase or device lock to
   // PIN (docs/design/MOBILE-UNLOCK.md, "App PIN").
   changePassphrase = (oldPassphrase: string, newPassphrase: string) =>
@@ -400,9 +409,9 @@ export class IpcBackend implements Backend {
           () => (isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase)),
           () => changePin(oldPassphrase, newPassphrase),
         )
-      : isDeviceCredential(oldPassphrase)
-        ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase"))
-        : cmd.changePassphrase(oldPassphrase, newPassphrase);
+      : sealing(newPassphrase, () =>
+          isDeviceCredential(oldPassphrase) ? cmd.addPassphrase(newPassphrase, devicePrompt("addPassphrase")) : cmd.changePassphrase(oldPassphrase, newPassphrase),
+        );
   setPaymentAuthentication = cmd.setPaymentAuthentication;
   destroyVault = (credential: CredentialSpec) => cmd.destroyVault(engineCredential(credential));
   walletLoadStates = () => cmd.walletLoadStates();
