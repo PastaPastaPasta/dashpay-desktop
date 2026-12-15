@@ -447,6 +447,35 @@ for (const place of ["page", "transfer"] as const)
         expectSameBox(empty, await measure(), "refused");
       });
 
+for (const [unit, name, typed, said] of [
+  ["milliDash", "mtDASH", "3000", "3000.00 mtDASH"],
+  ["duffs", "tduffs", "300000000", "300 000 000 tduffs"],
+] as const)
+  for (const textScale of ["1", "1.3"])
+    test(`B2-09: in ${name} Mix's amount writes its unit, never the Dash glyph; the line states the figure typed in it; the row keeps its box (text size ${textScale})`, async ({ page }) => {
+      await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+      await fromMore(page, "settings-general");
+      await page.getByTestId("settings-unit-row").tap();
+      await page.getByTestId(`settings-unit-${unit}`).tap();
+      await page.getByTestId("compact-back").tap();
+      await openMix(page, "page");
+      const card = page.getByTestId("coinjoin-mix-amount");
+      const mark = card.locator(".ph-amount-row .amount-unit");
+      await expect(mark).toHaveText(name);
+      await expect(mark.locator("svg")).toHaveCount(0);
+      await settle(page);
+      const empty = await amountRowBoxes(card);
+      expectAmountInTrack(empty);
+      await page.getByTestId("mix-amount-amount").tap();
+      await page.keyboard.type(typed);
+      // The figure the line states is the one typed, in the same unit: Mix starts from it.
+      await expect(page.getByTestId("mix-amount-line")).toHaveText(new RegExp(`^Mixes until ${said.replace(/ /g, "[\\s\\u2009\\u202f]")} is mixed\\. `));
+      await settle(page);
+      const after = await amountRowBoxes(card);
+      expectAmountInTrack(after);
+      expectSameAmountFrame(empty, after);
+    });
+
 test("B-24: the line states the plan's target, what is already in CoinJoin plus the amount", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on", os());
   // 20 tDASH, 2 of them already mixed.

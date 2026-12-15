@@ -12,7 +12,7 @@ import { useUi } from "../../app/ui";
 import { ActionBar } from "../../components/ActionBar";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
 import { useCompact } from "../../app/layout";
-import { DashButton, Glyph } from "../../components/basics";
+import { DashButton, drawsGlyph, Glyph } from "../../components/basics";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -197,7 +197,7 @@ export function MixAmountForm({
           {tr("transfer.amountIn", { unit: shown.name })}
           <AmountInput
             data-testid="mix-amount-amount"
-            unit={compact ? <Glyph factor={0.78} /> : undefined}
+            unit={compact ? (drawsGlyph(shown.name) ? <Glyph factor={0.78} /> : shown.name) : undefined}
             data-autofocus
             placeholder={compact && upTo && most !== null && most > 0 ? (discreet ? shown.masked() : fieldAmount(shown, most)) : shown.placeholder}
             value={hidden ? mask : flow.text}
