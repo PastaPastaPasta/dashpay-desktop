@@ -343,17 +343,18 @@ html .lock-screen[data-unlock="pin"] {
 }
 
 /* A sheet's pad (credential prompts): the dots and keys under the sheet's own title, the keys
-   smaller so a review sheet keeps its facts and its whole pad on a small phone: no taller than the
-   flat keys it replaced (four rows of min(52px, 5.8svh), 4 px apart), each target still 44 × 56 or more. */
+   smaller so a review sheet keeps its facts and its whole pad on a small phone. Exactly as tall as
+   the flat pad it replaced (four rows of min(52px, 5.8svh), 4 px apart), with 10 px between rows so
+   each key's target (the key and half of each gap) is 44 pt on an SE and 48 dp on a 740 dp Android. */
 .sheet .pin-pad {
   padding-top: var(--dw-space-xs);
   gap: var(--dw-space-xs);
 }
 
 .sheet .pin-keys {
-  --pin-key: clamp(32px, calc(5.8svh - 3px), 48px);
+  --pin-key: calc(min(52px, 5.8svh) - 4.5px);
   --pin-gap-x: var(--dw-space-xl);
-  --pin-gap-y: var(--dw-space-s);
+  --pin-gap-y: var(--dw-space-sm);
 }
 
 .sheet .pin-title {
