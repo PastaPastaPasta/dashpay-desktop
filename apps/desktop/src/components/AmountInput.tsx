@@ -35,6 +35,8 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
  * their own clip: the end in view while the field has focus, the start once it has not. */
 export const AMOUNT_STEP_AT = 6;
 export const AMOUNT_SECOND_STEP_AT = 10;
+const STEPS = ["l", "s", "xs"] as const;
+
 export function amountSize(chars: number): "l" | "s" | "xs" {
   return chars > AMOUNT_SECOND_STEP_AT ? "xs" : chars > AMOUNT_STEP_AT ? "s" : "l";
 }
@@ -113,14 +115,19 @@ export function AmountInput({ value, onValue, inputRef, onFocus, onBlur, disable
   const shown = keypad && active && host !== null && !disabled;
   // A phone sizes the field to its text, so the unit sits right after the digits.
   const sized = value || (typeof rest.placeholder === "string" ? rest.placeholder : "");
-  // The large size's text that did not fit its track: it takes the first step.
-  const [overflowed, setOverflowed] = useState<string | null>(null);
+  // Text (typed or the placeholder) that did not fit the room left after the unit, which may be a
+  // written name ("mtDASH", "tduffs") far wider than the glyph: it takes the next step down, then the
+  // one after, before a digit is ever cut.
+  const [fit, setFit] = useState<{ text: string; size: "s" | "xs" } | null>(null);
   const counted = amountSize(sized.length);
-  const size = counted === "l" && overflowed === sized ? "s" : counted;
+  const size = fit && fit.text === sized && STEPS.indexOf(fit.size) > STEPS.indexOf(counted) ? fit.size : counted;
+  const unitName = typeof unit === "string" ? unit : null;
   useLayoutEffect(() => {
     const el = own.current;
-    if (keypad && el && size === "l" && el.scrollWidth > el.clientWidth) setOverflowed(sized);
-  }, [keypad, sized, size]);
+    const sizer = el?.parentElement;
+    if (!keypad || !el || !sizer || size === "xs") return;
+    if (el.scrollWidth > el.clientWidth || sizer.scrollWidth > sizer.clientWidth + 0.5) setFit({ text: sized, size: size === "l" ? "s" : "xs" });
+  }, [keypad, sized, size, unitName]);
   // A long amount, however it got there (typed, Max, a link), shows its end while the field has focus (the
   // digit just typed) and its start otherwise (the leading digits say what it is).
   useLayoutEffect(() => {

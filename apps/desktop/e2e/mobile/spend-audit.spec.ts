@@ -409,6 +409,7 @@ async function openMix(page: Page, place: "page" | "transfer") {
     await page.getByTestId("coinjoin-status").waitFor();
     return page.getByTestId("coinjoin-mix-amount");
   }
+  await tab(page, "home");
   await page.getByTestId("shortcut-transfer").tap();
   await page.getByTestId("transfer-from").waitFor();
   await page.getByTestId("transfer-to").tap();
@@ -475,6 +476,41 @@ for (const [unit, name, typed, said] of [
       expectAmountInTrack(after);
       expectSameAmountFrame(empty, after);
     });
+
+/** The amount field's text is whole: nothing scrolled out of the field or cut by its sizer. */
+const wholeAmount = (page: Page) =>
+  page.getByTestId("mix-amount-amount").evaluate((el: HTMLInputElement) => {
+    const sizer = el.parentElement!;
+    return { text: el.value || el.placeholder, field: el.scrollWidth <= el.clientWidth, sizer: sizer.scrollWidth <= sizer.clientWidth + 0.5 };
+  });
+
+for (const [unit, longest] of [
+  ["dash", "30.19698287"],
+  ["milliDash", "30196.98287"],
+  ["microDash", "30196982.87"],
+  ["duffs", "3019698287"],
+] as const)
+  for (const place of ["page", "transfer"] as const)
+    for (const textScale of ["1", "1.3"])
+      test(`B2-09: Mix's amount in ${unit}, its longest figure and its placeholder, is never cut by the written unit (${place}, text size ${textScale})`, async ({ page }) => {
+        await openPhone(page, "funded", "light", `&coinjoin=on&textScale=${textScale}`, os());
+        if (unit !== "dash") {
+          await fromMore(page, "settings-general");
+          await page.getByTestId("settings-unit-row").tap();
+          await page.getByTestId(`settings-unit-${unit}`).tap();
+          await page.getByTestId("compact-back").tap();
+        }
+        await openMix(page, place);
+        await settle(page);
+        const rest = await wholeAmount(page);
+        expect(rest, `placeholder "${rest.text}"`).toMatchObject({ field: true, sizer: true });
+        await page.getByTestId("mix-amount-amount").tap();
+        await page.keyboard.type(longest);
+        await settle(page);
+        const typed = await wholeAmount(page);
+        expect(typed.text).toBe(longest);
+        expect(typed, `typed "${typed.text}"`).toMatchObject({ field: true, sizer: true });
+      });
 
 test("B-24: the line states the plan's target, what is already in CoinJoin plus the amount", async ({ page }) => {
   await openPhone(page, "funded", "light", "&coinjoin=on", os());
