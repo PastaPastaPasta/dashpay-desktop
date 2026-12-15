@@ -61,7 +61,7 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
  * never flips back): a value that does not fit beside its title goes under it, whole
  * (`data-value-under`); a row taller than one line keeps its glyph on the title's first line
  * (`data-tall`). */
-function useRowFit(row: RefObject<HTMLElement | null>, drawn = true) {
+function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   useLayoutEffect(() => {
     const el = row.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -115,7 +115,7 @@ export function SwitchRow({
 }) {
   const name = useId();
   const row = useRef<HTMLLabelElement>(null);
-  useRowFit(row);
+  useRowFit(row, useCompact());
   return (
     <label ref={row} className="checkbox-row ph-item ph-row" data-testid={rowTestId}>
       <SwitchInput aria-labelledby={input["aria-label"] ? undefined : name} {...input} />
