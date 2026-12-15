@@ -51,6 +51,50 @@ test("a contact's activity figures are short (C-12)", async ({ page }) => {
   check(await figures(page, "contact"));
 });
 
+/** Every figure inside the lines `selectors` match (several may share a line): at most four decimals
+ * for Dash, two for a currency, and a minus that is U+2212, never a hyphen. */
+async function lineFigures(page: Page, where: string, selectors: string[]) {
+  const texts = await page.locator(selectors.join(", ")).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
+  expect(texts.length, `${where}: lines measured`).toBeGreaterThan(0);
+  for (const text of texts) {
+    for (const m of text.matchAll(/(\$|€|£)?\d[\d,]*\.(\d+)/g)) expect(m[2].length, `${where}: "${text}"`).toBeLessThanOrEqual(m[1] ? 2 : 4);
+    expect(text, `${where}: a hyphen-minus before a figure`).not.toMatch(/(^|\s)-\s?[$€£\d]/);
+  }
+}
+
+test("CoinJoin's figures are short: what it holds, what Mix may take, the progress", async ({ page }) => {
+  await openPhone(page, "tools-coinjoin", "light", "&coinjoin=on", os(test.info().project.name));
+  await tab(page, "more");
+  await page.getByTestId("more-coinJoin").tap();
+  await page.getByTestId("coinjoin-status").waitFor();
+  await settle(page);
+  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', '[data-testid="mix-amount-line"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
+});
+
+test("Swap's sell caption is short: what can go and what is pending", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await page.getByTestId("dex-start-sell").tap();
+  await page.getByTestId("dex-sell-external-available").waitFor();
+  await settle(page);
+  await lineFigures(page, "Swap", ['[data-testid="dex-sell-external-available"]']);
+});
+
+test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-piggycards").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await giftSignInOnPhone(page);
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").tap();
+  await page.getByTestId("gift-summary").waitFor();
+  await lineFigures(page, "gift purchase", ['[data-testid="gift-summary"] dd']);
+  await expect(page.getByTestId("gift-summary")).toContainText("−$");
+});
+
 test("My profile's credit balance: short on its row, the whole amount in its sheet (C-18)", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "", os(test.info().project.name));
   await page.evaluate(() => {
@@ -219,47 +263,3 @@ for (const r of REVIEWS)
     expect(text, `${r.name}: a figure reads as a bound`).not.toMatch(/<\s?\$?\s?\d/);
     if (r.typed) expect(text, `${r.name}: the amount typed`).toContain(r.typed);
   });
-
-/** Every figure inside the lines `selectors` match (several may share a line): at most four decimals
- * for Dash, two for a currency, and a minus that is U+2212, never a hyphen. */
-async function lineFigures(page: Page, where: string, selectors: string[]) {
-  const texts = await page.locator(selectors.join(", ")).evaluateAll((els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent ?? ""));
-  expect(texts.length, `${where}: lines measured`).toBeGreaterThan(0);
-  for (const text of texts) {
-    for (const m of text.matchAll(/(\$|€|£)?\d[\d,]*\.(\d+)/g)) expect(m[2].length, `${where}: "${text}"`).toBeLessThanOrEqual(m[1] ? 2 : 4);
-    expect(text, `${where}: a hyphen-minus before a figure`).not.toMatch(/(^|\s)-\s?[$€£\d]/);
-  }
-}
-
-test("CoinJoin's figures are short: what it holds, what Mix may take, the progress", async ({ page }) => {
-  await openPhone(page, "tools-coinjoin", "light", "&coinjoin=on", os(test.info().project.name));
-  await tab(page, "more");
-  await page.getByTestId("more-coinJoin").tap();
-  await page.getByTestId("coinjoin-status").waitFor();
-  await settle(page);
-  await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', '[data-testid="mix-amount-line"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
-});
-
-test("Swap's sell caption is short: what can go and what is pending", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
-  await page.getByTestId("tab-money").tap();
-  await page.getByTestId("money-swap").tap();
-  await page.getByTestId("dex-start-sell").tap();
-  await page.getByTestId("dex-sell-external-available").waitFor();
-  await settle(page);
-  await lineFigures(page, "Swap", ['[data-testid="dex-sell-external-available"]']);
-});
-
-test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet", os(test.info().project.name));
-  await fromMore(page, "settings-advanced");
-  await page.getByTestId("settings-gift-cards-piggycards").check();
-  await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore-spend");
-  await giftSignInOnPhone(page);
-  await openGiftOnPhone(page, "hudson market");
-  await page.getByTestId("gift-amount-2500").tap();
-  await page.getByTestId("gift-summary").waitFor();
-  await lineFigures(page, "gift purchase", ['[data-testid="gift-summary"] dd']);
-  await expect(page.getByTestId("gift-summary")).toContainText("−$");
-});
